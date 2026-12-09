@@ -127,7 +127,7 @@ export function patchSkin(base, eye, iris, step) {
   const baseY = iris.y + iris.h / 2;
   const clampUp = (v) => Math.min(eyeBot, Math.max(eyeTop, baseY - v));
   const stepL = baseY - clampUp(step);
-  const stepR = baseY - clampUp(step + 1);
+  const stepR = stepL;   // 迷因版：双眼同步，不再给右眼多加 1 texel
   const anchors = {
     L: [iris.x + iris.w * 0.25, baseY - stepL],
     R: [iris.x + iris.w * 0.75, baseY - stepR],

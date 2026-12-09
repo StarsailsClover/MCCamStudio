@@ -5,7 +5,7 @@ import { uploadSkinTexture, updateSkinTexture, makeTexMesh, updateTexMesh, makeS
 import { autoLash, autoLid, lidQuads, eyesOf, lashStrip } from './lib/lid.js';
 import { makeCharacter } from './lib/character.js';
 import { buildEyePair } from './lib/eyescene.js';
-import { drawSlide, SLIDE, env } from './lib/slide.js';
+import { drawSlide, SLIDE, env, loupeLayout } from './lib/slide.js';
 import { blinkAt } from './lib/blink.js';
 import { gazeAt } from './lib/gaze.js';
 import { encodeCanvas } from './lib/encode.js';
@@ -186,7 +186,7 @@ export default function App() {
       draw,
       pause: () => setPlaying(false),
       setParams: (o) => setP((q) => ({ ...q, ...o })),
-      dbg: () => ({ lash, eyes, eyeRect, irisRect, lidCol }),
+      dbg: () => ({ lash, eyes, eyeRect, irisRect, lidCol, L: eyeRect ? loupeLayout(eyeRect, { x: 78, y: 632, w: 394, h: 219 }) : null }),
       seek: (t) => { tRef.current = t; draw(t); },
       encode: (sec = 8) => encodeCanvas(slideRef.current, { draw, seconds: sec, fps: 30, bitrate: 6e6 }),
       setRects: (eye, iris) => { setEyeRect(eye); setIrisRect(iris); },

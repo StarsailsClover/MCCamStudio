@@ -111,24 +111,20 @@ export function drawSlide(ctx, S) {
   ctx.fillRect(65, 623, 420, 237);
   const L = loupeLayout(S.face, { x: 78, y: 632, w: 394, h: 219 });
   if (S.skin) drawFaceLoupe(ctx, S.skin, L, S.face);
-  // 虹膜：从皮肤取那一块（每只眼各取自己那一列），按眼动 p 在眼窝内滑动
+  // 虹膜层：皮肤本身的眼白就是底，虹膜作为独立一层叠在上面、裁在眼窝里滑动
   if (S.skin && S.lid && S.lid.eyes && S.gaze) {
     const { eyes, iris } = S.lid;
     const px = (u) => L.x + (u - S.face.x) / L.half * L.cell;
     const py = (v) => L.y + (v - L.srcY) / L.srcH * L.cellH;
     const tx = L.cell / L.half, ty = L.cellH / L.srcH;
     const room = Math.max(0, eyes[0].w - iris.w);
-    const offL = iris.x - eyes[0].x;                       // 左眼虹膜相对眼窝的列偏移
-    const offR = eyes[1].w - iris.w - offL;                // 右眼镜像
+    const offL = iris.x - eyes[0].x;
+    const offR = eyes[1].w - iris.w - offL;
     const prev = ctx.imageSmoothingEnabled;
     ctx.imageSmoothingEnabled = false;
     [S.gaze.L, S.gaze.R].forEach((pp, i) => {
       const e = eyes[i];
-      // 眼白铺底
-      ctx.fillStyle = `rgb(${(S.eye && S.eye.scleraRGB ? S.eye.scleraRGB : [255, 255, 255]).join(',')})`;
-      ctx.fillRect(px(e.x), py(e.y), e.w * tx, e.h * ty);
       const srcX = i === 0 ? iris.x : e.x + offR;
-      // p=1 贴内眼角，p=0 贴外侧
       const off = i === 0 ? pp * room : (1 - pp) * room;
       ctx.save();
       ctx.beginPath();
