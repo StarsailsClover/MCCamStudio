@@ -129,3 +129,23 @@ export function lidQuads(eyes, pL, pR, lash, thick, mode = 'brow') {
   build(eyes[1], pR, 0.5, 1);
   return { lid: new Float32Array(lid), lash: new Float32Array(lashV) };
 }
+
+
+/* 虹膜 3D 面板：贴在脸面上、按 p/q 做亚像素平移（1 texel = 1 单位） */
+export function irisQuads(eyes, iris, p, q, thick, vRange = 0.55) {
+  const z = 4 + (thick || 0) + 0.03;
+  const V = [];
+  const room = Math.max(0, eyes[0].w - iris.w);
+  const offL = iris.x - eyes[0].x;
+  const offR = eyes[1].w - iris.w - offL;
+  eyes.forEach((e, i) => {
+    const off = i === 0 ? p * room : (1 - p) * room;
+    const base = i === 0 ? offL : offR;
+    const dx = off - base;
+    const dy = (q - 0.5) * vRange;
+    const x0 = e.x - 12 + base + dx, x1 = x0 + iris.w;
+    const v0 = iris.y + dy, v1 = v0 + iris.h;
+    V.push(...strip(x0, x1, v0, v1, z, i === 0 ? 0 : 0.5, i === 0 ? 0.5 : 1));
+  });
+  return new Float32Array(V);
+}

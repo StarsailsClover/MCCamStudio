@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AtlasPicker from './components/AtlasPicker.jsx';
-import { decodeSkin, autoDetect, patchSkin, shiftIris, sampleIris, sampleIrisHalves, sampleSclera, sampleLid } from './lib/skin.js';
-import { uploadSkinTexture, updateSkinTexture, makeTexMesh, updateTexMesh, makeSolidTexture, setSolid, makeLashTexture, updateLashTexture } from './lib/gl.js';
-import { autoLash, autoLid, lidQuads, eyesOf, lashStrip } from './lib/lid.js';
+import { decodeSkin, autoDetect, patchSkin, eraseIris, shiftIris, sampleIris, sampleIrisHalves, sampleSclera, sampleLid } from './lib/skin.js';
+import { uploadSkinTexture, updateSkinTexture, makeTexMesh, updateTexMesh, makeSolidTexture, setSolid, makeLashTexture, updateLashTexture, makeIrisTexture } from './lib/gl.js';
+import { autoLash, autoLid, lidQuads, irisQuads, eyesOf, lashStrip } from './lib/lid.js';
 import { makeCharacter } from './lib/character.js';
 import { buildEyePair } from './lib/eyescene.js';
 import { drawSlide, SLIDE, env, loupeLayout } from './lib/slide.js';
@@ -41,7 +41,7 @@ export default function App() {
   const tRef = useRef(3);
   const texRef = useRef({ normal: null, patched: null });
   const texCanRef = useRef(null);
-  const lidMesh = useRef(null), lashMesh = useRef(null);
+  const lidMesh = useRef(null), lashMesh = useRef(null), irisMesh = useRef(null);
   const lidTex = useRef(null), lashTex = useRef(null);
   const eyes = useMemo(() => (eyeRect && irisRect ? eyesOf(eyeRect, irisRect) : null), [eyeRect, irisRect]);
 
@@ -95,7 +95,7 @@ export default function App() {
   /* ── 纹理 */
   useEffect(() => {
     if (!base || !eyeRect || !irisRect) return;
-    const patched = patchSkin(base, eyeRect, irisRect, 0);
+    const patched = { tex: eraseIris(base, eyesOf(eyeRect, irisRect), irisRect) };
     if (!texRef.current.normal) texRef.current.normal = uploadSkinTexture(base);
     else updateSkinTexture(texRef.current.normal, base);
     if (!texRef.current.patched) texRef.current.patched = uploadSkinTexture(patched.tex);
@@ -105,6 +105,8 @@ export default function App() {
       texCanRef.current = c;
     }
     texCanRef.current.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(patched.tex), 64, 64), 0, 0);
+    if (!rawCanRef.current) { const c2 = document.createElement('canvas'); c2.width = 64; c2.height = 64; rawCanRef.current = c2; }
+    rawCanRef.current.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(base), 64, 64), 0, 0);
     setTick((n) => n + 1);
   }, [base, eyeRect, irisRect]);
 
@@ -124,6 +126,26 @@ export default function App() {
   const eyeMeshes = useMemo(() => (spec ? buildEyePair(spec) : null), [spec]);
 
 
+  const irisTexRef = useRef(null);
+  const rawCanRef = useRef(null);
+  useEffect(() => {
+    if (!base || !eyeRect || !irisRect) return;
+    const [e0, e1] = eyesOf(eyeRect, irisRect);
+    const offL = irisRect.x - e0.x, offR = e1.w - irisRect.w - offL;
+    const px2 = new Uint8Array(2 * 2 * 4);
+    for (let y = 0; y < irisRect.h; y++) {
+      for (let x = 0; x < irisRect.w; x++) {
+        const s0 = ((irisRect.y + y) * 64 + e0.x + offL + x) * 4;
+        const d0 = (y * 2 + 0) * 4;
+        px2[d0] = base[s0]; px2[d0 + 1] = base[s0 + 1]; px2[d0 + 2] = base[s0 + 2]; px2[d0 + 3] = base[s0 + 3];
+        const s1 = ((irisRect.y + y) * 64 + e1.x + offR + x) * 4;
+        const d1 = (y * 2 + 1) * 4;
+        px2[d1] = base[s1]; px2[d1 + 1] = base[s1 + 1]; px2[d1 + 2] = base[s1 + 2]; px2[d1 + 3] = base[s1 + 3];
+      }
+    }
+    irisTexRef.current = makeIrisTexture(px2);
+  }, [base, eyeRect, irisRect]);
+
   const resample = () => {
     if (!base || !eyeRect || !eyes) return;
     const c = autoLid(base, eyeRect);
@@ -135,24 +157,15 @@ export default function App() {
     const cv = slideRef.current;
     if (!cv || !charMesh || !eyes || !base || !eyeRect || !irisRect || !lidMesh.current) return;
     // 双眼正常，只是眼球在动：归一化后驱动 3D 眼珠与面板虹膜
-    const gaze = { L: gazeAt(t, 'L', p.eye), R: gazeAt(t, 'R', p.eye) };
+    const g = gazeAt(t, p.eye);                        // 左右眼共用一条轨迹
+    const gaze = { L: g, R: g };
     const room = Math.max(0, eyes[0].w - irisRect.w);
-    const V = 0.55;                                   // 纵向可用位移（texel，允许被眼窝裁切）
-    const at = (i, g) => [eyes[i].x + (i === 0 ? g.p * room : (1 - g.p) * room) + irisRect.w / 2,
-                          irisRect.y + irisRect.h / 2 + (g.q - 0.5) * V];
-    const aL = at(0, gaze.L), aR = at(1, gaze.R);
-    const anchors = { L: aL, R: aR };
-    // 角色贴图：虹膜按整数 texel 位移，保持三处同步
-    const shift = (e, g, i) => {
-      const off = i === 0 ? g.p * room : (1 - g.p) * room;
-      const base = i === 0 ? irisRect.x - eyes[0].x : eyes[1].w - irisRect.w - (irisRect.x - eyes[0].x);
-      return [Math.round(off - base), Math.round((g.q - 0.5) * V)];
-    };
-    const [dxL, dyL] = shift(eyes[0], gaze.L, 0);
-    const [dxR, dyR] = shift(eyes[1], gaze.R, 1);
-    const tex = shiftIris(base, eyes, irisRect, dxL, dyL, dxR, dyR);
-    if (!texRef.current.patched) texRef.current.patched = uploadSkinTexture(tex);
-    else updateSkinTexture(texRef.current.patched, tex);
+    const V = 0.55;
+    const at = (i) => [eyes[i].x + (i === 0 ? g.p * room : (1 - g.p) * room) + irisRect.w / 2,
+                       irisRect.y + irisRect.h / 2 + (g.q - 0.5) * V];
+    const anchors = { L: at(0), R: at(1) };
+    // 虹膜 3D 面板做亚像素平移（贴图本身已抹掉虹膜，不再按 texel 跳）
+    if (irisMesh.current) updateTexMesh(irisMesh.current, irisQuads(eyes, irisRect, g.p, g.q, p.thick, V));
     const forced = /[?&]blink=([\d.]+)(?:,([\d.]+))?/.exec(location.search);
     const blink = forced ? { L: +forced[1], R: +(forced[2] ?? forced[1]) } : blinkAt(t);
     // 睫毛整条下滑：位移在 3D 空间里做，不受 texel 量化
@@ -167,12 +180,12 @@ export default function App() {
     else updateLashTexture(lashTex.current, px);
     drawSlide(cv.getContext('2d'), {
       t, p, anchors, blink,
-      skin: texCanRef.current, face: eyeRect,
+      skin: texCanRef.current, skinRaw: rawCanRef.current, face: eyeRect,
       lid: { pL: blink.L, pR: blink.R, lash, eyes, lidColor: lidCol, mode: lashMode, iris: irisRect },
       eye: spec ? { iris: spec.rgb, halves: spec.irisHalves, sclera: spec.sclera, scleraRGB: spec.scleraRGB } : null,
-      meshes: { char: charMesh, lid: lidMesh.current, lash: lashMesh.current },
+      meshes: { char: charMesh, lid: lidMesh.current, lash: lashMesh.current, iris: irisMesh.current },
       texFor: () => texRef.current.patched,
-      texLid: lidTex.current, texLash: lashTex.current, gaze,
+      texLid: lidTex.current, texLash: lashTex.current, texIris: irisTexRef.current, gaze,
     });
   }, [charMesh, eyes, p, base, eyeRect, irisRect, lash, lidCol, lashMode, spec]);
 

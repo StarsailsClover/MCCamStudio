@@ -204,3 +204,25 @@ export function shiftIris(base, eyes, iris, dxL, dyL, dxR, dyR) {
   place(eyes[1], eyes[1].x + offR, dxR, dyR);
   return tex;
 }
+
+
+/* 把虹膜从底图里抹掉（换成眼白），虹膜改由独立的图层 / 3D 面板绘制 */
+export function eraseIris(base, eyes, iris) {
+  const tex = new Uint8Array(base);
+  const sc = sampleSclera(base, eyes[0], iris);
+  const offL = iris.x - eyes[0].x;
+  const offR = eyes[1].w - iris.w - offL;
+  eyes.forEach((e, i) => {
+    const off = i === 0 ? offL : offR;
+    for (let y = iris.y; y < iris.y + iris.h; y++) {
+      for (let x = 0; x < iris.w; x++) {
+        const px0 = e.x + off + x;
+        if (px0 < e.x || px0 >= e.x + e.w || y < e.y || y >= e.y + e.h) continue;
+        const d = px(px0, y);
+        tex[d] = Math.round(sc[0] * 255); tex[d + 1] = Math.round(sc[1] * 255);
+        tex[d + 2] = Math.round(sc[2] * 255); tex[d + 3] = Math.max(200, base[d + 3]);
+      }
+    }
+  });
+  return tex;
+}

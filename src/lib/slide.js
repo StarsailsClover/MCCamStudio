@@ -89,6 +89,7 @@ export function drawSlide(ctx, S) {
   // 眼睑 + 睫毛：3D 平面叠在脸前，位移是连续量
   if (meshes.lid && meshes.lid.count) drawTexMesh(meshes.lid, head, S.texLid);
   if (meshes.lash && meshes.lash.count) drawTexMesh(meshes.lash, head, S.texLash);
+  if (meshes.iris && meshes.iris.count && S.texIris) drawTexMesh(meshes.iris, head, S.texIris);
   const charMap = mapper(head, charBBox(head), 800, 150, 468, 730, 'cover', head.head);
   charMap.draw(ctx);
 
@@ -129,13 +130,13 @@ export function drawSlide(ctx, S) {
       const srcX = i === 0 ? iris.x : e.x + offR;
       const off = i === 0 ? g.p * room : (1 - g.p) * room;
       const dx = Math.round(px(e.x) + off * (L.cell / L.half)) + Math.round(off * 0) ; // 面板 x 取整
-      const destX = Math.round(px(e.x) + off * (L.cell / L.half));
-      const destY = Math.round(py(e.y) + (g.q - 0.5) * V * th);
+      const destX = px(e.x) + off * (L.cell / L.half);
+      const destY = py(e.y) + (g.q - 0.5) * V * th;
       ctx.save();
       ctx.beginPath();
       ctx.rect(Math.round(px(e.x)), Math.round(py(e.y)), Math.round(e.w * (L.cell / L.half)), Math.round(e.h * th));
       ctx.clip();
-      ctx.drawImage(S.skin, srcX, iris.y, iris.w, iris.h, destX, destY, tw, Math.round(iris.h * th));
+      ctx.drawImage(S.skinRaw || S.skin, srcX, iris.y, iris.w, iris.h, destX, destY, tw + 0.5, Math.round(iris.h * th));
       ctx.restore();
     });
     ctx.imageSmoothingEnabled = prev;
