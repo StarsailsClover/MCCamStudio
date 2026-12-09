@@ -3,7 +3,7 @@
 import { glCanvas, beginFrame, drawTexMesh, projectPoint, CANVAS_SIZE } from './gl.js';
 import { charCamera, charBBox } from './character.js';
 // GitHub@StarsailsClover
-import { anatomyCamera, drawAnatomy, anatomyExtent } from './anatomy.js';
+import { drawEyeScene, eyeMap } from './eyeScene.js';
 
 import { anchorToWorld } from './skin.js';
 
@@ -93,11 +93,17 @@ export function drawSlide(ctx, S) {
   charMap.draw(ctx);
 
   // ── 解剖图
-  const ac = anatomyCamera();
-  beginFrame();
-  drawAnatomy(meshes.anatomy, ac);
-  const anatMap = mapper(ac, anatomyExtent(ac), 292, 150, 470, 360);
-  anatMap.draw(ctx);
+  // ── 眼珠 / 肌肉：用户提供的 Minecraft 眼珠模型，逐帧驱动
+  const scene = drawEyeScene({
+    t,
+    gaze: (e > 0.4 ? p.eye : 0) / 3,
+    gazeY: Math.sin(t * 0.6) * 0.15,
+    stretch: e > 0.4 ? 1 : 0.35,
+    iris: S.eye ? S.eye.iris : null,
+    sclera: S.eye ? [S.eye.sclera, S.eye.sclera] : null,
+  });
+  ctx.drawImage(scene.canvas, 292, 150, 470, 360);
+  const anatMap = eyeMap(scene, 292, 150, 470, 360);
 
   // ── 眼部面板：直接把面部纹理放大（左右各 4 texel），与参考片同构
   ctx.fillStyle = '#e9e7e3';
@@ -140,8 +146,8 @@ export function drawSlide(ctx, S) {
   ctx.fillText('(CN IV)', 112, 214);
 
   // 标线
-  const nvTip = anatMap.map([-19.2, 7.0, 15.1]);
-  const pulley = anatMap.map([11.8, 9.4, 13.6]);
+  const nvTip = anatMap([0, 0, -2.2]);          // 后方公共起点（滑车神经支配的上斜肌起点）
+  const pulley = anatMap([0, 1.55, -1.05]);     // 上直肌/上斜肌的折点
   ctx.strokeStyle = INK; ctx.lineWidth = 1.2;
   ctx.beginPath(); ctx.moveTo(246, 226); ctx.lineTo(nvTip[0] - 6, nvTip[1] + 6); ctx.stroke();
   ctx.fillStyle = INK;

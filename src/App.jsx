@@ -152,11 +152,12 @@ export default function App() {
       t, p, anchors, blink,
       skin: texCanRef.current, face: eyeRect,
       lid: { pL: blink.L, pR: blink.R, lash, eyes, lidColor: lidCol, mode: lashMode },
+      eye: spec ? { iris: spec.rgb, sclera: spec.sclera } : null,
       meshes: { char: charMesh, anatomy: anatomyMesh, lid: lidMesh.current, lash: lashMesh.current },
       texFor: () => texRef.current.patched,
       texLid: lidTex.current, texLash: lashTex.current,
     });
-  }, [charMesh, anatomyMesh, eyes, anchors, p, base, eyeRect, irisRect, lash, lidCol, lashMode]);
+  }, [charMesh, anatomyMesh, eyes, anchors, p, base, eyeRect, irisRect, lash, lidCol, lashMode, spec]);
 
   /* ── 预览循环 */
   useEffect(() => {
