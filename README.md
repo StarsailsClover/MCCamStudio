@@ -1,4 +1,4 @@
-# mcskin-slide-studio
+# WebMCCamStudio
 
 Render a Minecraft skin into a **medical-slide style meme video**: white background, light sans-serif type,
 an anatomical 3D diagram, a pair of 3D eyes, and the character tilting its head while one eye drifts up.

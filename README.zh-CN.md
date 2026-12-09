@@ -1,4 +1,4 @@
-# mcskin-slide-studio
+# WebMCCamStudio
 
 把一张 Minecraft 皮肤渲染成**医学幻灯片风格的迷因视频**：白底、细体无衬线字、左侧一张 3D 解剖示意、
 下方一对 3D 眼球、右侧角色歪头且单眼上移。
