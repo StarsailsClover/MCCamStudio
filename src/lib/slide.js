@@ -114,10 +114,11 @@ export function drawSlide(ctx, S) {
     ctx.imageSmoothingEnabled = false;
     [pL, pR].forEach((p, i) => {
       const e = eyes[i];
-      const lashTop = lash.y + (e.y + e.h - lash.h - lash.y) * p;
-      // 眼皮：从眼睛上沿盖到睫毛当前位置
+      const home = S.lid.mode === 'merged' ? e.y : lash.y;
+      const lashTop = home + (e.y + e.h - lash.h - home) * p;
+      // 让出来的地方补皮肤（brow 模式会连眉毛原位一起补）
       ctx.fillStyle = `rgb(${(S.lid.lidColor || [232, 205, 186]).map((v) => Math.round(v)).join(',')})`;
-      const top = Math.min(e.y, lashTop);
+      const top = home;
       if (lashTop > top) ctx.fillRect(px(e.x), py(top), e.w * tx, (lashTop - top) * ty);
       // 睫毛：直接搬皮肤上的那 2×1 像素
       ctx.drawImage(S.skin, e.x, lash.y, e.w, lash.h, px(e.x), py(lashTop), e.w * tx, lash.h * ty);

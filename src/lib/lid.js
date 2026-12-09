@@ -40,9 +40,11 @@ export function autoLid(base, eye) {
     }
   }
   if (!out.length) return [232, 205, 186];
-  out.sort((p, q) => lum(q) - lum(p));
-  const top = out.slice(0, Math.max(3, Math.round(out.length * 0.45)));
-  return [0, 1, 2].map((i) => top.reduce((s, c) => s + c[i], 0) / top.length);
+  // 取中位数：既不会被眼白高光拉白，也不会被头发拉黑
+  return [0, 1, 2].map((i) => {
+    const v = out.map((c) => c[i]).sort((a, b2) => a - b2);
+    return v[Math.floor(v.length / 2)];
+  });
 }
 
 /* 睫毛行：优先找“一条细线”（比眼皮暗、上面一行不暗）；找不到退回眼皮压暗 */
@@ -92,18 +94,19 @@ function strip(x0, x1, vTop, vBot, z, u0 = 0, u1 = 0) {
   return V;
 }
 
-/* p=0 睫毛在自然行（睁眼），p=1 滑到眼睛最底部（闭眼）；上面被肤色盖住 */
-export function lidQuads(eyes, pL, pR, lash, thick) {
+/* mode:
+   brow   —— 眉毛整条往下掉，它让出的那一行换成皮肤色（采样值 / 手动值）
+   merged —— 眉毛与睫毛视为重合，从眼睛上沿才开始滑（皮肤原样不动） */
+export function lidQuads(eyes, pL, pR, lash, thick, mode = 'brow') {
   const z = 4 + (thick || 0) + 0.035;
   const lid = [], lashV = [];
   const build = (e, p, u0, u1) => {
-    const vTop = lash.y;
+    const home = mode === 'brow' ? lash.y : e.y;          // 睫毛的起始行
     const vEnd = e.y + e.h - lash.h;
-    const lashTop = vTop + (vEnd - vTop) * p;
-    const lashBot = lashTop + lash.h;
-    const coverTop = Math.min(e.y, lashTop);      // 从眼睛上沿开始盖
+    const lashTop = home + (vEnd - home) * p;
+    const coverTop = home;                                 // 让出来的地方补皮肤
     if (lashTop > coverTop + 1e-4) lid.push(...strip(e.x - 12, e.x + e.w - 12, coverTop, lashTop, z));
-    lashV.push(...strip(e.x - 12, e.x + e.w - 12, lashTop, lashBot, z + 0.004, u0, u1));
+    lashV.push(...strip(e.x - 12, e.x + e.w - 12, lashTop, lashTop + lash.h, z + 0.004, u0, u1));
   };
   build(eyes[0], pL, 0, 0.5);
   build(eyes[1], pR, 0.5, 1);

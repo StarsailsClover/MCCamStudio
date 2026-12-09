@@ -35,6 +35,7 @@ export default function App() {
   const [tick, setTick] = useState(0);
   const [lash, setLash] = useState(null);      // { y, h, color, src }
   const [lidCol, setLidCol] = useState(null);  // [r,g,b] 0..255
+  const [lashMode, setLashMode] = useState('brow'); // brow | merged
 
   const slideRef = useRef(null);
   const tRef = useRef(3);
@@ -139,7 +140,7 @@ export default function App() {
     const blink = forced ? { L: +forced[1], R: +(forced[2] ?? forced[1]) } : blinkAt(t);
     // 睫毛整条下滑：位移在 3D 空间里做，不受 texel 量化
     if (!eyes || !lash) return;
-    const q = lidQuads(eyes, blink.L, blink.R, lash, p.thick);
+    const q = lidQuads(eyes, blink.L, blink.R, lash, p.thick, lashMode);
     updateTexMesh(lidMesh.current, q.lid);
     updateTexMesh(lashMesh.current, q.lash);
     setSolid(lidTex.current, lidCol || [232, 205, 186]);
@@ -150,12 +151,12 @@ export default function App() {
     drawSlide(cv.getContext('2d'), {
       t, p, anchors, blink,
       skin: texCanRef.current, face: eyeRect,
-      lid: { pL: blink.L, pR: blink.R, lash, eyes, lidColor: lidCol },
+      lid: { pL: blink.L, pR: blink.R, lash, eyes, lidColor: lidCol, mode: lashMode },
       meshes: { char: charMesh, anatomy: anatomyMesh, lid: lidMesh.current, lash: lashMesh.current },
       texFor: () => texRef.current.patched,
       texLid: lidTex.current, texLash: lashTex.current,
     });
-  }, [charMesh, anatomyMesh, eyes, anchors, p, base, eyeRect, irisRect, lash, lidCol]);
+  }, [charMesh, anatomyMesh, eyes, anchors, p, base, eyeRect, irisRect, lash, lidCol, lashMode]);
 
   /* ── 预览循环 */
   useEffect(() => {
@@ -267,6 +268,10 @@ export default function App() {
 
         <section>
           <label className="k">③ 睫毛 / 眼皮</label>
+          <div className="seg" style={{ marginBottom: 6 }}>
+            <button className={lashMode === 'brow' ? 'on' : ''} onClick={() => setLashMode('brow')}>眉毛下滑</button>
+            <button className={lashMode === 'merged' ? 'on' : ''} onClick={() => setLashMode('merged')}>睫毛合并</button>
+          </div>
           <div className="row">
             <button style={{ flex: 1 }} onClick={resample}>自动采样</button>
             <b>睫毛行</b>
