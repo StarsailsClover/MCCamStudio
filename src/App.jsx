@@ -136,9 +136,12 @@ export default function App() {
     if (!cv || !charMesh || !eyes || !base || !eyeRect || !irisRect || !lidMesh.current) return;
     // 双眼正常，只是眼球在动：归一化后驱动 3D 眼珠与面板虹膜
     const gaze = { L: gazeAt(t, 'L', p.eye), R: gazeAt(t, 'R', p.eye) };
+    const room = Math.max(0, eyes[0].w - irisRect.w);
+    const off0 = irisRect.x - eyes[0].x;
+    const at = (i, pp) => eyes[i].x + (i === 0 ? pp * room : (1 - pp) * room) + irisRect.w / 2;
     const anchors = {
-      L: [eyes[0].x + eyes[0].w / 2 + gaze.L.dx, eyes[0].y + eyes[0].h / 2 + gaze.L.dy],
-      R: [eyes[1].x + eyes[1].w / 2 + gaze.R.dx, eyes[1].y + eyes[1].h / 2 + gaze.R.dy],
+      L: [at(0, gaze.L), eyes[0].y + eyes[0].h / 2],
+      R: [at(1, gaze.R), eyes[1].y + eyes[1].h / 2],
     };
     const forced = /[?&]blink=([\d.]+)(?:,([\d.]+))?/.exec(location.search);
     const blink = forced ? { L: +forced[1], R: +(forced[2] ?? forced[1]) } : blinkAt(t);

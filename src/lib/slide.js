@@ -96,8 +96,8 @@ export function drawSlide(ctx, S) {
   // ── 眼珠 / 肌肉：用户提供的 Minecraft 眼珠模型，逐帧驱动
   const scene = drawEyeScene({
     t,
-    gaze: S.gaze ? (S.gaze.R.dx / 0.24) * 0.55 : 0,
-    gazeY: S.gaze ? (-S.gaze.R.dy / 0.45) * 0.45 : 0,
+    gaze: S.gaze ? (S.gaze.R - 0.5) * 1.5 : 0,
+    gazeY: 0,
     stretch: 0.55,
     iris: S.eye ? S.eye.iris : null,
     halves: S.eye ? S.eye.halves : null,
@@ -111,26 +111,31 @@ export function drawSlide(ctx, S) {
   ctx.fillRect(65, 623, 420, 237);
   const L = loupeLayout(S.face, { x: 78, y: 632, w: 394, h: 219 });
   if (S.skin) drawFaceLoupe(ctx, S.skin, L, S.face);
-  // 虹膜：从皮肤取那一块，按眼动做浮点偏移，裁切在各自眼区内
+  // 虹膜：从皮肤取那一块（每只眼各取自己那一列），按眼动 p 在眼窝内滑动
   if (S.skin && S.lid && S.lid.eyes && S.gaze) {
     const { eyes, iris } = S.lid;
     const px = (u) => L.x + (u - S.face.x) / L.half * L.cell;
     const py = (v) => L.y + (v - L.srcY) / L.srcH * L.cellH;
     const tx = L.cell / L.half, ty = L.cellH / L.srcH;
+    const room = Math.max(0, eyes[0].w - iris.w);
+    const offL = iris.x - eyes[0].x;                       // 左眼虹膜相对眼窝的列偏移
+    const offR = eyes[1].w - iris.w - offL;                // 右眼镜像
     const prev = ctx.imageSmoothingEnabled;
     ctx.imageSmoothingEnabled = false;
-    eyes.forEach((e, i) => {
-      const g = i === 0 ? S.gaze.L : S.gaze.R;
+    [S.gaze.L, S.gaze.R].forEach((pp, i) => {
+      const e = eyes[i];
       // 眼白铺底
       ctx.fillStyle = `rgb(${(S.eye && S.eye.scleraRGB ? S.eye.scleraRGB : [255, 255, 255]).join(',')})`;
       ctx.fillRect(px(e.x), py(e.y), e.w * tx, e.h * ty);
-      const src = { x: e.x + (iris.x - eyes[0].x), y: e.y + (iris.y - eyes[0].y), w: iris.w, h: iris.h };
+      const srcX = i === 0 ? iris.x : e.x + offR;
+      // p=1 贴内眼角，p=0 贴外侧
+      const off = i === 0 ? pp * room : (1 - pp) * room;
       ctx.save();
       ctx.beginPath();
       ctx.rect(px(e.x), py(e.y), e.w * tx, e.h * ty);
       ctx.clip();
-      ctx.drawImage(S.skin, src.x, src.y, src.w, src.h,
-        px(e.x) + g.dx * tx, py(e.y) + g.dy * ty, src.w * tx, src.h * ty);
+      ctx.drawImage(S.skin, srcX, iris.y, iris.w, iris.h,
+        px(e.x) + off * tx, py(e.y), iris.w * tx, iris.h * ty);
       ctx.restore();
     });
     ctx.imageSmoothingEnabled = prev;

@@ -21,10 +21,11 @@ const mirror = (x, w) => 23 - x - w + 1;
 
 /* 两只眼各自的框：由虹膜选框镜像得到（虹膜一般是一整只眼 2 texel 宽） */
 export function eyesOf(eyeRect, irisRect) {
-  const w = Math.max(1, Math.min(irisRect.w, Math.floor(eyeRect.w / 2)));
-  const y = eyeRect.y, h = eyeRect.h;
-  const a = { x: irisRect.x, y, w, h };
-  const b = { x: mirror(irisRect.x, w), y, w, h };
+  // 眼窝固定 2 texel 宽；虹膜贴内眼角（用户标注：虹膜在内侧一列），两眼镜像
+  const ew = Math.max(irisRect.w + 1, 2);
+  const cx = eyeRect.x + eyeRect.w / 2 - 0.5;
+  const a = { x: irisRect.x + irisRect.w - ew, y: eyeRect.y, w: ew, h: eyeRect.h };
+  const b = { x: 2 * cx - (a.x + ew - 1), y: eyeRect.y, w: ew, h: eyeRect.h };
   return a.x <= b.x ? [a, b] : [b, a];
 }
 
