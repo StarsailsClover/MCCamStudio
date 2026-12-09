@@ -1,8 +1,9 @@
-/* 眼睑 / 睫毛：按 MC 皮肤的“预留睫毛行”模型做连续位移
-   规则：睫毛条整条向下滑，滑过的区域被肤色（眼皮）覆盖；睁眼是反过程。
-   位移发生在 3D 空间（头部正面平面之前一点点），所以不受 64×64 texel 量化限制。 */
+/* 眼睑 / 睫毛：按 MC 皮肤的真实结构做
+   - 睫毛是皮肤上真实存在的一行像素（2 texel 宽 × 1 texel 高，每只眼一块）
+   - 眨眼 = 这块像素整体向下平移，经过的地方被肤色覆盖；睁眼是反过程 */
 const P = (x, y) => (y * 64 + x) * 4;
 const lum = ([r, g, b]) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 
 function rowAvg(base, x, w, y) {
   let r = 0, g = 0, b = 0, n = 0;
@@ -15,83 +16,96 @@ function rowAvg(base, x, w, y) {
   return n ? [r / n, g / n, b / n] : null;
 }
 
-const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+/* 脸部左右对称轴：列 x 的镜像列是 23-x（人脸占 8..15） */
+const mirror = (x, w) => 23 - x - w + 1;
 
-/* 眼睛周围一圈像素（不含眼带本身）：找肤色 / 睫毛都在这圈里挑，避开嘴和胡子的深色块 */
-function ringPixels(base, eye) {
+/* 两只眼各自的框：由虹膜选框镜像得到（虹膜一般是一整只眼 2 texel 宽） */
+export function eyesOf(eyeRect, irisRect) {
+  const w = Math.max(1, Math.min(irisRect.w, Math.floor(eyeRect.w / 2)));
+  const y = eyeRect.y, h = eyeRect.h;
+  const a = { x: irisRect.x, y, w, h };
+  const b = { x: mirror(irisRect.x, w), y, w, h };
+  return a.x <= b.x ? [a, b] : [b, a];
+}
+
+/* 眼皮：眼睛周围一圈像素里偏亮的一半（皮肤），避开嘴 / 胡子 */
+export function autoLid(base, eye) {
   const out = [];
   for (let y = Math.max(8, eye.y - 3); y <= Math.min(15, eye.y + eye.h + 1); y++) {
     for (let x = Math.max(8, eye.x - 1); x <= Math.min(15, eye.x + eye.w); x++) {
-      const inside = x >= eye.x && x < eye.x + eye.w && y >= eye.y && y < eye.y + eye.h;
-      if (inside) continue;
+      if (x >= eye.x && x < eye.x + eye.w && y >= eye.y && y < eye.y + eye.h) continue;
       const k = P(x, y);
       if (base[k + 3] < 24) continue;
-      out.push({ y, c: [base[k], base[k + 1], base[k + 2]] });
+      out.push([base[k], base[k + 1], base[k + 2]]);
     }
   }
-  return out;
+  if (!out.length) return [232, 205, 186];
+  out.sort((p, q) => lum(q) - lum(p));
+  const top = out.slice(0, Math.max(3, Math.round(out.length * 0.45)));
+  return [0, 1, 2].map((i) => top.reduce((s, c) => s + c[i], 0) / top.length);
 }
 
-/* 眼皮：取这圈里偏亮的那一半（皮肤），不用单一一行的均值，避免采到嘴 / 胡子 */
-export function autoLid(base, eye) {
-  const ring = ringPixels(base, eye);
-  if (!ring.length) return [232, 205, 186];
-  const sorted = [...ring].sort((a, b) => lum(b.c) - lum(a.c));
-  const top = sorted.slice(0, Math.max(3, Math.round(sorted.length * 0.45)));
-  const n = top.length;
-  return [0, 1, 2].map((i) => top.reduce((s, p) => s + p.c[i], 0) / n);
-}
-
-/* 睫毛：优先找“一条细线”——比眼皮明显暗、且它上面一行不暗（说明不是一整片头发）。
-   找不到（睫毛被刘海压住 / 皮肤没预留）就退回“眼皮压暗”。 */
-export function autoLash(base, eye, lid) {
-  const L = lid || autoLid(base, eye);
+/* 睫毛行：优先找“一条细线”（比眼皮暗、上面一行不暗）；找不到退回眼皮压暗 */
+export function autoLash(base, eyes, lid) {
+  const L = lid || autoLid(base, eyes[0]);
   const floor = lum(L) * 0.74;
   const rowL = (y) => {
-    const c = rowAvg(base, eye.x, eye.w, y);
-    return c ? { c, l: lum(c) } : null;
+    const c = rowAvg(base, eyes[0].x, eyes[0].w, y) && rowAvg(base, eyes[1].x, eyes[1].w, y);
+    const a = rowAvg(base, eyes[0].x, eyes[0].w, y), b = rowAvg(base, eyes[1].x, eyes[1].w, y);
+    if (!a || !b) return null;
+    return { c: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2], l: lum([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2]) };
   };
+  const eye = eyes[0];
   for (let y = eye.y - 1; y >= Math.max(8, eye.y - 3); y--) {
     const cur = rowL(y), up = rowL(y - 1);
     if (!cur || cur.l >= floor) continue;
-    if (up && up.l < floor) break;            // 上面也是暗的 → 一整片头发，不是睫毛
-    return { y, h: 1, color: cur.c, src: "reserved" };
+    if (up && up.l < floor) break;        // 上面也暗 = 一整片头发
+    return { y, h: 1, color: cur.c, src: 'reserved' };
   }
-  return { y: Math.max(8, eye.y - 1), h: 0.6, color: mix(L, [44, 34, 36], 0.7), src: 'derived' };
+  return { y: Math.max(8, eye.y - 1), h: 1, color: mix(L, [44, 34, 36], 0.7), src: 'derived' };
+}
+
+/* 把两只眼的睫毛像素取出来（4×1：左眼 2 + 右眼 2），移动时用真像素，不是另画一条 */
+export function lashStrip(base, eyes, y) {
+  const out = new Uint8Array(4 * 4);
+  eyes.forEach((e, i) => {
+    for (let k = 0; k < 2; k++) {
+      const sx = Math.min(63, e.x + k);
+      const s = P(sx, Math.max(0, Math.min(63, y)));
+      const d = (i * 2 + k) * 4;
+      out[d] = base[s]; out[d + 1] = base[s + 1]; out[d + 2] = base[s + 2]; out[d + 3] = 255;
+    }
+  });
+  return out;
 }
 
 /* 一段竖直条带 → 两个三角形（head-local，正面朝 +Z，part=1 跟头一起转） */
-function strip(x0, x1, vTop, vBot, z) {
+function strip(x0, x1, vTop, vBot, z, u0 = 0, u1 = 0) {
   const Y = (v) => 40 - v;
   const y0 = Y(vTop), y1 = Y(vBot);
   const V = [];
-  const q = (ax, ay, bx, by, cx, cy) => {
-    for (const [X, Yy] of [[ax, ay], [bx, by], [cx, cy]]) V.push(X, Yy, z, 0.5, 0.5, 0.8, 1, 0);
+  const q = (ax, ay, au, bx, by, bu, cx, cy, cu) => {
+    for (const [X, Yy, U] of [[ax, ay, au], [bx, by, bu], [cx, cy, cu]]) V.push(X, Yy, z, U, 0.5, 0.8, 1, 0);
   };
-  q(x0, y0, x1, y0, x1, y1);
-  q(x0, y0, x1, y1, x0, y1);
+  q(x0, y0, u0, x1, y0, u1, x1, y1, u1);
+  q(x0, y0, u0, x1, y1, u1, x0, y1, u0);
   return V;
 }
 
-/* p=0 睁眼（睫毛停在眼睛上沿），p=1 闭眼（睫毛滑到眼睛最底部，上面全被肤色盖住）
-   左右眼各占选区的一半，各自独立位移。 */
-export function lidQuads(eye, pL, pR, lashH, thick) {
+/* p=0 睫毛在自然行（睁眼），p=1 滑到眼睛最底部（闭眼）；上面被肤色盖住 */
+export function lidQuads(eyes, pL, pR, lash, thick) {
   const z = 4 + (thick || 0) + 0.035;
-  const half = eye.w / 2;
-  const build = (x0t, x1t, p) => {
-    const x0 = x0t - 12, x1 = x1t - 12;
-    const vTop = eye.y, vBot = eye.y + eye.h;
-    const lashTop = vTop + Math.max(0, (eye.h - lashH) * p);
-    const lashBot = Math.min(vBot, lashTop + lashH);
-    return {
-      lid: lashTop > vTop + 1e-4 ? strip(x0, x1, vTop, lashTop, z) : [],
-      lash: p > 0 ? strip(x0, x1, lashTop, lashBot, z + 0.004) : [],
-    };
+  const lid = [], lashV = [];
+  const build = (e, p, u0, u1) => {
+    const vTop = lash.y;
+    const vEnd = e.y + e.h - lash.h;
+    const lashTop = vTop + (vEnd - vTop) * p;
+    const lashBot = lashTop + lash.h;
+    const coverTop = Math.min(e.y, lashTop);      // 从眼睛上沿开始盖
+    if (lashTop > coverTop + 1e-4) lid.push(...strip(e.x - 12, e.x + e.w - 12, coverTop, lashTop, z));
+    lashV.push(...strip(e.x - 12, e.x + e.w - 12, lashTop, lashBot, z + 0.004, u0, u1));
   };
-  const a = build(eye.x, eye.x + half, pL);
-  const b = build(eye.x + half, eye.x + eye.w, pR);
-  return {
-    lid: new Float32Array([...a.lid, ...b.lid]),
-    lash: new Float32Array([...a.lash, ...b.lash]),
-  };
+  build(eyes[0], pL, 0, 0.5);
+  build(eyes[1], pR, 0.5, 1);
+  return { lid: new Float32Array(lid), lash: new Float32Array(lashV) };
 }

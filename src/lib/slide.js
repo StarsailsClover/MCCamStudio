@@ -104,24 +104,25 @@ export function drawSlide(ctx, S) {
   ctx.fillRect(65, 623, 420, 237);
   const L = loupeLayout(S.face, { x: 78, y: 632, w: 394, h: 219 });
   if (S.skin) drawFaceLoupe(ctx, S.skin, L, S.face);
-  if (S.skin && S.lid) {
-    const half = L.half;
-    const px = (u) => (u - S.face.x) / half * L.cell;
-    const py = (v) => (v - L.srcY) / L.srcH * L.cellH;
-    const eyeTop = S.face.y, eyeBot = S.face.y + S.face.h;
-    const lashH = S.lid.lashH;
-    const paint = (ox, p, col) => {
-      if (!p) return;
-      const top = eyeTop + Math.max(0, (S.face.h - lashH) * p);
-      ctx.fillStyle = `rgb(${col.map((v) => Math.round(v)).join(',')})`;
-      if (top > eyeTop) ctx.fillRect(L.x + ox + 0, L.y + py(eyeTop), L.cell, py(top) - py(eyeTop));
-      ctx.fillRect(L.x + ox, L.y + py(top), L.cell, Math.max(1, py(Math.min(eyeBot, top + lashH)) - py(top)));
-    };
-    paint(0, S.lid.pL ?? 0, S.lid.lidColor || [232, 205, 186]);
-    paint(0, S.lid.pL ?? 0, S.lid.lashColor || [44, 34, 36]);
-    paint(L.cell + L.gap, S.lid.pR ?? 0, S.lid.lidColor || [232, 205, 186]);
-    paint(L.cell + L.gap, S.lid.pR ?? 0, S.lid.lashColor || [44, 34, 36]);
-    void px;
+  if (S.skin && S.lid && S.lid.eyes) {
+    const { eyes, lash, pL, pR } = S.lid;
+    const px = (u) => L.x + (u - S.face.x) / L.half * L.cell;
+    const py = (v) => L.y + (v - L.srcY) / L.srcH * L.cellH;
+    const tx = L.cell / L.half;                 // 一个 texel 在面板上的宽度
+    const ty = L.cellH / L.srcH;
+    const prev = ctx.imageSmoothingEnabled;
+    ctx.imageSmoothingEnabled = false;
+    [pL, pR].forEach((p, i) => {
+      const e = eyes[i];
+      const lashTop = lash.y + (e.y + e.h - lash.h - lash.y) * p;
+      // 眼皮：从眼睛上沿盖到睫毛当前位置
+      ctx.fillStyle = `rgb(${(S.lid.lidColor || [232, 205, 186]).map((v) => Math.round(v)).join(',')})`;
+      const top = Math.min(e.y, lashTop);
+      if (lashTop > top) ctx.fillRect(px(e.x), py(top), e.w * tx, (lashTop - top) * ty);
+      // 睫毛：直接搬皮肤上的那 2×1 像素
+      ctx.drawImage(S.skin, e.x, lash.y, e.w, lash.h, px(e.x), py(lashTop), e.w * tx, lash.h * ty);
+    });
+    ctx.imageSmoothingEnabled = prev;
   }
 
   // ── 文字

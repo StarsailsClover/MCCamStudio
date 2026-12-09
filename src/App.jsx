@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AtlasPicker from './components/AtlasPicker.jsx';
 import { decodeSkin, autoDetect, patchSkin, sampleIris, sampleSclera, sampleLid } from './lib/skin.js';
-import { uploadSkinTexture, updateSkinTexture, makeTexMesh, updateTexMesh, makeSolidTexture, setSolid } from './lib/gl.js';
-import { autoLash, autoLid, lidQuads } from './lib/lid.js';
+import { uploadSkinTexture, updateSkinTexture, makeTexMesh, updateTexMesh, makeSolidTexture, setSolid, makeLashTexture, updateLashTexture } from './lib/gl.js';
+import { autoLash, autoLid, lidQuads, eyesOf, lashStrip } from './lib/lid.js';
 import { makeCharacter } from './lib/character.js';
 import { buildAnatomy } from './lib/anatomy.js';
 import { buildEyePair } from './lib/eyescene.js';
@@ -42,13 +42,13 @@ export default function App() {
   const texCanRef = useRef(null);
   const lidMesh = useRef(null), lashMesh = useRef(null);
   const lidTex = useRef(null), lashTex = useRef(null);
+  const eyes = useMemo(() => (eyeRect && irisRect ? eyesOf(eyeRect, irisRect) : null), [eyeRect, irisRect]);
 
   useEffect(() => {
     if (!lidMesh.current) {
       lidMesh.current = makeTexMesh(new Float32Array(0));
       lashMesh.current = makeTexMesh(new Float32Array(0));
       lidTex.current = makeSolidTexture([232, 205, 186]);
-      lashTex.current = makeSolidTexture([44, 34, 36]);
     }
   }, []);
 
@@ -59,9 +59,6 @@ export default function App() {
     setBase(b);
     setEyeRect(d.eye);
     setIrisRect(d.iris);
-    const lc = autoLid(b, d.eye);
-    setLidCol(lc);
-    setLash(autoLash(b, d.eye, lc));
     setStatus(`${label} 载入完成`);
   }, []);
 
@@ -85,6 +82,14 @@ export default function App() {
       setStatus('失败：' + e.message);
     }
   };
+
+  /* 选区一变就重新自动采样（睫毛行 / 眼皮色都依赖选区） */
+  useEffect(() => {
+    if (!base || !eyeRect || !irisRect) return;
+    const c = autoLid(base, eyeRect);
+    setLidCol(c);
+    setLash(autoLash(base, eyesOf(eyeRect, irisRect), c));
+  }, [base, eyeRect, irisRect]);
 
   /* ── 纹理 */
   useEffect(() => {
@@ -121,10 +126,10 @@ export default function App() {
   );
 
   const resample = () => {
-    if (!base || !eyeRect) return;
+    if (!base || !eyeRect || !eyes) return;
     const c = autoLid(base, eyeRect);
     setLidCol(c);
-    setLash(autoLash(base, eyeRect, c));
+    setLash(autoLash(base, eyes, c));
   };
 
   const draw = useCallback((t) => {
@@ -133,21 +138,24 @@ export default function App() {
     const forced = /[?&]blink=([\d.]+)(?:,([\d.]+))?/.exec(location.search);
     const blink = forced ? { L: +forced[1], R: +(forced[2] ?? forced[1]) } : blinkAt(t);
     // 睫毛整条下滑：位移在 3D 空间里做，不受 texel 量化
-    const lashH = lash ? lash.h : 1;
-    const q = lidQuads(eyeRect, blink.L, blink.R, lashH, p.thick);
+    if (!eyes || !lash) return;
+    const q = lidQuads(eyes, blink.L, blink.R, lash, p.thick);
     updateTexMesh(lidMesh.current, q.lid);
     updateTexMesh(lashMesh.current, q.lash);
     setSolid(lidTex.current, lidCol || [232, 205, 186]);
-    setSolid(lashTex.current, (lash && lash.color) || [44, 34, 36]);
+    // 睫毛用皮肤上真实的 2×1 像素条
+    const px = lashStrip(base, eyes, lash.y);
+    if (!lashTex.current) lashTex.current = makeLashTexture(px);
+    else updateLashTexture(lashTex.current, px);
     drawSlide(cv.getContext('2d'), {
       t, p, anchors, blink,
       skin: texCanRef.current, face: eyeRect,
-      lid: { pL: blink.L, pR: blink.R, lashH, lidColor: lidCol, lashColor: lash && lash.color },
+      lid: { pL: blink.L, pR: blink.R, lash, eyes, lidColor: lidCol },
       meshes: { char: charMesh, anatomy: anatomyMesh, lid: lidMesh.current, lash: lashMesh.current },
       texFor: () => texRef.current.patched,
       texLid: lidTex.current, texLash: lashTex.current,
     });
-  }, [charMesh, anatomyMesh, eyeMeshes, anchors, p, base, eyeRect, irisRect, lash, lidCol]);
+  }, [charMesh, anatomyMesh, eyes, anchors, p, base, eyeRect, irisRect, lash, lidCol]);
 
   /* ── 预览循环 */
   useEffect(() => {
@@ -169,6 +177,7 @@ export default function App() {
       draw,
       pause: () => setPlaying(false),
       setParams: (o) => setP((q) => ({ ...q, ...o })),
+      dbg: () => ({ lash, eyes, eyeRect, irisRect, lidCol }),
       seek: (t) => { tRef.current = t; draw(t); },
       encode: (sec = 8) => encodeCanvas(slideRef.current, { draw, seconds: sec, fps: 30, bitrate: 6e6 }),
       loadSkin: (url, label = 'skin', eye = null, iris = null) => new Promise((res, rej) => {
