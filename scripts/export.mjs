@@ -19,6 +19,9 @@ if (skinArg) {
   const eye = process.argv[3] ? rect(process.argv[3]) : null;
   const iris = process.argv[4] ? rect(process.argv[4]) : null;
   await pg.evaluate((u, e2, i2) => window.__studio.loadSkin(u, 'skin', e2, i2), '/' + path.basename(skinArg), eye, iris);
+  await new Promise((r) => setTimeout(r, 250));
+  if (eye && iris) await pg.evaluate((e2, i2) => window.__studio.setRects(e2, i2), eye, iris);
+  if (process.env.DBGDUMP) console.log('DBGDUMP', JSON.stringify(await pg.evaluate(() => { const d = window.__studio.dbg(); return d; })));
 }
 await new Promise(r=>setTimeout(r,1500));
 await pg.evaluate(()=>{window.__studio.pause();window.__studio.seek(3.2);});

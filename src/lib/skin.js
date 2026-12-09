@@ -69,6 +69,24 @@ export function sampleIris(base, iris) {
   return [r / n / 255, g / n / 255, b / n / 255];
 }
 
+/* 虹膜上下分层：把虹膜选框按上下各半取样，给「眼珠」模型做分层配色 */
+export function sampleIrisHalves(base, iris) {
+  const avg = (y0, y1) => {
+    let r = 0, g = 0, b = 0, n = 0;
+    for (let y = y0; y < y1; y++) for (let x = iris.x; x < iris.x + iris.w; x++) {
+      const [R, G, B, A] = rgb(base, x, y);
+      if (A < 24) continue;
+      r += R; g += G; b += B; n++;
+    }
+    return n ? [r / n / 255, g / n / 255, b / n / 255] : null;
+  };
+  const mid = iris.y + Math.max(1, Math.round(iris.h / 2));
+  return {
+    top: avg(iris.y, mid) || [0.30, 0.45, 0.62],
+    bottom: avg(mid, iris.y + iris.h) || [0.30, 0.45, 0.62],
+  };
+}
+
 export function sampleSclera(base, eye, iris) {
   let best = null, bestLum = -1;
   for (let y = eye.y; y < eye.y + eye.h; y++) for (let x = eye.x; x < eye.x + eye.w; x++) {
@@ -104,8 +122,17 @@ export function patchSkin(base, eye, iris, step) {
     tex[d + 3] = Math.max(200, base[d + 3]);
   };
 
-  const anchors = { L: [iris.x + iris.w * 0.25, iris.y + iris.h / 2], R: [iris.x + iris.w * 0.75, iris.y + iris.h / 2] };
-  if (!step) return { tex, anchors };
+  // 瞳孔（虹膜中心）必须留在眼区里：先把目标位移夹到眼区上下边界内
+  const eyeTop = eye.y + 0.5, eyeBot = eye.y + eye.h - 0.5;
+  const baseY = iris.y + iris.h / 2;
+  const clampUp = (v) => Math.min(eyeBot, Math.max(eyeTop, baseY - v));
+  const stepL = baseY - clampUp(step);
+  const stepR = baseY - clampUp(step + 1);
+  const anchors = {
+    L: [iris.x + iris.w * 0.25, baseY - stepL],
+    R: [iris.x + iris.w * 0.75, baseY - stepR],
+  };
+  if (!stepL && !stepR) return { tex, anchors };
 
   // 先把虹膜区整片补成眼白
   for (let y = iris.y; y < iris.y + iris.h; y++) for (let x = iris.x; x < iris.x + iris.w; x++) {
@@ -114,16 +141,13 @@ export function patchSkin(base, eye, iris, step) {
   // 左半：上移 step；右半（患侧）：上移 step+1
   for (let y = iris.y; y < iris.y + iris.h; y++) for (let x = iris.x; x < midX; x++) {
     if (!inside(x, y)) continue;
-//    GitHub@StarsailsClover
-    put(x, y - step, px(x, y));
+    put(x, y - Math.round(stepL), px(x, y));
   }
   for (let y = iris.y; y < iris.y + iris.h; y++) for (let x = midX; x < iris.x + iris.w; x++) {
     if (!inside(x, y)) continue;
-    put(x, y - step - 1, px(x, y));
+    put(x, y - Math.round(stepR), px(x, y));
   }
-  anchors.L = [iris.x + iris.w * 0.25, iris.y + iris.h / 2 - step];
-  anchors.R = [iris.x + iris.w * 0.75, iris.y + iris.h / 2 - step - 1];
-  return { tex, anchors };
+  return { tex, anchors, stepL, stepR };
 }
 
 /* 纹理坐标 → 模型坐标（头部正面 u8..16 / v8..16 映射到 x-4..4 / y32..24） */

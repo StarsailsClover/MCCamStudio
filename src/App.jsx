@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AtlasPicker from './components/AtlasPicker.jsx';
-import { decodeSkin, autoDetect, patchSkin, sampleIris, sampleSclera, sampleLid } from './lib/skin.js';
+import { decodeSkin, autoDetect, patchSkin, sampleIris, sampleIrisHalves, sampleSclera, sampleLid } from './lib/skin.js';
 import { uploadSkinTexture, updateSkinTexture, makeTexMesh, updateTexMesh, makeSolidTexture, setSolid, makeLashTexture, updateLashTexture } from './lib/gl.js';
 import { autoLash, autoLid, lidQuads, eyesOf, lashStrip } from './lib/lid.js';
 import { makeCharacter } from './lib/character.js';
-import { buildAnatomy } from './lib/anatomy.js';
 import { buildEyePair } from './lib/eyescene.js';
 import { drawSlide, SLIDE, env } from './lib/slide.js';
 import { blinkAt } from './lib/blink.js';
@@ -114,12 +113,12 @@ export default function App() {
     if (!base || !irisRect || !eyeRect) return null;
     return {
       rgb: sampleIris(base, irisRect),
+      irisHalves: sampleIrisHalves(base, irisRect),
       lid: sampleLid(base, eyeRect),
       w: irisRect.w, h: irisRect.h,
       sclera: sampleSclera(base, eyeRect, irisRect),
     };
   }, [base, eyeRect, irisRect]);
-  const anatomyMesh = useMemo(() => (spec ? buildAnatomy(spec) : null), [spec]);
   const eyeMeshes = useMemo(() => (spec ? buildEyePair(spec) : null), [spec]);
   const anchors = useMemo(
     () => (base && eyeRect && irisRect ? patchSkin(base, eyeRect, irisRect, p.eye).anchors : null),
@@ -135,7 +134,7 @@ export default function App() {
 
   const draw = useCallback((t) => {
     const cv = slideRef.current;
-    if (!cv || !charMesh || !anatomyMesh || !anchors || !base || !eyeRect || !irisRect || !lidMesh.current) return;
+    if (!cv || !charMesh || !anchors || !base || !eyeRect || !irisRect || !lidMesh.current) return;
     const forced = /[?&]blink=([\d.]+)(?:,([\d.]+))?/.exec(location.search);
     const blink = forced ? { L: +forced[1], R: +(forced[2] ?? forced[1]) } : blinkAt(t);
     // 睫毛整条下滑：位移在 3D 空间里做，不受 texel 量化
@@ -152,12 +151,12 @@ export default function App() {
       t, p, anchors, blink,
       skin: texCanRef.current, face: eyeRect,
       lid: { pL: blink.L, pR: blink.R, lash, eyes, lidColor: lidCol, mode: lashMode },
-      eye: spec ? { iris: spec.rgb, sclera: spec.sclera } : null,
-      meshes: { char: charMesh, anatomy: anatomyMesh, lid: lidMesh.current, lash: lashMesh.current },
+      eye: spec ? { iris: spec.rgb, halves: spec.irisHalves, sclera: spec.sclera } : null,
+      meshes: { char: charMesh, lid: lidMesh.current, lash: lashMesh.current },
       texFor: () => texRef.current.patched,
       texLid: lidTex.current, texLash: lashTex.current,
     });
-  }, [charMesh, anatomyMesh, eyes, anchors, p, base, eyeRect, irisRect, lash, lidCol, lashMode, spec]);
+  }, [charMesh, eyes, anchors, p, base, eyeRect, irisRect, lash, lidCol, lashMode, spec]);
 
   /* ── 预览循环 */
   useEffect(() => {
@@ -182,9 +181,10 @@ export default function App() {
       dbg: () => ({ lash, eyes, eyeRect, irisRect, lidCol }),
       seek: (t) => { tRef.current = t; draw(t); },
       encode: (sec = 8) => encodeCanvas(slideRef.current, { draw, seconds: sec, fps: 30, bitrate: 6e6 }),
+      setRects: (eye, iris) => { setEyeRect(eye); setIrisRect(iris); },
       loadSkin: (url, label = 'skin', eye = null, iris = null) => new Promise((res, rej) => {
         const img = new Image();
-        img.onload = () => { loadImage(img, label); if (eye) setEyeRect(eye); if (iris) setIrisRect(iris); res(true); };
+        img.onload = () => { loadImage(img, label); setTimeout(() => { if (eye) setEyeRect(eye); if (iris) setIrisRect(iris); res(true); }, 30); };
         img.onerror = () => rej(new Error('skin load failed: ' + url));
         img.src = url;
       }),

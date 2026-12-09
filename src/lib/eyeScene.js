@@ -33,7 +33,13 @@ export function drawEyeScene(p) {
   e.setMuscleStretch('top', Math.max(0, gy) * (s.stretch || 1));
   e.setMuscleStretch('bottom', Math.max(0, -gy) * (s.stretch || 1));
   if (s.sclera) e.setScleraColors(hex(s.sclera[0]), hex(s.sclera[1]));
-  if (s.iris) e.setIrisColor(hex(s.iris));
+  if (s.halves) {
+    e.setIrisSplit(true);
+    e.setIrisSplitColors(hex(s.halves.top), hex(s.halves.bottom));
+  } else if (s.iris) {
+    e.setIrisSplit(false);
+    e.setIrisColor(hex(s.iris));
+  }
   e.render();
   return { canvas, w: W, h: H, proj: e.lastProj, view: e.lastView };
 }

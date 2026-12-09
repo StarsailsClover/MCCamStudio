@@ -100,6 +100,7 @@ export function drawSlide(ctx, S) {
     gazeY: Math.sin(t * 0.6) * 0.15,
     stretch: e > 0.4 ? 1 : 0.35,
     iris: S.eye ? S.eye.iris : null,
+    halves: S.eye ? S.eye.halves : null,
     sclera: S.eye ? [S.eye.sclera, S.eye.sclera] : null,
   });
   ctx.drawImage(scene.canvas, 292, 150, 470, 360);
@@ -171,8 +172,12 @@ export function drawSlide(ctx, S) {
     const u0 = left ? S.face.x : S.face.x + L.half;
     return [x0 + (u - u0) / L.half * L.cell, L.y + (v - L.srcY) / L.srcH * L.cellH];
   };
-  const pL = toPanel(anchors.L, true);
-  const pR = toPanel(anchors.R, false);
+  // 竖线落在两只眼各自的中心 x 上，水平线穿过瞳孔高度；两个交点就是两颗瞳孔
+  const e2 = (S.lid && S.lid.eyes) || null;
+  const xL = e2 ? e2[0].x + e2[0].w / 2 : anchors.L[0];
+  const xR = e2 ? e2[1].x + e2[1].w / 2 : anchors.R[0];
+  const pL = toPanel([xL, anchors.L[1]], true);
+  const pR = toPanel([xR, anchors.R[1]], false);
   const mid = [(pL[0] + pR[0]) / 2, (pL[1] + pR[1]) / 2];
   const tilt = e * 0.05;
   ctx.beginPath();
