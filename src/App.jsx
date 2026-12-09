@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AtlasPicker from './components/AtlasPicker.jsx';
-import { decodeSkin, autoDetect, patchSkin, sampleIris, sampleIrisHalves, sampleSclera, sampleLid } from './lib/skin.js';
+import { decodeSkin, autoDetect, patchSkin, shiftIris, sampleIris, sampleIrisHalves, sampleSclera, sampleLid } from './lib/skin.js';
 import { uploadSkinTexture, updateSkinTexture, makeTexMesh, updateTexMesh, makeSolidTexture, setSolid, makeLashTexture, updateLashTexture } from './lib/gl.js';
 import { autoLash, autoLid, lidQuads, eyesOf, lashStrip } from './lib/lid.js';
 import { makeCharacter } from './lib/character.js';
@@ -137,12 +137,22 @@ export default function App() {
     // 双眼正常，只是眼球在动：归一化后驱动 3D 眼珠与面板虹膜
     const gaze = { L: gazeAt(t, 'L', p.eye), R: gazeAt(t, 'R', p.eye) };
     const room = Math.max(0, eyes[0].w - irisRect.w);
-    const off0 = irisRect.x - eyes[0].x;
-    const at = (i, pp) => eyes[i].x + (i === 0 ? pp * room : (1 - pp) * room) + irisRect.w / 2;
-    const anchors = {
-      L: [at(0, gaze.L), eyes[0].y + eyes[0].h / 2],
-      R: [at(1, gaze.R), eyes[1].y + eyes[1].h / 2],
+    const V = 0.55;                                   // 纵向可用位移（texel，允许被眼窝裁切）
+    const at = (i, g) => [eyes[i].x + (i === 0 ? g.p * room : (1 - g.p) * room) + irisRect.w / 2,
+                          irisRect.y + irisRect.h / 2 + (g.q - 0.5) * V];
+    const aL = at(0, gaze.L), aR = at(1, gaze.R);
+    const anchors = { L: aL, R: aR };
+    // 角色贴图：虹膜按整数 texel 位移，保持三处同步
+    const shift = (e, g, i) => {
+      const off = i === 0 ? g.p * room : (1 - g.p) * room;
+      const base = i === 0 ? irisRect.x - eyes[0].x : eyes[1].w - irisRect.w - (irisRect.x - eyes[0].x);
+      return [Math.round(off - base), Math.round((g.q - 0.5) * V)];
     };
+    const [dxL, dyL] = shift(eyes[0], gaze.L, 0);
+    const [dxR, dyR] = shift(eyes[1], gaze.R, 1);
+    const tex = shiftIris(base, eyes, irisRect, dxL, dyL, dxR, dyR);
+    if (!texRef.current.patched) texRef.current.patched = uploadSkinTexture(tex);
+    else updateSkinTexture(texRef.current.patched, tex);
     const forced = /[?&]blink=([\d.]+)(?:,([\d.]+))?/.exec(location.search);
     const blink = forced ? { L: +forced[1], R: +(forced[2] ?? forced[1]) } : blinkAt(t);
     // 睫毛整条下滑：位移在 3D 空间里做，不受 texel 量化

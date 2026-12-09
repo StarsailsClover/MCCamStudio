@@ -175,3 +175,32 @@ export function sampleLid(base, eye) {
   const c = (below && below[3] >= eye.w * 0.5) ? below : (above || [0.88, 0.76, 0.66, 1]);
   return [c[0], c[1], c[2]];
 }
+
+/* 逐帧把虹膜在眼窝内做整数位移（角色贴图用），两眼各自独立 */
+export function shiftIris(base, eyes, iris, dxL, dyL, dxR, dyR) {
+  const tex = new Uint8Array(base);
+  const sclera = sampleSclera(base, eyes[0], iris);
+  const fillW = (e) => {
+    for (let y = e.y; y < e.y + e.h; y++) for (let x = e.x; x < e.x + e.w; x++) {
+      const d = px(x, y);
+      tex[d] = Math.round(sclera[0] * 255); tex[d + 1] = Math.round(sclera[1] * 255);
+      tex[d + 2] = Math.round(sclera[2] * 255); tex[d + 3] = Math.max(200, base[d + 3]);
+    }
+  };
+  const put = (srcX, srcY, dstX, dstY, e, mirror) => {
+    if (dstX < e.x || dstX >= e.x + e.w || dstY < e.y || dstY >= e.y + e.h) return;
+    const s = px(srcX, srcY), d = px(dstX, dstY);
+    tex[d] = base[s]; tex[d + 1] = base[s + 1]; tex[d + 2] = base[s + 2]; tex[d + 3] = base[s + 3];
+  };
+  eyes.forEach((e, i) => fillW(e));
+  const offL = iris.x - eyes[0].x;
+  const offR = eyes[1].w - iris.w - offL;
+  const place = (e, srcX, dx, dy) => {
+    for (let y = 0; y < iris.h; y++) for (let x = 0; x < iris.w; x++) {
+      put(srcX + x, iris.y + y, e.x + (srcX - e.x) + x + dx, iris.y + y + dy, e);
+    }
+  };
+  place(eyes[0], eyes[0].x + offL, dxL, dyL);
+  place(eyes[1], eyes[1].x + offR, dxR, dyR);
+  return tex;
+}

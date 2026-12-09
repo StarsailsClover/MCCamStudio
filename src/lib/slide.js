@@ -96,8 +96,8 @@ export function drawSlide(ctx, S) {
   // ── 眼珠 / 肌肉：用户提供的 Minecraft 眼珠模型，逐帧驱动
   const scene = drawEyeScene({
     t,
-    gaze: S.gaze ? (S.gaze.R - 0.5) * 1.5 : 0,
-    gazeY: 0,
+    gaze: S.gaze ? (S.gaze.R.p - 0.5) * 1.5 : 0,
+    gazeY: S.gaze ? (0.5 - S.gaze.R.q) * 0.6 : 0,
     stretch: 0.55,
     iris: S.eye ? S.eye.iris : null,
     halves: S.eye ? S.eye.halves : null,
@@ -111,27 +111,31 @@ export function drawSlide(ctx, S) {
   ctx.fillRect(65, 623, 420, 237);
   const L = loupeLayout(S.face, { x: 78, y: 632, w: 394, h: 219 });
   if (S.skin) drawFaceLoupe(ctx, S.skin, L, S.face);
-  // 虹膜层：皮肤本身的眼白就是底，虹膜作为独立一层叠在上面、裁在眼窝里滑动
+  // 虹膜层：皮肤自带的眼白作底，虹膜作为独立一层，按逐帧轨迹在眼窝里滑动
+  // 目的坐标取整像素，宽度恒为 1 texel —— 否则最近邻放大会「抽搐扩散」
   if (S.skin && S.lid && S.lid.eyes && S.gaze) {
     const { eyes, iris } = S.lid;
     const px = (u) => L.x + (u - S.face.x) / L.half * L.cell;
     const py = (v) => L.y + (v - L.srcY) / L.srcH * L.cellH;
-    const tx = L.cell / L.half, ty = L.cellH / L.srcH;
+    const tw = Math.round(L.cell / L.half), th = Math.round(L.cellH / L.srcH);
     const room = Math.max(0, eyes[0].w - iris.w);
+    const V = S.vRange ?? 0.55;
     const offL = iris.x - eyes[0].x;
     const offR = eyes[1].w - iris.w - offL;
     const prev = ctx.imageSmoothingEnabled;
     ctx.imageSmoothingEnabled = false;
-    [S.gaze.L, S.gaze.R].forEach((pp, i) => {
+    [S.gaze.L, S.gaze.R].forEach((g, i) => {
       const e = eyes[i];
       const srcX = i === 0 ? iris.x : e.x + offR;
-      const off = i === 0 ? pp * room : (1 - pp) * room;
+      const off = i === 0 ? g.p * room : (1 - g.p) * room;
+      const dx = Math.round(px(e.x) + off * (L.cell / L.half)) + Math.round(off * 0) ; // 面板 x 取整
+      const destX = Math.round(px(e.x) + off * (L.cell / L.half));
+      const destY = Math.round(py(e.y) + (g.q - 0.5) * V * th);
       ctx.save();
       ctx.beginPath();
-      ctx.rect(px(e.x), py(e.y), e.w * tx, e.h * ty);
+      ctx.rect(Math.round(px(e.x)), Math.round(py(e.y)), Math.round(e.w * (L.cell / L.half)), Math.round(e.h * th));
       ctx.clip();
-      ctx.drawImage(S.skin, srcX, iris.y, iris.w, iris.h,
-        px(e.x) + off * tx, py(e.y), iris.w * tx, iris.h * ty);
+      ctx.drawImage(S.skin, srcX, iris.y, iris.w, iris.h, destX, destY, tw, Math.round(iris.h * th));
       ctx.restore();
     });
     ctx.imageSmoothingEnabled = prev;
@@ -197,17 +201,16 @@ export function drawSlide(ctx, S) {
     const u0 = left ? S.face.x : S.face.x + L.half;
     return [x0 + (u - u0) / L.half * L.cell, L.y + (v - L.srcY) / L.srcH * L.cellH];
   };
-  // 竖线落在两只眼各自的中心 x 上，水平线穿过瞳孔高度；两个交点就是两颗瞳孔
-  const e2 = (S.lid && S.lid.eyes) || null;
-  const xL = e2 ? e2[0].x + e2[0].w / 2 : anchors.L[0];
-  const xR = e2 ? e2[1].x + e2[1].w / 2 : anchors.R[0];
+  // 竖线落在两颗虹膜中心 x 上，水平线取同一高度严格水平；交点即虹膜正中
+  const e2 = null;
+  const xL = anchors.L[0];
+  const xR = anchors.R[0];
   const pL = toPanel([xL, anchors.L[1]], true);
   const pR = toPanel([xR, anchors.R[1]], false);
-  const mid = [(pL[0] + pR[0]) / 2, (pL[1] + pR[1]) / 2];
-  const tilt = e * 0.05;
+  const yMid = (pL[1] + pR[1]) / 2;
   ctx.beginPath();
-  ctx.moveTo(78, mid[1] + (78 - mid[0]) * tilt);
-  ctx.lineTo(472, mid[1] + (472 - mid[0]) * tilt);
+  ctx.moveTo(78, yMid);
+  ctx.lineTo(472, yMid);
   ctx.stroke();
   for (const pt of [pL, pR]) {
     ctx.beginPath(); ctx.moveTo(pt[0], pt[1] - 74); ctx.lineTo(pt[0], pt[1] + 46); ctx.stroke();

@@ -1,32 +1,24 @@
-/* 眼动驱动（迷因版，双眼正常）
- * 每只眼给出一个 0..1 的横向位置 p：0 = 虹膜在眼窝外侧，1 = 贴内眼角
- * 两眼互为镜像，所以同一 p 意味着「同时向外 / 同时向内」
- * 结构：缓慢漂移 + 高频震颤 + 每 ~3s 单眼抽动
+/* 眼动驱动：直接回放参考片逐帧轨迹（frame-level 复刻）
+ * TRACK[i] = [pL, qL, pR, qR]，30fps，375 帧（12.5s）
+ * p = 横向 0..1（0 外侧 / 1 内眼角），q = 纵向 0..1（0 上 / 1 下）
+ * 视频超长时按 12.5s 循环。
  */
-const TAU = Math.PI * 2;
-export const GAZE_CYCLE = 6.0;
+import { TRACK, TRACK_FPS } from './eyeTrack.js';
 
-function hash(t, s) {
-  const v = Math.sin(t * 12.9898 + s * 78.233) * 43758.5453;
-  return (v - Math.floor(v)) * 2 - 1;
-}
-
-function kick(t, t0, dur) {
-  const u = (t - t0) / dur;
-  return u < 0 || u > 1 ? 0 : Math.sin(Math.PI * u);
-}
-
-const KICKS = [
-  { t: 1.75, side: 'R', amp: 0.55 },   // 单眼抽一下：往内眼角挤
-  { t: 4.45, side: 'L', amp: -0.45 },  // 另一只往外飘
-];
+const N = TRACK.length;
 
 export function gazeAt(t, side, amp = 1) {
-  const ph = ((t % GAZE_CYCLE) + GAZE_CYCLE) % GAZE_CYCLE / GAZE_CYCLE;
-  let p = 0.5 - 0.5 * Math.cos(ph * TAU);        // 缓慢漂移
-  const s = side === 'L' ? 1 : 2;
-  p += 0.10 * hash(Math.floor(t * 30) * 0.37, s); // 震颤
-  for (const k of KICKS) if (k.side === side) p += k.amp * kick(t, k.t, 0.55);
-  p = 0.5 + (p - 0.5) * amp;
-  return Math.max(0.02, Math.min(0.98, p));
+  const f = ((t * TRACK_FPS) % N + N) % N;
+  const i0 = Math.floor(f), i1 = (i0 + 1) % N;
+  const u = f - i0;
+  const a = TRACK[i0], b = TRACK[i1];
+  const o = side === 'L' ? 0 : 2;
+  const p = a[o] + (b[o] - a[o]) * u;
+  const q = a[o + 1] + (b[o + 1] - a[o + 1]) * u;
+  return {
+    p: 0.5 + (p - 0.5) * amp,
+    q: 0.5 + (q - 0.5) * amp,
+  };
 }
+
+export const TRACK_LEN = N;
