@@ -4,7 +4,7 @@ import { glCanvas, beginFrame, drawTexMesh, projectPoint, CANVAS_SIZE } from './
 import { charCamera, charBBox } from './character.js';
 // GitHub@StarsailsClover
 import { anatomyCamera, drawAnatomy, anatomyExtent } from './anatomy.js';
-import { eyeCamera, drawEyePair, eyeExtent } from './eyescene.js';
+
 import { anchorToWorld } from './skin.js';
 
 export const SLIDE = { W: 1280, H: 960 };
@@ -51,8 +51,29 @@ function mapper(cam, bbox, x, y, w, h, mode = 'contain', model) {
 
 const setFont = (ctx, w, size) => { ctx.font = `${w} ${size}px Inter, sans-serif`; };
 
+/* 面部纹理放大的版面：按 texel 保持方形，两格并排居中 */
+export function loupeLayout(face, box) {
+  const half = Math.max(4, Math.floor(face.w / 2));
+  const srcY = Math.max(8, face.y - 1);
+  const srcH = Math.min(8 - (srcY - 8), face.h + 2);
+  const gap = 12;
+  const cell = (box.w - gap) / 2;
+  const cellH = Math.min(box.h, cell * (srcH / half));
+  const y = box.y + (box.h - cellH) / 2;
+  return { half, srcY, srcH, gap, cell, cellH, x: box.x, y };
+}
+
+/* 面部纹理放大：左右两格各取 4 texel 宽，最近邻放大（和参考片一样是硬像素） */
+export function drawFaceLoupe(ctx, canvas, L, face) {
+  const prev = ctx.imageSmoothingEnabled;
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(canvas, face.x, L.srcY, L.half, L.srcH, L.x, L.y, L.cell, L.cellH);
+  ctx.drawImage(canvas, face.x + L.half, L.srcY, L.half, L.srcH, L.x + L.cell + L.gap, L.y, L.cell, L.cellH);
+  ctx.imageSmoothingEnabled = prev;
+}
+
 export function drawSlide(ctx, S) {
-  const { t, p, meshes, texFor, anchors } = S;
+  const { t, p, meshes, texFor, anchors, blink = { L: 0, R: 0 } } = S;
   const e = env(t);
   const pose = poseAt(p, t);
   const step = e > 0.4 ? p.eye : 0;
@@ -75,16 +96,11 @@ export function drawSlide(ctx, S) {
   const anatMap = mapper(ac, anatomyExtent(ac), 292, 150, 470, 360);
   anatMap.draw(ctx);
 
-  // ── 双眼面板
+  // ── 眼部面板：直接把面部纹理放大（左右各 4 texel），与参考片同构
   ctx.fillStyle = '#e9e7e3';
   ctx.fillRect(65, 623, 420, 237);
-  const ec = eyeCamera();
-  const offL = e * 1.55, offR = 0;
-  beginFrame();
-  drawEyePair(meshes.eyes, ec, offL, offR);
-  const eyeMap = mapper(ec, eyeExtent(ec), 78, 632, 394, 219);
-// GitHub@StarsailsClover
-  eyeMap.draw(ctx);
+  const L = loupeLayout(S.face, { x: 78, y: 632, w: 394, h: 219 });
+  if (S.skin) drawFaceLoupe(ctx, S.skin, L, S.face);
 
   // ── 文字
   ctx.textBaseline = 'alphabetic';
@@ -117,12 +133,17 @@ export function drawSlide(ctx, S) {
   setFont(ctx, 300, 40);
   ctx.fillText('Hypertropia & extorsion', 61, 928);
 
-  // 虹膜十字：位置由投影得到
+  // 虹膜十字：由纹理坐标换算到放大面板（同一套 UV，左右各一格）
   ctx.save();
   ctx.setLineDash([7, 6]); ctx.lineWidth = 2; ctx.strokeStyle = RED;
-  const pL = eyeMap.map([-5.4, offL, 1.5]);
-  const pR = eyeMap.map([5.4, offR, 1.5]);
-  const mid = eyeMap.map([0, 0, 1.5]);
+  const toPanel = ([u, v], left) => {
+    const x0 = left ? L.x : L.x + L.cell + L.gap;
+    const u0 = left ? S.face.x : S.face.x + L.half;
+    return [x0 + (u - u0) / L.half * L.cell, L.y + (v - L.srcY) / L.srcH * L.cellH];
+  };
+  const pL = toPanel(anchors.L, true);
+  const pR = toPanel(anchors.R, false);
+  const mid = [(pL[0] + pR[0]) / 2, (pL[1] + pR[1]) / 2];
   const tilt = e * 0.05;
   ctx.beginPath();
   ctx.moveTo(78, mid[1] + (78 - mid[0]) * tilt);

@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AtlasPicker from './components/AtlasPicker.jsx';
-import { decodeSkin, autoDetect, patchSkin, sampleIris, sampleSclera } from './lib/skin.js';
+import { decodeSkin, autoDetect, patchSkin, sampleIris, sampleSclera, sampleLid } from './lib/skin.js';
 import { uploadSkinTexture, updateSkinTexture } from './lib/gl.js';
 import { makeCharacter } from './lib/character.js';
 import { buildAnatomy } from './lib/anatomy.js';
 import { buildEyePair } from './lib/eyescene.js';
-import { drawSlide, SLIDE } from './lib/slide.js';
+import { drawSlide, SLIDE, env } from './lib/slide.js';
+import { blinkAt, applyBlink } from './lib/blink.js';
 import { encodeCanvas } from './lib/encode.js';
 
 const DEFAULT_PARAMS = { eye: 1, roll: 15, pitch: 10, yaw: -20, thick: 0.3 };
@@ -32,6 +33,7 @@ export default function App() {
   const slideRef = useRef(null);
   const tRef = useRef(3);
   const texRef = useRef({ normal: null, patched: null });
+  const texCanRef = useRef(null);
 
   /* ── 载入皮肤 */
   const loadImage = useCallback((img, label) => {
@@ -81,6 +83,7 @@ export default function App() {
     if (!base || !irisRect || !eyeRect) return null;
     return {
       rgb: sampleIris(base, irisRect),
+      lid: sampleLid(base, eyeRect),
       w: irisRect.w, h: irisRect.h,
       sclera: sampleSclera(base, eyeRect, irisRect),
     };
@@ -94,13 +97,28 @@ export default function App() {
 
   const draw = useCallback((t) => {
     const cv = slideRef.current;
-    if (!cv || !charMesh || !anatomyMesh || !eyeMeshes || !anchors || !texRef.current.normal) return;
+    if (!cv || !charMesh || !anatomyMesh || !eyeMeshes || !anchors || !base || !eyeRect || !irisRect) return;
+    // 每帧重建贴图：眼位偏移 + 眨眼闭眼（闭眼要盖住已搬走的虹膜）
+    const step = env(t) > 0.4 ? p.eye : 0;
+    const { tex } = patchSkin(base, eyeRect, irisRect, step);
+    const forced = /[?&]blink=([\d.]+)(?:,([\d.]+))?/.exec(location.search);
+    const blink = forced ? { L: +forced[1], R: +(forced[2] ?? forced[1]) } : blinkAt(t);
+    applyBlink(tex, eyeRect, blink);
+    if (!texRef.current.patched) texRef.current.patched = uploadSkinTexture(tex);
+    else updateSkinTexture(texRef.current.patched, tex);
+    // 同一份像素给左下角的纹理放大面板用
+    if (!texCanRef.current) {
+      const c = document.createElement('canvas'); c.width = 64; c.height = 64;
+      texCanRef.current = c;
+    }
+    texCanRef.current.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(tex), 64, 64), 0, 0);
     drawSlide(cv.getContext('2d'), {
-      t, p, anchors,
+      t, p, anchors, blink,
+      skin: texCanRef.current, face: eyeRect,
       meshes: { char: charMesh, anatomy: anatomyMesh, eyes: eyeMeshes },
-      texFor: (step) => (step ? texRef.current.patched : texRef.current.normal),
+      texFor: () => texRef.current.patched,
     });
-  }, [charMesh, anatomyMesh, eyeMeshes, anchors, p]);
+  }, [charMesh, anatomyMesh, eyeMeshes, anchors, p, base, eyeRect, irisRect]);
 
   /* ── 预览循环 */
   useEffect(() => {

@@ -134,3 +134,20 @@ export function anchorToWorld([u, v]) {
     4.12,
   ];
 }
+
+/* 闭合眼皮的颜色：取眼带下方那一行（脸颊）的均值，取不到退回上方 */
+export function sampleLid(base, eye) {
+  const scan = (y) => {
+    let r = 0, g = 0, b = 0, n = 0;
+    for (let x = eye.x; x < eye.x + eye.w; x++) {
+      const i = px(x, y);
+      if (base[i + 3] < 24) continue;
+      r += base[i]; g += base[i + 1]; b += base[i + 2]; n++;
+    }
+    return n ? [r / n / 255, g / n / 255, b / n / 255, n] : null;
+  };
+  const below = scan(Math.min(63, eye.y + eye.h));
+  const above = scan(Math.max(8, eye.y - 1));
+  const c = (below && below[3] >= eye.w * 0.5) ? below : (above || [0.88, 0.76, 0.66, 1]);
+  return [c[0], c[1], c[2]];
+}
