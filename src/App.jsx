@@ -49,6 +49,7 @@ export default function App() {
     if (!lidMesh.current) {
       lidMesh.current = makeTexMesh(new Float32Array(0));
       lashMesh.current = makeTexMesh(new Float32Array(0));
+      irisMesh.current = makeTexMesh(new Float32Array(0));
       lidTex.current = makeSolidTexture([232, 205, 186]);
     }
   }, []);
@@ -161,7 +162,7 @@ export default function App() {
     const gaze = { L: g, R: g };
     const room = Math.max(0, eyes[0].w - irisRect.w);
     const V = 0.55;
-    const at = (i) => [eyes[i].x + (i === 0 ? g.p * room : (1 - g.p) * room) + irisRect.w / 2,
+    const at = (i) => [eyes[i].x + g.p * room + irisRect.w / 2,
                        irisRect.y + irisRect.h / 2 + (g.q - 0.5) * V];
     const anchors = { L: at(0), R: at(1) };
     // 虹膜 3D 面板做亚像素平移（贴图本身已抹掉虹膜，不再按 texel 跳）

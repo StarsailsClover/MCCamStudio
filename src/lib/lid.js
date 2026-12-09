@@ -99,12 +99,12 @@ export function lashStrip(base, eyes, y) {
 }
 
 /* 一段竖直条带 → 两个三角形（head-local，正面朝 +Z，part=1 跟头一起转） */
-function strip(x0, x1, vTop, vBot, z, u0 = 0, u1 = 0) {
+function strip(x0, x1, vTop, vBot, z, u0 = 0, u1 = 0, va = 0.5, vb = 0.5) {
   const Y = (v) => 40 - v;
   const y0 = Y(vTop), y1 = Y(vBot);
   const V = [];
   const q = (ax, ay, au, bx, by, bu, cx, cy, cu) => {
-    for (const [X, Yy, U] of [[ax, ay, au], [bx, by, bu], [cx, cy, cu]]) V.push(X, Yy, z, U, 0.5, 0.8, 1, 0);
+    for (const [X, Yy, U, Vv] of [[ax, ay, au, va], [bx, by, bu, va], [cx, cy, cu, vb]]) V.push(X, Yy, z, U, Vv, 0.8, 1, 0);
   };
   q(x0, y0, u0, x1, y0, u1, x1, y1, u1);
   q(x0, y0, u0, x1, y1, u1, x0, y1, u0);
@@ -139,13 +139,13 @@ export function irisQuads(eyes, iris, p, q, thick, vRange = 0.55) {
   const offL = iris.x - eyes[0].x;
   const offR = eyes[1].w - iris.w - offL;
   eyes.forEach((e, i) => {
-    const off = i === 0 ? p * room : (1 - p) * room;
+    const off = p * room;                       // 双眼同向（以左眼为准）
     const base = i === 0 ? offL : offR;
     const dx = off - base;
     const dy = (q - 0.5) * vRange;
     const x0 = e.x - 12 + base + dx, x1 = x0 + iris.w;
     const v0 = iris.y + dy, v1 = v0 + iris.h;
-    V.push(...strip(x0, x1, v0, v1, z, i === 0 ? 0 : 0.5, i === 0 ? 0.5 : 1));
+    V.push(...strip(x0, x1, v0, v1, z, i === 0 ? 0 : 0.5, i === 0 ? 0.5 : 1, 0, 1));
   });
   return new Float32Array(V);
 }

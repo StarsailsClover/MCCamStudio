@@ -128,7 +128,7 @@ export function drawSlide(ctx, S) {
     [S.gaze.L, S.gaze.R].forEach((g, i) => {
       const e = eyes[i];
       const srcX = i === 0 ? iris.x : e.x + offR;
-      const off = i === 0 ? g.p * room : (1 - g.p) * room;
+      const off = g.p * room;                    // 双眼同向
       const dx = Math.round(px(e.x) + off * (L.cell / L.half)) + Math.round(off * 0) ; // 面板 x 取整
       const destX = px(e.x) + off * (L.cell / L.half);
       const destY = py(e.y) + (g.q - 0.5) * V * th;
