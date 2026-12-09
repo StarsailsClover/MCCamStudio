@@ -102,13 +102,11 @@ export function lashStrip(base, eyes, y) {
 function strip(x0, x1, vTop, vBot, z, u0 = 0, u1 = 0, va = 0.5, vb = 0.5) {
   const Y = (v) => 40 - v;
   const y0 = Y(vTop), y1 = Y(vBot);
-  const V = [];
-  const q = (ax, ay, au, bx, by, bu, cx, cy, cu) => {
-    for (const [X, Yy, U, Vv] of [[ax, ay, au, va], [bx, by, bu, va], [cx, cy, cu, vb]]) V.push(X, Yy, z, U, Vv, 0.8, 1, 0);
-  };
-  q(x0, y0, u0, x1, y0, u1, x1, y1, u1);
-  q(x0, y0, u0, x1, y1, u1, x0, y1, u0);
-  return V;
+  const A = [x0, y0, u0, va], B = [x1, y0, u1, va], C = [x1, y1, u1, vb], D = [x0, y1, u0, vb];
+  const out = [];
+  const pushV = (q) => out.push(q[0], q[1], z, q[2], q[3], 0.8, 1, 0);
+  for (const q of [A, B, C, A, C, D]) pushV(q);
+  return out;
 }
 
 /* mode:

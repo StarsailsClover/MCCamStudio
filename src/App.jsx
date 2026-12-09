@@ -10,7 +10,7 @@ import { blinkAt } from './lib/blink.js';
 import { gazeAt } from './lib/gaze.js';
 import { encodeCanvas } from './lib/encode.js';
 
-const DEFAULT_PARAMS = { eye: 1, roll: 15, pitch: 10, yaw: -20, thick: 0.3 };
+const DEFAULT_PARAMS = { eye: 1, roll: 0, pitch: 2, yaw: -20, thick: 0.3 };
 const SLIDERS = [
   ['eye', '眼位偏移', 0, 3, 1, (v) => `${v} px`],
   ['roll', '歪头', 0, 34, 1, (v) => `${v}°`],
@@ -42,6 +42,7 @@ export default function App() {
   const texRef = useRef({ normal: null, patched: null });
   const texCanRef = useRef(null);
   const lidMesh = useRef(null), lashMesh = useRef(null), irisMesh = useRef(null);
+  const armRMesh = useRef(null), armLMesh = useRef(null);
   const lidTex = useRef(null), lashTex = useRef(null);
   const eyes = useMemo(() => (eyeRect && irisRect ? eyesOf(eyeRect, irisRect) : null), [eyeRect, irisRect]);
 
@@ -50,6 +51,8 @@ export default function App() {
       lidMesh.current = makeTexMesh(new Float32Array(0));
       lashMesh.current = makeTexMesh(new Float32Array(0));
       irisMesh.current = makeTexMesh(new Float32Array(0));
+      armRMesh.current = makeTexMesh(new Float32Array(0));
+      armLMesh.current = makeTexMesh(new Float32Array(0));
       lidTex.current = makeSolidTexture([232, 205, 186]);
     }
   }, []);
@@ -112,7 +115,12 @@ export default function App() {
   }, [base, eyeRect, irisRect]);
 
   /* ── 几何 */
-  const charMesh = useMemo(() => (base ? makeCharacter(base, p.thick) : null), [base, p.thick]);
+  const charMesh = useMemo(() => (base ? makeCharacter(base, p.thick, ['head', 'body', 'rleg', 'lleg']) : null), [base, p.thick]);
+  const armMeshes = useMemo(() => (base ? { r: makeCharacter(base, p.thick, ['rarm'], true), l: makeCharacter(base, p.thick, ['larm'], true) } : null), [base, p.thick]);
+  useEffect(() => {
+    if (!armMeshes) return;
+    armRMesh.current = armMeshes.r; armLMesh.current = armMeshes.l;
+  }, [armMeshes]);
   const spec = useMemo(() => {
     if (!base || !irisRect || !eyeRect) return null;
     return {
@@ -184,7 +192,7 @@ export default function App() {
       skin: texCanRef.current, skinRaw: rawCanRef.current, face: eyeRect,
       lid: { pL: blink.L, pR: blink.R, lash, eyes, lidColor: lidCol, mode: lashMode, iris: irisRect },
       eye: spec ? { iris: spec.rgb, halves: spec.irisHalves, sclera: spec.sclera, scleraRGB: spec.scleraRGB } : null,
-      meshes: { char: charMesh, lid: lidMesh.current, lash: lashMesh.current, iris: irisMesh.current },
+      meshes: { char: charMesh, arms: { r: armRMesh.current, l: armLMesh.current }, lid: lidMesh.current, lash: lashMesh.current, iris: irisMesh.current },
       texFor: () => texRef.current.patched,
       texLid: lidTex.current, texLash: lashTex.current, texIris: irisTexRef.current, gaze,
     });

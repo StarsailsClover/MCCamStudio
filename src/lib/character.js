@@ -61,11 +61,12 @@ function faceFrame(part, key, e) {
   return { o, du: f.du, dv: f.dv, n: f.n, sw, sh, shade: f.sh };
 }
 
-export function buildCharGeometry(base, thick) {
+export function buildCharGeometry(base, thick, only = null) {
   V.length = 0;
   const alphaAt = (x, y) => (x < 0 || y < 0 || x > 63 || y > 63) ? 0 : base[(y * 64 + x) * 4 + 3];
 
   for (const part of PARTS) {
+    if (only && !only.includes(part.n)) continue;
     const flag = part.n === 'head' ? 1 : 0;
 //  GitHub@StarsailsClover
     for (const key in FACE) {
@@ -131,6 +132,20 @@ export function charBBox(cam) {
   return [Math.max(0, x0 - pad), Math.max(0, y0 - pad), Math.min(1920, x1 + pad), Math.min(1920, y1 + pad)];
 }
 
-export function makeCharacter(base, thick) {
-  return makeTexMesh(buildCharGeometry(base, thick));
+export function makeCharacter(base, thick, only = null, forceHead = false) {
+  const d = buildCharGeometry(base, thick, only);
+  if (forceHead) for (let i = 6; i < d.length; i += 8) d[i] = 1;   // 四肢：整块交给 uHead 矩阵
+  return makeTexMesh(d);
+}
+
+/* 绕任意枢轴的 rz/rx 旋转（小角度摆动用） */
+export function pivotRot(pv, rz, rx) {
+  const cz = Math.cos(rz), sz = Math.sin(rz), cx = Math.cos(rx), sx = Math.sin(rx);
+  const A = new Float32Array([cz, sz, 0, 0, -sz, cz, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  const B = new Float32Array([1, 0, 0, 0, 0, cx, -sx, 0, 0, sx, cx, 0, 0, 0, 0, 1]);
+  const R = M.mul(A, B);
+  R[12] = pv[0] - (R[0] * pv[0] + R[4] * pv[1] + R[8] * pv[2]);
+  R[13] = pv[1] - (R[1] * pv[0] + R[5] * pv[1] + R[9] * pv[2]);
+  R[14] = pv[2] - (R[2] * pv[0] + R[6] * pv[1] + R[10] * pv[2]);
+  return R;
 }

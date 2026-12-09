@@ -1,7 +1,7 @@
 /* 1280×960 幻灯片合成：三次 GL 渲染（角色 / 解剖 / 双眼）+ 排版
    GL 画布无绘制缓存，每个场景必须渲染后立刻贴图。 */
 import { glCanvas, beginFrame, drawTexMesh, projectPoint, CANVAS_SIZE } from './gl.js';
-import { charCamera, charBBox } from './character.js';
+import { charCamera, charBBox, pivotRot } from './character.js';
 // GitHub@StarsailsClover
 import { drawEyeScene, eyeMap } from './eyeScene.js';
 
@@ -22,10 +22,18 @@ export function env(t) {
 
 export function poseAt(p, t) {
   const e = env(t);
+  const trem = Math.sin(t * 17.3) * 0.0032 + Math.sin(t * 23.7 + 2.1) * 0.0016; // 畏惧般的细颤
+  const breath = Math.sin(t * 0.85) * 0.0055;
+  const sw = Math.sin(t * 1.75 * Math.PI / 2);            // 双臂循环（约 3.6s 一圈）
+  const sw2 = Math.sin(t * 1.75 * Math.PI / 2 - 0.9);
   return {
-    roll: (p.roll * Math.PI / 180) * e + Math.sin(t * 1.3) * 0.006,
-    pitch: (p.pitch * Math.PI / 180) * e,
+    roll: (p.roll * Math.PI / 180) + 0.045 + breath * 0.5 + trem * 0.8,
+    pitch: (p.pitch * Math.PI / 180) + 0.026 + breath + trem * 0.55,
     yaw: p.yaw * Math.PI / 180,
+    arms: {
+      r: pivotRot([-6, 24, 0], sw * 0.048, sw * 0.030),
+      l: pivotRot([6, 24, 0], -sw2 * 0.044, -sw2 * 0.028),
+    },
   };
 }
 
@@ -86,11 +94,17 @@ export function drawSlide(ctx, S) {
   const head = charCamera(pose);
   beginFrame();
   drawTexMesh(meshes.char, head, texFor(step));
+  if (meshes.arms) {
+    if (meshes.arms.r) drawTexMesh(meshes.arms.r, { ...head, head: pose.arms.r }, texFor(step));
+    if (meshes.arms.l) drawTexMesh(meshes.arms.l, { ...head, head: pose.arms.l }, texFor(step));
+  }
   // 眼睑 + 睫毛：3D 平面叠在脸前，位移是连续量
   if (meshes.lid && meshes.lid.count) drawTexMesh(meshes.lid, head, S.texLid);
   if (meshes.lash && meshes.lash.count) drawTexMesh(meshes.lash, head, S.texLash);
   if (meshes.iris && meshes.iris.count && S.texIris) drawTexMesh(meshes.iris, head, S.texIris);
-  const charMap = mapper(head, charBBox(head), 800, 150, 468, 730, 'cover', head.head);
+  // 取景框用「基准姿态」算，idle（低头/颤抖/摆臂）不改变人物在画面里的位置和大小
+  const cam0 = charCamera({ roll: (p.roll * Math.PI / 180), pitch: (p.pitch * Math.PI / 180), yaw: p.yaw * Math.PI / 180 });
+  const charMap = mapper(head, charBBox(cam0), 800, 150, 468, 730, 'cover', head.head);
   charMap.draw(ctx);
 
   // ── 解剖图
@@ -116,7 +130,7 @@ export function drawSlide(ctx, S) {
   // 目的坐标取整像素，宽度恒为 1 texel —— 否则最近邻放大会「抽搐扩散」
   if (S.skin && S.lid && S.lid.eyes && S.gaze) {
     const { eyes, iris } = S.lid;
-    const px = (u) => L.x + (u - S.face.x) / L.half * L.cell;
+    const px = (u) => L.x + (u - S.face.x) / L.half * L.cell + ((u - S.face.x) >= L.half ? L.gap : 0);
     const py = (v) => L.y + (v - L.srcY) / L.srcH * L.cellH;
     const tw = Math.round(L.cell / L.half), th = Math.round(L.cellH / L.srcH);
     const room = Math.max(0, eyes[0].w - iris.w);
@@ -143,7 +157,7 @@ export function drawSlide(ctx, S) {
   }
   if (S.skin && S.lid && S.lid.eyes) {
     const { eyes, lash, pL, pR } = S.lid;
-    const px = (u) => L.x + (u - S.face.x) / L.half * L.cell;
+    const px = (u) => L.x + (u - S.face.x) / L.half * L.cell + ((u - S.face.x) >= L.half ? L.gap : 0);
     const py = (v) => L.y + (v - L.srcY) / L.srcH * L.cellH;
     const tx = L.cell / L.half;                 // 一个 texel 在面板上的宽度
     const ty = L.cellH / L.srcH;
