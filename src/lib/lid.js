@@ -28,23 +28,39 @@ export function eyesOf(eyeRect, irisRect) {
   return a.x <= b.x ? [a, b] : [b, a];
 }
 
-/* 眼皮：眼睛周围一圈像素里偏亮的一半（皮肤），避开嘴 / 胡子 */
+/* 眼皮色：只从眼睛下方那两行（脸）取中位数。
+   取上方或围一圈会被刘海 / 头发污染——闭眼时那块就会变成发色。 */
 export function autoLid(base, eye) {
-  const out = [];
-  for (let y = Math.max(8, eye.y - 3); y <= Math.min(15, eye.y + eye.h + 1); y++) {
-    for (let x = Math.max(8, eye.x - 1); x <= Math.min(15, eye.x + eye.w); x++) {
-      if (x >= eye.x && x < eye.x + eye.w && y >= eye.y && y < eye.y + eye.h) continue;
+  const rows = [];
+  for (let y = eye.y + eye.h; y <= Math.min(15, eye.y + eye.h + 1); y++) {
+    const line = [];
+    for (let x = Math.max(8, eye.x); x < Math.min(16, eye.x + eye.w); x++) {
       const k = P(x, y);
       if (base[k + 3] < 24) continue;
-      out.push([base[k], base[k + 1], base[k + 2]]);
+      line.push([base[k], base[k + 1], base[k + 2]]);
     }
+    if (line.length) rows.push(...line);
   }
-  if (!out.length) return [232, 205, 186];
-  // 取中位数：既不会被眼白高光拉白，也不会被头发拉黑
-  return [0, 1, 2].map((i) => {
-    const v = out.map((c) => c[i]).sort((a, b2) => a - b2);
+  if (!rows.length) return [232, 205, 186];
+  const med = [0, 1, 2].map((i) => {
+    const v = rows.map((c) => c[i]).sort((a, b2) => a - b2);
     return v[Math.floor(v.length / 2)];
   });
+  // 采到嘴唇 / 胡子这种很暗的行就退回眼睛两侧的皮肤
+  if (lum(med) < 90) {
+    const side = [];
+    for (let y = eye.y; y < eye.y + eye.h; y++) {
+      for (const x of [Math.max(8, eye.x - 1), Math.min(15, eye.x + eye.w)]) {
+        const k = P(x, y);
+        if (base[k + 3] < 24) continue;
+        side.push([base[k], base[k + 1], base[k + 2]]);
+      }
+    }
+    if (side.length) {
+      return [0, 1, 2].map((i) => side.reduce((s, c) => s + c[i], 0) / side.length);
+    }
+  }
+  return med;
 }
 
 /* 睫毛行：优先找“一条细线”（比眼皮暗、上面一行不暗）；找不到退回眼皮压暗 */
