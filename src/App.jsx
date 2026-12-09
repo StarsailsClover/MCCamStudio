@@ -7,6 +7,7 @@ import { makeCharacter } from './lib/character.js';
 import { buildEyePair } from './lib/eyescene.js';
 import { drawSlide, SLIDE, env } from './lib/slide.js';
 import { blinkAt } from './lib/blink.js';
+import { gazeAt } from './lib/gaze.js';
 import { encodeCanvas } from './lib/encode.js';
 
 const DEFAULT_PARAMS = { eye: 1, roll: 15, pitch: 10, yaw: -20, thick: 0.3 };
@@ -94,7 +95,7 @@ export default function App() {
   /* ── 纹理 */
   useEffect(() => {
     if (!base || !eyeRect || !irisRect) return;
-    const patched = patchSkin(base, eyeRect, irisRect, p.eye);
+    const patched = patchSkin(base, eyeRect, irisRect, 0);
     if (!texRef.current.normal) texRef.current.normal = uploadSkinTexture(base);
     else updateSkinTexture(texRef.current.normal, base);
     if (!texRef.current.patched) texRef.current.patched = uploadSkinTexture(patched.tex);
@@ -105,7 +106,7 @@ export default function App() {
     }
     texCanRef.current.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(patched.tex), 64, 64), 0, 0);
     setTick((n) => n + 1);
-  }, [base, eyeRect, irisRect, p.eye]);
+  }, [base, eyeRect, irisRect]);
 
   /* ── 几何 */
   const charMesh = useMemo(() => (base ? makeCharacter(base, p.thick) : null), [base, p.thick]);
@@ -117,13 +118,11 @@ export default function App() {
       lid: sampleLid(base, eyeRect),
       w: irisRect.w, h: irisRect.h,
       sclera: sampleSclera(base, eyeRect, irisRect),
+      scleraRGB: sampleSclera(base, eyeRect, irisRect).map((v) => Math.round(v * 255)),
     };
   }, [base, eyeRect, irisRect]);
   const eyeMeshes = useMemo(() => (spec ? buildEyePair(spec) : null), [spec]);
-  const anchors = useMemo(
-    () => (base && eyeRect && irisRect ? patchSkin(base, eyeRect, irisRect, p.eye).anchors : null),
-    [base, eyeRect, irisRect, p.eye],
-  );
+
 
   const resample = () => {
     if (!base || !eyeRect || !eyes) return;
@@ -134,7 +133,13 @@ export default function App() {
 
   const draw = useCallback((t) => {
     const cv = slideRef.current;
-    if (!cv || !charMesh || !anchors || !base || !eyeRect || !irisRect || !lidMesh.current) return;
+    if (!cv || !charMesh || !eyes || !base || !eyeRect || !irisRect || !lidMesh.current) return;
+    // 双眼正常，只是眼球在动：归一化后驱动 3D 眼珠与面板虹膜
+    const gaze = { L: gazeAt(t, 'L', p.eye), R: gazeAt(t, 'R', p.eye) };
+    const anchors = {
+      L: [eyes[0].x + eyes[0].w / 2 + gaze.L.dx, eyes[0].y + eyes[0].h / 2 + gaze.L.dy],
+      R: [eyes[1].x + eyes[1].w / 2 + gaze.R.dx, eyes[1].y + eyes[1].h / 2 + gaze.R.dy],
+    };
     const forced = /[?&]blink=([\d.]+)(?:,([\d.]+))?/.exec(location.search);
     const blink = forced ? { L: +forced[1], R: +(forced[2] ?? forced[1]) } : blinkAt(t);
     // 睫毛整条下滑：位移在 3D 空间里做，不受 texel 量化
@@ -150,13 +155,13 @@ export default function App() {
     drawSlide(cv.getContext('2d'), {
       t, p, anchors, blink,
       skin: texCanRef.current, face: eyeRect,
-      lid: { pL: blink.L, pR: blink.R, lash, eyes, lidColor: lidCol, mode: lashMode },
-      eye: spec ? { iris: spec.rgb, halves: spec.irisHalves, sclera: spec.sclera } : null,
+      lid: { pL: blink.L, pR: blink.R, lash, eyes, lidColor: lidCol, mode: lashMode, iris: irisRect },
+      eye: spec ? { iris: spec.rgb, halves: spec.irisHalves, sclera: spec.sclera, scleraRGB: spec.scleraRGB } : null,
       meshes: { char: charMesh, lid: lidMesh.current, lash: lashMesh.current },
       texFor: () => texRef.current.patched,
-      texLid: lidTex.current, texLash: lashTex.current,
+      texLid: lidTex.current, texLash: lashTex.current, gaze,
     });
-  }, [charMesh, eyes, anchors, p, base, eyeRect, irisRect, lash, lidCol, lashMode, spec]);
+  }, [charMesh, eyes, p, base, eyeRect, irisRect, lash, lidCol, lashMode, spec]);
 
   /* ── 预览循环 */
   useEffect(() => {
