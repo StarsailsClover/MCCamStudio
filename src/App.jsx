@@ -121,10 +121,17 @@ export default function App() {
     window.__studio = {
       draw,
       pause: () => setPlaying(false),
+      setParams: (o) => setP((q) => ({ ...q, ...o })),
       seek: (t) => { tRef.current = t; draw(t); },
       encode: (sec = 8) => encodeCanvas(slideRef.current, { draw, seconds: sec, fps: 30, bitrate: 6e6 }),
+      loadSkin: (url, label = 'skin', eye = null, iris = null) => new Promise((res, rej) => {
+        const img = new Image();
+        img.onload = () => { loadImage(img, label); if (eye) setEyeRect(eye); if (iris) setIrisRect(iris); res(true); };
+        img.onerror = () => rej(new Error('skin load failed: ' + url));
+        img.src = url;
+      }),
     };
-  }, [draw]);
+  }, [draw, loadImage]);
 
   const exportPNG = () => {
     const a = document.createElement('a');

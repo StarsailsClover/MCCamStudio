@@ -12,6 +12,14 @@ const pg=await b.newPage(); await pg.setViewport({width:1600,height:1000});
 pg.on('pageerror',e=>console.log('ERR',e.message));
 await pg.goto(`http://127.0.0.1:${server.address().port}/`,{waitUntil:'load'});
 await pg.waitForFunction('window.__studio', {timeout:20000});
+const skinArg = process.argv[2];
+if (skinArg) {
+  fs.copyFileSync(path.resolve(skinArg), path.join(root, path.basename(skinArg)));
+  const rect = (s) => { const [x, y, w, h] = s.split(',').map(Number); return { x, y, w, h }; };
+  const eye = process.argv[3] ? rect(process.argv[3]) : null;
+  const iris = process.argv[4] ? rect(process.argv[4]) : null;
+  await pg.evaluate((u, e2, i2) => window.__studio.loadSkin(u, 'skin', e2, i2), '/' + path.basename(skinArg), eye, iris);
+}
 await new Promise(r=>setTimeout(r,1500));
 await pg.evaluate(()=>{window.__studio.pause();window.__studio.seek(3.2);});
 await pg.screenshot({path:'out/ui.png'});
