@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AtlasPicker from './components/AtlasPicker.jsx';
 import { decodeSkin, autoDetect, patchSkin, sampleIris, sampleSclera, sampleLid } from './lib/skin.js';
-import { uploadSkinTexture, updateSkinTexture } from './lib/gl.js';
+import { uploadSkinTexture, updateSkinTexture, makeTexMesh, updateTexMesh, makeSolidTexture, setSolid } from './lib/gl.js';
+import { autoLash, autoLid, lidQuads } from './lib/lid.js';
 import { makeCharacter } from './lib/character.js';
 import { buildAnatomy } from './lib/anatomy.js';
 import { buildEyePair } from './lib/eyescene.js';
 import { drawSlide, SLIDE, env } from './lib/slide.js';
-import { blinkAt, applyBlink } from './lib/blink.js';
+import { blinkAt } from './lib/blink.js';
 import { encodeCanvas } from './lib/encode.js';
 
 const DEFAULT_PARAMS = { eye: 1, roll: 15, pitch: 10, yaw: -20, thick: 0.3 };
@@ -17,6 +18,9 @@ const SLIDERS = [
   ['yaw', '镜头偏转', -60, 60, 1, (v) => `${v}°`],
   ['thick', '层厚', 0, 1.6, 0.1, (v) => v.toFixed(1)],
 ];
+
+const hex = (c) => '#' + c.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('');
+const unhex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 
 export default function App() {
   const [base, setBase] = useState(null);
@@ -29,11 +33,24 @@ export default function App() {
   const [status, setStatus] = useState('');
   const [playing, setPlaying] = useState(true);
   const [tick, setTick] = useState(0);
+  const [lash, setLash] = useState(null);      // { y, h, color, src }
+  const [lidCol, setLidCol] = useState(null);  // [r,g,b] 0..255
 
   const slideRef = useRef(null);
   const tRef = useRef(3);
   const texRef = useRef({ normal: null, patched: null });
   const texCanRef = useRef(null);
+  const lidMesh = useRef(null), lashMesh = useRef(null);
+  const lidTex = useRef(null), lashTex = useRef(null);
+
+  useEffect(() => {
+    if (!lidMesh.current) {
+      lidMesh.current = makeTexMesh(new Float32Array(0));
+      lashMesh.current = makeTexMesh(new Float32Array(0));
+      lidTex.current = makeSolidTexture([232, 205, 186]);
+      lashTex.current = makeSolidTexture([44, 34, 36]);
+    }
+  }, []);
 
   /* ── 载入皮肤 */
   const loadImage = useCallback((img, label) => {
@@ -42,6 +59,9 @@ export default function App() {
     setBase(b);
     setEyeRect(d.eye);
     setIrisRect(d.iris);
+    const lc = autoLid(b, d.eye);
+    setLidCol(lc);
+    setLash(autoLash(b, d.eye, lc));
     setStatus(`${label} 载入完成`);
   }, []);
 
@@ -74,6 +94,11 @@ export default function App() {
     else updateSkinTexture(texRef.current.normal, base);
     if (!texRef.current.patched) texRef.current.patched = uploadSkinTexture(patched.tex);
     else updateSkinTexture(texRef.current.patched, patched.tex);
+    if (!texCanRef.current) {
+      const c = document.createElement('canvas'); c.width = 64; c.height = 64;
+      texCanRef.current = c;
+    }
+    texCanRef.current.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(patched.tex), 64, 64), 0, 0);
     setTick((n) => n + 1);
   }, [base, eyeRect, irisRect, p.eye]);
 
@@ -95,30 +120,34 @@ export default function App() {
     [base, eyeRect, irisRect, p.eye],
   );
 
+  const resample = () => {
+    if (!base || !eyeRect) return;
+    const c = autoLid(base, eyeRect);
+    setLidCol(c);
+    setLash(autoLash(base, eyeRect, c));
+  };
+
   const draw = useCallback((t) => {
     const cv = slideRef.current;
-    if (!cv || !charMesh || !anatomyMesh || !eyeMeshes || !anchors || !base || !eyeRect || !irisRect) return;
-    // 每帧重建贴图：眼位偏移 + 眨眼闭眼（闭眼要盖住已搬走的虹膜）
-    const step = env(t) > 0.4 ? p.eye : 0;
-    const { tex } = patchSkin(base, eyeRect, irisRect, step);
+    if (!cv || !charMesh || !anatomyMesh || !anchors || !base || !eyeRect || !irisRect || !lidMesh.current) return;
     const forced = /[?&]blink=([\d.]+)(?:,([\d.]+))?/.exec(location.search);
     const blink = forced ? { L: +forced[1], R: +(forced[2] ?? forced[1]) } : blinkAt(t);
-    applyBlink(tex, eyeRect, blink);
-    if (!texRef.current.patched) texRef.current.patched = uploadSkinTexture(tex);
-    else updateSkinTexture(texRef.current.patched, tex);
-    // 同一份像素给左下角的纹理放大面板用
-    if (!texCanRef.current) {
-      const c = document.createElement('canvas'); c.width = 64; c.height = 64;
-      texCanRef.current = c;
-    }
-    texCanRef.current.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(tex), 64, 64), 0, 0);
+    // 睫毛整条下滑：位移在 3D 空间里做，不受 texel 量化
+    const lashH = lash ? lash.h : 1;
+    const q = lidQuads(eyeRect, blink.L, blink.R, lashH, p.thick);
+    updateTexMesh(lidMesh.current, q.lid);
+    updateTexMesh(lashMesh.current, q.lash);
+    setSolid(lidTex.current, lidCol || [232, 205, 186]);
+    setSolid(lashTex.current, (lash && lash.color) || [44, 34, 36]);
     drawSlide(cv.getContext('2d'), {
       t, p, anchors, blink,
       skin: texCanRef.current, face: eyeRect,
-      meshes: { char: charMesh, anatomy: anatomyMesh, eyes: eyeMeshes },
+      lid: { pL: blink.L, pR: blink.R, lashH, lidColor: lidCol, lashColor: lash && lash.color },
+      meshes: { char: charMesh, anatomy: anatomyMesh, lid: lidMesh.current, lash: lashMesh.current },
       texFor: () => texRef.current.patched,
+      texLid: lidTex.current, texLash: lashTex.current,
     });
-  }, [charMesh, anatomyMesh, eyeMeshes, anchors, p, base, eyeRect, irisRect]);
+  }, [charMesh, anatomyMesh, eyeMeshes, anchors, p, base, eyeRect, irisRect, lash, lidCol]);
 
   /* ── 预览循环 */
   useEffect(() => {
@@ -228,7 +257,33 @@ export default function App() {
         </section>
 
         <section>
-          <label className="k">③ 交付</label>
+          <label className="k">③ 睫毛 / 眼皮</label>
+          <div className="row">
+            <button style={{ flex: 1 }} onClick={resample}>自动采样</button>
+            <b>睫毛行</b>
+            <input type="number" min="8" max="15" value={lash ? lash.y : 12} style={{ width: 48 }}
+              onChange={(e) => setLash({ ...lash, y: Math.max(8, Math.min(15, +e.target.value)) })} />
+            <b>厚</b>
+            <input type="number" min="0.5" max="3" step="0.5" value={lash ? lash.h : 1} style={{ width: 44 }}
+              onChange={(e) => setLash({ ...lash, h: Math.max(0.5, +e.target.value) })} />
+          </div>
+          <div className="row" style={{ marginTop: 6, gap: 10, alignItems: 'center' }}>
+            <label style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 11 }}>
+              睫毛色
+              <input type="color" value={hex(lash ? lash.color : [44, 34, 36])}
+                onChange={(e) => setLash({ ...lash, color: unhex(e.target.value) })} />
+            </label>
+            <label style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 11 }}>
+              眼皮色
+              <input type="color" value={hex(lidCol || [232, 205, 186])}
+                onChange={(e) => setLidCol(unhex(e.target.value))} />
+            </label>
+          </div>
+          <div className="hint">{lash ? (lash.src === 'reserved' ? `睫毛行 ${lash.y}（皮肤预留）` : `睫毛行 ${lash.y}（推导色，可改）`) : ''}</div>
+        </section>
+
+        <section>
+          <label className="k">④ 交付</label>
           <div className="row">
             <button onClick={exportPNG} style={{ flex: 1 }}>当前帧 PNG</button>
             <button className="primary" onClick={exportMP4} style={{ flex: 2 }}>导出 MP4 · 8s</button>

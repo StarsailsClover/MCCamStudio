@@ -115,7 +115,7 @@ export function makeTexMesh(data) {
   A(texLoc.aPos, 3, 0); A(texLoc.aUV, 2, 3);
   A(texLoc.aShade, 1, 5); A(texLoc.aPart, 1, 6); A(texLoc.aOverlay, 1, 7);
   gl.bindVertexArray(null);
-  return { vao, count: data.length / 8 };
+  return { vao, vbo, count: data.length / 8 };
 }
 
 export function makeLitMesh(data) {
@@ -144,6 +144,29 @@ export function uploadSkinTexture(pixels) {
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 64, 64, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
   return t;
+}
+
+export function updateTexMesh(mesh, data) {
+  gl.bindBuffer(gl.ARRAY_BUFFER, mesh.vbo);
+  gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
+  mesh.count = data.length / 8;
+}
+
+/* 1×1 纯色贴图：眼睑 / 睫毛这种纯色面用它，省掉贴图坐标 */
+export function makeSolidTexture(rgb) {
+  const t = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([...rgb, 255]));
+  return t;
+}
+
+export function setSolid(tex, rgb) {
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([rgb[0] | 0, rgb[1] | 0, rgb[2] | 0, 255]));
 }
 
 export function updateSkinTexture(t, pixels) {

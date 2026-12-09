@@ -86,6 +86,9 @@ export function drawSlide(ctx, S) {
   const head = charCamera(pose);
   beginFrame();
   drawTexMesh(meshes.char, head, texFor(step));
+  // 眼睑 + 睫毛：3D 平面叠在脸前，位移是连续量
+  if (meshes.lid && meshes.lid.count) drawTexMesh(meshes.lid, head, S.texLid);
+  if (meshes.lash && meshes.lash.count) drawTexMesh(meshes.lash, head, S.texLash);
   const charMap = mapper(head, charBBox(head), 800, 150, 468, 730, 'cover', head.head);
   charMap.draw(ctx);
 
@@ -101,6 +104,25 @@ export function drawSlide(ctx, S) {
   ctx.fillRect(65, 623, 420, 237);
   const L = loupeLayout(S.face, { x: 78, y: 632, w: 394, h: 219 });
   if (S.skin) drawFaceLoupe(ctx, S.skin, L, S.face);
+  if (S.skin && S.lid) {
+    const half = L.half;
+    const px = (u) => (u - S.face.x) / half * L.cell;
+    const py = (v) => (v - L.srcY) / L.srcH * L.cellH;
+    const eyeTop = S.face.y, eyeBot = S.face.y + S.face.h;
+    const lashH = S.lid.lashH;
+    const paint = (ox, p, col) => {
+      if (!p) return;
+      const top = eyeTop + Math.max(0, (S.face.h - lashH) * p);
+      ctx.fillStyle = `rgb(${col.map((v) => Math.round(v)).join(',')})`;
+      if (top > eyeTop) ctx.fillRect(L.x + ox + 0, L.y + py(eyeTop), L.cell, py(top) - py(eyeTop));
+      ctx.fillRect(L.x + ox, L.y + py(top), L.cell, Math.max(1, py(Math.min(eyeBot, top + lashH)) - py(top)));
+    };
+    paint(0, S.lid.pL ?? 0, S.lid.lidColor || [232, 205, 186]);
+    paint(0, S.lid.pL ?? 0, S.lid.lashColor || [44, 34, 36]);
+    paint(L.cell + L.gap, S.lid.pR ?? 0, S.lid.lidColor || [232, 205, 186]);
+    paint(L.cell + L.gap, S.lid.pR ?? 0, S.lid.lashColor || [44, 34, 36]);
+    void px;
+  }
 
   // ── 文字
   ctx.textBaseline = 'alphabetic';
