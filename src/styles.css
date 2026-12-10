@@ -55,6 +55,10 @@ button:disabled { opacity: .45; cursor: default; }
 .editor .kf-list { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }.editor .kf { padding: 3px 6px; font-size: 11px; font-family: ui-monospace, Menlo, monospace; }
 .editor .kf.on { border-color: var(--accent); color: #cfe0ff; background: #1b2537; }
 .editor .kf.on2 { border-color: #4a6ea8; color: #a9c0e0; background: #161d29; }
+/* 区间缩放那排：四个等宽小按钮 + 一个标签，320px 的面板刚好放得下 */
+.editor .row.scale { align-items: center; gap: 6px; }
+.editor .row.scale button { flex: 1; padding: 5px 0; font-size: 11px; }
+.editor .row.scale .mono { flex: 0 0 auto; }
 .editor details { margin: 2px 0; }
 .editor details label { margin: 4px 0; }
 .status { color: var(--dim); font-size: 12px; margin: 8px 0 0; word-break: break-all; }

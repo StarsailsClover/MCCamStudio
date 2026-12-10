@@ -123,6 +123,45 @@ export function removeKeys(track, indices) {
   return { ...track, keys };
 }
 
+/* ── 区间缩放 ────────────────────────────────────────────────────────────
+ * 与 moveKeys 互补：平移保间距，缩放改间距。把一组帧的时间按 factor 拉长/压短，
+ * **左端不动**（lo 是锚点）—— 动画里调节奏都是「起手不变，收势提前/延后」，
+ * 把整段居中缩放会让起始帧也动，等于顺手改了入点。
+ *
+ * 不吸附 0.05 网格：缩放本来就落在任意小数上，硬吸会把 3 帧的等比关系弄歪。
+ * 这是它和 moveKeys 唯一的约定差别，是有意的。
+ *
+ * 夹取只夹「涨」的方向：拉长到超过 duration 就停在 duration（clamped=true 交给
+ * UI 提示），因为时长是用户显式设的属性，不该被一次拖动偷偷改掉。 */
+export function scaleKeys(track, indices, factor) {
+  const idx = [...new Set(indices)].filter((i) => i >= 0 && i < track.keys.length).sort((a, b) => a - b);
+  const noop = (clamped = false) => ({ track, index: Math.max(0, idx[0] ?? 0), indices: idx, factor: 1, clamped });
+  if (idx.length < 2) return noop();
+  if (!Number.isFinite(factor) || factor <= 0) return noop();
+
+  const ts = idx.map((i) => track.keys[i].t);
+  const lo = Math.min(...ts), hi = Math.max(...ts);
+  const span = hi - lo;
+  if (span < 1e-6) return noop();
+
+  const maxF = (track.duration - lo) / span;
+  const f = Math.min(factor, maxF);
+  const clamped = f < factor - 1e-9;
+  if (Math.abs(f - 1) < 1e-9) return noop(clamped);
+
+  const r3 = (x) => Math.round(x * 1000) / 1000;
+  const set = new Set(idx);
+  const keys = track.keys
+    .map((k, j) => (set.has(j) ? { ...k, t: r3(lo + (k.t - lo) * f) } : k))
+    .sort((a, b) => a.t - b.t);
+
+  const newIdx = ts
+    .map((t) => keys.findIndex((k) => Math.abs(k.t - r3(lo + (t - lo) * f)) < 1e-6))
+    .filter((i) => i >= 0)
+    .sort((a, b) => a - b);
+  return { track: { ...track, keys }, index: newIdx[0] ?? 0, indices: newIdx, factor: f, clamped };
+}
+
 export function setMeta(track, patch) {
   return { ...track, ...patch };
 }

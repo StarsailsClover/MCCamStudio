@@ -13,7 +13,7 @@ import { trackVideo, loadEngine, mediaPipeInfer, sampleVideo, canSeek, seekOnce,
 import { poseFromLandmarks } from './lib/poseTrack.js';
 import {
   EDIT_BONES, EDIT_AXES, BEND_BONES, FACE_CHANNELS, cloneTrack, setChannel, setFace,
-  insertKey, moveKey, moveKeys, removeKeys, setMeta, toFile, fromFile,
+  insertKey, moveKey, moveKeys, removeKeys, scaleKeys, setMeta, toFile, fromFile,
 } from './lib/editor.js';
 import { parseBVH, retarget } from './lib/bvh.js';
 import { createHistory, record, endGesture, undo, redo, canUndo, canRedo } from './lib/history.js';
@@ -846,7 +846,28 @@ export default function App() {
                   <span className="mono">{histRef.current.stack.length} 步</span>
                 </div>
                 {selAll.length > 1 && (
-                  <p className="mono">已选 {selAll.length} 帧 · 拖任一帧整组平移（相对间距不变）</p>
+                  <>
+                    <p className="mono">已选 {selAll.length} 帧 · 拖任一帧整组平移（相对间距不变）</p>
+                    <div className="row scale">
+                      <span className="mono">区间</span>
+                      {[0.5, 0.8, 1.25, 2].map((f) => (
+                        <button key={f} title={`把这段的时间乘以 ${f}（左端不动）`}
+                          onClick={() => {
+                            const r = scaleKeys(customRef.current, selAll, f);
+                            applyCustom(r.track);
+                            setSelKey(r.index);
+                            setSelExtra(r.indices.filter((i) => i !== r.index));
+                            if (r.clamped) {
+                              setStatus(`拉长到 ${customRef.current.duration.toFixed(2)}s 就到头了，想更长先把「时长」调大`);
+                            } else if (r.factor !== 1) {
+                              setStatus(`区间 ×${r.factor.toFixed(2)} · 左端不动`);
+                            }
+                          }}>
+                          ×{f}
+                        </button>
+                      ))}
+                    </div>
+                  </>
                 )}
                 {custom.keys[selKey] && (
                   <>

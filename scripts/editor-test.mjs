@@ -3,7 +3,7 @@
  */
 import {
   cloneTrack, setChannel, setFace, insertKey, removeKey, moveKey, moveKeys, removeKeys,
-  setMeta, toFile, fromFile,
+  scaleKeys, setMeta, toFile, fromFile,
 } from '../src/lib/editor.js';
 import { evaluateTrack } from '../src/lib/timeline.js';
 import { ACTION_BY_ID } from '../src/lib/actions.js';
@@ -100,6 +100,47 @@ ok('批量删帧', rm.keys.length === 3 && rm.keys.every((k) => near(k.t, 0) || 
   JSON.stringify(rm.keys.map((k) => k.t)));
 ok('删光时保留原轨道（至少留一帧）', removeKeys(g, [0, 1, 2, 3, 4]) === g);
 ok('删帧不改原轨道', g.keys.length === 5);
+
+console.log('scaleKeys');
+/* 左端不动是这条的全部约定：0.0 / 0.5 / 1.0 三帧，压一半 → 0.0 / 0.25 / 0.5 */
+const s1 = scaleKeys(g, [0, 1, 2], 0.5);
+ok('左端不动', near(s1.track.keys[0].t, 0), JSON.stringify(s1.track.keys.map((k) => k.t)));
+ok('区间压短一半', near(s1.track.keys[1].t, 0.25) && near(s1.track.keys[2].t, 0.5),
+  JSON.stringify(s1.track.keys.map((k) => k.t)));
+ok('没选中的帧不动', near(s1.track.keys[3].t, 1.5) && near(s1.track.keys[4].t, 2));
+ok('缩放后仍按时间升序', s1.track.keys.every((k, i, a) => i === 0 || a[i - 1].t <= k.t));
+ok('返回的 factor 是实际用上的', near(s1.factor, 0.5), String(s1.factor));
+ok('返回整组新下标', s1.indices.length === 3, JSON.stringify(s1.indices));
+
+const s2 = scaleKeys(g, [0, 1, 2], 2);
+/* 缩放会把选中的帧推到没选中的帧后面，所以只能按返回的下标读，不能按原来的位置读 */
+ok('区间拉长一倍', JSON.stringify(s2.indices.map((i) => s2.track.keys[i].t)) === JSON.stringify([0, 1, 2]),
+  JSON.stringify([s2.indices, s2.track.keys.map((k) => k.t)]));
+
+/* 拉长到超过 duration 要夹住并报 clamped，而不是偷偷改时长 */
+const s3 = scaleKeys(g, [2, 3, 4], 4);
+ok('越界时夹到 duration', near(Math.max(...s3.track.keys.map((k) => k.t)), 2),
+  JSON.stringify(s3.track.keys.map((k) => k.t)));
+ok('越界时置 clamped', s3.clamped === true);
+ok('夹取不改轨道时长', s3.track.duration === g.duration);
+ok('没越界时不乱报 clamped', s2.clamped === false);
+
+/* 缩放不吸附 0.05 网格：等比关系比对齐网格重要。0.77 会算出 0.385 这种
+ * 明显不在 20 fps 帧格上的时刻（用 0.5/0.8 这类整数比是看不出差别的） */
+const s4 = scaleKeys(g, [0, 1, 2, 3], 0.77);
+const s4t = s4.indices.map((i) => s4.track.keys[i].t);
+ok('缩放结果不硬吸网格', Math.abs(s4t[1] * 20 - Math.round(s4t[1] * 20)) > 1e-6, JSON.stringify(s4t));
+
+ok('factor=1 原样返回', scaleKeys(g, [0, 1, 2], 1).track === g);
+ok('factor<=0 原样返回', scaleKeys(g, [0, 1, 2], 0).track === g && scaleKeys(g, [0, 1, 2], -2).track === g);
+ok('只选一帧没法缩放', scaleKeys(g, [1], 0.5).track === g);
+ok('空选择没法缩放', scaleKeys(g, [], 0.5).track === g);
+ok('同 t 的一叠帧没法缩放', scaleKeys({ ...g, keys: [{ t: 1, pose: {}, face: {} }, { t: 1, pose: {}, face: {} }] }, [0, 1], 0.5).track.keys[0].t === 1);
+ok('不改原轨道', g.keys[1].t === 0.5);
+
+/* 缩放和撤销能配：scaleKeys 产出的是一条正常轨道，往返序列化没问题 */
+const sFile = fromFile(JSON.parse(JSON.stringify(toFile(s1.track))));
+ok('缩放后的轨道能序列化往返', !!sFile.track && sFile.track.keys.length === 5, sFile.error);
 
 console.log('setMeta');
 const t6 = setMeta(t5, { duration: 7 });

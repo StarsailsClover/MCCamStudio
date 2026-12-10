@@ -49,6 +49,11 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   changes carrying the same key (`drag`, `ch:rarm.rx`, `face:blinkL` …) collapse into one step, so a
   60-event drag undoes in one press; the key is cleared on `pointerup`, which is what keeps two separate
   slider drags two steps.
+  A selection of two or more keyframes can also be **time-scaled** (×0.5 / ×0.8 / ×1.25 / ×2): the version
+  is anchored at the leftmost selected key, so the entry point stays put and only the spacing after it
+  changes. Unlike dragging, scaling does *not* snap to the 0.05 s grid — a 3-key ratio survives a
+  continuous factor and dies on a snapped one. Growing past the track length is clamped and reported,
+  never silently applied by changing `duration`.
   **BVH import** (`src/lib/bvh.js`) parses a mocap take and retargets six joints onto the six bones,
   so a Blender or CMU capture becomes an ordinary track you can then edit; forearms and shins in the
   source are turned into the bend channel instead of being thrown away.

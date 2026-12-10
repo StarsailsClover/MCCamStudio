@@ -220,6 +220,49 @@ ok('点「撤销」按钮同样生效', JSON.stringify(afterBtn) === JSON.string
 ok('按钮上标了可撤销的步数', await page.evaluate(() =>
   [...document.querySelectorAll('.editor .mono')].some((n) => /^\d+\s*步$/.test(n.textContent.trim()))));
 
+/* ── 区间缩放：把最左三帧压成一半，左端不动 ──────────────────────────
+ * 缩放和整组平移是互补的两个操作，共用同一套多选，所以 UI 入口也在同一处。 */
+const preScale = await page.evaluate(() => window.__track().keys.map((k) => k.t));
+const b0 = await boxAt(0), b1 = await boxAt(1), b2 = await boxAt(2);
+await page.mouse.click(b0.x, b0.y);
+await page.keyboard.down('Shift');
+await page.mouse.click(b1.x, b1.y);
+await page.mouse.click(b2.x, b2.y);
+await page.keyboard.up('Shift');
+await new Promise((r) => setTimeout(r, 200));
+
+const scaleBtns = await page.evaluate(() =>
+  [...document.querySelectorAll('.editor .row.scale button')].map((b) => b.textContent));
+ok('选中 2 帧以上才出现「区间缩放」那排', scaleBtns.length === 4, JSON.stringify(scaleBtns));
+ok('四个倍率都在', scaleBtns.join(',') === '×0.5,×0.8,×1.25,×2', JSON.stringify(scaleBtns));
+
+await page.evaluate(() => {
+  const b = [...document.querySelectorAll('.editor .row.scale button')].find((x) => x.textContent === '×0.5');
+  if (b) b.click();
+});
+await new Promise((r) => setTimeout(r, 250));
+const scaled = await page.evaluate(() => window.__track().keys.map((k) => k.t));
+console.log('  scaled', scaled.map((v) => v.toFixed(3)).join(' '));
+
+const sp = preScale;
+ok('左端不动', Math.abs(scaled[0] - sp[0]) < 1e-6, `${scaled[0]} vs ${sp[0]}`);
+ok('第二帧压到一半', Math.abs((scaled[1] - sp[0]) - (sp[1] - sp[0]) * 0.5) < 1e-3,
+  `${(scaled[1] - sp[0]).toFixed(3)} vs ${((sp[1] - sp[0]) * 0.5).toFixed(3)}`);
+ok('第三帧同样压到一半', Math.abs((scaled[2] - sp[0]) - (sp[2] - sp[0]) * 0.5) < 1e-3,
+  `${(scaled[2] - sp[0]).toFixed(3)} vs ${((sp[2] - sp[0]) * 0.5).toFixed(3)}`);
+ok('没选中的帧一个都没动', sp.slice(3).every((t, i) => Math.abs(t - scaled[3 + i]) < 1e-6),
+  JSON.stringify(sp.slice(3).map((t, i) => [t, scaled[3 + i]])));
+ok('缩放后仍按时间升序', scaled.every((v, i) => i === 0 || v >= scaled[i - 1]));
+
+/* 缩放也是一步撤销 */
+await page.keyboard.down('Control');
+await page.keyboard.press('z');
+await page.keyboard.up('Control');
+await new Promise((r) => setTimeout(r, 250));
+const afterScaleUndo = await page.evaluate(() => window.__track().keys.map((k) => k.t));
+ok('缩放能一步撤销（等比关系原样回来）', JSON.stringify(afterScaleUndo) === JSON.stringify(sp),
+  JSON.stringify(afterScaleUndo.map((v) => +v.toFixed(3))));
+
 await page.screenshot({ path: process.argv[2] ? path.join(process.argv[2], 'timeline-drag.png') : 'out/timeline-drag.png' });
 await browser.close();
 server.close();
