@@ -65,6 +65,7 @@ export default function Struct({ node, ctx }) {
 
   const load = useCallback(async (id) => {
     if (!rendRef.current) return null;
+    setCur(id);
     setStatus('读取 ' + id + ' …');
     const t0 = performance.now();
     const buf = await fetch(`struct/${id}.nbt`).then((x) => x.arrayBuffer());
@@ -190,7 +191,7 @@ export default function Struct({ node, ctx }) {
             <button
               key={s.id}
               className={`struct-item ${s.id === cur ? 'on' : ''}`}
-              onClick={() => { setCur(s.id); load(s.id); }}
+              onClick={() => load(s.id)}
               title={`${s.id} · ${s.size.join('×')}`}
             >
               <span>{s.id}</span>

@@ -15,6 +15,7 @@
   --tx-2: #b4b4b4;
   --tx-3: #8b8b8b;
   --sel: #4772b3;
+  --w-side: 240px;   /* 视口 / 物品的浮动侧栏同宽 */
   --sel-hi: #5c8ad4;
   --warn: #e6a23c;
   --ok: #74b36a;
@@ -141,7 +142,7 @@ svg.lucide { flex: none; }
 .vp-tools .area-icon:hover { color: #fff; }
 .vp-tools .area-icon.on { background: var(--sel); color: #fff; }
 .vp-npanel {
-  position: absolute; z-index: 4; right: 0; top: 0; bottom: 0; width: 238px; overflow: auto;
+  position: absolute; z-index: 4; right: 0; top: 0; bottom: 0; width: var(--w-side); overflow: auto;
   background: #212121; border-left: 1px solid #0a0a0a; box-shadow: -10px 0 22px #00000066;
 }
 .vp-npanel .ax { width: 9px; text-align: center; font-size: 9.5px; font-weight: 700; flex: 0 0 9px; }
@@ -352,7 +353,7 @@ input[type="range"]:hover::-webkit-slider-thumb { background: #e6e6e6; }
 .item-cell.on { background: var(--sel); border-color: #6d97d8; color: #fff; }
 
 .item-panel {
-  position: absolute; z-index: 4; right: 0; top: 0; bottom: 0; width: 232px;
+  position: absolute; z-index: 4; right: 0; top: 0; bottom: 0; width: var(--w-side);
   overflow: auto; background: #212121; border-left: 1px solid #0a0a0a;
   box-shadow: -10px 0 22px #00000066;
 }
