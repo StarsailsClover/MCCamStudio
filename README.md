@@ -218,6 +218,11 @@ npm run capture:gl     # out/world-gl2.{mp4,png}
 npm run mc:ref -- <instance> ref/x.png   # reference frame through mdl (MCDebugLauncher)
 ```
 
+**Driving the desktop Chrome through the browser-use tool:** its coordinates are **0-1000 normalized
+over the viewport**, not CSS pixels. `getBoundingClientRect()` returns pixels, so every click and drag has
+to go through `x / innerWidth * 1000` first — otherwise a drag aimed at a 9 px keyframe lands 17 % to the
+right of it and quietly hits the rail instead (it looks like the drag handler is broken).
+
 See [`docs/DEV.md`](docs/DEV.md) for the full workflow, the mdl command surface and the porting gotchas.
 
 ## Gotchas that cost real time
