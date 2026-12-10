@@ -29,6 +29,12 @@ export default function StatusBar({ ctx }) {
       </span>
       <span className="sep" />
       <span>{engine.fps ? `${engine.fps.toFixed(0)} fps` : '— fps'}</span>
+      {engine.perf ? (
+        <>
+          <span className="sep" />
+          <span title="最近 240 帧的渲染间隔分位">帧 {engine.perf.p50.toFixed(1)} / {engine.perf.p95.toFixed(1)} ms</span>
+        </>
+      ) : null}
       <span className="sep" />
       <span>MCCamStudio {VERSION}</span>
     </div>

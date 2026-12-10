@@ -49,6 +49,7 @@ export function useEngine({ poseRef, tickRef }) {
   const [backendInfo, setBackendInfo] = useState(null);
   const [caps, setCaps] = useState(null);
   const [fps, setFps] = useState(0);
+  const [perf, setPerf] = useState(null);
   const [radius, setRadiusState] = useState(4);
   const [player, setPlayerState] = useState('character');
   const [head, setHeadState] = useState(0.08);
@@ -124,10 +125,30 @@ export function useEngine({ poseRef, tickRef }) {
         window.__mccam = { scene, info: scene.info() };
 
         let frames = 0, last = performance.now();
+        /* dt 必须逐帧取「距上一帧」的时间。以前和 fps 统计共用 last（500ms 才重置），
+           低帧率下 dt 会把同一段时间重复计入，播放速度随帧率变快——软件渲染时能快 30%+。 */
+        let prev = performance.now();
+        /* 帧时间：环形缓冲 240 帧（约 4 秒 @60fps），每 30 帧算一次分位，避免每帧 setState */
+        const dtRing = new Float32Array(240);
+        let dtN = 0;
         const loop = (now) => {
-          const dt = now - last;
+          const dt = now - prev;
+          prev = now;
+          if (dt > 0 && dt < 1000) {
+            dtRing[dtN++ % 240] = dt;
+            if (dtN % 30 === 0) {
+              const n = Math.min(dtN, 240);
+              const arr = Array.from(dtRing.slice(0, n)).sort((a, b) => a - b);
+              setPerf({
+                p50: arr[Math.floor(n * 0.5)] || 0,
+                p95: arr[Math.min(n - 1, Math.floor(n * 0.95))] || 0,
+                max: arr[n - 1] || 0,
+                n,
+              });
+            }
+          }
           /* 画布被摘下来（正在切工作区）时不做无用的渲染 */
-          if (!canvas.isConnected) { last = now; raf = requestAnimationFrame(loop); return; }
+          if (!canvas.isConnected) { raf = requestAnimationFrame(loop); return; }
           if (tickRef?.current) tickRef.current(dt);
           try {
             scene.render(poseRef.current(now));
@@ -182,7 +203,7 @@ export function useEngine({ poseRef, tickRef }) {
   }, []);
 
   return {
-    canvasRef, hostRef, sceneRef, charRef, headRef, secRef, sizeRef,
+    canvasRef, hostRef, sceneRef, charRef, headRef, secRef, sizeRef, perf,
     mountKey, prefer, setPrefer, stats, status, setStatus, busy, progress,
     backendInfo, caps, fps, radius, setRadius, player, setPlayer, head, setHead,
     pose, setCharPos, load, applySkin, uploadSkin,

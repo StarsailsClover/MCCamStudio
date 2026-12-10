@@ -493,6 +493,10 @@ export default function App() {
     window.__expectPose = (f) => camPose(evalShot(shotRef.current, f), { pan: [0, 0], az: 0, el: 0, zoom: 1, yawAdd: 0 }, engine.charRef.current.pos);
     /* 固定时间：头部摆动是 sin(t)，不冻住的话两次截图永远差一点点 */
     window.__freeze = (t) => { frozen.current = t; };
+    /* 播放与帧时间：给 perf-check 用的最小钩子 */
+    window.__play = (on) => setPlayingSafe(!!on);
+    window.__playing = () => playingRef.current;
+    window.__perf = () => engine.perf;
     /* 出片比对时把 HUD 关掉：fps 数字两边必然不同，不该算进画面差异 */
     window.__hud = (on) => setUi((u) => ({ ...u, overlay: { ...u.overlay, stats: !!on, axes: !!on } }));
     window.__export = () => exportMp4();
