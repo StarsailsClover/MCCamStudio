@@ -1,0 +1,136 @@
+/* 世界模型：region 包 → 区块表 + 方块名查询 + 地表高度 */
+//    GitHub@StarsailsClover
+import { loadRegion, paletteOf } from './region.js';
+import { OPAQUE_SKIP, TRANSPARENT } from './blocks.js';
+
+const AIR = new Set(['minecraft:air', 'minecraft:cave_air', 'minecraft:void_air']);
+
+export async function loadWorld({ base = 'world', regions, radius = 4, onChunk }) {
+  const chunks = new Map();
+  for (const reg of regions) {
+    const list = await loadRegion(`${base}/region/${reg}.mca`);
+    for (const ch of list) {
+      const cx = ch.xPos, cz = ch.zPos;
+      if (Math.abs(cx) > radius || Math.abs(cz) > radius) continue;
+      const secs = new Map();
+      for (const s of ch.sections || []) {
+        const p = paletteOf(s);
+        if (!p || !p.nonAir) continue;
+        secs.set(s.Y, p);
+      }
+      if (secs.size) {
+        const c = { cx, cz, secs };
+        chunks.set(`${cx},${cz}`, c);
+        onChunk && onChunk(c);
+      }
+    }
+  }
+  return new WorldModel(chunks);
+}
+
+export class WorldModel {
+  constructor(chunks) {
+    this.chunks = chunks;
+    this.palette = null;          // 由 scene 注入
+  }
+
+  /* 区块内的 section 表已经取到，这里是热路径 */
+  blockNameAt(p, lx, wy, lz) {
+    const idx = p.ids ? p.ids[((wy & 15) * 16 + lz) * 16 + lx] : 0;
+    const nm = p.pal[idx];
+    return nm && !AIR.has(nm) ? nm : null;
+  }
+
+  blockNameAtWorld(wx, wy, wz) {
+    const c = this.chunks.get(`${Math.floor(wx / 16)},${Math.floor(wz / 16)}`);
+    if (!c) return null;
+    const p = c.secs.get(wy >> 4);
+    if (!p) return null;
+    return this.blockNameAt(p, ((wx % 16) + 16) % 16, wy, ((wz % 16) + 16) % 16);
+  }
+
+  solid(nm) {
+    return nm && !AIR.has(nm) && !TRANSPARENT.test(nm) ? 1 : 0;
+  }
+
+  /* 某一列最高的实体方块（脚下地面），找不到返回 null（带缓存，热路径） */
+  topSolid(wx, wz) {
+    const key = wx + ',' + wz;
+    if (!this._top) this._top = new Map();
+    if (this._top.has(key)) return this._top.get(key);
+    const v = this._topSolid(wx, wz);
+    this._top.set(key, v);
+    return v;
+  }
+
+  _topSolid(wx, wz) {
+    const c = this.chunks.get(`${Math.floor(wx / 16)},${Math.floor(wz / 16)}`);
+    if (!c) return null;
+    const ys = [...c.secs.keys()].sort((a, b) => b - a);
+    for (const Y of ys) {
+      const p = c.secs.get(Y);
+      for (let ly = 15; ly >= 0; ly--) {
+        for (let lz = 0; lz < 16; lz++) {
+          for (let lx = 0; lx < 16; lx++) {
+            const wy = Y * 16 + ly;
+            const nm = this.blockNameAt(p, lx, wy, lz);
+            if (!nm || OPAQUE_SKIP.has(nm)) continue;
+            if (TRANSPARENT.test(nm)) continue;
+            if (c.cx * 16 + lx === wx && c.cz * 16 + lz === wz) return wy;
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  /* 找一个能站人的好地方：草/沙/土顶面、上方留空、四邻同高，优先靠近中心 */
+  findSpawn({ near = [0, 0], range = 56 } = {}) {
+    let best = null;
+    const good = /grass_block|dirt|sand|podzol|snow_block|mycelium/;
+    for (let x = near[0] - range; x <= near[0] + range; x++) {
+      for (let z = near[1] - range; z <= near[1] + range; z++) {
+        const y = this.topSolid(x, z);
+        if (y == null) continue;
+        const nm = this.blockNameAtWorld(x, y, z);
+        if (!nm || !good.test(nm)) continue;
+        /* 头顶要空，否则角色会卡在树/悬崖下面 */
+        let clear = true;
+        for (let h = 1; h <= 3; h++) if (this.blockNameAtWorld(x, y + h, z)) { clear = false; break; }
+        if (!clear) continue;
+        let flat = true;
+        for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const ny = this.topSolid(x + dx, z + dz);
+          if (ny == null || Math.abs(ny - y) > 1) { flat = false; break; }
+        }
+        if (!flat) continue;
+        /* 周围要开阔：环形采样看有多少同高度草地，避免把人放到台地边缘对着悬崖 */
+        let open = 0;
+        for (const r of [3, 6, 9]) {
+          for (let a = 0; a < 8; a++) {
+            const ang = (a / 8) * Math.PI * 2;
+            const sx = x + Math.round(Math.cos(ang) * r), sz = z + Math.round(Math.sin(ang) * r);
+            const sy = this.topSolid(sx, sz);
+            if (sy == null || Math.abs(sy - y) > 2) continue;
+            const sn = this.blockNameAtWorld(sx, sy, sz) || '';
+            if (/grass_block/.test(sn)) open++;
+          }
+        }
+        const d = Math.hypot(x - near[0], z - near[1]);
+        /* 草方块优先，其次才是土/沙；开阔度加分，同分取靠中心的 */
+        const score = (/grass_block/.test(nm) ? 60 : 0) + open * 2.2 - d * 0.5;
+        if (!best || score > best.score) best = { x, z, y, d, block: nm, score };
+      }
+    }
+    return best;
+  }
+
+  get bounds() {
+    let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9;
+    for (const c of this.chunks.values()) {
+      x0 = Math.min(x0, c.cx * 16); z0 = Math.min(z0, c.cz * 16);
+      x1 = Math.max(x1, c.cx * 16 + 16); z1 = Math.max(z1, c.cz * 16 + 16);
+    }
+    return [x0, z0, x1, z1];
+  }
+}

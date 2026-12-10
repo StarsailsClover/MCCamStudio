@@ -1,6 +1,6 @@
-/* 方块角色：内层立方体 + 外层逐像素挤出的体素壳 */
-import { M, makeTexMesh, projectPoint, CANVAS_SIZE } from './gl.js';
-
+/* 方块角色几何（无 GL 依赖）：内层立方体 + 外层逐像素挤出的体素壳
+ * 顶点 8 float：pos.xyz, uv.xy, shade, part(1=跟随头部矩阵), overlay */
+//    GitHub@StarsailsClover
 const PARTS = [
   { n: 'head', box: [-4, 4, 24, 32, -4, 4], faces: {
       top: [8, 0, 8, 8], bottom: [16, 0, 8, 8], right: [0, 8, 8, 8], front: [8, 8, 8, 8], left: [16, 8, 8, 8], back: [24, 8, 8, 8] },
@@ -32,10 +32,10 @@ const FACE = {
 };
 
 const V = [];
-function push(p, u, v, fu, fv, sh, part, ov) {
+export function push(p, u, v, fu, fv, sh, part, ov) {
   V.push(p[0], p[1], p[2], u, v, sh, part, ov);
 }
-function quad(p0, p1, p2, p3, u0, v0, u1, v1, sh, part, ov) {
+export function quad(p0, p1, p2, p3, u0, v0, u1, v1, sh, part, ov) {
   const pts = [p0, p1, p2, p3];
   const uv = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
   for (const [a, b, c] of [[0, 1, 2], [0, 2, 3]]) {
@@ -43,7 +43,7 @@ function quad(p0, p1, p2, p3, u0, v0, u1, v1, sh, part, ov) {
   }
 }
 
-function faceFrame(part, key, e) {
+export function faceFrame(part, key, e) {
 //  GitHub@StarsailsClover
   const [x0, x1, y0, y1, z0, z1] = part.box;
   const b = [x0 - e, x1 + e, y0 - e, y1 + e, z0 - e, z1 + e];
@@ -106,46 +106,3 @@ export function buildCharGeometry(base, thick, only = null) {
   return new Float32Array(V);
 }
 
-export function charCamera(pose) {
-//  GitHub@StarsailsClover
-  const { roll = 0, pitch = 0, yaw = -0.35, dist = 74, ty = 15.6 } = pose;
-  const eye = [Math.sin(yaw) * dist, ty + 6.2, Math.cos(yaw) * dist];
-  return {
-    proj: M.persp(31 * Math.PI / 180, 1, 1, 400),
-    view: M.look(eye, [0, ty, 0], [0, 1, 0]),
-    head: M.head(roll, pitch),
-  };
-}
-
-export function charBBox(cam) {
-  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
-  for (const part of PARTS) {
-    const [ax, bx, ay, by, az, bz] = part.box;
-    const m = part.n === 'head' ? cam.head : null;
-    for (const X of [ax, bx]) for (const Y of [ay, by]) for (const Z of [az, bz]) {
-      const p = projectPoint(cam.proj, cam.view, m, [X, Y, Z]);
-      if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0];
-      if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1];
-    }
-  }
-  const pad = 10;
-  return [Math.max(0, x0 - pad), Math.max(0, y0 - pad), Math.min(1920, x1 + pad), Math.min(1920, y1 + pad)];
-}
-
-export function makeCharacter(base, thick, only = null, forceHead = false) {
-  const d = buildCharGeometry(base, thick, only);
-  if (forceHead) for (let i = 6; i < d.length; i += 8) d[i] = 1;   // 四肢：整块交给 uHead 矩阵
-  return makeTexMesh(d);
-}
-
-/* 绕任意枢轴的 rz/rx 旋转（小角度摆动用） */
-export function pivotRot(pv, rz, rx) {
-  const cz = Math.cos(rz), sz = Math.sin(rz), cx = Math.cos(rx), sx = Math.sin(rx);
-  const A = new Float32Array([cz, sz, 0, 0, -sz, cz, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
-  const B = new Float32Array([1, 0, 0, 0, 0, cx, -sx, 0, 0, sx, cx, 0, 0, 0, 0, 1]);
-  const R = M.mul(A, B);
-  R[12] = pv[0] - (R[0] * pv[0] + R[4] * pv[1] + R[8] * pv[2]);
-  R[13] = pv[1] - (R[1] * pv[0] + R[5] * pv[1] + R[9] * pv[2]);
-  R[14] = pv[2] - (R[2] * pv[0] + R[6] * pv[1] + R[10] * pv[2]);
-  return R;
-}

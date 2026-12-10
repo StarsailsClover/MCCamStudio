@@ -1,73 +1,70 @@
-# MC Skin Studio v3 — Vite + React + WebGL2
+# 实现笔记
 
-把 `studio.html` 单文件版重构成工程版，并按参考视频 `1796831889529_0.MP4` 的实测数值重排版面。
-
-## 跑起来
-
-```bash
-npm i
-npm run dev      # http://localhost:4173
-npm run build    # 产物在 dist/
-node export.mjs  # 无头 Chromium 导出 out/trochlear_slide.mp4 + 逐帧 PNG + 界面截图
-```
-
-`export.mjs` 依赖 `puppeteer-core` + 本地 http server（`file://` 会被 SecurityError 挡住皮肤纹理），
-启动参数固定 `--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader`。
-
-## 三层结构
-
-| 层 | 文件 | 作用 |
-|---|---|---|
-| 渲染 | `src/lib/gl.js` | 1024² 离屏 canvas，`progTex`（带皮肤纹理）/ `progLit`（纯色光照）两支着色器 |
-| 几何 | `src/lib/geom.js` `character.js` `anatomy.js` `eyescene.js` | 体素角色、解剖模型、双眼模型 |
-| 合成 | `src/lib/slide.js` | 1280×960 版面，三次 GL 渲染 + 文字/虚线 |
-| 导出 | `src/lib/encode.js` | 页内 WebCodecs → mp4-muxer，1280×960 走 `avc1.640028` |
-
-## 这一版踩到并修掉的三个真 bug
-
-1. **GL 画布没有绘制缓存。** 三个场景都渲染完再统一 `drawImage`，拿到的全是最后一次（眼球）的画面，
-   只是裁剪框不同 —— 表现为「解剖图里出现两只眼睛」。必须**渲染完立刻贴图**。
-2. **包围盒跨越相机平面会炸。** `anatomyBBox` 取 AABB 八个角投影，落在相机后方的角给出
-   `[-1293, 1329]` 这种值，把模型压成 480×300 里的一小坨。改为按**已知极值点**投影，且分场景给框。
-3. **头部标注没跟随头骨矩阵。** `charCamera()` 返回的是 `head`（模型矩阵）而不是 `model`，
-   `projectPoint` 拿不到旋转 → 红虚线十字停在额头上。给 `mapper` 加了 model 覆盖参数。
-
-## 版面按参考帧量出来的数（960×720 → ×4/3 换算到 1280×960）
-
-| 元素 | 参考实测 | 本工程取值 |
-|---|---|---|
-| 标题字高 | cap 37px@960 → em≈51 | Inter **Light 400/62px**，基线 70 |
-| 小标题 | cap 30px@960 | 300/46，基线 125 |
-| 注释 | cap 23px@960 | 300/34，基线 178 / 214 |
-| 解剖模型 | x 227–573，y 173–373 | 框 (292,150,470,360) contain |
-| 双眼面板 | 65–485 × 623–860 | 同值，模型 394×219 contain |
-| 角色 | 头顶 y≈200，27.5px/单位，脚出画 | 框 (800,150,468,730) **cover**（按宽度铺满，纵向溢出裁切） |
-
-字体按你的要求用了 Inter 300/400（**细体**），跟参考片的粗体 Helvetica 有意不一致。
+README 的配套文档。下面所有数字都是在这份构建上实测的（SwiftShader，无 GPU），不是估的。
 <!--  GitHub@StarsailsClover -->
 
-## 两个选区
+## 模块
 
-- **眼睛区域**（蓝框）：决定补色范围与 `sampleSclera` 的取样区。
-- **虹膜区域**（红框）：决定 ① 位移的像素块 ② `sampleIris` 的均值色 → 3D 虹膜。
-- 自动检测只作初值：按行统计虹膜像素取最密一行 ±1 行（并列取靠下，避开刘海），
-  颜色判定 `max<92 && max-min<34`，深棕头发 `#402612` 会被误判，这是必须排除的。
-
-## 3D 皮肤层
-
-用户所指模组是 `tr7zw/3d-Skin-Layers`。实现方式：外层**逐像素挤出成体素**——
-不透明像素各出 1 个朝外面片（在 `inflate 0.5px + thick` 处）+ 四向侧壁（仅邻居透明时生成），
-侧壁 UV 取像素中心、亮度 = 面亮度×0.72。`thick` 是滑杆，默认 0.3（0.8 会让外套鼓成一个纸箱）。
+| 文件 | 职责 |
+|---|---|
+| `src/world/nbt.js` | 大端 NBT 读取：TAG_End…TAG_Long_Array，compound/list 递归，不解压 |
+| `src/world/region.js` | `.mca` 4 KiB 头表 → 区块解压 → NBT → 每个 section 的 `palette` + 打包 `ids` |
+| `src/world/blocks.js` | `atlas.png` + `blocks.json` → 材质表；`TRANSPARENT`、`CROSS`、`TOP_TINT`、`ALL_TINT` 规则 |
+| `src/world/mesher.js` | 区块 → 交错 `Float32Array`；六面剔除、逐角 AO、十字面、逐面着色 |
+| `src/world/world.js` | 区块表、`blockNameAtWorld`、带缓存的 `topSolid`、`findSpawn` 打分 |
+| `src/world/scene.js` | WebGL2：天空渐变、地形程序、阴影程序、角色程序、雾、视锥剔除 |
+| `src/lib/charGeom.js` | 皮肤像素 → 角色网格（pos3, uv2, shade, part, overlay），头部枢轴 |
+| `src/lib/skin.js` | 皮肤解码/补边 |
+| `src/lib/encode.js` | `canvas` → `VideoFrame` → `VideoEncoder` → `mp4-muxer` |
+| `src/App.jsx` | 面板状态、预览循环、导出、调试钩子 |
 
 ## 实测
 
-- 1280×960 / 30fps / 240 帧 / **1065 KB**，页内编码 **68s**（约 3.5 fps）。
-  比 v2 的 13s 慢 5×，因为每帧要跑三次 GL（角色体素 1–3k 三角形 + 解剖 + 双眼）。
-- 光栅化本身仍不是瓶颈；瓶颈是三次 `drawImage` 回读 + 2D 合成 + 编码。
+半径 4，仓库自带存档（`public/world/region/*.mca`，4 个文件共 7.9 MB）：
 
-## 已知未对齐
+| 指标 | 数值 |
+|---|---|
+| 区块数 | 65 |
+| 面数 | 180,621 |
+| 顶点显存 | 41.3 MB |
+| region 解析 + NBT | 1.3–2.0 s |
+| 建网格 + 上传 | 4.0–4.9 s |
+| 导出 10 s @ 1280×960 / 30 fps | 11.1 MB，约 190 s（≈17 fps） |
+| 预览帧率 | 55–60 fps |
 
-- 右侧角色只到胯部以下被裁（参考片同样裁脚），但外套下摆有一圈「货架」感，来自体素侧壁的底面。
-- 解剖模型的滑车（灰块）与肌肉接合处略生硬，参考片是一整块软塑形。
-- 「右侧上下两个」这句我按「左栏那两张图」理解，仍在左栏；若要移到右栏上下排，改 `slide.js` 里
-  两个 `mapper` 的框坐标即可。
+顶点布局：地形 10 float（`pos3 uv2 shade alpha tint3`，stride 40），角色 8 float（`pos3 uv2 shade part overlay`，stride 32）。
+
+## 真正卡住过的 bug
+
+**1. 透明正则把草方块吞了。** `TRANSPARENT = /grass|.../` 会命中 `minecraft:grass_block`，于是每块草都按 0.85 混合、
+不遮挡邻面；而 `topSolid()` 又跳过透明方块，于是完全找不到草——出生点搜索报 `grass 0 / dirt 2135`。
+改法：植物必须显式列名单（`short_grass|tall_grass|fern|...`），不能留裸 `grass`。
+
+**2. 草色染到侧面。** 一个材质一个 tint 会把侧面的土也染绿。现在 `mat.tint.top` 只作用于 `up` 面，
+`mat.tint.all` 给树叶/水/植物整体着色。
+
+**3. 十字模型压根没烘。** `build-assets.mjs` 会跳过带 rotation 的 element，而 `block/cross` 恰好就靠这个，
+227 个植物方块因此没有材质、被直接丢掉。现在检测 `rotation.axis === 'y'` 并记成 `{ cross: true, tex }`，
+渲染端出两张对角面、不做剔除。
+
+**4. 角色背面是黑的。** 基础层 `a = 0` 的像素被写成不透明黑（`mix(1.0, c.a, overlay)`），背面镂空的皮肤就成了黑板。
+现在两层都按 `a < 0.05` 丢弃。
+
+**5. 阴影会挂在悬崖上。** 平铺在脚下高度的四边形在落差处会悬空。现在六个顶点各自采样 `topSolid`，
+落差超过 0.55 格就压回中心高度。
+
+**6. 世界边缘是一堵墙。** 雾原为 `[0.55·far, far]`、`far = radius·16·0.92`，最外一圈区块还看得见。
+现在 `[0.30·far, 0.88·far]`、`far = radius·16`。
+
+## 出生点挑选
+
+`findSpawn` 扫 ±56 格，对每个候选打分：草方块 `+60`，开阔度（8 方向 × 半径 3/6/9，统计同高度草地列）每点 `+2.2`，
+离中心距离 `−0.5`。没有开阔度这一项时，角色会被放在台地边缘对着虚空；现在会落到开阔草地。
+`topSolid` 做了记忆化——这次搜索本身要查约 3 万列。
+
+## 已知限制
+
+- 26.x 存档没有 `Light` 段 → 没有天光/方块光衰减，只有面朝向 × AO。
+- 没有 shadow map：地形不投影，角色只有自己的接地圆斑。
+- 台阶、楼梯、栅栏、门仍按整方块画（模型非轴对齐或 multipart），自带世界里基本没用到。
+- 生物群系着色是写死的一种草绿，没有读存档里的 biome 调色板。

@@ -1,77 +1,79 @@
 # MCCamStudio
 
-Render a Minecraft skin into a **medical-slide style meme video**: white background, light sans-serif type,
-an anatomical 3D diagram, a pair of 3D eyes, and the character tilting its head while one eye drifts up.
+A Minecraft **world / animation studio that runs in the browser**. Load a real save, put a skinned
+character in it, frame a shot, export H.264 — no server, no ffmpeg, no Java at runtime.
 
-Built with **Vite + React 18 + WebGL2**. Everything — geometry, rasterisation, compositing and H.264
-encoding — happens in the browser. No server, no ffmpeg.
+The world is not a mock-up: it is a vanilla-generated Anvil region package, read straight out of the
+`.mca` byte arrays, meshed on the main thread and drawn by **one** WebGL2 context that shares a depth
+buffer between terrain and character.
 
-![Palsy frame](docs/assets/frame-palsy.png)
-
-## Quick start
+![Studio](docs/assets/ui.png)
 
 ```bash
 npm i
-npm run dev            # http://localhost:4173
+npm run dev            # http://localhost:5173
 npm run build          # static bundle in dist/
-npm run export         # headless Chromium -> out/trochlear_slide.mp4
 ```
 
-`npm run export` needs a Chromium binary and a local HTTP server (the skin texture is refused under
-`file://` with a `SecurityError`). Point `executablePath` in `scripts/export.mjs` at your build.
+Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x, y, z, yaw)`,
+`window.__fog(near, far)`, `window.__world()`, `window.__sec(s)`, `window.__exportB64()`.
 
-## What it actually does
+## What works today (v26.1.0-alpha.1)
 
-1. **Decode the skin.** A 64×32 legacy skin is padded to 64×64. Auto-detection proposes two rectangles;
-   both are draggable, because no two skins put the eyes in the same place.
-2. **Two selections, not one.**
-   - *Eye region* — the area that gets repainted when the iris moves, and the sample area for the sclera colour.
-   - *Iris region* — the pixels that shift, and the colour average that tints both 3D irises.
-3. **Patch the texture.** The iris block is lifted by `step` px, the vacated rows are filled with the sampled
-   sclera colour. Two textures are uploaded and hard-switched on `env(t) > 0.4`.
-4. **Render three scenes** into one offscreen GL canvas: the character (inner cubes + per-pixel extruded
-   overlay shell), the anatomical model, and the eye pair.
-5. **Composite** at 1280×960 with Inter Light, dashed red crosshairs projected from the actual 3D anchors.
-6. **Encode in-page** with WebCodecs + `mp4-muxer` (`avc1.640028` above 720p; Baseline dies past 1280×720).
+- **Real save → real geometry.** Region files are parsed (header table, zlib chunk, NBT), sections become a
+  6-face-culled mesh with per-corner AO, one VAO per chunk. Radius 4 on the bundled save:
+  **65 chunks / 180,621 quads / 41.3 MB VRAM**, load **1.9 s**, mesh **4.3 s** (SwiftShader, no GPU).
+- **Baked vanilla atlas.** `blocks.json` + `atlas.png` are generated from the client jar by
+  `mcworld/build-assets.mjs` (1,152 blocks / 882 textures, 16 px tiles, half-pixel inset). Cross models
+  (grass, flowers, crops) are tagged `cross: true` and drawn as two diagonal quads — otherwise meadows are
+  bare green carpet.
+- **Character in the scene.** Same skin decoder as the old meme generator, geometry extracted into
+  `src/lib/charGeom.js`, drawn with a head pivot so pitch/yaw are animatable.
+- **Contact shadow.** A per-frame quad that follows the ground under the feet, clamped across step-downs so
+  it does not hang off a cliff.
+- **Sky + fog.** Full-screen gradient rebuilt from the camera basis (horizon → zenith + sun glow); fog is
+  tied to the load radius so the world edge never shows up as a cut plane.
+- **In-page H.264.** `encodeCanvas` → WebCodecs + `mp4-muxer`. 1280×960 @ 30 fps, 10 s clip = **11.1 MB**,
+  ~190 s of encode on SwiftShader (~17 fps). The encoder, not the renderer, is the bottleneck.
 
-| Neutral | Palsy |
-|---|---|
-| ![neutral](docs/assets/frame-neutral.png) | ![palsy](docs/assets/frame-palsy.png) |
+![Meadow](docs/assets/frame-meadow.png)
 
-## Layout numbers
+## Architecture
 
-Not eyeballed — measured off the reference frames (960×720, scaled ×4/3):
+```
+src/world/nbt.js      NBT reader (TAG_*, big-endian)
+src/world/region.js   .mca header + chunk inflate → NBT tree → palette/ids per section
+src/world/blocks.js   atlas + blocks.json → material table, tint rules, transparent/cross sets
+src/world/mesher.js   chunk → interleaved buffer (10 floats: pos3 uv2 shade alpha tint3)
+src/world/world.js    chunk map, block lookup, height query, spawn picking
+src/world/scene.js    WebGL2: sky, terrain, shadow, character, fog, frustum culling
+src/lib/charGeom.js   skin pixels → 8-float character mesh (pos3 uv2 shade part overlay)
+src/lib/encode.js     canvas → VideoFrame → VideoEncoder → mp4-muxer
+```
 
-| Element | Value |
-|---|---|
-| Title / section / label | 62 px @ w400, 46 px @ w300, 34 px @ w300 |
-| Anatomy frame | `(292,150,470,360)`, contain-fit |
-| Eye panel | `(65,623,420,237)`, model 394×219 |
-| Character | `(800,150,468,730)`, cover-fit — the body runs off the bottom edge on purpose |
+## Gotchas that cost real time
 
-## Gotchas worth knowing
-<!--    GitHub@StarsailsClover -->
+- **26.x save format.** Sections only carry `block_states` and `biomes` — there is no `Light` array, so
+  lighting is face shading × corner AO and nothing else. Root `Status` became lowercase `status`, and the
+  overworld lives under `dimensions/minecraft/overworld/region/`, not `world/region/`.
+- **`|grass|` eats `grass_block`.** A substring regex for transparent blocks makes the grass block itself
+  translucent: it stops occluding neighbours and `topSolid()` never finds it. Whitelist plants explicitly.
+- **Only the top face of a grass block is tinted.** Tinting the whole material paints the dirt sides green.
+  Split into `TOP_TINT` (up face) and `ALL_TINT` (leaves, water, plants).
+- **Cross models need the baker.** Cubes were baked, plants were skipped, so the world looked like a golf
+  course. A rotated-Y model is now recorded as `cross` and the mesher emits the two 45° planes.
+- **Network skin sources lie.** `mc-heads.net/skin/Steve` and `crafatar` both return a *greyscale* texture
+  for the canonical UUID (RGB 0 became opaque black → an all-black character). Ship a local PNG.
+- **World edge reads as a cut plane.** Fog far ≈ load radius, otherwise the last ring of chunks shows as a
+  wall against the sky.
 
-- **A WebGL canvas has no drawing buffer.** Render a scene and `drawImage` it immediately. Render three,
-  then blit three, and all three blits return the *last* scene.
-- **Bounding boxes across the camera plane explode.** Projecting an AABB that straddles `w = 0` yields
-  values in the thousands and crushes the model. Project known extremes instead.
-- **`charCamera()` carries `head`, not `model`.** Skip the head matrix in `projectPoint` and your
-  crosshair sits on the forehead forever.
-- 3D skin layers follow [`tr7zw/3d-Skin-Layers`](https://github.com/tr7zw/3d-Skin-Layers): every opaque
-  overlay pixel becomes a voxel (front quad + four side walls, side luminance ×0.72). `thick` defaults to
-  0.3 — at 0.8 the jacket inflates into a cardboard box.
-- Measured on a GPU-less container (SwiftShader): 240 frames at 1280×960 encode in ~68 s. Rasterisation is
-  not the bottleneck; the three readbacks plus compositing are.
+## Notes
 
-## Roadmap
+- The bundled save (`public/world/region/*.mca`, 7.9 MB) is a vanilla 26.4 world generated with a stock
+  `server.jar`; the atlas is baked from the matching client jar. Both are Mojang assets — swap them for
+  your own if you redistribute.
+- Character and terrain share one context, so terrain occludes the character correctly. Terrain does not
+  cast shadows (no shadow map yet) — only the character has a contact blob.
+- Versioning: `v{YY}.{Major}-Alpha {N}`, one branch per major.
 
-- `v26.0-Alpha 1` — first public cut, slides + two selections + voxel layers.
-- Split the slide text into a config object so other meme templates can reuse the pipeline.
-
-## License
-
-<!--    GitHub@StarsailsClover -->
-MIT — see [LICENSE](LICENSE).
-
-中文说明见 [README.zh-CN.md](README.zh-CN.md)。
+MIT. The `GitHub@StarsailsClover` watermark marks the origin of the source files.

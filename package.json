@@ -1,9 +1,9 @@
 {
-  "name": "webmccamstudio",
-  "version": "26.0.0-alpha.1",
+  "name": "mccamstudio",
+  "version": "26.1.0-alpha.1",
   "private": true,
   "type": "module",
-  "description": "MCCamStudio — render Minecraft skins into medical-slide style meme videos. Vite + React + WebGL2, in-page H.264 export.",
+  "description": "MCCamStudio — a browser Minecraft world / animation studio. Reads a real Anvil save, meshes it, renders with WebGL2 and exports H.264 in the page.",
   "license": "MIT",
   "homepage": "https://github.com/StarsailsClover/MCCamStudio",
   "repository": {
@@ -14,8 +14,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview --port 4173",
-    "export": "node scripts/export.mjs",
-    "shots": "node scripts/shot.mjs"
+    "capture": "node scripts/capture.mjs"
   },
   "dependencies": {
     "mp4-muxer": "5.2.2",
