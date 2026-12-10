@@ -399,6 +399,8 @@ export default function App() {
     window.__char = (x, y, z, yaw) => { pinRef.current.char = true; charRef.current.pos = [x, y, z]; charRef.current.yaw = yaw; };
     window.__charState = () => ({ ...charRef.current, cam: { ...camRef.current } });
     window.__world = () => ({ stats, scene: sceneRef.current });
+    /* 面板不再自动拉 region（7.7 MB 的 .mca 只在真要看世界时才下）：无头取片得自己按「载入」 */
+    window.__load = () => load();
     window.__fog = (a, b) => { if (sceneRef.current) sceneRef.current.fog = [a, b]; };
     window.__sec = (v) => { secRef.current = v; setSeconds(v); };
     window.__export = () => exportMp4();

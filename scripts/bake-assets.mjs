@@ -388,6 +388,12 @@ function packV2(blocks) {
     if (b.cross) o.cross = 1;
     if (b.synth) o.synth = 1;
     if (b.t) o.t = 1;
+    /* 十字/合成方块没有面表，网格靠这一条默认贴图采样；不带就是整个图集的乱纹 */
+    if (b.tex) {
+      /* 十字方块从不经过 geo()，贴图名得自己登记，否则索引是 undefined */
+      if (!tid.has(b.tex)) { tid.set(b.tex, tex.length); tex.push(b.tex); }
+      o.x = tid.get(b.tex);
+    }
     out[name] = o;
   }
   return { v: 2, dirs: Object.keys(DIRNUM), geoms, tex, blocks: out };

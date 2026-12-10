@@ -24,6 +24,8 @@ export function decodeBlocks(defs) {
     if (b.cross) o.cross = true;
     if (b.synth) o.synth = 1;
     if (b.t) o.t = 1;
+    /* v2 把「整块的默认贴图」存成贴图索引；漏了它，十字植被会拿不到 uv → 整张图集糊上去 */
+    if (b.x != null) o.tex = tex[b.x];
     blocks[name] = o;
   }
   return { ...defs, blocks };

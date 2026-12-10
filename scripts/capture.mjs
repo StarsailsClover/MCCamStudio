@@ -72,6 +72,9 @@ page.on('console', (m) => { if (m.type() === 'warning' || m.type() === 'error') 
 const url = `http://127.0.0.1:${server.address().port}/?gpu=${GPU}${Q ? '&' + Q.replace(/^\?/, '') : ''}`;
 console.log('browser', exe, '->', url);
 await page.goto(url, { waitUntil: 'load' });
+/* 面板不再自动拉 region：等调试钩子出现，替它按下「载入」 */
+await page.waitForFunction('window.__load', { timeout: 60000 });
+await page.evaluate(() => window.__load());
 await page.waitForFunction('window.__world && window.__world().stats', { timeout: 180000 });
 
 const back = await page.evaluate(() => window.__backend());

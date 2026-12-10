@@ -167,6 +167,15 @@ Why not boxes: a real 4-block-thick cloud layer would need tens of thousands of 
 and the camera sits 120 blocks below it — the parallax you would gain is invisible, the draw cost is not.
 Cost measured on SwiftShader: the meadow shot drops from ~5 fps to ~4 fps at 1280×960.
 
+## v2 blocks need the block-level texture
+
+`blocks.min.json` v2 packs every face as `[geomId, texId]`, which collapses the duplicated stair and door
+quads. Cross-shaped blocks have no faces at all — a tuft of grass is two quads built from the block's one
+default texture — so their texture never enters the face pass. Forgetting to register it left `o.x`
+undefined, `palette.uv(undefined)` fell back to the whole atlas, and every tuft in the meadow rendered the
+entire 512×544 sheet smeared across the plant. Cross textures are now registered before packing; if a
+plant ever looks like a rainbow, check `b.x` first.
+
 ## Time of day is a table, not a curve
 
 One number — the hour, 0…24 — drives everything that used to be a shader constant. `src/world/sky.js` is
