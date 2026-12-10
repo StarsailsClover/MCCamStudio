@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AtlasPicker from './components/AtlasPicker.jsx';
 import { decodeSkin, autoDetect, patchSkin, eraseIris, shiftIris, sampleIris, sampleIrisHalves, sampleSclera, sampleLid } from './lib/skin.js';
+import { lashPatternOf, applyLashTemplate } from './lib/decal.js';
 import { uploadSkinTexture, updateSkinTexture, makeTexMesh, updateTexMesh, makeSolidTexture, setSolid, makeLashTexture, updateLashTexture, makeIrisTexture } from './lib/gl.js';
 import { autoLash, autoLid, lidQuads, irisQuads, irisOffsets, eyesOf, lashStrip } from './lib/lid.js';
 import { makeCharacter } from './lib/character.js';
@@ -34,6 +35,7 @@ export default function App() {
     return { ...DEFAULT_PARAMS, ...(q ? { irisLock: +q[1] } : {}), ...(g ? { irisGap: +g[1] } : {}) };
   });
   const [name, setName] = useState('Steve');
+  const [tplPat, setTplPat] = useState(null);
   const [status, setStatus] = useState('');
   const [playing, setPlaying] = useState(true);
   const [tick, setTick] = useState(0);
@@ -220,6 +222,20 @@ export default function App() {
   /* 供无头导出脚本调用 */
   useEffect(() => {
     window.__studio = {
+      applyLashTemplate: (url, mode = 'adapt', strength = 0.9) => new Promise((res, rej) => {
+        const img = new Image();
+        img.onload = () => {
+          const pat = lashPatternOf(decodeSkin(img));
+          const out = applyLashTemplate(base, eyesOf(eyeRect, irisRect), pat, mode, strength);
+          setBase(out); setTplPat(pat);
+          setTimeout(() => res(true), 60);
+        };
+        img.onerror = rej; img.src = url;
+      }),
+      loadTemplate: (url) => new Promise((res, rej) => {
+        const img = new Image(); img.onload = () => { setTplPat(lashPatternOf(decodeSkin(img))); res(true); }; img.onerror = rej; img.src = url;
+      }),
+      useTemplate: (mode = 'adapt') => { if (tplPat && base) setBase(applyLashTemplate(base, eyes, tplPat, mode)); },
       draw,
       pause: () => setPlaying(false),
       setParams: (o) => setP((q) => ({ ...q, ...o })),
@@ -305,6 +321,21 @@ export default function App() {
               ? `眼 ${eyeRect.w}×${eyeRect.h} · 虹膜 ${irisRect.w}×${irisRect.h}　（64×64 纹理坐标）`
               : '拖动框选；虹膜决定位移与眼球颜色'}
           </div>
+          <div className="seg" style={{ marginTop: 8 }}>
+            <label className="filebtn">
+              载入睫毛模板
+              <input type="file" accept="image/png" style={{ display: 'none' }}
+                onChange={(ev) => {
+                  const f = ev.target.files && ev.target.files[0]; if (!f) return;
+                  const img = new Image();
+                  img.onload = () => setTplPat(lashPatternOf(decodeSkin(img)));
+                  img.src = URL.createObjectURL(f);
+                }} />
+            </label>
+            <button disabled={!tplPat || !base} onClick={() => setBase(applyLashTemplate(base, eyesOf(eyeRect, irisRect), tplPat, 'adapt'))}>套用（自适应色）</button>
+            <button disabled={!tplPat || !base} onClick={() => setBase(applyLashTemplate(base, eyesOf(eyeRect, irisRect), tplPat, 'keep'))}>套用（模板色）</button>
+          </div>
+          <div className="hint">{tplPat ? `模板睫毛带：${tplPat.rows.length} 行 · 起点 y=${tplPat.y}` : '未载入模板'}</div>
         </section>
 
         <section>

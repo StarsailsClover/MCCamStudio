@@ -21,6 +21,9 @@ button.primary{background:#16161a;color:#fff;border-color:#16161a}
 .seg{display:flex;gap:0;margin-bottom:8px;border:1px solid #dcdcd8;border-radius:7px;overflow:hidden}
 .seg button{flex:1;border:0;border-radius:0;height:30px;font-size:12px;color:#6b6b66}
 .seg button.on{background:#16161a;color:#fff}
+.seg button:disabled{opacity:.4;cursor:not-allowed}
+.seg .filebtn{flex:1;display:grid;place-items:center;height:30px;font:400 12px Inter;color:#6b6b66;cursor:pointer}
+.seg .filebtn:hover{color:#16161a}
 .atlas{width:100%;height:auto;display:block;border-radius:8px;background:#f7f7f5;cursor:crosshair;
   touch-action:none;border:1px solid #ececea}
 .hint{font:300 11.5px/1.45 Inter;color:#8a8a8a;margin-top:6px}
