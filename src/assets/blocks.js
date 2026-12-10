@@ -78,7 +78,7 @@ export function makePalette(defs) {
       /* d.t 是烘焙时标出来的 force_translucent（26.x 的对象式贴图），名字匹配不到时靠它兜底 */
       const transparent = TRANSPARENT.test(name) || !!d.t;
       mats.push({
-        faces: d.faces, cross: !!d.cross, tex: d.tex, transparent,
+        faces: d.faces, shapes: d.shapes, cross: !!d.cross, tex: d.tex, transparent,
         occ: isFullCube(d) && !transparent,
         name, tint: tintOf(name),
       });

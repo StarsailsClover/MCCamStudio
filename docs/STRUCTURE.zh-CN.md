@@ -66,9 +66,24 @@ UI 上在结构工具条选树种 + 种子 →「长一棵」，截图脚本 `no
 
 没烘出来的方块**不静默丢**：画成洋红占位方块，顶栏统计里点名。
 
+## 楼梯的形状变体（S1）
+
+`blocks.json` 每个方块多了一层可选的 `shapes`：同一份材质带多份面表，运行时按 blockstate 属性选。
+楼梯就是典型：`inner/outer × bottom/top` 五个形状各烘一份（统一按 `facing=east` 烘，运行时只补 facing 的 90° 整数倍）。
+
+```json
+"minecraft:oak_stairs": {
+  "faces": [...],                       // straight:bottom，兼容旧逻辑
+  "shapes": { "straight:bottom": [...], "inner_left:bottom": [...], "outer_right:top": [...] }
+}
+```
+
+顺手修掉一个**老 bug**：烘焙端的 `rotY` 方向写反了（east→north，而 blockstate 是 east→south），
+所有带 y 旋转的方块其实整体镜像了 180°。楼梯拐角一多就藏不住：屋顶四角这次才对上。
+
 ## S0 限制
 
-- 楼梯只画 straight：`inner/outer` 拐角需要另外烘 `oak_stairs_inner` / `_outer` 两个模型，坡屋顶四角会缺口；
-- 栅栏/墙：烘焙产物按整块存，连接形状没还原；
+- 栅栏/墙：烘焙产物按整块存，连接形状没还原（栏杆只有立柱，没有横杆）；
+- 世界视图（`src/world/mesher.js`）还没接 `shapes`，那边的楼梯仍是 straight；
 - 门的上半 / 铰链、活板门开合未处理；
 - 箱子、旗帜、床：洋红占位（原版走 BlockEntityRenderer）。
