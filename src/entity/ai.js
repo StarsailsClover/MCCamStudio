@@ -45,3 +45,15 @@ export function simulate(mob, t, dt = 1 / 30, start = 12) {
   }
   return { state, clip: cur, time: clipT, dist };
 }
+
+/* 逐帧推进（带状态的版本）：引信倒数到 0 时给出 exploded 事件 */
+export function advance(mob, st, dt, sense) {
+  const next = step(mob, st.state, sense);
+  let fuse = st.fuse || 0;
+  let exploded = false;
+  if (next.state === 'fuse') {
+    fuse = fuse > 0 ? fuse - dt : (mob.fuse || 0);
+    if (fuse <= 0) { exploded = true; fuse = 0; }
+  } else fuse = 0;
+  return { state: next.state, clip: next.clip, speed: next.speed, fuse, exploded };
+}

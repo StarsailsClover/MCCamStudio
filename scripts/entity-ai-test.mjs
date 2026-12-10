@@ -1,5 +1,5 @@
 //    GitHub@StarsailsClover
-import { MOBS, nextState, step, simulate } from '../src/entity/ai.js';
+import { MOBS, nextState, step, simulate, advance } from '../src/entity/ai.js';
 let fail = 0;
 const ok = (c, m) => { console.log(c ? '  ok  ' : '  FAIL', m); if (!c) fail++; };
 const z = MOBS.zombie;
@@ -25,6 +25,18 @@ ok(step(MOBS.villager, 'idle', { dist: 30, visible: true }).clip === 'look', '�
   ok(mid.dist < far.dist, `t=3.0 已经在靠近：${mid.dist.toFixed(1)}`);
   ok(['attack', 'idle', 'walk', 'run'].includes(near.state), `t=9.0 状态 ${near.state} dist=${near.dist.toFixed(1)}`);
   console.log('   trace:', [0.2, 3, 9].map((t) => `${t}s=${simulate(MOBS.zombie, t).state}`).join(' '));
+}
+
+{
+  /* 引信 1.5s：0.5s 时还在倒，1.6s 时该炸 */
+  let st = { state: 'idle', fuse: 0 };
+  const sense = { dist: 2, visible: true };
+  st = advance(MOBS.creeper, st, 0.5, sense);
+  ok(!st.exploded && Math.abs(st.fuse - 1.0) < 1e-6, `引信 0.5s 后剩 ${st.fuse.toFixed(2)}s`);
+  st = advance(MOBS.creeper, st, 1.1, sense);
+  ok(st.exploded, '再过 1.1s 触发爆炸事件');
+  const z = advance(MOBS.zombie, { state: 'idle', fuse: 0 }, 0.5, sense);
+  ok(!z.exploded && z.fuse === 0, '僵尸没有引信');
 }
 
 console.log(fail ? `\n${fail} 项失败` : '\n全部通过');
