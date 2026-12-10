@@ -72,10 +72,6 @@ if (KEY) {
   await page.keyboard.press(KEY);
   await new Promise((r) => setTimeout(r, 250));
 }
-if (TYPE) {
-  await page.keyboard.type(TYPE, { delay: 40 });
-  await new Promise((r) => setTimeout(r, 250));
-}
 if (CLICK) {
   /* 必须走真实点击：evaluate 里 el.click() 打不开 React 的弹出层 */
   await page.click(CLICK);
@@ -88,6 +84,10 @@ if (CLICK) {
     return { n: document.querySelectorAll('.pop').length, x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height), op: cs.opacity, vis: cs.visibility, z: cs.zIndex, over: cs.overflow };
   });
   console.log('clicked', CLICK, '· popover', JSON.stringify(pops));
+}
+if (TYPE) {
+  await page.keyboard.type(TYPE, { delay: 40 });
+  await new Promise((r) => setTimeout(r, 250));
 }
 
 fs.mkdirSync(path.dirname(OUT), { recursive: true });

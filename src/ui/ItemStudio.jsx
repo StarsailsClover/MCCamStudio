@@ -12,6 +12,40 @@ import { createItemView } from '../item/render.js';
 const BASE = '/items';
 const SIZES = [16, 32, 64, 128, 256];
 
+/* 分组规则：模型的都是方块，其余按名字归类。分类不写进 items.json——
+ * 那是资源清单，不该被 UI 的归类口味污染。 */
+const RECENT_KEY = 'mccs.recentItems';
+const MAX_RECENT = 6;
+const FOOD = new Set(['apple', 'golden_apple', 'bread', 'wheat']);
+const MATERIAL = new Set(['diamond', 'emerald', 'coal', 'iron_ingot', 'gold_ingot', 'netherite_ingot',
+  'ender_pearl', 'blaze_rod', 'stick', 'redstone', 'paper', 'book', 'amethyst_shard', 'echo_shard',
+  'slime_ball', 'gunpowder', 'totem_of_undying']);
+const GROUP_ORDER = ['最近', '方块', '工具', '食物', '材料', '杂项'];
+
+function groupOf(name, it) {
+  if (it.kind === 'model') return '方块';
+  if (/(_sword|_pickaxe|_axe|_shovel|_hoe|bow|arrow)$/.test(name)) return '工具';
+  if (FOOD.has(name)) return '食物';
+  if (MATERIAL.has(name)) return '材料';
+  return '杂项';
+}
+
+function readRecentItems() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]');
+    return Array.isArray(raw) ? raw.filter((x) => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function pushRecentItem(name) {
+  try {
+    const next = [name, ...readRecentItems().filter((x) => x !== name)].slice(0, MAX_RECENT);
+    localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+  } catch { /* 隐私模式不挡选物品 */ }
+}
+
 /* items.json 只拉一次，切区域不重下 */
 let cache = null;
 const loadItems = () => {
@@ -28,9 +62,12 @@ export default function ItemStudio({ node, ctx }) {
   const drag = useRef(null);
   const wheelT = useRef(0);
   const lastKind = useRef('');
+  const cellRefs = useRef([]);
   const [data, setData] = useState(null);
   const [err, setErr] = useState('');
   const [pick, setPick] = useState('');
+  const [cursor, setCursor] = useState(0);
+  const [recents, setRecents] = useState([]);
   const [, force] = useState(0);          // 画布里拖完要让右侧的数字重算
 
   useEffect(() => { loadItems().then(setData).catch((e) => setErr(String(e))); }, []);
@@ -120,6 +157,29 @@ export default function ItemStudio({ node, ctx }) {
     return list.filter(([n, it]) => n.includes(k) || (it.label || '').includes(pick.trim()));
   }, [list, pick]);
 
+  /* 搜索时平铺（结果不多），空查询时按组：最近 → 方块 → 工具 → 食物 → 材料 → 杂项 */
+  const { groups, flat } = useMemo(() => {
+    if (pick.trim()) return { groups: [{ title: '', items: shown }], flat: shown };
+    const byName = new Map(shown);
+    const buckets = new Map(GROUP_ORDER.map((g) => [g, []]));
+    const used = new Set();
+    for (const name of recents) {
+      const it = byName.get(name);
+      if (it) { buckets.get('最近').push([name, it]); used.add(name); }
+    }
+    for (const [name, it] of shown) {
+      if (used.has(name)) continue;
+      buckets.get(groupOf(name, it)).push([name, it]);
+    }
+    const g = GROUP_ORDER
+      .map((t) => ({ title: t, items: buckets.get(t) }))
+      .filter((x) => x.items.length);
+    return { groups: g, flat: g.flatMap((x) => x.items) };
+  }, [shown, pick, recents]);
+
+  useEffect(() => { setCursor(0); }, [pick, flat.length]);
+  useEffect(() => { cellRefs.current[cursor]?.scrollIntoView({ block: 'nearest' }); }, [cursor]);
+
   const exportPng = async () => {
     const url = await viewRef.current?.exportPng(st.size);
     if (!url) return;
@@ -146,42 +206,71 @@ export default function ItemStudio({ node, ctx }) {
         }
       >
         <Popover
-          width={286}
+          width={300}
+          onOpen={() => { setRecents(readRecentItems()); setPick(''); }}
           button={({ toggle, open }) => (
-            <button className={`tb-btn ${open ? 'open' : ''}`} onClick={toggle} style={{ height: 20, padding: '0 6px' }}>
+            <button className={`tb-btn item-pick ${open ? 'open' : ''}`} onClick={toggle} style={{ height: 20, padding: '0 6px' }}>
               <Package size={13} strokeWidth={1.7} style={{ marginRight: 4 }} />
               {item?.label || '物品'} <ChevronDown size={11} />
             </button>
           )}
         >
-          {() => (
-            <>
-              <div className="item-search">
-                <Search size={11} />
-                <input
-                  autoFocus
-                  placeholder="搜索物品…"
-                  value={pick}
-                  onChange={(e) => setPick(e.target.value)}
-                  onKeyDown={(e) => e.stopPropagation()}
-                />
-              </div>
-              <div className="item-grid">
-                {shown.map(([n, it]) => (
-                  <button
-                    key={n}
-                    title={it.label}
-                    className={`item-cell ${n === st.name ? 'on' : ''}`}
-                    onClick={() => { patchUi({ item: { ...ui.item, name: n } }); }}
-                  >
-                    <img src={`${BASE}/tex/${it.texs[0]}.png`} alt="" />
-                    <span>{it.label}</span>
-                  </button>
-                ))}
-                {!shown.length ? <div className="hint" style={{ padding: 8 }}>没有匹配的物品</div> : null}
-              </div>
-            </>
-          )}
+          {(close) => {
+            let n = -1;
+            const choose = (name) => {
+              patchUi({ item: { ...ui.item, name } });
+              pushRecentItem(name);
+              setRecents(readRecentItems());
+              close();
+            };
+            return (
+              <>
+                <div className="item-search">
+                  <Search size={11} />
+                  <input
+                    autoFocus
+                    placeholder="搜索物品名 / id…（↑↓ 选，Enter 开）"
+                    value={pick}
+                    onChange={(e) => setPick(e.target.value)}
+                    onKeyDown={(e) => {
+                      e.stopPropagation();
+                      if (e.key === 'ArrowDown') { e.preventDefault(); setCursor((i) => Math.min(flat.length - 1, i + 1)); }
+                      if (e.key === 'ArrowUp') { e.preventDefault(); setCursor((i) => Math.max(0, i - 1)); }
+                      if (e.key === 'Enter') { e.preventDefault(); if (flat[cursor]) choose(flat[cursor][0]); }
+                    }}
+                  />
+                  <span className="mono" style={{ color: 'var(--tx-3)' }}>{flat.length}</span>
+                </div>
+                <div className="item-grid">
+                  {groups.map((g) => (
+                    <React.Fragment key={g.title || 'hit'}>
+                      {g.title ? (
+                        <div className="item-group">{g.title}<span>{g.items.length}</span></div>
+                      ) : null}
+                      {g.items.map(([name, it]) => {
+                        n += 1;
+                        const at = n;
+                        return (
+                          <button
+                            key={name}
+                            ref={(el) => { cellRefs.current[at] = el; }}
+                            title={`${it.label} · ${name}`}
+                            className={`item-cell ${name === st.name ? 'on' : ''} ${at === cursor ? 'cur' : ''}`}
+                            onMouseEnter={() => setCursor(at)}
+                            onClick={() => choose(name)}
+                          >
+                            <img src={`${BASE}/tex/${it.texs[0]}.png`} alt="" />
+                            <span>{it.label}</span>
+                          </button>
+                        );
+                      })}
+                    </React.Fragment>
+                  ))}
+                  {!flat.length ? <div className="hint" style={{ padding: 8, gridColumn: '1 / -1' }}>没有匹配的物品</div> : null}
+                </div>
+              </>
+            );
+          }}
         </Popover>
         <span className="divider" />
         {[

@@ -274,6 +274,42 @@ await new Promise((r) => setTimeout(r, 200));
 if ((await frameCount()) !== 1) opFails.push('遮幅没恢复');
 rows.push({ ws: '操作表', fails: opFails });
 
+/* 物品选择器：分组、搜索、回车、最近 */
+await page.evaluate(() => window.__ws('物品'));
+await new Promise((r) => setTimeout(r, 1200));
+await page.click('.item-pick');
+await new Promise((r) => setTimeout(r, 400));
+const pick = await page.evaluate(() => {
+  const gs = [...document.querySelectorAll('.item-group')].map((x) => x.innerText.replace(/\s+/g, ' ').trim());
+  return { gs, cells: document.querySelectorAll('.item-cell').length, first: gs[0] || '' };
+});
+const pickFails = [];
+if (pick.cells !== 47) pickFails.push(`物品格 ${pick.cells}≠47`);
+if (!pick.gs.includes('方块 12')) pickFails.push(`方块组「${pick.gs.find((x) => x.startsWith('方块')) || '缺'}」`);
+if (!pick.gs.includes('工具 12')) pickFails.push(`工具组「${pick.gs.find((x) => x.startsWith('工具')) || '缺'}」`);
+await page.keyboard.type('剑', { delay: 40 });
+await new Promise((r) => setTimeout(r, 300));
+const swordN = await page.evaluate(() => document.querySelectorAll('.item-cell').length);
+if (swordN !== 6) pickFails.push(`搜「剑」${swordN}≠6`);
+await page.keyboard.press('Enter');
+await new Promise((r) => setTimeout(r, 400));
+const chosen = await page.evaluate(() => ({
+  label: document.querySelector('.item-pick')?.innerText.replace(/\s+/g, ' ').trim() || '',
+  open: !!document.querySelector('.item-grid'),
+}));
+if (!chosen.label.includes('钻石剑')) pickFails.push(`没换成钻石剑（${chosen.label}）`);
+if (chosen.open) pickFails.push('选完没关面板');
+await page.click('.item-pick');
+await new Promise((r) => setTimeout(r, 400));
+const recentFirst = await page.evaluate(() => {
+  const g = document.querySelector('.item-group');
+  return { t: g?.innerText.replace(/\s+/g, ' ').trim() || '', cell: document.querySelector('.item-cell.on span')?.textContent || '' };
+});
+if (!recentFirst.t.startsWith('最近')) pickFails.push(`首组「${recentFirst.t}」≠最近`);
+if (recentFirst.cell !== '钻石剑') pickFails.push(`最近首项「${recentFirst.cell}」`);
+await page.keyboard.press('Escape');
+rows.push({ ws: '物品选择器', fails: pickFails });
+
 await browser.close();
 srv.close();
 

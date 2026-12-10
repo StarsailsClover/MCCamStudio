@@ -101,7 +101,9 @@ svg.lucide { flex: none; }
 .area-hd {
   height: var(--h-area); flex: 0 0 auto; display: flex; align-items: center; gap: 2px;
   padding: 0 5px; background: var(--c-1); border-bottom: 1px solid var(--line);
-  color: var(--tx-2); overflow: hidden;
+  color: var(--tx-2);
+  /* 和顶栏同理：区域头里挂着弹出层，不能裁切；z-index 保证盖住下面的画布 */
+  position: relative; z-index: 20; overflow: visible;
 }
 .area-hd .ttl { font-size: 11.5px; color: var(--tx-2); padding: 0 3px; }
 .area-hd .grow { flex: 1 1 auto; }
@@ -349,7 +351,9 @@ input[type="range"]:hover::-webkit-slider-thumb { background: #e6e6e6; }
 }
 .item-grid {
   display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px;
-  max-height: 258px; overflow: auto; padding: 4px;
+  max-height: 320px; overflow: auto; padding: 4px; scrollbar-width: thin;
+  /* 底部淡出：列表能滚，但别让最后一行像被裁坏 */
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent);
 }
 .item-cell {
   display: flex; flex-direction: column; align-items: center; gap: 2px;
@@ -361,6 +365,14 @@ input[type="range"]:hover::-webkit-slider-thumb { background: #e6e6e6; }
 .item-cell span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .item-cell:hover { background: #3a3a3a; color: var(--tx-1); }
 .item-cell.on { background: var(--sel); border-color: #6d97d8; color: #fff; }
+.item-cell.cur { outline: 1px solid #6d97d8; outline-offset: -1px; }
+.item-cell.cur:not(.on) { background: #383838; color: var(--tx-1); }
+.item-group {
+  grid-column: 1 / -1; display: flex; align-items: baseline; gap: 6px;
+  padding: 6px 3px 2px; color: var(--tx-3); font-size: 9.5px; letter-spacing: .08em;
+}
+.item-group span { color: var(--tx-4, var(--tx-3)); opacity: .7; font-variant-numeric: tabular-nums; }
+.item-group:first-child { padding-top: 2px; }
 
 .item-panel {
   position: absolute; z-index: 4; right: 0; top: 0; bottom: 0; width: var(--w-side);
