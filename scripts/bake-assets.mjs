@@ -10,6 +10,7 @@
  *  - y 旋转与 blockstate 同向（east → south），x:180 当作垂直翻转（门的上半）
  */
 import fs from 'node:fs';
+import { boxUV } from '../src/entity/boxUV.js';
 import path from 'node:path';
 import { PNG } from 'pngjs';
 
@@ -255,9 +256,27 @@ function boxFaces(from, to, tex, skip = []) {
   return F.filter(([d]) => !skip.includes(d)).map(([dir, corners]) => ({ dir, corners, uv: [0, 0, 16, 16], tex, cull: null }));
 }
 
+/* 头颅：方块实体，几何就是一个 8x8x8 的盒子，UV 走实体皮肤的展开图。
+ * 贴图在 textures/entity/* 下，读图路径和方块贴图一致，只是名字不同。 */
+const SKULL_TEX = (n) => {
+  if (/skeleton/.test(n)) return [/skeleton/.test(n) && /wither/.test(n) ? 'entity/skeleton/wither_skeleton' : 'entity/skeleton/skeleton', 32];
+  if (/zombie/.test(n)) return ['entity/zombie/zombie', 64];
+  if (/creeper/.test(n)) return ['entity/creeper/creeper', 32];
+  if (/dragon/.test(n)) return ['entity/enderdragon/dragon', 256];
+  return ['entity/player/wide/steve', 64];
+};
+function skullFaces(tex, texH) {
+  const uv = boxUV({ u: 0, v: 0, w: 8, h: 8, d: 8, texW: 64, texH });
+  return boxFaces([4, 0, 4], [12, 8, 12], tex).map((f) => ({ ...f, uv: uv[f.dir] }));
+}
+
 const CHEST_TEX = (n) => (/copper/.test(n) ? 'block/oxidized_copper' : /ender/.test(n) ? 'block/obsidian' : 'block/oak_planks');
 function synthBlock(name) {
   /* 流体：blockstate 里没有 elements，原版靠流体渲染器；全方块近似 */
+  if (/:(skeleton|wither_skeleton|zombie|creeper|dragon|player)_(wall_)?skull$|:(skeleton|wither_skeleton|zombie|creeper|dragon|player)_(wall_)?head$/.test(name)) {
+    const [t, h] = SKULL_TEX(name);
+    return { faces: skullFaces(t, h), synth: 1 };
+  }
   if (/:(water|lava)$/.test(name)) {
     const t = name.endsWith('lava') ? 'block/lava_still' : 'block/water_still';
     return { faces: boxFaces([0, 0, 0], [16, 16, 16], t), synth: 1, ...(name.endsWith('water') ? { t: 1 } : {}) };
