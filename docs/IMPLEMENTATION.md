@@ -13,7 +13,7 @@ Companion to the README. Numbers below were measured on this build (SwiftShader,
 | `src/world/mesher.js` | Chunk → interleaved `Float32Array`; 6-face culling, per-corner AO, cross quads, tint per face |
 | `src/world/world.js` | Chunk map, `blockNameAtWorld`, memoised `topSolid`, `findSpawn` scoring |
 | `src/world/scene.js` | Backend-agnostic scene: camera, matrices, sky basis, frustum culling, contact-shadow quad |
-| `src/world/backends/webgpu.js` | WGSL pipelines (terrain/char/sky/shadow), 4× MSAA, 624-byte UBO, dynamic shadow buffer |
+| `src/world/backends/webgpu.js` | WGSL pipelines (terrain/char/sky/shadow), 4× MSAA, 640-byte UBO, dynamic shadow buffer |
 | `src/world/backends/gl2.js` | GLSL ES 3.0 pipelines, per-program uniform cache, `polygonOffset` shadow |
 | `src/world/backends/index.js` | Capability probe, `?gpu=` preference, auto selection with canvas remount on failure |
 | `src/world/palette.js` | Sky / zenith / sun constants shared by both shading languages |

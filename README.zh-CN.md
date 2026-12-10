@@ -63,7 +63,7 @@ src/world/blocks.js   图集 + blocks.json → 材质表、着色规则、透明
 src/world/mesher.js   区块 → 交错顶点缓冲（10 float：pos3 uv2 shade alpha tint3）
 src/world/world.js    区块表、方块查询、高度查询、出生点挑选
 src/world/scene.js    相机、矩阵、视锥剔除、接地阴影（与后端无关）
-src/world/backends/webgpu.js  WGSL 管线、4× MSAA、624 字节 UBO（含 6 个骨矩阵）
+src/world/backends/webgpu.js  WGSL 管线、4× MSAA、640 字节 UBO（含 6 个骨矩阵）
 src/world/backends/gl2.js     GLSL ES 3.0 管线（兜底）
 src/world/backends/index.js   能力探测 + 自动选择（`?gpu=`）
 src/lib/charGeom.js   皮肤像素 → 8 float 角色网格（pos3 uv2 shade bone overlay）
@@ -124,7 +124,7 @@ adapter 字符串和能力探测；`?gpu=webgpu|webgl2|auto`（写进 `localStor
 | | WebGPU | WebGL2 |
 |---|---|---|
 | 管线 | WGSL，4× MSAA 解析到交换链 | GLSL ES 3.0，`antialias: true` |
-| uniform | 一个 624 字节 UBO，偏移手工对齐 WGSL 结构 | 逐 program `uniformMatrix4fv`（骨矩阵一次传 6 个） |
+| uniform | 一个 640 字节 UBO，偏移手工对齐 WGSL 结构 | 逐 program `uniformMatrix4fv`（骨矩阵一次传 6 个） |
 | 深度 | `depth24plus`，接地阴影 `depthBias -2 / slope -4` | `DEPTH_TEST` + `polygonOffset(-2, -4)` |
 | 导出 | 画布 → 2D blit → `VideoFrame` | 画布 → `VideoFrame` |
 | 兜底 | `navigator.gpu` 或 adapter 缺失时退 WebGL2 | 始终可用 |

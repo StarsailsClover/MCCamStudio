@@ -6,6 +6,8 @@ import { probe, wantedBackend, rememberBackend } from './world/backends/index.js
 import { decodeSkin } from './lib/skin.js';
 import { encodeCanvas } from './lib/encode.js';
 import { idlePose } from './lib/pose.js';
+import { applyTrack } from './lib/timeline.js';
+import { ACTION_BY_ID, ACTION_OPTIONS } from './lib/actions.js';
 import { blinkAt } from './lib/blink.js';
 import { gazeAt } from './lib/gaze.js';
 
@@ -42,18 +44,37 @@ export default function App() {
   const blinkForceRef = useRef(null);
   const gazeForceRef = useRef(null);
   const lookYRef = useRef(1.05);
+  /* 当前动作轨道；'idle' 表示不编排 */
+  const actionRef = useRef('idle');
+  /* 无头验证用：把时间钉在某个点，方便逐帧对比动作 */
+  const freezeRef = useRef(null);
+  const [action, setAction] = useState('idle');
 
   /* 把眼部状态并进 pose：视线偏移顺带推一点头，MC 角色没有眼球骨骼，
    * 头部跟动是唯一能被看见的「视线」信号。 */
-  const buildPose = (t) => {
-    const pose = idlePose(t, idleRef.current);
+  const buildPose = (t0) => {
+    const t = freezeRef.current == null ? t0 : freezeRef.current;
+    const idle = idlePose(t, idleRef.current);
     const g = gazeForceRef.current || gazeAt(t);
     const b = blinkForceRef.current || blinkAt(t);
-    if (faceRef.current.on) {
-      pose.head.ry += g.x * faceRef.current.look;
-      pose.head.rx += g.y * faceRef.current.look * 0.7;
+    /* 有动作轨道就叠加在 idle 上，没有就是纯待机。
+     * 动作只写「和静止姿态的差」，呼吸和浮沉照旧由 idle 提供。 */
+    const track = ACTION_BY_ID[actionRef.current];
+    let pose, face;
+    if (track) {
+      const r = applyTrack(idle, track, t, { autoBlink: { L: b.L, R: b.R }, autoGaze: g });
+      pose = r.pose;
+      face = r.face;
+    } else {
+      pose = idle;
+      face = { gaze: g, blinkL: b.L, blinkR: b.R };
     }
-    return { pose, face: faceRef.current.on ? { gaze: g, blinkL: b.L, blinkR: b.R } : null };
+    /* 视线带着头动一点：MC 角色没有眼球骨骼，头是唯一看得见的视线信号 */
+    if (faceRef.current.on) {
+      pose.head.ry += face.gaze.x * faceRef.current.look;
+      pose.head.rx += face.gaze.y * faceRef.current.look * 0.7;
+    }
+    return { pose, face: faceRef.current.on ? face : null };
   };
   const [fps, setFps] = useState(0);
   const [caps, setCaps] = useState(null);
@@ -237,6 +258,9 @@ export default function App() {
       return blinkForceRef.current;
     };
     window.__lookY = (v) => { lookYRef.current = v; return v; };
+    window.__action = (id) => { actionRef.current = id || 'idle'; setAction(actionRef.current); return actionRef.current; };
+    /* __freeze(秒) 钉住时间；传 null 放开 */
+    window.__freeze = (v) => { freezeRef.current = v == null ? null : v; return freezeRef.current; };
     /* 视线调试：传 {x,y} 锁死 texel 位移（只给无头验证用），传 null 交回自动扫视 */
     window.__gaze = (g) => {
       gazeForceRef.current = g == null ? null : { x: g.x || 0, y: g.y || 0, ...(g.L ? { L: g.L } : {}), ...(g.R ? { R: g.R } : {}) };
@@ -313,6 +337,11 @@ export default function App() {
           <label className="check">
             <input type="checkbox" checked={faceOn} onChange={(e) => { faceRef.current.on = e.target.checked; setFaceOn(e.target.checked); }} />
             {' '}眨眼 / 眼动
+          </label>
+          <label>动作
+            <select value={action} onChange={(e) => { actionRef.current = e.target.value; setAction(e.target.value); }}>
+              {ACTION_OPTIONS.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+            </select>
           </label>
         </section>
 

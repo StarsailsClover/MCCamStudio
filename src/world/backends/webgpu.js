@@ -7,7 +7,7 @@ import { BONE_COUNT } from '../../lib/charGeom.js';
 
 const SAMPLES = 4;
 /* 布局（字节）：vp 0 · model 64 · bones 128（6×64）· eye 512 · fogp 528 ·
- * cam 544 · rightv 560 · upv 576 · fwdv 592 · sunv 608 → 624
+ * cam 544 · rightv 560 · upv 576 · fwdv 592 · sunv 608 · charl 624 → 640
  */
 const UBO_BYTES = 640;
 

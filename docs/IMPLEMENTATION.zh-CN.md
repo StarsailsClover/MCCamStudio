@@ -13,7 +13,7 @@ README 的配套文档。下面所有数字都是实测的，不是估的：云�
 | `src/world/mesher.js` | 区块 → 交错 `Float32Array`；六面剔除、逐角 AO、十字面、逐面着色 |
 | `src/world/world.js` | 区块表、`blockNameAtWorld`、带缓存的 `topSolid`、`findSpawn` 打分 |
 | `src/world/scene.js` | 与后端无关的场景：相机、矩阵、天空基向量、视锥剔除、接地阴影顶点 |
-| `src/world/backends/webgpu.js` | WGSL 管线（地形/角色/天空/阴影）、4× MSAA、624 字节 UBO、动态阴影缓冲 |
+| `src/world/backends/webgpu.js` | WGSL 管线（地形/角色/天空/阴影）、4× MSAA、640 字节 UBO、动态阴影缓冲 |
 | `src/world/backends/gl2.js` | GLSL ES 3.0 管线、按 program 缓存的 uniform、`polygonOffset` 阴影 |
 | `src/world/backends/index.js` | 能力探测、`?gpu=` 偏好、失败时换 canvas 重挂再退 WebGL2 |
 | `src/world/palette.js` | 两套着色语言共用的天空/天顶/太阳常量 |
