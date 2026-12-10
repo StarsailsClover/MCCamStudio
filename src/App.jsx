@@ -4,7 +4,7 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useEngine, W, H } from './app/useEngine.js';
-import { initialShot, evalShot, setKey, removeKey, moveKey, editKey, hasKey, FPS, shotSeconds } from './state/shot.js';
+import { initialShot, evalShot, setKey, removeKey, moveKey, editKey, moveKeys, hasKey, FPS, shotSeconds } from './state/shot.js';
 import { workspaceTree, setKind, splitArea, joinArea, findArea, resizeSplit, countKind } from './state/layout.js';
 import { encodeCanvas } from './lib/encode.js';
 import TopBar from './ui/TopBar.jsx';
@@ -541,6 +541,7 @@ export default function App() {
     toggleHidden: (id) => patchUi({ hidden: { ...ui.hidden, [id]: !ui.hidden[id] } }),
     setKeyAt, keyAll, unkeyAll, moveKeyTo: (ch, from, to) => setShot((s) => moveKey(s, ch, from, to)),
     editKey: (ch, from, to, v) => setShot((s) => editKey(s, ch, from, to, v)),
+    moveKeys: (moves) => setShot((s) => moveKeys(s, moves)),
     setKeyAtFrame: (ch, f, v) => setShot((s) => setKey(s, ch, f, v)),
     removeKeyAt: (ch, f) => setShot((s) => removeKey(s, ch, f)),
     setRange: (a, b) => setShot((s) => ({ ...s, range: [Math.round(a), Math.round(b)] })),

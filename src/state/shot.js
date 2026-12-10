@@ -76,6 +76,20 @@ export function editKey(shot, ch, from, to, v) {
   return { ...shot, keys: { ...shot.keys, [ch]: list } };
 }
 
+/* 一次搬一批键：先把所有旧帧摘掉，再统一插回去。
+ * 逐个调用 editKey 会在「A→B 而 B 本来也有键」时把 B 的键吃掉，所以必须两段式。 */
+export function moveKeys(shot, moves) {
+  const keys = { ...shot.keys };
+  for (const m of moves) keys[m.ch] = keys[m.ch].filter((k) => Math.round(k.f) !== Math.round(m.from));
+  for (const m of moves) {
+    const list = keys[m.ch].filter((k) => Math.round(k.f) !== Math.round(m.to));
+    list.push({ f: Math.round(m.to), v: m.v });
+    keys[m.ch] = list;
+  }
+  for (const ch of Object.keys(keys)) keys[ch].sort((a, b) => a.f - b.f);
+  return { ...shot, keys };
+}
+
 export function hasKey(shot, ch, f) {
   return shot.keys[ch].some((k) => Math.round(k.f) === Math.round(f));
 }

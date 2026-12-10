@@ -21,7 +21,7 @@ npm run build          # static bundle in dist/
 Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x, y, z, yaw)`,
 `window.__fog(near, far)`, `window.__world()`, `window.__sec(s)`, `window.__exportB64()`.
 
-## What works today (v26.1.0-alpha.9)
+## What works today (v26.1.0-alpha.10)
 
 - **Real save → real geometry.** Region files are parsed (header table, zlib chunk, NBT), sections become a
   6-face-culled mesh with per-corner AO, one VAO per chunk. Radius 4 on the bundled save:
@@ -140,6 +140,12 @@ shows up in the other immediately.
 - **Three interpolation modes**: smooth (smoothstep, the default, soft starts and stops), linear (constant
   speed, for camera moves), constant (steps, for stop motion). Per-segment modes live in `shot.easings[id]`
   and `evalTrack(keys, f, mode)` reads them; segments without an entry stay smooth.
+- **Multi-select is first class**: `Shift+drag` on empty space rubber-bands a whole patch of keys, `Shift+click`
+  adds or removes one, and dragging any selected key moves the group. Vertical travel is a percentage of each
+  channel's range, so all four curves rise level on screen. Landing on an occupied frame is first-come-first-served,
+  and the group is written back through `moveKeys` (strip the old frames, then insert the new ones) — issuing
+  single `editKey` calls would eat each other's keys. `Ctrl+C / Ctrl+V` pastes at the playhead, keeping relative
+  frame offsets.
 - **The ruler thins itself out**: at least 34 px per label, spacing picked from 10 / 15 / 30 / 60 / 120, so
   180 frames never collapse into `170180`.
 - **Range is editable and looping can be turned off**: two number fields set start and end; the loop toggle

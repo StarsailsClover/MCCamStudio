@@ -20,7 +20,7 @@ npm run build          # 静态产物在 dist/
 无头取图用的调试钩子：`window.__cam(az, el, dist)`、`window.__char(x, y, z, yaw)`、`window.__fog(near, far)`、
 `window.__world()`、`window.__sec(s)`、`window.__exportB64()`。
 
-## 目前能跑通的部分（v26.1.0-alpha.9）
+## 目前能跑通的部分（v26.1.0-alpha.10）
 
 - **真存档 → 真几何**：解析 region 头表、zlib 区块、NBT 树，section 生成六面剔除网格 + 逐角 AO，一个区块一个 VAO。
   半径 4（随仓库附带的世界）：**65 区块 / 180,621 面 / 41.3 MB 显存**，载入 **1.9 s**，建网格 **4.3 s**（SwiftShader，无 GPU）。
@@ -117,6 +117,10 @@ npm run items:icons                                # 批量出 64px 图标
   `pointerdown`——装饰元素统一 `pointer-events: none` 之后才通）。
 - **三种插值**：平滑（smoothstep，默认，起停柔和）/ 线性（匀速，运镜用）/ 恒定（阶梯，做定格）。
   分段存在 `shot.easings[id]`，`evalTrack(keys, f, mode)` 按段落取；没写的段落仍走平滑。
+- **多选是一等公民**：`Shift+拖空白`拉框框住整片键，`Shift+点`加减单个，拖任意一个选中的键整组跟着走；
+  纵向位移按各通道量程的百分比算，所以四条曲线在屏幕上是齐着一起抬的。落点撞车时先到先得，
+  整组写回走 `moveKeys`（先摘旧帧、再插新帧），单个 `editKey` 连发会把中间的键互相吃掉。
+  `Ctrl+C / Ctrl+V` 粘贴到播放头，相对帧距保留。
 - **帧尺会抽稀**：每格至少 34 px，间隔从 10 / 15 / 30 / 60 / 120 里挑一个，180 帧不会挤成 `170180`。
 - **范围可改、循环可关**：头部两个数字框改起止帧，循环开关就是末帧回到起始帧。
 

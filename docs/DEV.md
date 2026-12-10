@@ -68,6 +68,10 @@ After touching `src/ui/Graph.jsx`, run these four — each one has bitten us:
 2. Double-click empty space → three keys sorted by frame, `f` exactly where you clicked.
 3. Click a key (radius becomes 4.6) → `Delete` → one key fewer.
 4. Click a key → `Alt+click` the same key → one key fewer.
+5. `Shift+drag` on empty space → selection count equals the keys inside the band; drag one of them → the whole
+   group shifts by the same number of frames.
+6. Select a few keys → `Ctrl+C` → click empty space to move the playhead → `Ctrl+V` → pasted keys land relative to
+   the playhead, spacing preserved.
 
 Step 3 once did nothing at all: the decorative crosshair `<line>` was drawn after the dots and swallowed the
 `pointerdown`. Grid lines, curves, crosshair and playhead are all `pointerEvents="none"` now; only the dots

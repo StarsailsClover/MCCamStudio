@@ -3,6 +3,10 @@
  * 各通道量纲不一样（方位 ±3.3、距离 1.5–60），所以横向共用帧轴、纵向按通道
  * 自己的范围归一化。当前通道不透明并标出量程，其余通道压成 30% 当参照——
  * 这是 Blender「只给选中曲线刻度」的做法，省得四条轴叠在一起看不清。
+ *
+ * 选择是一组 {ch, f}，不是一个点：Shift 拖空白拉框、Shift 点键加选、
+ * 拖任意一个选中的键整组跟着走（纵向按各通道量程的百分比挪，屏幕上是齐的）。
+ * Ctrl+C / Ctrl+V 复制到播放头，相对帧距保持不变。
  */
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AreaHeader } from './AreaTree.jsx';
@@ -15,27 +19,54 @@ export default function Graph({ node, ctx }) {
   const wrapRef = useRef(null);
   const [box, setBox] = useState({ w: 0, h: 0 });
   const drag = useRef(null);
+  const clip = useRef(null);
   const [hot, setHot] = useState(null);
-  const [sel, setSel] = useState(null);
+  const [sel, setSel] = useState([]);
+  const [band, setBand] = useState(null);
 
   const active = CHANNELS.some((c) => c.id === ui.graphCh) ? ui.graphCh : 'az';
   const color = (id) => CHANNELS.find((c) => c.id === id).color;
   const ease = shot.easings?.[active] || 'smooth';
   const shown = ui.graphShown || { az: true, el: true, dist: true, yaw: true };
+  const isSel = (ch, f) => sel.some((s) => s.ch === ch && s.f === f);
 
-  /* 选中的点按 Delete/Backspace 删掉；Esc / 点空白取消选择 */
+  /* Delete 删掉整组选中；Ctrl+C / Ctrl+V 复制粘贴到播放头；Esc 取消选择 */
   useEffect(() => {
     const h = (e) => {
-      if (!sel) return;
-      if (e.key === 'Delete' || e.key === 'Backspace') {
+      const typing = /^(INPUT|TEXTAREA)$/.test(e.target?.tagName);
+      if (typing) return;
+      if ((e.key === 'Delete' || e.key === 'Backspace') && sel.length) {
         e.preventDefault();
-        ctx.removeKeyAt(sel.ch, sel.f);
-        setSel(null);
-      } else if (e.key === 'Escape') setSel(null);
+        for (const s of sel) ctx.removeKeyAt(s.ch, s.f);
+        setSel([]);
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c' && sel.length) {
+        e.preventDefault();
+        clip.current = sel.map((s) => {
+          const k = shot.keys[s.ch].find((x) => Math.round(x.f) === Math.round(s.f));
+          return k ? { ch: s.ch, f: k.f, v: k.v } : null;
+        }).filter(Boolean);
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v' && clip.current?.length) {
+        e.preventDefault();
+        const base = Math.min(...clip.current.map((k) => k.f));
+        const out = [];
+        for (const k of clip.current) {
+          const f = Math.round(frame + (k.f - base));
+          if (f < shot.range[0] || f > shot.range[1]) continue;
+          ctx.setKeyAtFrame(k.ch, f, k.v);
+          out.push({ ch: k.ch, f });
+        }
+        setSel(out);
+        return;
+      }
+      if (e.key === 'Escape') setSel([]);
     };
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
-  }, [sel, ctx]);
+  }, [sel, ctx, shot, frame]);
 
   useLayoutEffect(() => {
     const el = wrapRef.current;
@@ -59,6 +90,8 @@ export default function Graph({ node, ctx }) {
   const meta = CHANNELS.find((c) => c.id === active);
   const Y = (v) => PAD.t + (1 - (v - meta.min) / (meta.max - meta.min)) * plotH;
   const invY = (py) => meta.min + (1 - (py - PAD.t) / plotH) * (meta.max - meta.min);
+  /* 纵向按「像素 → 各通道自己量程的比例」，整组一起拖时屏幕上是对齐的 */
+  const norm = (dyPx) => -dyPx / plotH;
 
   /* 曲线按像素采样：2px 一段，够顺滑也不至于每条几千个点 */
   const curvePath = (ch) => {
@@ -74,46 +107,95 @@ export default function Graph({ node, ctx }) {
     return d;
   };
 
-  const scrub = (e) => {
+  const local = (e) => {
     const r = wrapRef.current.getBoundingClientRect();
-    const f = Math.round(Math.min(end, Math.max(start, invX(e.clientX - r.left))));
-    setFrame(f);
+    return { px: e.clientX - r.left, py: e.clientY - r.top };
+  };
+  const frameAt = (px) => Math.round(Math.min(end, Math.max(start, invX(px))));
+
+  const scrub = (e) => {
+    const { px } = local(e);
+    setFrame(frameAt(px));
   };
 
   const onDown = (e) => {
     if (e.button !== 0) return;
-    setSel(null);
-    scrub(e);
-    drag.current = { mode: 'scrub' };
+    const { px, py } = local(e);
     wrapRef.current.setPointerCapture(e.pointerId);
+    /* Shift + 拖空白 = 拉框；空手拖空白还是擦洗 */
+    if (e.shiftKey) {
+      drag.current = { mode: 'band', x1: px, y1: py, x2: px, y2: py, add: e.altKey };
+      setBand({ x1: px, y1: py, x2: px, y2: py });
+      return;
+    }
+    if (sel.length) setSel([]);
+    drag.current = { mode: 'scrub' };
+    scrub(e);
   };
+
   const onMove = (e) => {
     const d = drag.current;
     if (!d) return;
+    const { px, py } = local(e);
     if (d.mode === 'scrub') { scrub(e); return; }
-    const r = wrapRef.current.getBoundingClientRect();
-    const px = e.clientX - r.left, py = e.clientY - r.top;
-    const f = Math.round(Math.min(end, Math.max(start, invX(px))));
-    const v = Math.min(meta.max, Math.max(meta.min, invY(py)));
-    if (f !== d.from || Math.abs(v - d.v) > 1e-4) {
-      ctx.editKey(d.ch, d.from, f, v);
-      drag.current = { ...d, from: f, v };
-      setSel({ ch: d.ch, f });
-      setHot({ ch: d.ch, f, v });
+    if (d.mode === 'band') {
+      d.x2 = px; d.y2 = py;
+      setBand({ x1: d.x1, y1: d.y1, x2: px, y2: py });
+      return;
     }
+    /* mode === 'keys'：整组搬。df 是帧差，dv 是「量程比例」差 */
+    const df = frameAt(px) - frameAt(d.x0);
+    const dvn = norm(py - d.y0);
+    /* 位移永远相对「按下时的位置」算：拿当前帧做基准会一步步累加，越拖越远 */
+    const next = [];
+    for (const s of d.keys) {
+      const c = CHANNELS.find((x) => x.id === s.ch);
+      const to = Math.round(Math.min(end, Math.max(start, s.f0 + df)));
+      const v = clampTo(c, s.v0 + dvn * (c.max - c.min));
+      next.push({ ch: s.ch, to, v, from: s.f, f0: s.f0, v0: s.v0 });
+    }
+    /* 落点重复（同一通道同一帧）只留一个，先到先得 */
+    const seen = new Set();
+    const moves = [];
+    for (const m of next) {
+      const key = `${m.ch}:${m.to}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      moves.push(m);
+    }
+    if (!moves.length) return;
+    ctx.moveKeys(moves);
+    d.keys = moves.map((m) => ({ ch: m.ch, f: m.to, v: m.v, f0: m.f0, v0: m.v0 }));
+    setSel(d.keys.map((k) => ({ ch: k.ch, f: k.f })));
+    setHot({ ch: active, f: moves[0].to, v: moves[0].v });
   };
+
   /* 空白处双击 = 在当前通道的这一帧补一个键；Alt+点键 = 删掉 */
   const onDouble = (e) => {
-    const r = wrapRef.current.getBoundingClientRect();
-    const px = e.clientX - r.left, py = e.clientY - r.top;
+    const { px, py } = local(e);
     if (px < PAD.l || px > PAD.l + plotW) return;
-    const f = Math.round(Math.min(end, Math.max(start, invX(px))));
+    const f = frameAt(px);
     const v = Math.min(meta.max, Math.max(meta.min, invY(py)));
     ctx.setKeyAtFrame(active, f, v);
+    setSel([{ ch: active, f }]);
   };
 
   const onUp = (e) => {
+    const d = drag.current;
+    if (d?.mode === 'band') {
+      const x1 = Math.min(d.x1, d.x2), x2 = Math.max(d.x1, d.x2);
+      const y1 = Math.min(d.y1, d.y2), y2 = Math.max(d.y1, d.y2);
+      const hit = [];
+      for (const c of CHANNELS.filter((x) => shown[x.id])) {
+        for (const k of shot.keys[c.id]) {
+          const kx = X(k.f), ky = PAD.t + (1 - (clampTo(c, k.v) - c.min) / (c.max - c.min)) * plotH;
+          if (kx >= x1 && kx <= x2 && ky >= y1 && ky <= y2) hit.push({ ch: c.id, f: k.f });
+        }
+      }
+      setSel(d.add ? dedupe([...sel, ...hit]) : hit);
+    }
     drag.current = null;
+    setBand(null);
     setHot(null);
     if (wrapRef.current?.hasPointerCapture?.(e.pointerId)) wrapRef.current.releasePointerCapture(e.pointerId);
   };
@@ -133,6 +215,7 @@ export default function Graph({ node, ctx }) {
         ctx={ctx}
         right={
           <>
+            {sel.length > 1 ? <span className="mono" style={{ color: 'var(--tx-3)' }}>{sel.length} 键 · </span> : null}
             <span className="mono" style={{ color: 'var(--tx-3)' }}>
               {Math.round(readout.f)}f · {fmt(readout.v)}
             </span>
@@ -211,23 +294,50 @@ export default function Graph({ node, ctx }) {
             const isAct = c.id === active;
             return shot.keys[c.id].map((k) => {
               const y = Y(clampTo(c, k.v));
+              const on = isSel(c.id, k.f);
               return (
                 <circle
                   key={`${c.id}-${k.f}`}
                   cx={X(k.f)}
                   cy={y}
-                  r={sel && sel.ch === c.id && sel.f === k.f ? 4.6 : (isAct ? 3.4 : 2.2)}
+                  r={on ? 4.6 : (isAct ? 3.4 : 2.2)}
                   fill={isAct ? color(active) : '#1a1a1a'}
-                  stroke={c.color}
-                  strokeWidth={sel && sel.ch === c.id && sel.f === k.f ? '2' : '1.2'}
+                  stroke={on ? '#f2f2f2' : c.color}
+                  strokeWidth={on ? '2' : '1.2'}
                   style={{ cursor: isAct ? 'grab' : 'default' }}
                   onPointerDown={(e) => {
                     if (!isAct) return;
-                    if (e.altKey) { e.stopPropagation(); ctx.removeKeyAt(c.id, k.f); return; }
+                    if (e.altKey) {
+                      e.stopPropagation();
+                      ctx.removeKeyAt(c.id, k.f);
+                      setSel((s) => s.filter((x) => !(x.ch === c.id && x.f === k.f)));
+                      return;
+                    }
                     e.stopPropagation();
                     wrapRef.current.setPointerCapture(e.pointerId);
-                    setSel({ ch: c.id, f: k.f });
-                    drag.current = { mode: 'key', ch: c.id, from: k.f, v: k.v };
+                    /* Shift 点键 = 加选 / 减选，不起拖 */
+                    if (e.shiftKey) {
+                      setSel((s) => {
+                        const has = s.some((x) => x.ch === c.id && x.f === k.f);
+                        return has ? s.filter((x) => !(x.ch === c.id && x.f === k.f)) : [...s, { ch: c.id, f: k.f }];
+                      });
+                      return;
+                    }
+                    const group = isSel(c.id, k.f)
+                      ? sel
+                      : [{ ch: c.id, f: k.f }];
+                    if (!isSel(c.id, k.f)) setSel(group);
+                    const { px, py } = local(e);
+                    drag.current = {
+                      mode: 'keys',
+                      x0: px, y0: py,
+                      keys: group
+                        .map((s) => {
+                          const kk = shot.keys[s.ch].find((x) => Math.round(x.f) === Math.round(s.f));
+                          return kk ? { ch: s.ch, f: kk.f, v: kk.v, f0: kk.f, v0: kk.v } : null;
+                        })
+                        .filter(Boolean),
+                    };
                     setHot({ ch: c.id, f: k.f, v: k.v });
                   }}
                 />
@@ -235,14 +345,38 @@ export default function Graph({ node, ctx }) {
             });
           })}
 
+          {/* 框选矩形 */}
+          {band ? (
+            <rect
+              x={Math.min(band.x1, band.x2)}
+              y={Math.min(band.y1, band.y2)}
+              width={Math.abs(band.x2 - band.x1)}
+              height={Math.abs(band.y2 - band.y1)}
+              fill="#4772b3"
+              fillOpacity="0.12"
+              stroke="#7fa8e8"
+              strokeDasharray="3 3"
+              pointerEvents="none"
+            />
+          ) : null}
+
           {/* 播放头 */}
           <line x1={X(frame)} x2={X(frame)} y1={PAD.t - 4} y2={PAD.t + plotH} stroke="#e8e8e8" strokeOpacity="0.75" pointerEvents="none" />
           <circle cx={X(frame)} cy={PAD.t - 4} r="2.4" fill="#e8e8e8" pointerEvents="none" />
         </svg>
-        <div className="g-hint">双击补键 · 拖点改帧与值 · 选中后 Delete 删 · 空白拖=擦洗</div>
+        <div className="g-hint">双击补键 · 拖点改帧与值 · Shift 拖框选 · Ctrl+C/V · Delete 删</div>
       </div>
     </>
   );
 }
 
 const clampTo = (c, v) => Math.min(c.max, Math.max(c.min, v));
+const dedupe = (list) => {
+  const seen = new Set();
+  return list.filter((x) => {
+    const k = `${x.ch}:${x.f}`;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+};
