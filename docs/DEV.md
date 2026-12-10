@@ -55,6 +55,12 @@ npm run mc:ref -- <instance> ref/x.png    # same thing, one shot
 npm run mc:doctor                         # environment health check
 ```
 
+The first launch of `openlumin-fabric-26.1.2` downloads ~4,750 vanilla assets (a few minutes, one-off),
+after which `--detach` comes up. Caveat measured: that instance draws its GUI as coloured blocks (an
+incomplete resource pack) and its spawn point sits in lava, so entering the world kills the player. The
+screenshot path itself works (`wgc`, 856×519), but that frame is useless as a vanilla reference — use a
+clean vanilla instance for lighting comparisons.
+
 ## Syncing between the two machines
 
 `scripts/sync.mjs` keeps GitHub as the single source of truth; it never prints or stores credentials

@@ -50,6 +50,10 @@ npm run mc:ref -- <实例> ref/x.png        # 同上，一条命令
 npm run mc:doctor                         # 环境体检
 ```
 
+第一次跑 `openlumin-fabric-26.1.2` 会先补 4750 个原版资源（几分钟，一次性），之后 `--detach` 起得来。
+实测坑：这个实例的 GUI 贴图是彩色方块（资源包没齐），而且出生点落在岩浆里、一进去就死；截图链路本身是通的
+（`wgc`，856×519），但那帧当不了原版参考帧。要比对光照得换一个干净的纯原版实例。
+
 ## 两端同步
 
 `scripts/sync.mjs` 以 GitHub 为准，不打印也不保存任何密钥（Windows 走凭据管理器，云端的 remote 自带 token）。
