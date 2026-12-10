@@ -71,6 +71,8 @@ Grid { w, h, d, color: Uint8Array(w*h*d*4), over: Map<idx, Uint8Array(24)> }
 
 ## 编辑
 
+![面刷把心形刷在草方块正面](assets/item-face.png)
+
 | 工具 | 行为 |
 |---|---|
 | 旋转 | 左键拖轨道，滚轮缩放 |
@@ -82,6 +84,9 @@ Grid { w, h, d, color: Uint8Array(w*h*d*4), over: Map<idx, Uint8Array(24)> }
 | 加厚 / 削薄 | 在 `layer` 处插一层 / 删一层（`insertLayer` / `removeLayer`） |
 | 镜像 X / Y / Z | 法线取反拷贝 |
 | 复制 / 粘贴 / 清空层 | 整层 `w×h` 连 `over` 一起搬，尺寸不一致会拒绝 |
+
+草稿自动存 `localStorage`（防抖 600 ms），刷新页面会接回上次的网格和名字——工具页从世界页
+（`index.html` 侧栏顶上的「ItemStudio · Texel Cube 道具 →」）或直接开 `item.html` 进。
 
 撤销是整网格快照（`clone()`），上限 60 步——TC 数量在万级，快照比增量补丁省事也更不容易错。
 拖动连续上色只在按下时压一次快照，一次笔画 = 一步撤销。

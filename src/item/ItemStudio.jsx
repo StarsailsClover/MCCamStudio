@@ -45,6 +45,9 @@ export default function ItemStudio() {
   const itemIdRef = useRef(null);
   const drawRef = useRef(null);
 
+  const saveTimer = useRef(null);
+  const DRAFT = 'mccs.item.draft';
+
   /* ── 目录 ── */
   useEffect(() => {
     loadCatalog('./').then((c) => {
@@ -92,6 +95,23 @@ export default function ItemStudio() {
     fit();
     return () => { ro.disconnect(); rendererRef.current = null; };
   }, []);
+
+  /* 草稿：网格一变就防抖存本地，刷新回来还在 */
+  useEffect(() => {
+    if (!ver || !gridRef.current) return;
+    clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => {
+      const g = gridRef.current;
+      if (!g) return;
+      try {
+        localStorage.setItem(DRAFT, JSON.stringify({
+          id: itemIdRef.current, name: nameRef.current, layer, doc: g.toJSON(),
+        }));
+      } catch (e) {
+        setStatus('草稿太大，存不进 localStorage：' + e.message);
+      }
+    }, 600);
+  }, [ver, layer]);
 
   const draw = useCallback(() => {
     const r = rendererRef.current, g = gridRef.current;
@@ -167,6 +187,27 @@ export default function ItemStudio() {
   }, [catalog, rebuild, draw]);
 
   useEffect(() => { window.__itemLoad = load; }, [load]);
+
+  /* 目录就绪后把上次的草稿接回来（没有就什么都不做） */
+  useEffect(() => {
+    if (!catalog || gridRef.current) return;
+    let d = null;
+    try { d = JSON.parse(localStorage.getItem(DRAFT) || 'null'); } catch { d = null; }
+    if (!d || !d.doc) return;
+    try {
+      const g = Grid.fromJSON(d.doc);
+      undoRef.current = [];
+      itemIdRef.current = d.id || null;
+      nameRef.current = d.name || 'new_item';
+      setItemId(d.id || null);
+      setName(d.name || 'new_item');
+      setLayer(Math.min(g.d - 1, d.layer || 0));
+      rebuild(g);
+      setStatus(`已接回上次的草稿 ${d.name || d.id || ''} · ${g.w}×${g.h}×${g.d}`);
+    } catch (e) {
+      setStatus('草稿读不出来，已忽略：' + e.message);
+    }
+  }, [catalog, rebuild]);
 
   /* ── 编辑 ── */
   const pushUndo = () => {
@@ -624,7 +665,7 @@ export default function ItemStudio() {
               />
             </label>
           </div>
-          <p className="dim">{stats ? `${stats.texels} 个 TC / ${stats.quads} 面` : '—'}</p>
+          <p className="dim">{stats ? `${stats.texels} 个 TC / ${stats.quads} 面 · 草稿自动存本地` : '—'}</p>
         </section>
         <section>
           <h2>层片 z={layer}</h2>

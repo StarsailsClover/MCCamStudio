@@ -52,8 +52,12 @@ Rasterising a block yields a hollow shell. Invisible while rendering, but it inv
 faces on export. `fillInterior()` floods from outside and fills the enclosed cavity layer by layer from the
 neighbour colour: grass goes 1,352 → 4,096 TCs and 2,712 → 1,536 quads.
 
+![A face-painted heart on a grass block](assets/item-face.png)
+
 Editing: orbit / paint / **face paint** (recolour a single face, stored in `over`) / clear face / add TC /
-delete TC / pick. Whole-layer copy-paste-clear and X/Y/Z mirror; one stroke is one undo step (snapshot)。
+delete TC / pick. Whole-layer copy-paste-clear and X/Y/Z mirror; one stroke is one undo step (snapshot). The draft is
+auto-saved to `localStorage` (600 ms debounce) and restored on reload; the world page links here from its
+sidebar.
 
 ## Rendering
 
