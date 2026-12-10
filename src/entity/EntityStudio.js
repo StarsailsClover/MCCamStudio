@@ -96,11 +96,30 @@ function upload(pose) {
   let o = 0;
   for (const f of rig) {
     const [u0, v0, u1, v1] = f.uv;
-    const uvq = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(([u, v]) => [u / texW, v / texH]);
+    const cs = f.corners;
+    const xs = cs.map((c) => c[0]), ys = cs.map((c) => c[1]), zs = cs.map((c) => c[2]);
+    const mnx = Math.min(...xs), mxx = Math.max(...xs);
+    const mny = Math.min(...ys), mxy = Math.max(...ys);
+    const mnz = Math.min(...zs), mxz = Math.max(...zs);
+    /* 按「从盒子外面看」的方向定 u：贴图左边 = 视线的左手边；v 永远顺着模型 y（向下） */
+    const uvOf = (c) => {
+      const [x, y, z] = c;
+      let un = 0, vn = (y - mny) / (mxy - mny || 1);
+      switch (f.dir) {
+        case 'north': un = (mxx - x) / (mxx - mnx || 1); break;
+        case 'south': un = (x - mnx) / (mxx - mnx || 1); break;
+        case 'east': un = (z - mnz) / (mxz - mnz || 1); break;
+        case 'west': un = (mxz - z) / (mxz - mnz || 1); break;
+        case 'up': un = (x - mnx) / (mxx - mnx || 1); vn = (z - mnz) / (mxz - mnz || 1); break;
+        case 'down': un = (x - mnx) / (mxx - mnx || 1); vn = (mxz - z) / (mxz - mnz || 1); break;
+      }
+      return [u0 + un * (u1 - u0), v0 + vn * (v1 - v0)].map((v, i) => (i ? v / texH : v / texW));
+    };
+    const q = cs.map(uvOf);
     for (const k of [0, 1, 2, 0, 2, 3]) {
-      const c = f.corners[k];
+      const c = cs[k];
       data[o++] = c[0] * S; data[o++] = TY - c[1] * S; data[o++] = c[2] * S;
-      data[o++] = uvq[k][0]; data[o++] = uvq[k][1];
+      data[o++] = q[k][0]; data[o++] = q[k][1];
     }
   }
   gl.bindVertexArray(vao);
@@ -124,7 +143,33 @@ function draw() {
   gl.drawArrays(gl.TRIANGLES, 0, n);
 }
 
+function labelSheet() {                 // 自检用：在 64x64 上把 F/E/U 画进对应 UV 区
+  const c = document.createElement('canvas');
+  c.width = 64; c.height = 64;
+  const g = c.getContext('2d');
+  g.fillStyle = '#334'; g.fillRect(0, 0, 64, 64);
+  const mark = (x, y, ch, col) => {
+    g.fillStyle = col; g.fillRect(x, y, 8, 8);
+    g.fillStyle = '#fff'; g.font = 'bold 8px monospace'; g.textBaseline = 'top';
+    g.fillText(ch, x + 1, y);
+  };
+  mark(8, 8, 'F', '#a33');    // head north
+  mark(16, 8, 'E', '#3a3');   // head east
+  mark(0, 8, 'W', '#33a');    // head west
+  mark(8, 16, 'U', '#aa3');   // head up
+  return c;
+}
+
 function loadTex(kind) {
+  if (kind === 'label') {
+    const c = labelSheet();
+    texW = 64; texH = 64;
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
+    NP();
+    draw();
+    return;
+  }
   const i = new Image();
   i.onload = () => {
     texW = i.naturalWidth || 64; texH = i.naturalHeight || 64;   // 骷髅是 64x32
@@ -142,7 +187,7 @@ if (q.get('mob') && MOBS[q.get('mob')]) mobSel.value = q.get('mob');
 if (q.get('clip') && CLIPS[q.get('clip')]) { cur = CLIPS[q.get('clip')]; sel.value = q.get('clip'); }
 if (q.get('yaw')) cam.yaw = +q.get('yaw');
 if (q.get('pitch')) cam.pitch = +q.get('pitch');
-loadTex(q.get('mob') || 'zombie');
+loadTex(q.get('tex') || q.get('mob') || 'zombie');
 
 const label = (extra = '') => {
   const m = MOBS[mobSel.value] || MOBS.zombie;
