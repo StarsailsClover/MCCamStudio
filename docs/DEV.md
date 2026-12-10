@@ -85,6 +85,24 @@ are additionally uploaded to the CDN when they are part of a report.
 \* headless `requestAnimationFrame` is throttled when nothing forces frames — the fps readout in a
 headless window is not meaningful. Use a headed window for real numbers.
 
+## Fluids are not blocks
+
+`minecraft:water` never made it into `blocks.json`: the baker walks block *models*, and fluids have none.
+So `palette.of('minecraft:water')` returns `-1` and every water block was silently skipped — lakes read as
+empty pits with floating seagrass. `mesher.js` now builds water itself, as a separate vertex list:
+
+- top face at **14/16** height (vanilla surface level), no top face when a water block sits above;
+- faces culled against water *and* opaque solids, so a lake interior is one surface, not a cube farm;
+- 0.78 alpha, tint `[0.25, 0.46, 0.89]`, per-face shade 1.00 top / 0.82 N-S / 0.70 W-E;
+- UV is the sentinel **(-1, -1)**. Both fragment shaders branch on `uv.x < 0.0`: use the flat tint and skip
+  the atlas sample entirely — no white pixel needed in the atlas, no extra pipeline;
+- drawn as a **second pass** after opaque terrain, depth writes off (WebGL2 `depthMask(false)`), which
+  keeps sorting trivial and lets the character stand in water without popping;
+- fluid fragments use **0.55× fog** instead of 0.9× — otherwise a lake 30 blocks out turns white against
+  the sky-coloured fog and the water reads as snow.
+
+Bundled save at radius 4: 29 chunks carry water, 5,343 quads, +1.2 MB of vertex data.
+
 ## Gotchas found while porting
 
 - **Uniform cache must be per program.** Keying `getUniformLocation` by name alone made every program
@@ -95,6 +113,8 @@ headless window is not meaningful. Use a headed window for real numbers.
 - **WebGPU canvas + `VideoFrame`.** The presented frame is not guaranteed inside the same task, so the
   encoder blits through a 2D canvas first (`encodeCanvas(..., { blit: true })`).
 - **One canvas, one context type.** Failed `getContext('webgpu')` poisons the canvas for WebGL2.
+- **`blocks.json` has no fluids.** Water/`flowing_water` are absent because they have no block model; they
+  must be meshed by hand (see above) or they vanish without an error.
 - **`desynchronized: true` flips `VideoFrame(canvas)`.** A low-latency WebGL2 canvas is read back
   bottom-up by `VideoFrame`: the exported MP4 came out upside down (and at a third of the bitrate).
   The context no longer asks for `desynchronized`.

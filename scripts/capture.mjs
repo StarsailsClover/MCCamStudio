@@ -9,9 +9,11 @@ import path from 'node:path';
 import puppeteer from 'puppeteer-core';
 
 const argv = process.argv.slice(2);
+const camArg = argv.find((a) => a.startsWith('--cam='));
 const gpuArg = argv.find((a) => a.startsWith('--gpu='));
 const GPU = gpuArg ? gpuArg.split('=')[1] : (process.env.GPU || 'auto');
 const rest = argv.filter((a) => !a.startsWith('--'));
+const CAM = camArg ? camArg.split('=')[1].split(',').map(Number) : null;
 const OUT = rest[0] || 'out/world.mp4';
 const SECONDS = Number(rest[1] || 10);
 const STILL = rest[2] || null;
@@ -70,6 +72,11 @@ await page.waitForFunction('window.__world && window.__world().stats', { timeout
 
 const back = await page.evaluate(() => window.__backend());
 console.log('backend', back?.name, '|', back?.info?.renderer, '|', back?.info?.version);
+
+if (CAM) {
+  await page.evaluate(([az, el, d]) => window.__cam(az, el, d), CAM);
+  await new Promise((r) => setTimeout(r, 400));
+}
 
 if (STILL) {
   fs.mkdirSync(path.dirname(STILL), { recursive: true });

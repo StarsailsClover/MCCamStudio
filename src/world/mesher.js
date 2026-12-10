@@ -16,11 +16,27 @@ const NEI = ['up', 'down', 'north', 'south', 'west', 'east'];
 /* 调试开关：?hide=cross 不画十字植被，用来定位场景里可疑的几何体 */
 const HIDE = new Set((new URLSearchParams(location.search).get('hide') || '').split(',').filter(Boolean));
 
+/* 水：存档里的水方块在 blocks.json 里没有模型，这里按流体单独处理。
+   顶点 uv 设成 (-1, -1)，着色器见到就当「纯色 + tint」，不去采样图集。 */
+const WATER = 'minecraft:water';
+const WATER_TINT = [0.25, 0.46, 0.89];
+const WATER_TOP = 0.875;
+const WATER_FACES = [
+  { n: [0, 1, 0], shade: 1.00 },   // 顶面（离满格差 2 像素，原版观感）
+  { n: [0, 0, -1], shade: 0.82 },
+  { n: [0, 0, 1], shade: 0.82 },
+  { n: [-1, 0, 0], shade: 0.70 },
+  { n: [1, 0, 0], shade: 0.70 },
+];
+const WATER_ALPHA = 0.78;
+
 /* 一个区块（16×16×全部 section）的可见面 */
 export function meshChunk(chunk, world) {
   const { cx, cz, secs } = chunk;
   const out = [];
+  const wout = [];
   let quads = 0;
+  let wquads = 0;
   const bx = cx * 16, bz = cz * 16;
 
   for (const [Y, p] of secs) {
@@ -30,10 +46,37 @@ export function meshChunk(chunk, world) {
         for (let lx = 0; lx < 16; lx++) {
           const nm = world.blockNameAt(p, lx, wy, lz);
           if (!nm || OPAQUE_SKIP.has(nm)) continue;
+          const wx = bx + lx, wz = bz + lz;
+
+          /* ── 水 ── */
+          if (nm === WATER) {
+            if (HIDE.has(nm)) continue;
+            const hasWaterAbove = world.blockNameAtWorld(wx, wy + 1, wz) === WATER;
+            for (const f of WATER_FACES) {
+              if (f.n[1] && hasWaterAbove) continue;         // 顶上还有水就不用画
+              const nb = world.blockNameAtWorld(wx + f.n[0], wy + f.n[1], wz + f.n[2]);
+              if (nb === WATER) continue;                     // 水体内部
+              if (nb && !TRANSPARENT.test(nb)) continue;      // 被实心方块挡住
+              const y1 = wy + (hasWaterAbove ? 1 : WATER_TOP);
+              const x0 = wx, x1 = wx + 1, z0 = wz, z1 = wz + 1, y0 = wy;
+              let q;
+              if (f.n[1]) q = [[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]];
+              else if (f.n[2] < 0) q = [[x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0]];
+              else if (f.n[2] > 0) q = [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]];
+              else if (f.n[0] < 0) q = [[x0, y0, z1], [x0, y0, z0], [x0, y1, z0], [x0, y1, z1]];
+              else q = [[x1, y0, z0], [x1, y0, z1], [x1, y1, z1], [x1, y1, z0]];
+              for (const k of [0, 1, 2, 0, 2, 3]) {
+                const c = q[k];
+                wout.push(c[0], c[1], c[2], -1, -1, f.shade, WATER_ALPHA, WATER_TINT[0], WATER_TINT[1], WATER_TINT[2]);
+              }
+              wquads++;
+            }
+            continue;
+          }
+
           const mi = world.palette.of(nm);
           if (mi < 0) continue;
           const mat = world.palette.mats[mi];
-          const wx = bx + lx, wz = bz + lz;
 
           /* 十字植被：两张对角面，双面可见（没有开面剔除） */
           if (mat.cross) {
@@ -99,5 +142,5 @@ export function meshChunk(chunk, world) {
       }
     }
   }
-  return { data: new Float32Array(out), quads };
+  return { data: new Float32Array(out), quads, water: new Float32Array(wout), wquads };
 }

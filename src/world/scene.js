@@ -56,6 +56,7 @@ export class WorldScene {
     this.backend = backend;
     this.backendName = backend.name;
     this.chunks = [];
+    this.water = [];
     this.quads = 0;
     this.vertBytes = 0;
     this.time = 0;
@@ -86,13 +87,17 @@ export class WorldScene {
     const t1 = performance.now();
     const list = [...world.chunks.values()];
     let done = 0;
+    let wq = 0;
     this.chunks = [];
+    this.water = [];
     this.quads = 0;
     this.vertBytes = 0;
     for (const c of list) {
       const m = meshChunk(c, world);
       if (m.data.length) this.chunks.push(this.uploadChunk(m.data));
+      if (m.water.length) this.water.push(this.uploadChunk(m.water, true));
       this.quads += m.quads;
+      wq += m.wquads;
       done++;
       if (onProgress) onProgress(done / list.length, `网格 ${done}/${list.length} 区块`);
       if ((done & 3) === 0) await new Promise((r) => setTimeout(r, 0));
@@ -103,12 +108,12 @@ export class WorldScene {
     /* 视距边缘要藏进雾里，否则会看到世界的「切面」 */
     const far = radius * 16;
     this.fog = [far * 0.30, far * 0.88];
-    this.stats = { chunks: list.length, quads: this.quads, loadMs, meshMs: this.meshMs, mb: this.vertBytes / 1048576, backend: this.backendName };
+    this.stats = { chunks: list.length, quads: this.quads, waterQuads: wq, loadMs, meshMs: this.meshMs, mb: this.vertBytes / 1048576, backend: this.backendName };
     return this.stats;
   }
 
-  uploadChunk(data) {
-    const h = this.backend.uploadChunk(data);
+  uploadChunk(data, isWater = false) {
+    const h = isWater ? this.backend.uploadWater(data) : this.backend.uploadChunk(data);
     this.vertBytes += data.byteLength;
     const n = data.length / 10;
     /* 包围盒（世界坐标），用于视锥剔除 */
@@ -152,6 +157,8 @@ export class WorldScene {
     /* 视锥剔除后只提交可见区块 */
     const visible = [];
     for (const c of this.chunks) if (this.inView(c.box, vp)) visible.push(c);
+    const water = [];
+    for (const c of this.water) if (this.inView(c.box, vp)) water.push(c);
 
     const shadow = this.world ? this.shadowData(charPos) : null;
     const model = mat.trs(charPos, charYaw, 1 / 16);
@@ -160,7 +167,7 @@ export class WorldScene {
     this.backend.render({
       W, H, vp, eye, fog: this.fog,
       sky: { right, up, fwd: f, tan: Math.tan(fov / 2), aspect },
-      chunks: visible, shadow, model, head, t,
+      chunks: visible, water, shadow, model, head, t,
     });
     this.time = t;
   }

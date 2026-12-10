@@ -56,12 +56,16 @@ struct VOut {
 }
 
 @fragment fn fs(i: VOut) -> @location(0) vec4f {
-  let c = textureSample(tex, samp, i.uv);
-  if (c.a < 0.35) { discard; }
+  /* uv.x < 0：流体面，纯色 + tint，不采样图集 */
+  var c = vec4f(1.0, 1.0, 1.0, 1.0);
+  if (i.uv.x >= 0.0) {
+    c = textureSample(tex, samp, i.uv);
+    if (c.a < 0.35) { discard; }
+  }
   let d = length(i.w - u.eye.xyz);
-  let fog = smoothstep(u.fogp.x, u.fogp.y, d);
+  let fog = smoothstep(u.fogp.x, u.fogp.y, d) * select(0.9, 0.55, i.uv.x < 0.0);
   var col = c.rgb * i.tint * i.shade;
-  col = mix(col, ${wgslVec3(SKY)}, fog * 0.9);
+  col = mix(col, ${wgslVec3(SKY)}, fog);
   return vec4f(col, c.a * i.alpha);
 }
 `;
@@ -357,6 +361,15 @@ export class WebGpuBackend {
     return { buf, n: data.length / 10, bytes: data.byteLength };
   }
 
+  uploadWater(data) {
+    const buf = this.device.createBuffer({
+      size: data.byteLength,
+      usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
+    });
+    this.device.queue.writeBuffer(buf, 0, data);
+    return { buf, n: data.length / 10, bytes: data.byteLength, water: true };
+  }
+
   setSkin(bytes) {
     const device = this.device;
     const tex = device.createTexture({
@@ -432,6 +445,15 @@ export class WebGpuBackend {
       pass.setPipeline(this.pipeTerrain);
       pass.setBindGroup(0, this.bgTerrain);
       for (const c of s.chunks) {
+        pass.setVertexBuffer(0, c.buf);
+        pass.draw(c.n);
+      }
+    }
+
+    if (this.bgTerrain && s.water && s.water.length) {
+      pass.setPipeline(this.pipeTerrain);
+      pass.setBindGroup(0, this.bgTerrain);
+      for (const c of s.water) {
         pass.setVertexBuffer(0, c.buf);
         pass.draw(c.n);
       }

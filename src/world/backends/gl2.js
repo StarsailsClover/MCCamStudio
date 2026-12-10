@@ -16,12 +16,13 @@ in vec2 vUV; in float vShade; in float vAlpha; in vec3 vW; in vec3 vTint;
 uniform sampler2D uTex; uniform vec3 uEye; uniform vec2 uFog;
 out vec4 o;
 void main(){
-  vec4 c = texture(uTex, vUV);
-  if (c.a < 0.35) discard;
+  /* uv.x < 0：流体面，纯色 + tint，不采样图集 */
+  vec4 c = vec4(1.0);
+  if (vUV.x >= 0.0) { c = texture(uTex, vUV); if (c.a < 0.35) discard; }
   float d = length(vW - uEye);
-  float fog = smoothstep(uFog.x, uFog.y, d);
+  float fog = smoothstep(uFog.x, uFog.y, d) * (vUV.x < 0.0 ? 0.55 : 0.9);
   vec3 col = c.rgb * vTint * vShade;
-  col = mix(col, vec3(${SKY.join(',')}), fog * 0.9);
+  col = mix(col, vec3(${SKY.join(',')}), fog);
   o = vec4(col, c.a * vAlpha);
 }`;
 
@@ -227,6 +228,23 @@ export class Gl2Backend {
     return { vao, n: data.length / 10, bytes: data.byteLength };
   }
 
+  uploadWater(data) {
+    const gl = this.gl;
+    const prog = this.progT;
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    const vbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+    const S = 40;
+    [[gl.getAttribLocation(prog, 'aPos'), 3, 0], [gl.getAttribLocation(prog, 'aUV'), 2, 12],
+      [gl.getAttribLocation(prog, 'aShade'), 1, 20], [gl.getAttribLocation(prog, 'aAlpha'), 1, 24],
+      [gl.getAttribLocation(prog, 'aTint'), 3, 28]]
+      .forEach(([l, sz, off]) => { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, sz, gl.FLOAT, false, S, off); });
+    gl.bindVertexArray(null);
+    return { vao, n: data.length / 10, bytes: data.byteLength, water: true };
+  }
+
   setSkin(bytes) {
     const gl = this.gl;
     if (this.skinTex) gl.deleteTexture(this.skinTex);
@@ -301,6 +319,25 @@ export class Gl2Backend {
         gl.drawArrays(gl.TRIANGLES, 0, c.n);
       }
       gl.bindVertexArray(null);
+    }
+
+    /* 水：半透明，地形之后画，不写深度 */
+    if (this.tex && s.water && s.water.length) {
+      const p = this.progT;
+      gl.useProgram(p);
+      gl.uniformMatrix4fv(this.u(p, 'uVP'), false, vp);
+      gl.uniform3fv(this.u(p, 'uEye'), eye);
+      gl.uniform2fv(this.u(p, 'uFog'), fog);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.tex);
+      gl.uniform1i(this.u(p, 'uTex'), 0);
+      gl.depthMask(false);
+      for (const c of s.water) {
+        gl.bindVertexArray(c.vao);
+        gl.drawArrays(gl.TRIANGLES, 0, c.n);
+      }
+      gl.bindVertexArray(null);
+      gl.depthMask(true);
     }
 
     /* 接地阴影：贴着地面走的软圆斑 */
