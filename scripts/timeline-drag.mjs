@@ -263,6 +263,78 @@ const afterScaleUndo = await page.evaluate(() => window.__track().keys.map((k) =
 ok('缩放能一步撤销（等比关系原样回来）', JSON.stringify(afterScaleUndo) === JSON.stringify(sp),
   JSON.stringify(afterScaleUndo.map((v) => +v.toFixed(3))));
 
+/* ── 过渡曲线：挂在帧上的那条「到下一帧」的曲线 ──────────────────────
+ * 曲线本身在 ease-test 里算过，这里只验 UI 是否真的把值写进轨道、形状标记
+ * 是否跟着变、以及它是否照旧走一步撤销。 */
+await page.evaluate(() => document.querySelectorAll('.kf')[0].click());
+await new Promise((r) => setTimeout(r, 200));
+
+const easeLabels = await page.evaluate(() =>
+  [...document.querySelectorAll('.editor .row.ease button')].map((b) => b.textContent));
+ok('曲线那排有五个模式', easeLabels.join(',') === '平滑,线性,缓入,缓出,定格', JSON.stringify(easeLabels));
+
+const onByDefault = await page.evaluate(() => {
+  const b = [...document.querySelectorAll('.editor .row.ease button')].find((x) => x.className.includes('on'));
+  return b ? b.textContent : null;
+});
+ok('新帧默认高亮「平滑」', onByDefault === '平滑', String(onByDefault));
+
+await page.evaluate(() => {
+  const b = [...document.querySelectorAll('.editor .row.ease button')].find((x) => x.textContent === '定格');
+  if (b) b.click();
+});
+await new Promise((r) => setTimeout(r, 250));
+const holdState = await page.evaluate(() => ({
+  ease: window.__track().keys[0].ease,
+  cls: document.querySelectorAll('.kt-key')[0].className,
+  status: document.querySelector('.status')?.textContent || '',
+}));
+ok('点「定格」写进轨道', holdState.ease === 'hold', JSON.stringify(holdState.ease));
+ok('轨道上的帧换成定格的形状', /\be-hold\b/.test(holdState.cls), holdState.cls);
+ok('状态栏说清是「到下一帧」', holdState.status.includes('→ 定格') && holdState.status.includes('到下一帧'), holdState.status);
+
+await page.evaluate(() => {
+  const b = [...document.querySelectorAll('.editor .row.ease button')].find((x) => x.textContent === '线性');
+  if (b) b.click();
+});
+await new Promise((r) => setTimeout(r, 250));
+const linState = await page.evaluate(() => ({
+  ease: window.__track().keys[0].ease,
+  cls: document.querySelectorAll('.kt-key')[0].className,
+}));
+ok('换成「线性」覆盖前一条', linState.ease === 'linear' && !/\be-hold\b/.test(linState.cls), JSON.stringify(linState));
+
+await page.keyboard.down('Control');
+await page.keyboard.press('z');
+await page.keyboard.up('Control');
+await new Promise((r) => setTimeout(r, 250));
+ok('切曲线是一步撤销（退回定格）', await page.evaluate(() => window.__track().keys[0].ease === 'hold'));
+await page.keyboard.down('Control');
+await page.keyboard.press('z');
+await page.keyboard.up('Control');
+await new Promise((r) => setTimeout(r, 250));
+ok('再退一步回到缺省平滑（字段被删掉）',
+  await page.evaluate(() => !('ease' in window.__track().keys[0])));
+
+/* 多选整批改：曲线是节奏的一部分，一段里头不该剩下半截默认曲线 */
+await page.evaluate(() => {
+  document.querySelectorAll('.kf')[0].click();
+  const ev = new MouseEvent('click', { bubbles: true, shiftKey: true });
+  document.querySelectorAll('.kf')[1].dispatchEvent(ev);
+});
+await new Promise((r) => setTimeout(r, 200));
+await page.evaluate(() => {
+  const b = [...document.querySelectorAll('.editor .row.ease button')].find((x) => x.textContent === '缓出');
+  if (b) b.click();
+});
+await new Promise((r) => setTimeout(r, 250));
+const multiEase = await page.evaluate(() => ({
+  e: window.__track().keys.slice(0, 2).map((k) => k.ease || null),
+  status: document.querySelector('.status')?.textContent || '',
+}));
+ok('多选时整批改曲线', multiEase.e[0] === 'out' && multiEase.e[1] === 'out', JSON.stringify(multiEase.e));
+ok('整批改时状态栏报帧数', multiEase.status.includes('2 帧'), multiEase.status);
+
 await page.screenshot({ path: process.argv[2] ? path.join(process.argv[2], 'timeline-drag.png') : 'out/timeline-drag.png' });
 await browser.close();
 server.close();

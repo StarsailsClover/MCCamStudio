@@ -57,6 +57,14 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   **BVH import** (`src/lib/bvh.js`) parses a mocap take and retargets six joints onto the six bones,
   so a Blender or CMU capture becomes an ordinary track you can then edit; forearms and shins in the
   source are turned into the bend channel instead of being thrown away.
+  Each keyframe carries its own **easing** for the segment *leaving* it (`smooth` / `linear` / `in` /
+  `out` / `hold`). The curve hangs on the left key because animation is written forward in time: once a
+  pose is set, the next decision is how to leave it. `hold` freezes until the next keyframe and then
+  jumps — the MC-style hard cut — which is the one thing dense keyframes cannot fake. Default stays
+  `smooth` (the same smoothstep this file always used), so the ten presets, BVH retargets and video
+  mocap tracks all look exactly as before; only keys that deviate carry an `ease` field, and importing
+  drops unrecognised values. Timeline keys are shape-coded (rounded = smooth, square = linear, square
+  plus a bottom bar = hold, dome up/down = in/out) so the curve can be read without clicking.
 - **Limb bend (elbow / knee).** The rig is six bones, so a limb is one rigid box — but MC limbs fold
   halfway down, the way Mine-imator's *Bending* does. Each arm and leg carries a `bend` angle; the
   vertex shader folds everything below `BEND_POINT` around that height before the bone matrix is
@@ -165,7 +173,7 @@ src/world/backends/gl2.js     GLSL ES 3.0 pipelines (fallback)
 src/world/backends/index.js   probe + auto selection (`?gpu=`)
 src/lib/charGeom.js   skin pixels → 8-float character mesh (pos3 uv2 shade bone overlay)
 src/lib/pose.js       6 rigid bone joints: pivots, one-level inheritance, idle motion
-src/lib/timeline.js   keyframe evaluation: per-channel tracks, blending, loop closure
+src/lib/timeline.js   keyframe evaluation: per-channel tracks, per-key easing (smooth/linear/in/out/hold), loop closure
 src/lib/actions.js    four built-in action presets written as delta tracks
 src/lib/mat4.js       4×4 matrices (perspective / view / rigid pivot transform)
 src/lib/encode.js     canvas → VideoFrame → VideoEncoder → mp4-muxer

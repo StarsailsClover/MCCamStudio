@@ -13,8 +13,9 @@ import { trackVideo, loadEngine, mediaPipeInfer, sampleVideo, canSeek, seekOnce,
 import { poseFromLandmarks } from './lib/poseTrack.js';
 import {
   EDIT_BONES, EDIT_AXES, BEND_BONES, FACE_CHANNELS, cloneTrack, setChannel, setFace,
-  insertKey, moveKey, moveKeys, removeKeys, scaleKeys, setMeta, toFile, fromFile,
+  insertKey, moveKey, moveKeys, removeKeys, scaleKeys, setMeta, toFile, fromFile, setEase,
 } from './lib/editor.js';
+import { EASE_MODES } from './lib/timeline.js';
 import { parseBVH, retarget } from './lib/bvh.js';
 import { createHistory, record, endGesture, undo, redo, canUndo, canRedo } from './lib/history.js';
 import { blinkAt } from './lib/blink.js';
@@ -22,6 +23,16 @@ import { gazeAt } from './lib/gaze.js';
 
 const W = 1280, H = 960;
 const DEFAULT_REGIONS = ['r.0.0', 'r.0.-1', 'r.-1.0'];
+
+/* 曲线按钮的提示：点明「到下一帧」，否则很容易被读成「到达这一帧」
+ * ——那样一来 in/out 的得失就被理解反了 */
+const EASE_HINT = {
+  smooth: '两端都缓（默认，这套动作一直是这条曲线）',
+  linear: '匀速，机械感；走路、转盘、指针用这个',
+  in: '起步慢、越走越快（发力那一侧）',
+  out: '起步快、越走越慢（刹车、收势）',
+  hold: '这一帧定格，到下一帧才跳变（MC 式硬切）',
+};
 
 export default function App() {
   const canvasRef = useRef(null);
@@ -809,8 +820,9 @@ export default function App() {
                   onPointerUp={ktUp} onPointerCancel={ktUp}
                   title="拖帧改时间 · Shift 点选多帧 · 拖任一选中帧整组平移 · 点空白定位播放头">
                   {custom.keys.map((k, i) => (
-                    <i key={i} data-key={i} title={k.t.toFixed(2) + 's'}
-                      className={'kt-key' + (i === selKey ? ' on' : selExtra.includes(i) ? ' on2' : '')}
+                    <i key={i} data-key={i}
+                      title={k.t.toFixed(2) + 's · ' + (EASE_MODES.find((m) => m.id === (k.ease || 'smooth')) || {}).label}
+                      className={'kt-key e-' + (k.ease || 'smooth') + (i === selKey ? ' on' : selExtra.includes(i) ? ' on2' : '')}
                       style={{ left: `${(k.t / Math.max(custom.duration, 1e-6)) * 100}%` }} />
                   ))}
                   <i className="kt-ph"
@@ -875,6 +887,20 @@ export default function App() {
                       <input type="range" min="0" max={custom.duration} step="0.01" value={custom.keys[selKey].t}
                         onChange={(e) => { const r = moveKey(customRef.current, selKey, +e.target.value); applyCustom(r.track, 't'); setSelKey(r.index); }} />
                     </label>
+                    <div className="row ease">
+                      <span className="mono">过渡</span>
+                      {EASE_MODES.map((m) => (
+                        <button key={m.id} title={EASE_HINT[m.id] || m.label}
+                          className={(custom.keys[selKey].ease || 'smooth') === m.id ? 'on' : ''}
+                          onClick={() => {
+                            const next = setEase(customRef.current, selAll, m.id);
+                            applyCustom(next);
+                            setStatus(selAll.length > 1
+                              ? `已选 ${selAll.length} 帧 → ${m.label}`
+                              : `第 ${selKey + 1} 帧 → ${m.label}（到下一帧）`);
+                          }}>{m.label}</button>
+                      ))}
+                    </div>
                     <label>时长 {custom.duration.toFixed(1)}s
                       <input type="range" min="0.5" max="12" step="0.1" value={custom.duration}
                         onChange={(e) => applyCustom(setMeta(customRef.current, { duration: +e.target.value }), 'dur')} />

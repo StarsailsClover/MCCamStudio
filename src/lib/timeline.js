@@ -8,13 +8,50 @@
  * - pose 的骨名和 pose.js 一致（head / body / rarm / larm / rleg / lleg）；
  * - 角度一律弧度，缺省分量按 0 处理（normalizePose 负责补齐）；
  * - face.blinkL/R 是 0..1 的闭眼量，和自动眨眼取 max，谁闭得深用谁；
- * - face.gaze 给了就覆盖自动扫视，没给就还走 gazeAt。
+ * - face.gaze 给了就覆盖自动扫视，没给就还走 gazeAt；
+ * - key.ease 是这一帧「走到下一帧」时的曲线（见下方 EASE_MODES），缺省平滑。
  */
 //    GitHub@StarsailsClover
 import { normalizePose, mergePose } from './pose.js';
 
 const smooth = (x) => x * x * (3 - 2 * x);
 const lerp = (a, b, k) => a + (b - a) * k;
+
+/* ── 过渡曲线 ────────────────────────────────────────────────────────────
+ * 曲线挂在**左端那一帧**上（key.ease），管的是「从我这帧走到下一帧」这一段。
+ * 挂在左端而不是右端，是因为写动作时人是顺着时间往后写的：定完一个姿势，
+ * 下一件事就是决定「怎么走到下一个姿势」，那个决定属于刚定完的这一帧。
+ *
+ * 缺省是 smooth —— 也就是这个文件从第一版起就在用的 smoothstep。默认值不能
+ * 换成 linear：十条内置动作、BVH 重定向、视频追踪的关键帧全都是照着这条曲线
+ * 的观感调出来的，一改全场变硬。
+ *
+ * in / out 用二次而不是三次：smoothstep 本身就是三次的 S 形，单边缓动再用
+ * 三次会和 smooth 几乎看不出差别，二次才能在两端各偏出去一档。
+ *
+ * hold 的 f(1) = 0 是有意的：定格段在整个区间里都保持左端值，直到下一帧的
+ * 时刻才「啪」地跳过去。端点仍然对得上，因为 evaluateTrack 在 tt >= b.t 时
+ * 直接返回 b 本身。 */
+export const EASE_MODES = [
+  { id: 'smooth', label: '平滑' },
+  { id: 'linear', label: '线性' },
+  { id: 'in', label: '缓入' },
+  { id: 'out', label: '缓出' },
+  { id: 'hold', label: '定格' },
+];
+export const EASE_IDS = EASE_MODES.map((m) => m.id);
+
+export function easeCurve(mode, k) {
+  const x = k <= 0 ? 0 : k >= 1 ? 1 : k;
+  switch (mode) {
+    case 'hold': return 0;
+    case 'linear': return x;
+    case 'in': return x * x;
+    case 'out': return 1 - (1 - x) * (1 - x);
+    /* 未知值（手改过的动作文件）落回默认曲线，不抛错 */
+    default: return smooth(x);
+  }
+}
 
 /* bend 也参与插值：它不在骨矩阵里，但一样是逐帧变化的标量 */
 const BONE_KEYS = ['rx', 'ry', 'rz', 'tx', 'ty', 'tz', 'bend'];
@@ -79,7 +116,7 @@ export function evaluateTrack(track, t) {
   while (i < list.length - 2 && list[i + 1].t <= tt) i++;
   const a = list[i], b = list[i + 1];
   const span = b.t - a.t || 1e-6;
-  const k = smooth(Math.min(1, Math.max(0, (tt - a.t) / span)));
+  const k = easeCurve(a.ease, Math.min(1, Math.max(0, (tt - a.t) / span)));
   return {
     pose: blendPose(a.pose || {}, b.pose || {}, k),
     face: blendFace(a.face, b.face, k),

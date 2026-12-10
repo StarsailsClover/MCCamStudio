@@ -8,7 +8,7 @@
  * 只写真正动过的关节，读起来和手写的轨道一模一样。
  */
 //    GitHub@StarsailsClover
-import { evaluateTrack } from './timeline.js';
+import { evaluateTrack, EASE_IDS } from './timeline.js';
 
 export const EDIT_BONES = ['body', 'head', 'rarm', 'larm', 'rleg', 'lleg'];
 export const EDIT_AXES = ['rx', 'ry', 'rz'];
@@ -63,12 +63,19 @@ export function setFace(track, i, ch, value) {
 }
 
 /** 在当前时刻插一帧，内容是「此刻求值出来的姿势」。
- *  插空帧等于把角色按回静止位，所以这里取求值结果。 */
+ *  插空帧等于把角色按回静止位，所以这里取求值结果。
+ *
+ *  新帧继承**左边那一帧**的曲线：在一条定格段中间插帧，多半是想「从这里开始改」，
+ *  而不是想把前半段从定格变成平滑。继承之后「插一帧」对现有运动是个真正的空操作
+ *  （左右两端值相同、两侧曲线也相同），符合「插帧只是加个控制点」的直觉。 */
 export function insertKey(track, t) {
   const got = evaluateTrack(track, t);
   const tt = Math.round(Math.max(0, Math.min(track.duration, t)) * 100) / 100;
   if (track.keys.some((k) => Math.abs(k.t - tt) < 0.005)) return { track, index: -1 };
-  const keys = [...track.keys, { t: tt, pose: got.pose, face: got.face }].sort((a, b) => a.t - b.t);
+  const prev = [...track.keys].reverse().find((k) => k.t < tt - 0.005);
+  const key = { t: tt, pose: got.pose, face: got.face };
+  if (prev && prev.ease && prev.ease !== 'smooth') key.ease = prev.ease;
+  const keys = [...track.keys, key].sort((a, b) => a.t - b.t);
   return { track: { ...track, keys }, index: keys.findIndex((k) => Math.abs(k.t - tt) < 1e-6) };
 }
 
@@ -166,6 +173,26 @@ export function setMeta(track, patch) {
   return { ...track, ...patch };
 }
 
+/* ── 过渡曲线 ────────────────────────────────────────────────────────────
+ * 改一批帧的「出向」曲线（这一帧走到下一帧的方式）。多选时整批改，因为
+ * 曲线是节奏的一部分，一段加速里不该有半截还在用默认曲线。
+ *
+ * 'smooth' 是缺省值，所以存成「把字段删掉」而不是存 'smooth'：导出的 JSON
+ * 里只有真正偏离默认的帧才带 ease，和这套代码里「0 通道不写」的取舍一致，
+ * 手写的动作文件也不会因为多了个字段看上去像另一个格式。 */
+export function setEase(track, indices, mode) {
+  const idx = [...new Set(indices)].filter((i) => i >= 0 && i < track.keys.length);
+  if (!idx.length || !EASE_IDS.includes(mode)) return track;
+  const set = new Set(idx);
+  const keys = track.keys.map((k, j) => {
+    if (!set.has(j)) return k;
+    const rest = { ...k };
+    delete rest.ease;
+    return mode === 'smooth' ? rest : { ...rest, ease: mode };
+  });
+  return { ...track, keys };
+}
+
 /* 动作文件：自带格式号，导入时先认格式再认内容 */
 export const TRACK_FORMAT = 'mccam-track/1';
 
@@ -187,7 +214,12 @@ export function fromFile(data) {
   const duration = +data.duration;
   if (!(duration > 0)) return { error: '时长无效' };
   const keys = data.keys
-    .map((k) => ({ t: Math.max(0, Math.min(duration, +k.t || 0)), pose: k.pose || {}, face: k.face || {} }))
+    .map((k) => {
+      const out = { t: Math.max(0, Math.min(duration, +k.t || 0)), pose: k.pose || {}, face: k.face || {} };
+      /* 认不出的曲线值当没写，别让它一路带进渲染里去 */
+      if (EASE_IDS.includes(k.ease) && k.ease !== 'smooth') out.ease = k.ease;
+      return out;
+    })
     .sort((a, b) => a.t - b.t);
   return {
     track: {
