@@ -157,6 +157,7 @@ export class WorldScene {
     const model = mat.trs(charPos, charYaw, 1 / 16);
     const head = mat.pivot([0, 24, 0], headPitch, headYaw);
 
+    this.debug = { W, H, aspect: +aspect.toFixed(3), visible: visible.length, total: this.chunks.length };
     this.backend.render({
       W, H, vp, eye, fog: this.fog,
       sky: { right, up, fwd: f, tan: Math.tan(fov / 2), aspect },

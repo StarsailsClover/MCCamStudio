@@ -52,7 +52,7 @@ page.on('pageerror', (e) => console.log('PAGEERR', e.message));
 page.on('console', (m) => { if (m.type() === 'error') console.log('CONSOLE', m.text().slice(0, 400)); });
 
 await page.goto(`http://127.0.0.1:${server.address().port}/?gpu=${process.env.GPU || 'auto'}`, { waitUntil: 'load' });
-await page.waitForFunction('window.__world && window.__world().stats', { timeout: 180000 });
+await page.waitForFunction('window.__ready && window.__ready()', { timeout: 240000 });
 if (WS) {
   await page.evaluate((w) => window.__ws(w), WS);
   await new Promise((r) => setTimeout(r, 900));

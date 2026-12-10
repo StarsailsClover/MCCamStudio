@@ -61,6 +61,8 @@ export function useEngine({ poseRef, tickRef }) {
     const scene = sceneArg || sceneRef.current;
     if (!scene) return;
     setBusy(true); setProgress(0); setStatus('载入资源…');
+    setStats(null);   // 换场景/换工作区会重建引擎，旧统计不能挂在新场景上
+
     try {
       const s = await scene.load({
         radius: radiusRef.current,

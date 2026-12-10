@@ -482,6 +482,13 @@ export default function App() {
     /* 当前这一帧真正喂给渲染器的姿态，端到端校验用（渲染循环与读数走同一条路径） */
     window.__pose = () => poseRef.current(performance.now());
     /* 同一帧「按曲线算出来应该是什么姿态」，和 __pose() 一比就知道渲染有没有跑偏 */
+    window.__scene = () => engine.sceneRef.current;
+    /* 「真的画完了」：区块数等于统计里的区块数。切工作区会重建引擎，
+       旧 stats 会短暂残留，只看 __world().stats 会误判就绪 */
+    window.__ready = () => {
+      const sc = engine.sceneRef.current;
+      return !!(sc && sc.stats && sc.chunks.length === sc.stats.chunks);
+    };
     window.__evalShot = (f) => evalShot(shotRef.current, f);
     window.__expectPose = (f) => camPose(evalShot(shotRef.current, f), { pan: [0, 0], az: 0, el: 0, zoom: 1, yawAdd: 0 }, engine.charRef.current.pos);
     /* 固定时间：头部摆动是 sin(t)，不冻住的话两次截图永远差一点点 */

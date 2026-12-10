@@ -47,7 +47,7 @@ await page.waitForFunction('window.__ws && window.__world().stats', { timeout: 1
 const CASES = [
   {
     ws: '布局',
-    ready: 'window.__world().stats',
+    ready: 'window.__ready && window.__ready()',
     need: ['.vp canvas', '.ol-row', '.panel-hd', '.tl-track'],
   },
   {
@@ -57,7 +57,7 @@ const CASES = [
   },
   {
     ws: '渲染',
-    ready: 'window.__world().stats',
+    ready: 'window.__ready && window.__ready()',
     need: ['.vp canvas', '.vp-frame'],
   },
   {
