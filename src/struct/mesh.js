@@ -125,9 +125,13 @@ export function buildStructMesh(struct, palette, { ao = true } = {}) {
         if (mat.cross || CROSS.test(nm)) {
           const [u0, v0, u1, v1] = palette.uv(mat?.tex);
           const tint = mat?.tint ? mat.tint.all : [1, 1, 1];
+          /* 原版 block/cross：面宽 14.4（0.8–15.2），绕中心 y 转 45° 且 rescale，
+           * 投影下来正好是 0.05–0.95 的对角线。画成 0–1 会让蜘蛛网一类的十字模型胖 11%，
+           * 角还会戳出方块边界。 */
+          const A0 = 0.05, B1 = 0.95;
           const P = [
-            [[0, 0, 0], [1, 0, 1], [1, 1, 1], [0, 1, 0]],
-            [[1, 0, 0], [0, 0, 1], [0, 1, 1], [1, 1, 0]],
+            [[A0, 0, A0], [B1, 0, B1], [B1, 1, B1], [A0, 1, A0]],
+            [[B1, 0, A0], [A0, 0, B1], [A0, 1, B1], [B1, 1, A0]],
           ];
           const T = [[u0, v1], [u1, v1], [u1, v0], [u0, v0]];
           for (const quad of P) {

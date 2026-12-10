@@ -20,12 +20,12 @@ npm run build          # 静态产物在 dist/
 无头取图用的调试钩子：`window.__cam(az, el, dist)`、`window.__char(x, y, z, yaw)`、`window.__fog(near, far)`、
 `window.__world()`、`window.__sec(s)`、`window.__exportB64()`。
 
-## 目前能跑通的部分（v26.1.0-alpha.34）
+## 目前能跑通的部分（v26.1.0-alpha.35）
 
-> 这个中文 README 的正文停在 alpha.14，后面十几版没有再逐节重写；alpha.15 → alpha.34 的增量列在
-> 下面的「alpha.15 → alpha.34 补了什么」。英文 README 是逐版更新的。
+> 这个中文 README 的正文停在 alpha.14，后面十几版没有再逐节重写；alpha.15 → alpha.35 的增量列在
+> 下面的「alpha.15 → alpha.35 补了什么」。英文 README 是逐版更新的。
 
-### alpha.15 → alpha.34 补了什么
+### alpha.15 → alpha.35 补了什么
 
 - **渲染工作区**：3D 视口 + 属性面板两栏，相机遮幅、安全框、三分线、中心点、方位球都能单独开关。
 - **曲线编辑器**：四通道 F 曲线、多选/框选、贝塞尔把手、自动切线、幽灵线（预览值虚线）、F / Home 取景。
