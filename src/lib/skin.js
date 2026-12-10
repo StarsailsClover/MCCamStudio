@@ -210,10 +210,11 @@ export function shiftIris(base, eyes, iris, dxL, dyL, dxR, dyR) {
 export function eraseIris(base, eyes, iris) {
   const tex = new Uint8Array(base);
   eyes.forEach((e, i) => {
-    const off = i === 0 ? iris.x - e.x : e.x + e.w - iris.w - (iris.x - eyes[0].x);
+    const offL = iris.x - eyes[0].x;
+    const off = i === 0 ? offL : e.w - iris.w - offL;
     const row0 = iris.y, row1 = iris.y + iris.h - 1;
     for (let y = row0; y <= row1; y++) {
-      const srcX = i === 0 ? e.x + e.w - 1 : e.x;      // 该眼的白眼内侧像素
+      const srcX = i === 0 ? e.x : e.x + e.w - 1;      // 同一只眼里的白眼那一列
       for (let x = 0; x < iris.w; x++) {
         const px0 = e.x + off + x;
         if (px0 < e.x || px0 >= e.x + e.w) continue;

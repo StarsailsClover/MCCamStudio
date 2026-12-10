@@ -10,7 +10,7 @@ import { blinkAt } from './lib/blink.js';
 import { gazeAt } from './lib/gaze.js';
 import { encodeCanvas } from './lib/encode.js';
 
-const DEFAULT_PARAMS = { eye: 1, roll: 0, pitch: 2, yaw: -20, thick: 0.3 };
+const DEFAULT_PARAMS = { eye: 1, roll: 0, pitch: 0, yaw: -20, thick: 0.3 };
 const SLIDERS = [
   ['eye', '眼位偏移', 0, 3, 1, (v) => `${v} px`],
   ['roll', '歪头', 0, 34, 1, (v) => `${v}°`],
