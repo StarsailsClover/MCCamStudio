@@ -311,7 +311,8 @@ export default function App() {
           raf = requestAnimationFrame(loop);
         };
         raf = requestAnimationFrame(loop);
-        await load(scene);
+        /* 不自动拉 region：7.7MB 的 .mca 只在真正要看世界时才值得下载 */
+        setStatus('就绪 · 点「载入 / 重载」拉取世界');
       } catch (e) {
         /* WebGPU 初始化失败会把 canvas 绑死，换一张新 canvas 用 WebGL2 重来 */
         if (e.poisoned && prefer !== 'webgl2') {
