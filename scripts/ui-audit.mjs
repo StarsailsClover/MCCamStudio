@@ -14,11 +14,16 @@ const WORKSPACES = ['布局', '动画', '渲染', '物品', '结构'];
 
 /* 规范表：选择器 → 期望高度（px）。±0.5 容差，浏览器取整不算违规。 */
 const RULES = [
-  ['.area-hd .btn', 21],
+  ['.area-hd .btn', 20],
   ['.area-hd select.sel', 20],
   ['.area-hd .nf', 20],
   ['.area-hd .ch-chip', 20],
   ['.area-hd .seg', 20],
+  ['.panel-hd', 23],
+  ['.panel-body .row', 20],
+  ['.props .tab', 26],
+  ['.ol-row', 20],
+  ['.struct-item', 22],
 ];
 
 const MIME = {

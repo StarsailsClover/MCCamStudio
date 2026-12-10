@@ -20,7 +20,7 @@ npm run build          # 静态产物在 dist/
 无头取图用的调试钩子：`window.__cam(az, el, dist)`、`window.__char(x, y, z, yaw)`、`window.__fog(near, far)`、
 `window.__world()`、`window.__sec(s)`、`window.__exportB64()`。
 
-## 目前能跑通的部分（v26.1.0-alpha.12）
+## 目前能跑通的部分（v26.1.0-alpha.13）
 
 - **真存档 → 真几何**：解析 region 头表、zlib 区块、NBT 树，section 生成六面剔除网格 + 逐角 AO，一个区块一个 VAO。
   半径 4（随仓库附带的世界）：**65 区块 / 180,621 面 / 41.3 MB 显存**，载入 **1.9 s**，建网格 **4.3 s**（SwiftShader，无 GPU）。

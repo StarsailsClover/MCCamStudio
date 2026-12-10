@@ -192,7 +192,7 @@ svg.lucide { flex: none; }
 .panel-hd.closed .tw { transform: rotate(-90deg); }
 .panel-body { padding: 7px 9px 9px; display: flex; flex-direction: column; gap: 6px; }
 .panel-body.hide { display: none; }
-.row { display: flex; align-items: center; gap: 6px; }
+.row { display: flex; align-items: center; gap: 6px; min-height: 20px; }  /* 行高统一 20，和 .nf/.btn 对齐 */
 .row > label { flex: 0 0 auto; color: var(--tx-2); font-size: 11px; min-width: 58px; }
 .row > .fill { flex: 1 1 auto; min-width: 0; }
 .row.tight { gap: 4px; }
@@ -212,7 +212,7 @@ svg.lucide { flex: none; }
 .nf input { width: 100%; background: #151515; border: 1px solid var(--sel); border-radius: 2px; padding: 0 4px; height: 17px; text-align: right; font-size: 11px; outline: none; }
 
 .btn {
-  display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 21px; padding: 0 9px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 20px; padding: 0 9px;
   background: var(--c-3); border: 1px solid var(--line); border-radius: var(--r); color: var(--tx); cursor: pointer; white-space: nowrap;
 }
 .btn:hover { background: var(--c-4); }
@@ -224,7 +224,8 @@ svg.lucide { flex: none; }
 .btn.ghost:hover { background: var(--c-3); color: var(--tx); }
 
 .seg { display: flex; flex: 1 1 auto; background: #1f1f1f; border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
-.seg button { flex: 1; height: 20px; border: 0; background: transparent; color: var(--tx-2); cursor: pointer; font-size: 10.5px; }
+/* 按钮 18 + 上下边框 = 容器 20，和 .nf/.btn 同高 */
+.seg button { flex: 1; height: 18px; border: 0; background: transparent; color: var(--tx-2); cursor: pointer; font-size: 10.5px; }
 .seg button + button { border-left: 1px solid var(--line); }
 .seg button:hover { background: #333; color: var(--tx); }
 .seg button.on { background: var(--sel); color: #fff; }
@@ -362,12 +363,13 @@ input[type="range"]:hover::-webkit-slider-thumb { background: #e6e6e6; }
   color: var(--tx-2); background: #262626; border-bottom: 1px solid #1a1a1a;
 }
 .item-panel .panel-body { padding: 7px 9px 9px; }
-.item-panel .row { display: flex; align-items: center; gap: 6px; min-height: 22px; }
+.item-panel .row { display: flex; align-items: center; gap: 6px; min-height: 20px; }
 .item-panel .row label { width: 42px; color: var(--tx-3); font-size: 10.5px; flex: 0 0 42px; }
 .item-panel .hint { margin-top: 6px; color: var(--tx-3); font-size: 10px; line-height: 1.5; }
 .item-panel .btn.wide { margin-top: 7px; }
 
-.seg-row { display: flex; gap: 2px; flex-wrap: wrap; }
+.seg-row { display: flex; gap: 2px; flex: 1 1 auto; min-width: 0; }
+.seg-row .seg-item { flex: 1 1 0; min-width: 0; }
 .seg-item {
   min-width: 30px; height: 20px; padding: 0 5px; font-size: 10.5px;
   background: #383838; color: var(--tx-2); border: 1px solid #141414; border-radius: 2px; cursor: pointer;
