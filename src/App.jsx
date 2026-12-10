@@ -62,7 +62,7 @@ export default function App() {
     autoKey: false,
     selection: 'character',
     hidden: {},
-    overlay: { stats: true, axes: true, third: false, safe: false, center: false },
+    overlay: { stats: true, axes: true, third: false, safe: false, center: false, frame: true },
     sidebar: false,
     toolbar: true,
     olFilter: { eye: true, obj: false, cam: false },

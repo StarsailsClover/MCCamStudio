@@ -83,6 +83,16 @@ export default function Viewport({ node, ctx }) {
   const cw = cv?.width || 0, ch = cv?.height || 0;
   const fovDeg = (2 * Math.atan(13.5 / ui.lens) * 180) / Math.PI;
 
+  /* 遮幅（Blender 的 passepartout）：视口和成片是同一台相机、同一个竖直 FOV，
+     只有宽高比不同，所以成片范围就是视口居中裁一刀，不需要再投一次矩阵 */
+  const OUT_AR = 1280 / 960;
+  let fw = cw, fh = ch;
+  if (cw && ch) {
+    fh = cw / OUT_AR;
+    if (fh > ch) { fh = ch; fw = ch * OUT_AR; }
+  }
+  const frameBox = { x: (cw - fw) / 2, y: (ch - fh) / 2, w: fw, h: fh };
+
   return (
     <>
       <AreaHeader
@@ -144,6 +154,7 @@ export default function Viewport({ node, ctx }) {
               <MenuItem checked={ui.overlay.stats} label="统计信息" onClick={() => patchUi({ overlay: { ...ui.overlay, stats: !ui.overlay.stats } })} />
               <MenuItem checked={ui.overlay.axes} label="方位球" onClick={() => patchUi({ overlay: { ...ui.overlay, axes: !ui.overlay.axes } })} />
               <MenuItem checked={ui.overlay.third} label="三分线" onClick={() => patchUi({ overlay: { ...ui.overlay, third: !ui.overlay.third } })} />
+              <MenuItem checked={ui.overlay.frame !== false} label="相机遮幅" onClick={() => patchUi({ overlay: { ...ui.overlay, frame: ui.overlay.frame === false } })} />
               <MenuItem checked={ui.overlay.safe} label="安全框 90%" onClick={() => patchUi({ overlay: { ...ui.overlay, safe: !ui.overlay.safe } })} />
               <MenuItem checked={ui.overlay.center} label="中心点" onClick={() => patchUi({ overlay: { ...ui.overlay, center: !ui.overlay.center } })} />
             </>
@@ -176,7 +187,12 @@ export default function Viewport({ node, ctx }) {
         ) : null}
 
         {ui.overlay.third ? <Thirds /> : null}
-        {ui.overlay.safe ? <SafeArea /> : null}
+        {ui.overlay.frame !== false && fw > 0 ? (
+          <div className="vp-frame" style={{ left: frameBox.x, top: frameBox.y, width: fw, height: fh }}>
+            <span className="vp-frame-tag mono">1280 × 960</span>
+          </div>
+        ) : null}
+        {ui.overlay.safe ? <SafeArea box={ui.overlay.frame !== false && fw > 0 ? frameBox : null} /> : null}
         {ui.overlay.center ? (
           <div className="vp-hud" style={{
             left: '50%', top: '50%', width: 7, height: 7, margin: '-4px 0 0 -4px',
@@ -245,8 +261,13 @@ const Thirds = () => (
   </svg>
 );
 
-const SafeArea = () => (
-  <svg className="vp-hud" style={{ inset: 0, width: '100%', height: '100%' }} viewBox="0 0 100 100" preserveAspectRatio="none">
+const SafeArea = ({ box }) => (
+  <svg
+    className="vp-hud"
+    style={box ? { left: box.x, top: box.y, width: box.w, height: box.h } : { inset: 0, width: '100%', height: '100%' }}
+    viewBox="0 0 100 100"
+    preserveAspectRatio="none"
+  >
     <rect x="5" y="5" width="90" height="90" fill="none" stroke="#ffffff3d" strokeWidth="0.35" strokeDasharray="1.6 1.4" />
   </svg>
 );

@@ -60,6 +60,9 @@ make an editor feel like an editor:
   RMB or Esc cancels, with the hint in the status bar.
 - **Timeline / dope sheet**: frame ruler, one lane per channel (azimuth, elevation, distance, yaw), draggable
   diamonds, a playhead, scrub anywhere. Space plays, ←→ steps, I keys the frame, Alt+I removes the key.
+- **Camera passepartout**: the viewport and the render share one camera and one vertical FOV and differ only
+  in aspect, so the rendered frame is a centred crop of the viewport — no second projection matrix. Outside the
+  frame is dimmed, the corner carries `1280 x 960`, and the 90% safe area follows the frame instead of the viewport.
 - **Icons are Lucide** (`lucide-react`, 13–15 px, 1.7 stroke) so the chrome has a single drawing hand.
 - **Palette is a 4-step ladder** — topbar `#191919` < area header `#222` < editor body `#2d2d2d` < widget
   `#383838`, 1 px hard edges, near-zero radii, `#4772b3` for selection. The exact greys are eyeballed; the
