@@ -36,8 +36,21 @@ button:disabled { opacity: .45; cursor: default; }
 .scrub .ticks i { position: absolute; top: 0; width: 1px; height: 6px; background: #6b7280; transform: translateX(-50%); }
 .scrub .ticks i:first-child { background: var(--accent); }
 .editor summary { font-size: 11px; text-transform: uppercase; letter-spacing: .12em; color: var(--dim); }
-.editor .kf-list { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
-.editor .kf { padding: 3px 6px; font-size: 11px; font-family: ui-monospace, Menlo, monospace; }
+.editor .keytrack {
+  position: relative; height: 26px; margin: 8px 0 6px;
+  background: #11141a; border: 1px solid var(--line); border-radius: 6px;
+  cursor: crosshair; touch-action: none; user-select: none;
+}
+.editor .keytrack .kt-key {
+  position: absolute; top: 4px; width: 9px; height: 18px; margin-left: -4.5px;
+  background: #3a4457; border: 1px solid #4d5a72; border-radius: 3px; cursor: grab;
+}
+.editor .keytrack .kt-key.on { background: var(--accent); border-color: #b6ccff; box-shadow: 0 0 0 1px rgba(122,162,247,.45); }
+.editor .keytrack .kt-ph {
+  position: absolute; top: -3px; bottom: -3px; width: 1px; margin-left: -0.5px;
+  background: var(--accent); opacity: .65; pointer-events: none;
+}
+.editor .kf-list { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }.editor .kf { padding: 3px 6px; font-size: 11px; font-family: ui-monospace, Menlo, monospace; }
 .editor .kf.on { border-color: var(--accent); color: #cfe0ff; background: #1b2537; }
 .editor details { margin: 2px 0; }
 .editor details label { margin: 4px 0; }

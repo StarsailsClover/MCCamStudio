@@ -22,7 +22,9 @@ const DEFAULT_REGIONS = ['r.0.0', 'r.0.-1', 'r.-1.0'];
 export default function App() {
   const canvasRef = useRef(null);
   const sceneRef = useRef(null);
-  const camRef = useRef({ az: 0.62, el: 0.24, dist: 13 });
+  /* 相机初值就是「载入世界之后」那一套：现在首屏不自动拉地形，
+   * 但角色已经站在那儿了，初值再给个远景会显得它很远很小 */
+  const camRef = useRef({ az: 0.75, el: 0.14, dist: 5.6 });
   const charRef = useRef({ pos: [0.5, 64, 0.5], yaw: 0.45 });
   const secRef = useRef(6);
   /* 无头取片用 __cam/__char 钉住的机位： reload 不许把它按回默认机位 */
@@ -109,6 +111,49 @@ export default function App() {
   };
 
   const fileRef = useRef(null);
+
+  /* ── 关键帧轨道上的拖拽 ──────────────────────────────────────────
+   * 指针捕获挂在**轨道容器**上而不是帧元素上：拖动会让 keys 重排，
+   * React 可能重建帧元素，捕获在元素身上就断了。
+   * 时间吸附到 0.05 s（Mine-imator 的 20 fps 帧格），手抖一个像素不至于
+   * 把帧挪到 0.013 秒；而且 0.05 的倍数正好能被 moveKey 的两位小数表示。 */
+  const ktRef = useRef(null);
+  const ktDrag = useRef(null);
+  const ktTimeAt = (clientX) => {
+    const el = ktRef.current, cur = customRef.current;
+    if (!el || !cur) return 0;
+    const r = el.getBoundingClientRect();
+    const p = Math.max(0, Math.min(1, (clientX - r.left) / Math.max(1, r.width)));
+    return Math.round(p * cur.duration * 20) / 20;
+  };
+  const ktDown = (e) => {
+    if (!customRef.current) return;
+    const hit = e.target.closest('[data-key]');
+    const t = ktTimeAt(e.clientX);
+    if (!hit) { scrub(Math.round(t * 100) / 100); return; }
+    const i = +hit.dataset.key;
+    ktDrag.current = { i, pid: e.pointerId };
+    setSelKey(i);
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* 老浏览器没有捕获 */ }
+    e.preventDefault();
+  };
+  const ktMove = (e) => {
+    const d = ktDrag.current, cur = customRef.current;
+    if (!d || d.pid !== e.pointerId || !cur) return;
+    const t = ktTimeAt(e.clientX);
+    const k = cur.keys[d.i];
+    if (!k || Math.abs(k.t - t) < 1e-6) return;
+    const r = moveKey(cur, d.i, t);
+    d.i = r.index;                 /* keys 会按 t 重排，索引跟着换 */
+    applyCustom(r.track);
+    setSelKey(r.index);
+    scrub(Math.round(t * 100) / 100);   /* 拖到哪就预览哪一帧 */
+  };
+  const ktUp = (e) => {
+    if (!ktDrag.current) return;
+    ktDrag.current = null;
+    try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* 已释放 */ }
+  };
 
   /* 编辑器动作全部走不到不可变更新：每次都拿 customRef 当前值算新对象，
    * 再 applyCustom 换引用，渲染循环下一帧就读到新轨道 */
@@ -274,6 +319,12 @@ export default function App() {
         sceneRef.current = scene;
         setBackendInfo(scene.info());
         window.__mccam = { scene, info: scene.info() };
+        /* 皮肤跟世界解耦：地形要等用户点「载入 / 重载」才拉（7.7 MB 的 .mca），
+         * 但角色应该一打开就站在那儿——否则首屏只有一片天空，看着像坏了。 */
+        try {
+          const skin0 = await loadSkin(playerRef.current);
+          if (!disposed) scene.setSkin(skin0);
+        } catch (e) { console.warn('[skin] 首屏皮肤加载失败：', e.message); }
 
         let frames = 0, last = performance.now(), prev = last, headTick = 0, ticking = false;
         /* rAF 调度 + 兜底：Chrome 在窗口失焦 / 远程桌面 / 省电模式下会把 rAF 完全停掉
@@ -584,6 +635,18 @@ export default function App() {
               </>
             ) : (
               <>
+                <div className="keytrack" ref={ktRef}
+                  onPointerDown={ktDown} onPointerMove={ktMove}
+                  onPointerUp={ktUp} onPointerCancel={ktUp}
+                  title="拖帧改时间 · 点空白定位播放头">
+                  {custom.keys.map((k, i) => (
+                    <i key={i} data-key={i} title={k.t.toFixed(2) + 's'}
+                      className={'kt-key' + (i === selKey ? ' on' : '')}
+                      style={{ left: `${(k.t / Math.max(custom.duration, 1e-6)) * 100}%` }} />
+                  ))}
+                  <i className="kt-ph"
+                    style={{ left: `${(Math.min(playhead, custom.duration) / Math.max(custom.duration, 1e-6)) * 100}%` }} />
+                </div>
                 <div className="kf-list">
                   {custom.keys.map((k, i) => (
                     <button key={i} className={'kf' + (i === selKey ? ' on' : '')} onClick={() => setSelKey(i)}>

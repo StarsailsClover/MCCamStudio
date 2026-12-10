@@ -1,0 +1,127 @@
+/* timeline-drag —— 关键帧轨道上真的拖动一帧，验证它落到吸附后的新时间
+ *
+ * 用真实的 page.mouse 事件（不是 dispatchEvent），这样 pointer capture、
+ * React 的合成事件链路都会被走到。
+ */
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import puppeteer from 'puppeteer-core';
+
+const root = path.resolve('dist');
+const server = http.createServer((q, r) => {
+  const u = decodeURIComponent(q.url.split('?')[0]);
+  const p = path.join(root, u === '/' ? '/index.html' : u);
+  fs.readFile(p, (e, b) => {
+    if (e) { r.writeHead(404); r.end(); return; }
+    const ct = u.endsWith('.js') ? 'text/javascript' : u.endsWith('.css') ? 'text/css' : u.endsWith('.png') ? 'image/png' : 'text/html';
+    r.writeHead(200, { 'content-type': ct });
+    r.end(b);
+  });
+});
+await new Promise((r) => server.listen(0, '127.0.0.1', r));
+
+let pass = 0, fail = 0;
+const ok = (n, c, extra = '') => { if (c) { pass++; console.log('  ✓', n); } else { fail++; console.log('  ✗', n, extra); } };
+
+const browser = await puppeteer.launch({
+  executablePath: '/usr/local/bin/chromium',
+  headless: true,
+  protocolTimeout: 900000,
+  args: ['--no-sandbox', '--disable-dev-shm-usage', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+});
+const page = await browser.newPage();
+await page.setViewport({ width: 1360, height: 1000, deviceScaleFactor: 1 });
+page.on('pageerror', (e) => console.log('PAGEERR', e.message.slice(0, 200)));
+await page.goto(`http://127.0.0.1:${server.address().port}/?gpu=webgl2`, { waitUntil: 'load' });
+await page.waitForFunction('window.__mccam && window.__mccam.scene', { timeout: 300000 });
+await page.waitForFunction("document.querySelector('.status')?.textContent?.includes('就绪')", { timeout: 300000 });
+
+/* 复制一个内置动作成可编辑副本：点「复制『挥手』」 */
+await page.evaluate(() => {
+  const s = document.querySelectorAll('select')[1];
+  const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
+  set.call(s, 'wave'); s.dispatchEvent(new Event('change', { bubbles: true }));
+});
+await new Promise((r) => setTimeout(r, 400));
+await page.evaluate(() => {
+  const b = [...document.querySelectorAll('button')].find((x) => x.textContent.includes('复制'));
+  if (b) b.click();
+});
+await page.waitForFunction("document.querySelector('.keytrack')", { timeout: 5000 });
+/* 编辑器在左栏很下面，先滚进视口，否则鼠标坐标落在视口外、一个事件都打不中 */
+await page.evaluate(() => document.querySelector('.keytrack').scrollIntoView({ block: 'center' }));
+await new Promise((r) => setTimeout(r, 300));
+
+const before = await page.evaluate(() => window.__track().keys.map((k) => k.t));
+ok('复制后有关键帧', before.length >= 2, 'n=' + before.length);
+
+/* 找一个不贴着 0 或末尾的帧来拖，避免撞到 0/duration 边界把断言搞脏 */
+const idx = await page.evaluate(() => {
+  const t = window.__track();
+  let best = 0, bestD = -1;
+  t.keys.forEach((k, i) => {
+    const d = Math.min(k.t, t.duration - k.t);
+    if (d > bestD) { bestD = d; best = i; }
+  });
+  return best;
+});
+const box = await page.evaluate((i) => {
+  const el = document.querySelectorAll('.keytrack .kt-key')[i];
+  const r = el.getBoundingClientRect();
+  const tr = document.querySelector('.keytrack').getBoundingClientRect();
+  return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: tr.width, left: tr.left, dur: window.__track().duration };
+}, idx);
+
+/* 往右拖 18% 轨道宽度 */
+const dx = box.w * 0.18;
+const x0 = box.x, y0 = box.y;
+await page.mouse.move(x0, y0);
+await page.mouse.down();
+for (let k = 1; k <= 6; k++) {
+  await page.mouse.move(x0 + (dx * k) / 6, y0);
+  await new Promise((r) => setTimeout(r, 60));
+}
+await page.mouse.up();
+await new Promise((r) => setTimeout(r, 300));
+
+const after = await page.evaluate(() => ({
+  keys: window.__track().keys.map((k) => k.t),
+  sel: window.__track().keys.length,
+  playhead: +document.body.innerText.match(/([\d.]+)\s*\/\s*[\d.]+s/)?.[1],
+}));
+
+console.log('  before', before.map((v) => v.toFixed(2)).join(' '));
+console.log('  after ', after.keys.map((v) => v.toFixed(2)).join(' '));
+
+ok('帧数没变（是移动不是删除）', after.keys.length === before.length, `${before.length}→${after.keys.length}`);
+ok('关键帧整体顺序仍是升序', after.keys.every((v, i) => i === 0 || v >= after.keys[i - 1]));
+ok('被拖的帧确实挪了位置', JSON.stringify(after.keys) !== JSON.stringify(before));
+
+/* 吸附到 0.05 s（20 fps）帧格：只看被拖动那一帧的新落点
+ * （原有帧是手写的，本来就不在网格上） */
+const moved = after.keys.filter((v) => !before.some((b) => Math.abs(b - v) < 1e-6));
+const onGrid = (v) => Math.abs(v * 20 - Math.round(v * 20)) < 1e-3 && Math.abs(v * 100 - Math.round(v * 100)) < 1e-3;
+ok('被拖的帧落到了 0.05 s 网格上', moved.length === 1 && onGrid(moved[0]), 'moved=' + JSON.stringify(moved));
+
+/* 拖动中会跟着 scrub，播放头应该落在拖动终点附近 */
+const expectT = Math.round(((box.x + dx - box.left) / box.w) * box.dur * 20) / 20;
+const near = after.keys.some((v) => Math.abs(v - expectT) < 0.05);
+ok('落点和指针位置一致（±0.05s）', near, `expect≈${expectT.toFixed(2)}`);
+
+/* 点空白处应该只动播放头，不动关键帧 */
+const beforeClick = await page.evaluate(() => window.__track().keys.map((k) => k.t));
+await page.mouse.click(box.left + box.w * 0.02, y0);
+await new Promise((r) => setTimeout(r, 250));
+const afterClick = await page.evaluate(() => ({
+  keys: window.__track().keys.map((k) => k.t),
+  ph: +document.body.innerText.match(/([\d.]+)\s*\/\s*[\d.]+s/)?.[1],
+}));
+ok('点空白不改关键帧', JSON.stringify(afterClick.keys) === JSON.stringify(beforeClick));
+ok('点空白把播放头挪过去', Math.abs(afterClick.ph - 0.02 * box.dur) < 0.12, 'ph=' + afterClick.ph);
+
+await page.screenshot({ path: process.argv[2] ? path.join(process.argv[2], 'timeline-drag.png') : 'out/timeline-drag.png' });
+await browser.close();
+server.close();
+console.log(`\ntimeline-drag: ${pass} pass / ${fail} fail`);
+process.exit(fail ? 1 : 0);
