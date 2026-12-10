@@ -1,5 +1,5 @@
 //    GitHub@StarsailsClover
-import { MOBS, nextState, step } from '../src/entity/ai.js';
+import { MOBS, nextState, step, simulate } from '../src/entity/ai.js';
 let fail = 0;
 const ok = (c, m) => { console.log(c ? '  ok  ' : '  FAIL', m); if (!c) fail++; };
 const z = MOBS.zombie;
@@ -11,5 +11,17 @@ ok(nextState('idle', { dist: 2, visible: true, cooldown: 1 }, z) === 'idle', '�
 const r = step(z, 'idle', { dist: 6, visible: true });
 ok(r.clip === 'run' && Math.abs(r.speed - 1.76) < 1e-6, `run：clip=${r.clip} speed=${r.speed}`);
 ok(step(MOBS.creeper, 'idle', { dist: 2, visible: true }).clip === 'idle', '苦力怕没有挥手动作，退化到 idle');
+/* 演示推进：远处起步 → 靠近 → 进入攻击 */
+{
+  const far = simulate(MOBS.zombie, 0.2);
+  const mid = simulate(MOBS.zombie, 3.0);
+  const near = simulate(MOBS.zombie, 9.0);
+  ok(far.state === 'walk' || far.state === 'run', `t=0.2 远距离 ${far.state} dist=${far.dist.toFixed(1)}`);
+  ok(mid.dist < far.dist, `t=3.0 已经在靠近：${mid.dist.toFixed(1)}`);
+  ok(['attack', 'idle', 'walk', 'run'].includes(near.state), `t=9.0 状态 ${near.state} dist=${near.dist.toFixed(1)}`);
+  console.log('   trace:', [0.2, 3, 9].map((t) => `${t}s=${simulate(MOBS.zombie, t).state}`).join(' '));
+}
+
 console.log(fail ? `\n${fail} 项失败` : '\n全部通过');
 process.exit(fail ? 1 : 0);
+

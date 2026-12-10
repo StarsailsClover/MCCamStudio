@@ -24,3 +24,20 @@ export function step(mob, state, sense) {
   const speed = s === 'run' ? mob.speed * 1.6 : s === 'walk' ? mob.speed : 0;
   return { state: s, clip: mob.clips[s] || mob.clips.idle, speed };
 }
+
+/* 演示用：让一个假想目标站在玩家前方，按 dt 推进，返回这一帧该播什么
+ * （EntityStudio 的「AI 演示」按钮直接吃这个结果） */
+export function simulate(mob, t, dt = 1 / 30, start = 12) {
+  let dist = start, state = 'idle', cd = 0, clipT = 0, cur = mob.clips.idle;
+  for (let now = 0; now < t; now += dt) {
+    const s = step(mob, state, { dist, visible: dist <= mob.sight, cooldown: cd });
+    if (s.state !== state) clipT = 0;
+    state = s.state;
+    if (state === 'attack') { cd = 1.0; dist += 0; } else cd = Math.max(0, cd - dt);
+    if (s.speed > 0 && dist > 2.2) dist = Math.max(2.2, dist - s.speed * dt);
+    if (state === 'idle' && dist <= 2.2 && cd <= 0) dist = start;   // 打不到就重新靠近
+    clipT += dt;
+    cur = s.clip;
+  }
+  return { state, clip: cur, time: clipT, dist };
+}
