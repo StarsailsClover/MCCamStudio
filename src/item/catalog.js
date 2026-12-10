@@ -2,6 +2,7 @@
  * 只做「取色」——渲染端不需要纹理，体素颜色在建网格时已经烘进顶点。
  */
 //    GitHub@StarsailsClover
+import { fetchBlocks } from '../assets/decode.js';
 
 export function loadImage(url) {
   return new Promise((res, rej) => {
@@ -61,7 +62,7 @@ export async function loadCatalog(base = '') {
   const [cat, atlas, worldBlocks, worldAtlas] = await Promise.all([
     fetch(`${base}item/items.json`).then((r) => r.json()),
     loadImage(`${base}item/atlas.png`),
-    fetch(`${base}world/blocks.json`).then((r) => r.json()),
+    fetchBlocks(`${base}world/blocks.min.json`),
     loadImage(`${base}world/atlas.png`),
   ]);
   const sampler = new Sampler(atlas, cat.uv, worldAtlas, worldBlocks.uv);

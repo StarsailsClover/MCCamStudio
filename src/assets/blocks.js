@@ -6,6 +6,7 @@
  * 渲染器只消费，不再用名字正则自己猜。
  */
 //    GitHub@StarsailsClover
+import { fetchBlocks } from './decode.js';
 
 export const OPAQUE_SKIP = new Set(['minecraft:air', 'minecraft:cave_air', 'minecraft:void_air']);
 
@@ -107,7 +108,7 @@ export function loadImage(url) {
 
 export async function loadAssets(base = 'world') {
   const [defs, atlas] = await Promise.all([
-    fetch(`${base}/blocks.json`).then((r) => r.json()),
+    fetchBlocks(`${base}/blocks.min.json`),
     loadImage(`${base}/atlas.png`),
   ]);
   return { defs, atlas, palette: makePalette(defs) };

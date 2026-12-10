@@ -370,5 +370,33 @@ for (const [t, i] of Object.entries(tileIndex)) {
   const u0 = ((i % COLS) * TILE) / atlas.width, v0 = Math.floor(i / COLS) * TILE / atlas.height;
   atlasUV[t] = [u0 + inset, v0 + inset, u0 + TILE / atlas.width - inset, v0 + TILE / atlas.height - inset];
 }
+/* ---- v2：几何模板 + 贴图引用（读端 decode.js 展开回 v1 形状） ---- */
+function packV2(blocks) {
+  const geoms = [], gid = new Map(), tex = [], tid = new Map();
+  const geo = (f) => {
+    const key = JSON.stringify([DIRNUM[f.dir], ...f.corners.flat(), ...f.uv]);
+    if (!gid.has(key)) { gid.set(key, geoms.length); geoms.push([DIRNUM[f.dir], ...f.corners.flat(), ...f.uv]); }
+    if (!tid.has(f.tex)) { tid.set(f.tex, tex.length); tex.push(f.tex); }
+    return [gid.get(key), tid.get(f.tex)];
+  };
+  const out = {};
+  for (const [name, b] of Object.entries(blocks)) {
+    const o = {};
+    if (b.faces) o.f = b.faces.map(geo);
+    if (b.shapes) { o.s = {}; for (const [k, list] of Object.entries(b.shapes)) o.s[k] = list.map(geo); }
+    if (b.parts) o.p = b.parts.map((pt) => ({ when: pt.when, faces: pt.faces.map(geo) }));
+    if (b.cross) o.cross = 1;
+    if (b.synth) o.synth = 1;
+    if (b.t) o.t = 1;
+    out[name] = o;
+  }
+  return { v: 2, dirs: Object.keys(DIRNUM), geoms, tex, blocks: out };
+}
+const DIRNUM = { up: 0, down: 1, west: 2, north: 3, east: 4, south: 5 };
+const packed = { ...packV2(blocks), uv: atlasUV };
+fs.writeFileSync(`${OUT}/blocks.min.json`, JSON.stringify(packed));
+console.log('blocks.min.json', (fs.statSync(`${OUT}/blocks.min.json`).size / 1024).toFixed(0) + 'KB',
+  'geoms', packed.geoms.length, 'tex', packed.tex.length);
+
 fs.writeFileSync(`${OUT}/blocks.json`, JSON.stringify({ tile: TILE, cols: COLS, atlasW: atlas.width, atlasH: atlas.height, uv: atlasUV, blocks }));
 console.log('atlas', atlas.width + 'x' + atlas.height, 'blocks.json', (fs.statSync(`${OUT}/blocks.json`).size / 1024).toFixed(0) + 'KB');
