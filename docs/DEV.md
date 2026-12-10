@@ -85,6 +85,22 @@ are additionally uploaded to the CDN when they are part of a report.
 \* headless `requestAnimationFrame` is throttled when nothing forces frames — the fps readout in a
 headless window is not meaningful. Use a headed window for real numbers.
 
+## Lighting: one grid, no shader changes
+
+`src/world/light.js` bakes two `Uint8Array`s over the loaded bounding box (sky + block, 0..15) and the
+mesher folds the result into the vertex `shade` float — so neither backend needed a new attribute or a
+lightmap texture, and `tools` that read the mesh (probes, exporters) see it for free.
+
+- **Skylight:** every cell above the column's top opaque block starts at 15; a six-way BFS floods from the
+  first air cell under it with `-1` per step (`-2` through water/ice/leaves). Caves and overhangs darken,
+  the surface stays 15.
+- **Block light:** seeds from an emissive table (torch 14, lantern/glowstone/lava/campfire 15, …), same BFS.
+- **Sampling:** per face, `lightAt(front cell)` × per-corner AO × face shade. The character samples at
+  `feet + 1` and gets it through `u.charl` (UBO float 76 — the 320-byte block had exactly four spare floats).
+- **Curve:** `0.16 + 0.84 * (l/15)^1.8`. Pure vanilla would put level 0 at ~0.05, which reads as black in a
+  video; the floor is lifted so caves stay legible.
+- **Cost:** 220 ms for 65 chunks (2.6 M cells); nothing at render time. `?light=off` skips it for A/B.
+
 ## Fluids are not blocks
 
 `minecraft:water` never made it into `blocks.json`: the baker walks block *models*, and fluids have none.

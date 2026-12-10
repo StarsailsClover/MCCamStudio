@@ -19,7 +19,7 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
 `window.__fog(near, far)`, `window.__world()`, `window.__sec(s)`, `window.__exportB64()`.
 `node scripts/capture.mjs out/x.mp4 4 out/x.png --cam=1.55,0.72,30` pins the camera for a headless take.
 
-## What works today (v26.1.0-alpha.5)
+## What works today (v26.1.0-alpha.6)
 
 - **Real save → real geometry.** Region files are parsed (header table, zlib chunk, NBT), sections become a
   6-face-culled mesh with per-corner AO, one VAO per chunk. Radius 4 on the bundled save:
@@ -32,6 +32,12 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   `src/lib/charGeom.js`, drawn with a head pivot so pitch/yaw are animatable. `public/skins/character.png`
   is the default (the *Dissociate* character from TNPmeme); `Steve` maps to the synthetic test skin and
   `debug` to a colour grid, `?hide=minecraft:cornflower` (or `?hide=cross`) drops geometry for debugging.
+- **Baked light.** A per-world light grid: skylight from the heightmap, flooded six-ways with 1/block decay
+  (2 in water and leaves), plus block light seeded from torches, lanterns, glowstone, lava, campfires.
+  Every face reads the light of the cell it faces and multiplies it into the vertex shade, so caves,
+  overhangs and underwater all fall off; the character samples light at its feet so it no longer glows in
+  the dark. 65 chunks bake in **~220 ms**, costs no extra VRAM (the value rides in the existing `shade`
+  attribute), and `?light=off` A/Bs it against the old flat shading.
 - **Water.** Fluids have no block model, so `mesher.js` builds them itself: top surface at 14/16 height,
   0.78 alpha, vanilla-ish blue tint, faces culled against water *and* against solids, drawn as a second
   pass after opaque terrain with depth writes off. The shader keys on `uv.x < 0` — a sentinel that means

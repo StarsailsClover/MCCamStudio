@@ -19,6 +19,7 @@ struct U {
   upv: vec4f,
   fwdv: vec4f,
   sunv: vec4f,
+  charl: vec4f,
 };
 @group(0) @binding(0) var<uniform> u: U;
 `;
@@ -107,7 +108,7 @@ struct VOut {
   if (c.a < 0.05) { discard; }
   let a = mix(1.0, c.a, i.overlay);
   let fog = smoothstep(u.fogp.x, u.fogp.y, length(i.w - u.eye.xyz));
-  return vec4f(mix(c.rgb * i.shade, ${wgslVec3(SKY)}, fog * 0.9), a);
+  return vec4f(mix(c.rgb * i.shade * u.charl.x, ${wgslVec3(SKY)}, fog * 0.9), a);
 }
 `;
 
@@ -411,6 +412,7 @@ export class WebGpuBackend {
     u[64] = s.sky.up[0]; u[65] = s.sky.up[1]; u[66] = s.sky.up[2]; u[67] = 0;
     u[68] = s.sky.fwd[0]; u[69] = s.sky.fwd[1]; u[70] = s.sky.fwd[2]; u[71] = 0;
     u[72] = SUN[0]; u[73] = SUN[1]; u[74] = SUN[2]; u[75] = 0;
+    u[76] = s.charLight ?? 1;
     this.device.queue.writeBuffer(this.ubo, 0, u);
   }
 

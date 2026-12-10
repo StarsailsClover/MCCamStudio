@@ -247,7 +247,7 @@ export default function App() {
           {stats && (
             <p className="mono">
               {stats.chunks} chunks · {stats.quads.toLocaleString()} quads<br />
-              load {stats.loadMs.toFixed(0)}ms · mesh {stats.meshMs.toFixed(0)}ms<br />
+              load {stats.loadMs.toFixed(0)}ms · mesh {stats.meshMs.toFixed(0)}ms · light {(stats.lightMs || 0).toFixed(0)}ms<br />
               vram {stats.mb.toFixed(1)}MB
             </p>
           )}

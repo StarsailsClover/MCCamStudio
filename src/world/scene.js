@@ -5,6 +5,7 @@
 import { loadAssets } from './blocks.js';
 import { loadWorld } from './world.js';
 import { meshChunk } from './mesher.js';
+import { buildLight, lightFactor } from './light.js';
 import { buildCharGeometry } from '../lib/charGeom.js';
 import { createBackend } from './backends/index.js';
 
@@ -80,6 +81,8 @@ export class WorldScene {
     const world = await loadWorld({ base, regions, radius });
     if (!world.chunks.size) throw new Error('no chunks in radius ' + radius);
     world.palette = assets.palette;
+    world.noLight = new URLSearchParams(location.search).get('light') === 'off';  // 调试：关光照做对照
+    buildLight(world);
     this.world = world;
     this.assets = assets;
     const loadMs = performance.now() - t0;
@@ -108,7 +111,7 @@ export class WorldScene {
     /* 视距边缘要藏进雾里，否则会看到世界的「切面」 */
     const far = radius * 16;
     this.fog = [far * 0.30, far * 0.88];
-    this.stats = { chunks: list.length, quads: this.quads, waterQuads: wq, loadMs, meshMs: this.meshMs, mb: this.vertBytes / 1048576, backend: this.backendName };
+    this.stats = { chunks: list.length, quads: this.quads, waterQuads: wq, loadMs, meshMs: this.meshMs, mb: this.vertBytes / 1048576, lightMs: world.light?.ms || 0, backend: this.backendName };
     return this.stats;
   }
 
@@ -161,13 +164,15 @@ export class WorldScene {
     for (const c of this.water) if (this.inView(c.box, vp)) water.push(c);
 
     const shadow = this.world ? this.shadowData(charPos) : null;
+    /* 角色也吃环境光：站在洞口/洞里会跟着暗，别变成自发光 */
+    const charLight = lightFactor(this.world ? this.world.lightAt(charPos[0], charPos[1] + 1, charPos[2]) : 15);
     const model = mat.trs(charPos, charYaw, 1 / 16);
     const head = mat.pivot([0, 24, 0], headPitch, headYaw);
 
     this.backend.render({
       W, H, vp, eye, fog: this.fog,
       sky: { right, up, fwd: f, tan: Math.tan(fov / 2), aspect },
-      chunks: visible, water, shadow, model, head, t,
+      chunks: visible, water, shadow, model, head, charLight, t,
     });
     this.time = t;
   }

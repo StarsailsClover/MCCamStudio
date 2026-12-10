@@ -41,7 +41,7 @@ void main(){
 
 const FS_CHAR = `#version 300 es
 precision highp float;
-uniform sampler2D uTex; uniform vec3 uEye; uniform vec2 uFog;
+uniform sampler2D uTex; uniform vec3 uEye; uniform vec2 uFog; uniform float uCharL;
 in vec2 vUV; in float vShade; in float vOverlay; in vec3 vW;
 out vec4 o;
 void main(){
@@ -50,7 +50,7 @@ void main(){
   if (c.a < 0.05) discard;
   float a = mix(1.0, c.a, vOverlay);
   float fog = smoothstep(uFog.x, uFog.y, length(vW - uEye));
-  o = vec4(mix(c.rgb * vShade, vec3(${SKY.join(',')}), fog * 0.9), a);
+  o = vec4(mix(c.rgb * vShade * uCharL, vec3(${SKY.join(',')}), fog * 0.9), a);
 }`;
 
 const VS_SKY = `#version 300 es
@@ -364,6 +364,7 @@ export class Gl2Backend {
       gl.uniformMatrix4fv(this.u(p, 'uVP'), false, vp);
       gl.uniform3fv(this.u(p, 'uEye'), eye);
       gl.uniform2fv(this.u(p, 'uFog'), fog);
+      gl.uniform1f(this.u(p, 'uCharL'), s.charLight ?? 1);
       gl.uniformMatrix4fv(this.u(p, 'uModel'), false, s.model);
       gl.uniformMatrix4fv(this.u(p, 'uHead'), false, s.head);
       gl.activeTexture(gl.TEXTURE0);
