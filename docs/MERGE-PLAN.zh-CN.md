@@ -50,6 +50,19 @@ git -C /tmp/mccs-merge diff --name-only --diff-filter=U
 `src/struct/mesh.js` 的十字模型修正（7 行）已移植：原版 block/cross 面宽 14.4、投下来是 0.05–0.95，
 旧代码画 0–1，蜘蛛网一类模型会胖 11% 并戳出方块边界。API 未变，`ui:assert` 9 区仍全绿。
 
+## 进度（A → E）
+
+- ✅ **A · 引擎修复（`6b00e7a` · alpha.37）**：换远端 `public/world/{blocks.min.json,atlas.png}`
+  + `src/assets/decode.js`；`assets/blocks.js` 走 `fetchBlocks('blocks.min.json')`；
+  `src/world/blocks.js` 改成转发垫片，材质口径只剩一份。
+  资产从 4.35 MB 降到 1.08 MB（blocks 3.9 MB → 624 KB），解码后 1,303 个方块；
+  世界面数仍 180,621（水面/岩浆暂时跳过，等远端 mesher 的透明 pass 在 B 阶段接上）。
+  `ui:assert` 9 区全绿、`struct-sheet` 1152×820 不变、布局截图与 alpha.36 观感一致。
+- ⏳ **B · 摄影棚 + 天空云**（下一步）
+- ⏳ C · EntityStudio 第六工作区
+- ⏳ D · 物品引擎升级
+- ⏳ E · 收口合并
+
 ## 推荐路线：以本分支为壳，分四批移植
 
 **A. 引擎修复（半天，低风险）**
