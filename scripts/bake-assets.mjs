@@ -257,6 +257,11 @@ function boxFaces(from, to, tex, skip = []) {
 
 const CHEST_TEX = (n) => (/copper/.test(n) ? 'block/oxidized_copper' : /ender/.test(n) ? 'block/obsidian' : 'block/oak_planks');
 function synthBlock(name) {
+  /* 流体：blockstate 里没有 elements，原版靠流体渲染器；全方块近似 */
+  if (/:(water|lava)$/.test(name)) {
+    const t = name.endsWith('lava') ? 'block/lava_still' : 'block/water_still';
+    return { faces: boxFaces([0, 0, 0], [16, 16, 16], t), synth: 1, ...(name.endsWith('water') ? { t: 1 } : {}) };
+  }
   if (/(^|:)chest$|_chest$/.test(name)) {
     const t = CHEST_TEX(name);
     return { faces: [...boxFaces([1, 0, 1], [15, 10, 15], t), ...boxFaces([1, 10, 1], [15, 14, 15], t, ['down'])], synth: 1 };
