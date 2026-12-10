@@ -45,6 +45,7 @@ const TESTS = [
   { name: 'timeline-drag', kind: 'gpu', file: 'scripts/timeline-drag.mjs' },
   { name: 'curve-ui', kind: 'gpu', file: 'scripts/curve-ui.mjs' },
   { name: 'library-ui', kind: 'gpu', file: 'scripts/library-ui.mjs' },
+  { name: 'loop-ui', kind: 'gpu', file: 'scripts/loop-ui.mjs' },
 ];
 
 const LAUNCH_FAIL = /Failed to launch the browser process|Target closed|Session closed/;

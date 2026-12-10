@@ -120,6 +120,10 @@ export default function App() {
   const vidRef = useRef(null);
   const [playing, setPlaying] = useState(true);
   const [playhead, setPlayhead] = useState(0);
+  /* 循环开关：轨道的 loop 字段决定求值（首尾补帧 / 末帧夹住），
+   * 但这个字段以前没有 UI —— 只能手改 JSON，「· 循环」那行字永远亮着。 */
+  const [loopOn, setLoopOn] = useState(true);
+  const loopRef = useRef(true);
   /* 轨道缩放：1 = 整条轨道正好铺满面板。视频追踪一次能出 50 帧，9 px 宽的帧块
    * 在 287 px 里平均只隔 5.7 px，物理上叠在一起 —— 放大是唯一解。 */
   const [zoom, setZoom] = useState(1);
@@ -307,7 +311,24 @@ export default function App() {
   /* 时间轴时长：选了动作就跟动作走，否则跟导出时长 */
   useEffect(() => {
     durRef.current = (action === 'custom' ? custom?.duration : ACTION_BY_ID[action]?.duration) ?? Math.max(1, seconds);
+    /* 循环开关也跟着轨道走：切到一条不循环的自定义动作，勾选框要跟着灭 */
+    const lv = (action === 'custom' ? custom?.loop : ACTION_BY_ID[action]?.loop) !== false;
+    loopRef.current = lv;
+    setLoopOn(lv);
   }, [action, custom, seconds]);
+
+  /* 勾选框：自定义动作写回轨道（导出/存档时 loop 跟着走），
+   * 内置动作只影响「这一次预览要不要播完就停」——它的 loop 改不了，那是预设的一部分 */
+  const toggleLoop = (v) => {
+    loopRef.current = v;
+    setLoopOn(v);
+    if (actionRef.current === 'custom' && customRef.current) {
+      applyCustom(setMeta(customRef.current, { loop: v }), 'loop');
+      setStatus(v ? '循环播放：播到末尾接回开头' : '只播一遍：到末尾停住');
+    } else if (actionRef.current !== 'idle') {
+      setStatus(v ? '循环预览' : '只播一遍（内置动作本身的 loop 不变，想改先复制成可编辑副本）');
+    }
+  };
 
   /* 手势边界：任何一次指针抬起都算「这一步用完了」。
    * 没有它，先拖一下滑杆、隔一会儿再拖同一个滑杆，会被合并成一步撤销。 */
@@ -860,7 +881,17 @@ export default function App() {
           const now0 = performance.now();
           /* 单帧最多推进 0.5 s：切标签页回来别让角色瞬移一大段。
            * 别压低到 0.1 —— 软件渲染只有 4~6 fps，会被这个上限拖慢成慢动作。 */
-          if (clk.playing) clk.t += Math.min(0.5, (now0 - prev) / 1000);
+          if (clk.playing) {
+            clk.t += Math.min(0.5, (now0 - prev) / 1000);
+            /* 不循环的轨道播到末尾就停：不求值成「永远停在最后一帧还显示在播」——
+             * 那会让人以为暂停键坏了（点了没反应，因为它本来就停着） */
+            const dl = durRef.current;
+            if (!loopRef.current && dl > 0 && clk.t >= dl) {
+              clk.t = dl;
+              clk.playing = false;
+              setPlaying(false);
+            }
+          }
           prev = now0;
           const t = clk.t;
           const look = [pos[0], pos[1] + lookYRef.current, pos[2]];
@@ -895,10 +926,11 @@ export default function App() {
             const d = durRef.current;
             /* 只有**在播**时才取模。暂停时也取模的话，把播放头拖到正好等于
              * duration 会被写成 0 —— 也就是拖到最右端就弹回开头。 */
-            setPlayhead(clk.playing && d > 0 ? clk.t % d : Math.min(Math.max(clk.t, 0), d || clk.t));
+            const wrap = loopRef.current && clk.playing && d > 0;
+            setPlayhead(wrap ? clk.t % d : Math.min(Math.max(clk.t, 0), d || clk.t));
             /* 播放中让播放头留在可视范围里：放大到 ×4 以上时，
              * 4 秒的轨道只有 1 秒在屏幕上，不跟就看着播放头跑出画外 */
-            if (clk.playing) revealTime(d > 0 ? clk.t % d : clk.t);
+            if (clk.playing) revealTime(loopRef.current && d > 0 ? clk.t % d : Math.min(clk.t, d || clk.t));
           }
           ticking = false;
           arm();
@@ -1210,6 +1242,10 @@ export default function App() {
             <button onClick={() => { clockRef.current.t = 0; setPlayhead(0); }}>回到开头</button>
             <span className="mono">{playhead.toFixed(2)} / {durRef.current.toFixed(2)}s</span>
           </div>
+          <label className="check">
+            <input type="checkbox" checked={loopOn} onChange={(e) => toggleLoop(e.target.checked)} disabled={action === 'idle'} />
+            {' '}循环（关掉就只播一遍，到末尾停住）
+          </label>
           <div className="scrub">
             <input type="range" min="0" max={durRef.current} step="0.01"
               value={Math.min(playhead, durRef.current)}

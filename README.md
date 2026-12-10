@@ -103,6 +103,12 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   `rx` or `bend`: rotation transforms as a pseudovector, so the component along the mirror normal keeps
   its sign — "raise the arm forward" mirrors to "raise it forward", "spread it out" mirrors to the
   other side. Faces are left alone; where the eyes look is not part of the limb pose.
+  **Looping** is a checkbox next to the transport: on, the track wraps; off, it plays once and
+  **stops at the end** rather than snapping back to 0 (the clock is told, not just the evaluator —
+  `evaluateTrack` already clamped a non-looping track, so without the clock change the playhead
+  showed as still running and the pause button looked broken). On a custom track the checkbox writes
+  `loop` back into the track, so it survives export and shows up in the library; on a built-in action
+  it only affects this preview — `loop` there is part of the preset.
   The track **zooms** (×1 → ×16, with horizontal scroll) and grows a second ruler line. This is not a
   nicety: a video-mocap take produces ~50 keyframes, and in a 287 px panel they sit 5.7 px apart while
   each block is 9 px wide — they physically overlap, so a drag grabs the neighbour and nothing on screen
