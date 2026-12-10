@@ -1,0 +1,8 @@
+node_modules/
+assets/
+frames/
+out/
+web/region/
+web/atlas.png
+web/blocks.json
+srv/

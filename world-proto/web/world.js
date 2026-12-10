@@ -1,0 +1,41 @@
+/* 读 region → 展开 palette → 世界块数组 */
+import { regionEntries, readChunk } from './nbt.js';
+
+export async function loadRegion(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(url + ' ' + res.status);
+  const buf = await res.arrayBuffer();
+  const entries = regionEntries(buf);
+  const out = [];
+  for (const e of entries) {
+    try { out.push(await readChunk(buf, e)); } catch (err) { console.warn('skip chunk', e.cx, e.cz, err.message); }
+  }
+  return out;
+}
+
+export const SECTION = 4096;
+
+export function paletteOf(section) {
+  const bs = section.block_states;
+  if (!bs) return null;
+  const pal = bs.palette.map((p) => (typeof p === 'string' ? p : p.Name));
+  if (!bs.data) {
+    // 单一块：palette 只有一项
+    return { pal, ids: null, single: 0, nonAir: pal[0] === 'minecraft:air' ? 0 : SECTION };
+  }
+  const n = pal.length;
+  const bits = Math.max(4, Math.ceil(Math.log2(Math.max(2, n))));
+  const longs = bs.data;                    // BigInt64Array
+  const per = Math.floor(64 / bits);
+  const mask = (1n << BigInt(bits)) - 1n;
+  const ids = new Uint16Array(SECTION);
+  let nonAir = 0, airIdx = -1;
+  for (let i = 0; i < pal.length; i++) if (pal[i] === 'minecraft:air') airIdx = i;
+  for (let i = 0; i < SECTION; i++) {
+    const li = (i / per) | 0, sh = BigInt((i % per) * bits);
+    const v = Number((longs[li] >> sh) & mask);
+    ids[i] = v;
+    if (v !== airIdx) nonAir++;
+  }
+  return { pal, ids, single: -1, nonAir };
+}
