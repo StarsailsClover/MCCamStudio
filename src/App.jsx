@@ -22,6 +22,10 @@ import { createHistory, record, endGesture, undo, redo, canUndo, canRedo } from 
 import { blinkAt } from './lib/blink.js';
 import { gazeAt } from './lib/gaze.js';
 import { ghostTimes } from './lib/onion.js';
+import {
+  channelsOf, sampleChannel, fitRange, handleAt, setTangent, clearTangent, keyValue as keyValueOf,
+  HANDLE_FRAC, HANDLE_MIN,
+} from './lib/curve.js';
 
 const W = 1280, H = 960;
 const DEFAULT_REGIONS = ['r.0.0', 'r.0.-1', 'r.-1.0'];
@@ -77,6 +81,9 @@ export default function App() {
   const [custom, setCustom] = useState(null);
   const customRef = useRef(null);
   const [selKey, setSelKey] = useState(0);
+  /* 曲线视图看哪个通道。存 id（'head.rx'），换轨道后如果这个通道没了就退回第一个 */
+  const [curveCh, setCurveCh] = useState('');
+  const [curveW, setCurveW] = useState(0);
   /* 多选的额外成员（不含 selKey 本身）。selKey 永远是「主动帧」：
    * 下面的属性面板、单帧滑杆都只认它，批量操作认整个组。 */
   const [selExtra, setSelExtra] = useState([]);
@@ -111,6 +118,9 @@ export default function App() {
   const ktsRef = useRef(null);
   const ktInnerRef = useRef(null);
   const kfListRef = useRef(null);
+  const curveCvRef = useRef(null);
+  const curveHitRef = useRef(null);
+  const curveDragRef = useRef(null);
   const [ktW, setKTW] = useState(0);
   /* 关键帧剪贴板：只存相对偏移的纯数据（见 editor.copyRange），所以换轨道、
    * 导入别的动作都还能贴。放 ref 是给键盘处理用，state 是给按钮文案用。 */
@@ -395,6 +405,153 @@ export default function App() {
     applyCustom(r.track);
     setSelKey(r.index);
   };
+
+  /* ── 曲线视图 ──────────────────────────────────────────────────────────
+   * 时间轴看「什么时候有个姿势」，曲线看「从这一帧到下一帧怎么走」。
+   * 画布只有 287×96，所以只画一个通道、只给选中那一帧画手柄 ——
+   * 50 帧全画手柄会糊成一片，那时反而看不出形状。 */
+  const curveChannels = custom ? channelsOf(custom) : [];
+  const cch = curveChannels.find((c) => c.id === curveCh) || curveChannels[0] || null;
+
+  /* 宽度变化时重画（面板宽度跟着窗口走） */
+  useEffect(() => {
+    const cv = curveCvRef.current;
+    if (!cv) return undefined;
+    const ro = new ResizeObserver(() => setCurveW(cv.clientWidth || 0));
+    ro.observe(cv);
+    setCurveW(cv.clientWidth || 0);
+    return () => ro.disconnect();
+  }, [custom]);
+
+  useEffect(() => {
+    const cv = curveCvRef.current;
+    if (!cv) return;
+    const w = cv.clientWidth || curveW || 280;
+    const h = 96;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    cv.width = Math.max(1, Math.round(w * dpr));
+    cv.height = Math.round(h * dpr);
+    const g = cv.getContext('2d');
+    if (!g) return;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.fillStyle = '#0b0e14';
+    g.fillRect(0, 0, w, h);
+    curveHitRef.current = null;
+    if (!custom || !cch) return;
+
+    const dur = Math.max(custom.duration, 1e-6);
+    const padL = 6, padR = 6, padT = 7, padB = 7;
+    const iw = Math.max(10, w - padL - padR);
+    const ih = Math.max(10, h - padT - padB);
+    const pts = sampleChannel(custom, cch.bone, cch.axis, Math.max(32, Math.min(200, Math.round(iw))));
+    const [lo, hi] = fitRange(pts);
+    const span = Math.max(1e-9, hi - lo);
+    const X = (t) => padL + (t / dur) * iw;
+    const Y = (v) => padT + ih - ((v - lo) / span) * ih;
+
+    g.strokeStyle = '#151b26';
+    g.lineWidth = 1;
+    for (let i = 1; i < 4; i++) {
+      const x = Math.round(padL + (iw * i) / 4) + 0.5;
+      g.beginPath(); g.moveTo(x, padT); g.lineTo(x, padT + ih); g.stroke();
+    }
+    if (lo < 0 && hi > 0) {
+      const y = Math.round(Y(0)) + 0.5;
+      g.strokeStyle = '#233049';
+      g.beginPath(); g.moveTo(padL, y); g.lineTo(padL + iw, y); g.stroke();
+    }
+
+    /* 曲线本体：直接采 evaluateTrack 的结果，所以画出来的就是真正播放的形状 */
+    g.strokeStyle = '#79a9f7';
+    g.lineWidth = 1.5;
+    g.lineJoin = 'round';
+    g.beginPath();
+    pts.forEach((p, i) => { const x = X(p.t), y = Y(p.v); if (i) g.lineTo(x, y); else g.moveTo(x, y); });
+    g.stroke();
+
+    g.fillStyle = '#8ea6c8';
+    custom.keys.forEach((k, i) => {
+      const v = (k.pose && k.pose[cch.bone] && k.pose[cch.bone][cch.axis]) || 0;
+      g.beginPath();
+      g.arc(X(k.t), Y(v), i === selKey ? 3.2 : 1.8, 0, Math.PI * 2);
+      g.fill();
+    });
+
+    const phx = X(Math.min(playhead, dur));
+    g.strokeStyle = 'rgba(226,236,255,.6)';
+    g.lineWidth = 1;
+    g.beginPath(); g.moveTo(phx, padT); g.lineTo(phx, padT + ih); g.stroke();
+
+    /* 选中帧：方块 + 一条穿过它的切线（两端各一个可拖的圆） */
+    const hv = handleAt(custom, selKey, cch.bone, cch.axis);
+    const hit = { lo, hi, padT, ih, key: null, ends: [], v0: hv ? hv.v : 0 };
+    if (hv) {
+      const x0 = X(hv.t), y0 = Y(hv.v);
+      hit.key = { x: x0, y: y0 };
+      const HT = Math.max(HANDLE_MIN, dur * HANDLE_FRAC);
+      const ta = Math.max(0, hv.t - HT), tb = Math.min(dur, hv.t + HT);
+      const ya = Y(hv.v - hv.m * (hv.t - ta)), yb = Y(hv.v + hv.m * (tb - hv.t));
+      g.strokeStyle = hv.pinned ? '#ffb066' : '#55647f';
+      g.lineWidth = 1.2;
+      g.beginPath(); g.moveTo(X(ta), ya); g.lineTo(X(tb), yb); g.stroke();
+      for (const [xe, ye, st, side] of [[X(ta), ya, hv.t - ta, -1], [X(tb), yb, tb - hv.t, 1]]) {
+        if (st < 1e-6) continue;
+        g.beginPath(); g.arc(xe, ye, 3, 0, Math.PI * 2);
+        g.fillStyle = hv.pinned ? '#ffb066' : '#1b2537';
+        g.fill();
+        g.strokeStyle = hv.pinned ? '#ffd7ad' : '#55647f';
+        g.stroke();
+        hit.ends.push({ x: xe, y: ye, span: st, side });
+      }
+      g.fillStyle = hv.pinned ? '#ffb066' : '#cfe0ff';
+      g.fillRect(x0 - 3, y0 - 3, 6, 6);
+    }
+    /* 右上角写选中帧的数值：拖的时候状态栏有，松手就没了，
+     * 而「这一帧到底是 0.85 还是 0.9」是调动作时最常问的一句话 */
+    const kv = keyValueOf(custom, selKey, cch.bone, cch.axis);
+    g.font = '9px ui-monospace, Menlo, monospace';
+    g.textAlign = 'right';
+    g.fillStyle = 'rgba(160,178,204,.85)';
+    g.fillText(`${selKey + 1}/${custom.keys.length}  ${kv.toFixed(3)}`, w - padR, 10);
+
+    curveHitRef.current = hit;
+  }, [custom, selKey, curveCh, playhead, curveW, cch && cch.id]);
+
+  const curveValueAt = (hit, py) => hit.lo + ((hit.padT + hit.ih - py) / hit.ih) * (hit.hi - hit.lo);
+
+  const curveDown = (e) => {
+    const cv = curveCvRef.current;
+    const hit = curveHitRef.current;
+    if (!cv || !hit || !cch) return;
+    const r = cv.getBoundingClientRect();
+    const px = e.clientX - r.left, py = e.clientY - r.top;
+    const near = (p) => p && Math.hypot(p.x - px, p.y - py) <= 9;
+    const end = hit.ends.find(near);
+    if (near(hit.key)) curveDragRef.current = { kind: 'val' };
+    else if (end) curveDragRef.current = { kind: 'tan', end };
+    else return;
+    cv.setPointerCapture?.(e.pointerId);
+    e.preventDefault();
+  };
+
+  const curveMove = (e) => {
+    const d = curveDragRef.current;
+    const hit = curveHitRef.current;
+    const cv = curveCvRef.current;
+    if (!d || !hit || !cv || !cch) return;
+    const v = curveValueAt(hit, e.clientY - cv.getBoundingClientRect().top);
+    if (d.kind === 'val') {
+      const nv = Math.round(v * 1000) / 1000;
+      applyCustom(setChannel(customRef.current, selKey, cch.bone, cch.axis, nv), 'cv' + selKey);
+      setStatus(`第 ${selKey + 1} 帧 · ${cch.label} = ${nv.toFixed(3)}`);
+    } else {
+      const m = (d.end.side * (v - hit.v0)) / d.end.span;
+      applyCustom(setTangent(customRef.current, selKey, cch.bone, cch.axis, m), 'tan' + selKey);
+      setStatus(`第 ${selKey + 1} 帧 切线 ${m.toFixed(2)}/s · 相邻段已切成样条`);
+    }
+  };
+
+  const curveUp = () => { curveDragRef.current = null; };
 
   const saveTrack = () => {
     const t = customRef.current;
@@ -803,6 +960,8 @@ export default function App() {
     };
     window.__clock = () => ({ ...clockRef.current, dur: durRef.current });
     window.__track = () => customRef.current;
+    /* 曲线视图的命中框（方块 + 两个手柄端），只给无头验证用 */
+    window.__curveHit = () => curveHitRef.current;
     window.__play = (p) => { clockRef.current.playing = !!p; setPlaying(!!p); return clockRef.current.playing; };
     /* 视线调试：传 {x,y} 锁死 texel 位移（只给无头验证用），传 null 交回自动扫视 */
     window.__gaze = (g) => {
@@ -1016,6 +1175,25 @@ export default function App() {
                     </button>
                   ))}
                 </div>
+                <div className="curve-head">
+                  <span className="mono">曲线</span>
+                  <select value={cch ? cch.id : ''} onChange={(e) => setCurveCh(e.target.value)}
+                    title="看哪个通道的走势（只列轨道里真正动过的通道）">
+                    {!curveChannels.length && <option value="">这个动作没有可看的通道</option>}
+                    {curveChannels.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+                  </select>
+                  <button disabled={!cch} title="把这一帧的切线恢复成自动"
+                    onClick={() => {
+                      const next = clearTangent(customRef.current, selKey, cch.bone, cch.axis);
+                      if (next === customRef.current) { setStatus('这一帧本来就是自动切线'); return; }
+                      applyCustom(next);
+                      setStatus(`第 ${selKey + 1} 帧 切线恢复自动`);
+                    }}>自动</button>
+                </div>
+                <canvas className="curve" ref={curveCvRef}
+                  onPointerDown={curveDown} onPointerMove={curveMove}
+                  onPointerUp={curveUp} onPointerCancel={curveUp}
+                  title="拖方块改这一帧的值 · 拖两端的小圆改切线（相邻段自动切成样条）" />
                 <label className="check onion">
                   <input type="checkbox" checked={onion}
                     onChange={(e) => { onionRef.current = e.target.checked; setOnion(e.target.checked); }} />

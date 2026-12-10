@@ -74,6 +74,14 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   A moved key drops its pinned tangent and goes back to automatic. Splines intentionally overshoot:
   that is the follow-through a hand-keyed Minecraft rig cannot produce. Blink stays on the scalar
   curve — a 0..1 lid should not overshoot.
+  Below the track sits a **curve view** for one channel at a time: the sampled value over the whole
+  timeline, the keyframe dots, the playhead, and — for the selected key only — a tangent handle.
+  It draws what actually plays (`evaluateTrack` samples, not a second interpolation), so a `hold`
+  key, a `smooth` flattening and a spline overshoot all look exactly like they will on screen.
+  Dragging the square changes that key's value; dragging an end of the handle changes the tangent and
+  converts the two adjacent segments to `spline`, because a tangent on a smoothstep segment would
+  change nothing and the drag would feel dead. Only the selected key has handles: fifty tracked frames
+  with fifty handles is a thicket, not a curve.
   A selection can be **copied and pasted** (Ctrl+C / Ctrl+V) at the playhead. The clipboard is pure
   data with offsets relative to the leftmost copied key — absolute times only exist inside one track,
   and a clip has to survive being pasted somewhere else. Pasting onto an occupied instant replaces
@@ -212,6 +220,7 @@ src/world/backends/index.js   probe + auto selection (`?gpu=`)
 src/lib/charGeom.js   skin pixels → 8-float character mesh (pos3 uv2 shade bone overlay)
 src/lib/pose.js       6 rigid bone joints: pivots, one-level inheritance, idle motion
 src/lib/timeline.js   keyframe evaluation: per-channel tracks, per-key easing (smooth/linear/in/out/hold/spline), loop closure
+src/lib/curve.js      curve view: channel list, sampling, value fit, tangent handles
 src/lib/onion.js      onion skin: which two frames to ghost (t ± step) and in what colour
 src/lib/actions.js    four built-in action presets written as delta tracks
 src/lib/mat4.js       4×4 matrices (perspective / view / rigid pivot transform)
