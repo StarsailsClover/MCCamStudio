@@ -81,7 +81,91 @@ const bow = {
   ],
 };
 
-export const ACTIONS = [wave, nod, look, bow];
+/* 小跳：整体升起靠 body 和双腿同时写 ty —— 六个骨都是根骨，
+ * 只有一起抬才是「跳」，单写 body 会把人拉长。2 s 一循环。 */
+const jump = {
+  id: 'jump',
+  name: '小跳',
+  nameEn: 'Jump',
+  duration: 2,
+  loop: true,
+  keys: [
+    { t: 0.00, pose: {}, face: {} },
+    { t: 0.30, pose: { body: { ty: -0.35 }, rleg: { ty: -0.35 }, lleg: { ty: -0.35 },
+      rarm: { rz: 0.35, rx: -0.25 }, larm: { rz: -0.35, rx: -0.25 } }, face: {} },
+    { t: 0.55, pose: { body: { ty: 0.85 }, rleg: { ty: 0.85 }, lleg: { ty: 0.85 },
+      rarm: { rz: -2.35 }, larm: { rz: 2.35 } }, face: { blinkL: 0.6, blinkR: 0.6 } },
+    { t: 0.78, pose: { body: { ty: 1.05 }, rleg: { ty: 1.05 }, lleg: { ty: 1.05 },
+      rarm: { rz: -2.45 }, larm: { rz: 2.45 } }, face: {} },
+    { t: 1.05, pose: { body: { ty: -0.42 }, rleg: { ty: -0.42 }, lleg: { ty: -0.42 },
+      rarm: { rz: -0.5 }, larm: { rz: 0.5 } }, face: { blinkL: 0.8, blinkR: 0.8 } },
+    { t: 1.40, pose: {}, face: {} },
+  ],
+};
+
+/* 指：右臂向前平举停在身前，头跟着看过去。2.5 s，停住的时间比动的长。 */
+const point = {
+  id: 'point',
+  name: '指',
+  nameEn: 'Point',
+  duration: 2.5,
+  loop: true,
+  keys: [
+    { t: 0.00, pose: {}, face: {} },
+    { t: 0.35, pose: { rarm: { rx: 1.36, rz: -0.38 }, head: { ry: -0.18 } },
+      face: { gaze: { x: 0.15, y: -0.05 } } },
+    { t: 1.70, pose: { rarm: { rx: 1.39, rz: -0.40 }, head: { ry: -0.20 } },
+      face: { gaze: { x: 0.2, y: -0.05 } } },
+    { t: 2.10, pose: {}, face: {} },
+  ],
+};
+
+/* 拍手：双臂向中线收拢再分开。没有肘关节，只能靠 rz 让两只手在胸前相遇，
+ * 幅度给大了会插进躯干，0.9 是看着刚好碰上的位置。0.6 s 一次。 */
+const clap = {
+  id: 'clap',
+  name: '拍手',
+  nameEn: 'Clap',
+  duration: 0.6,
+  loop: true,
+  keys: [
+    { t: 0.00, pose: { rarm: { rx: 0.55, rz: 0.52 }, larm: { rx: 0.55, rz: -0.52 } }, face: {} },
+    { t: 0.16, pose: { rarm: { rx: 0.55, rz: 0.90 }, larm: { rx: 0.55, rz: -0.90 } }, face: { blinkL: 0.35, blinkR: 0.35 } },
+    { t: 0.34, pose: { rarm: { rx: 0.55, rz: 0.52 }, larm: { rx: 0.55, rz: -0.52 } }, face: {} },
+  ],
+};
+
+/* 歪头：只动头，幅度小但最像「有反应」。2.5 s 里大半时间保持歪着。 */
+const tilt = {
+  id: 'tilt',
+  name: '歪头',
+  nameEn: 'Head tilt',
+  duration: 2.5,
+  loop: true,
+  keys: [
+    { t: 0.00, pose: { head: {} }, face: {} },
+    { t: 0.40, pose: { head: { rz: 0.30, ry: 0.10 } }, face: { gaze: { x: 0.12, y: 0.05 } } },
+    { t: 1.85, pose: { head: { rz: 0.34, ry: 0.13 } }, face: { gaze: { x: 0.16, y: 0.02 } } },
+    { t: 2.20, pose: { head: {} }, face: {} },
+  ],
+};
+
+/* 原地走：腿前后交替、手臂反相摆。一个周期两步，1.2 s。 */
+const strut = {
+  id: 'strut',
+  name: '原地走',
+  nameEn: 'Walk in place',
+  duration: 1.2,
+  loop: true,
+  keys: [
+    { t: 0.00, pose: {}, face: {} },
+    { t: 0.30, pose: { rleg: { rx: 0.42 }, lleg: { rx: -0.38 }, rarm: { rx: -0.30 }, larm: { rx: 0.30 }, body: { ry: 0.05 } }, face: {} },
+    { t: 0.60, pose: {}, face: {} },
+    { t: 0.90, pose: { rleg: { rx: -0.38 }, lleg: { rx: 0.42 }, rarm: { rx: 0.30 }, larm: { rx: -0.30 }, body: { ry: -0.05 } }, face: {} },
+  ],
+};
+
+export const ACTIONS = [wave, nod, look, bow, jump, point, clap, tilt, strut];
 export const ACTION_BY_ID = Object.fromEntries(ACTIONS.map((a) => [a.id, a]));
 
 /* 供 UI 用：第一项是「不编排」，回到纯 idle */

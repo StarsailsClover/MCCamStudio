@@ -35,6 +35,12 @@ button:disabled { opacity: .45; cursor: default; }
 .scrub .ticks { position: relative; height: 10px; margin-top: 2px; }
 .scrub .ticks i { position: absolute; top: 0; width: 1px; height: 6px; background: #6b7280; transform: translateX(-50%); }
 .scrub .ticks i:first-child { background: var(--accent); }
+.editor summary { font-size: 11px; text-transform: uppercase; letter-spacing: .12em; color: var(--dim); }
+.editor .kf-list { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
+.editor .kf { padding: 3px 6px; font-size: 11px; font-family: ui-monospace, Menlo, monospace; }
+.editor .kf.on { border-color: var(--accent); color: #cfe0ff; background: #1b2537; }
+.editor details { margin: 2px 0; }
+.editor details label { margin: 4px 0; }
 .status { color: var(--dim); font-size: 12px; margin: 8px 0 0; word-break: break-all; }
 .mono { font-family: ui-monospace, Menlo, monospace; font-size: 11px; color: var(--dim); }
 .mono.dim { color: #6b7280; }

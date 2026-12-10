@@ -8,6 +8,10 @@ import { encodeCanvas } from './lib/encode.js';
 import { idlePose } from './lib/pose.js';
 import { applyTrack } from './lib/timeline.js';
 import { ACTION_BY_ID, ACTION_OPTIONS } from './lib/actions.js';
+import {
+  EDIT_BONES, EDIT_AXES, FACE_CHANNELS, cloneTrack, setChannel, setFace,
+  insertKey, removeKey, moveKey, setMeta, toFile, fromFile,
+} from './lib/editor.js';
 import { blinkAt } from './lib/blink.js';
 import { gazeAt } from './lib/gaze.js';
 
@@ -39,6 +43,10 @@ export default function App() {
   const [head, setHead] = useState(0.08);
   const [faceOn, setFaceOn] = useState(true);
   const [action, setAction] = useState('idle');
+  /* 自定义轨道：非空时 'custom' 这一项才可用。ref 给渲染循环读，state 给 UI 读 */
+  const [custom, setCustom] = useState(null);
+  const customRef = useRef(null);
+  const [selKey, setSelKey] = useState(0);
   /* 导出机位：默认沿用成片运镜（绕圈拉近），勾上就用预览机位原样不动 */
   const [pinCam, setPinCam] = useState(false);
   const pinCamRef = useRef(false);
@@ -57,10 +65,25 @@ export default function App() {
   /* 当前动作轨道；'idle' 表示不编排 */
   const actionRef = useRef('idle');
 
+  /* 渲染循环每帧都要问「现在跑哪条轨道」，所以走 ref 而不是 state */
+  const activeTrack = () => (actionRef.current === 'custom' ? customRef.current : ACTION_BY_ID[actionRef.current]) || null;
+
+  const applyCustom = (next) => {
+    customRef.current = next;
+    setCustom(next);
+    actionRef.current = next ? 'custom' : 'idle';
+    setAction(actionRef.current);
+    if (next && durRef.current !== next.duration) {
+      durRef.current = next.duration;
+      secRef.current = next.duration;
+      setSeconds(next.duration);
+    }
+  };
+
   /* 时间轴时长：选了动作就跟动作走，否则跟导出时长 */
   useEffect(() => {
-    durRef.current = ACTION_BY_ID[action]?.duration ?? Math.max(1, seconds);
-  }, [action, seconds]);
+    durRef.current = (action === 'custom' ? custom?.duration : ACTION_BY_ID[action]?.duration) ?? Math.max(1, seconds);
+  }, [action, custom, seconds]);
 
   /* 换动作 = 回到第 0 帧；导出时长自动对齐到一个完整循环，
    * 不然「挥手 4 s」只录到 2 s 就断在半空 */
@@ -69,9 +92,48 @@ export default function App() {
     setAction(id);
     clockRef.current.t = 0;
     setPlayhead(0);
-    const d = ACTION_BY_ID[id]?.duration;
+    const d = id === 'custom' ? customRef.current?.duration : ACTION_BY_ID[id]?.duration;
     /* durRef 也当场写：useEffect 要等下一帧才跑，range 的 max 会闪一下旧值 */
     if (d) { durRef.current = d; secRef.current = d; setSeconds(d); }
+  };
+
+  const fileRef = useRef(null);
+
+  /* 编辑器动作全部走不到不可变更新：每次都拿 customRef 当前值算新对象，
+   * 再 applyCustom 换引用，渲染循环下一帧就读到新轨道 */
+  const editCh = (bone, axis, v) => applyCustom(setChannel(customRef.current, selKey, bone, axis, v));
+
+  const addKeyHere = () => {
+    const r = insertKey(customRef.current, playhead);
+    if (r.index < 0) { setStatus('这一秒已经有帧了，拖开一点再插'); return; }
+    applyCustom(r.track);
+    setSelKey(r.index);
+  };
+
+  const saveTrack = () => {
+    const t = customRef.current;
+    if (!t) return;
+    const blob = new Blob([JSON.stringify(toFile(t), null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = (t.name || 'track') + '.json';
+    a.click();
+    setStatus(`已导出 ${t.keys.length} 帧`);
+  };
+
+  const loadTrack = async (e) => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    try {
+      const r = fromFile(JSON.parse(await f.text()));
+      if (r.error) { setStatus('导入失败：' + r.error); return; }
+      applyCustom(r.track);
+      setSelKey(0);
+      setStatus(`已导入「${r.track.name}」${r.track.keys.length} 帧`);
+    } catch (err) {
+      setStatus('导入失败：' + err.message);
+    }
   };
 
   const scrub = (v) => {
@@ -89,7 +151,7 @@ export default function App() {
     const b = blinkForceRef.current || blinkAt(t);
     /* 有动作轨道就叠加在 idle 上，没有就是纯待机。
      * 动作只写「和静止姿态的差」，呼吸和浮沉照旧由 idle 提供。 */
-    const track = ACTION_BY_ID[actionRef.current];
+    const track = activeTrack();
     let pose, face;
     if (track) {
       const r = applyTrack(idle, track, t, { autoBlink: { L: b.L, R: b.R }, autoGaze: g });
@@ -310,6 +372,7 @@ export default function App() {
       return { t: c.t, playing: c.playing };
     };
     window.__clock = () => ({ ...clockRef.current, dur: durRef.current });
+    window.__track = () => customRef.current;
     window.__play = (p) => { clockRef.current.playing = !!p; setPlaying(!!p); return clockRef.current.playing; };
     /* 视线调试：传 {x,y} 锁死 texel 位移（只给无头验证用），传 null 交回自动扫视 */
     window.__gaze = (g) => {
@@ -391,6 +454,7 @@ export default function App() {
           <label>动作
             <select value={action} onChange={(e) => pickAction(e.target.value)}>
               {ACTION_OPTIONS.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+              {custom && <option value="custom">自定义 · {custom.name}</option>}
             </select>
           </label>
         </section>
@@ -415,9 +479,85 @@ export default function App() {
             </div>
           </div>
           <p className="mono dim">
-            导出 {seconds}s · 关键帧 {(ACTION_BY_ID[action]?.keys || []).length}
-            {ACTION_BY_ID[action]?.loop ? ' · 循环' : ''}
+            导出 {seconds}s · 关键帧 {(activeTrack()?.keys || []).length}
+            {activeTrack()?.loop ? ' · 循环' : ''}
           </p>
+        </section>
+
+        <section>
+          <details className="editor" open={!!custom}>
+            <summary>关键帧编辑{custom ? ` · ${custom.keys.length} 帧` : ''}</summary>
+            {!custom ? (
+              <>
+                <p className="mono dim">先在上面选一个内置动作，再复制成可编辑副本</p>
+                <button disabled={!ACTION_BY_ID[action]} onClick={() => { applyCustom(cloneTrack(ACTION_BY_ID[action])); setSelKey(0); }}>
+                  复制「{ACTION_BY_ID[action]?.name || '—'}」
+                </button>
+              </>
+            ) : (
+              <>
+                <div className="kf-list">
+                  {custom.keys.map((k, i) => (
+                    <button key={i} className={'kf' + (i === selKey ? ' on' : '')} onClick={() => setSelKey(i)}>
+                      {k.t.toFixed(2)}
+                    </button>
+                  ))}
+                </div>
+                <div className="row">
+                  <button onClick={addKeyHere}>在 {playhead.toFixed(2)}s 插帧</button>
+                  <button disabled={custom.keys.length <= 1}
+                    onClick={() => { applyCustom(removeKey(customRef.current, selKey)); setSelKey(Math.max(0, selKey - 1)); }}>删帧</button>
+                </div>
+                {custom.keys[selKey] && (
+                  <>
+                    <label>第 {selKey + 1} 帧 · {custom.keys[selKey].t.toFixed(2)}s
+                      <input type="range" min="0" max={custom.duration} step="0.01" value={custom.keys[selKey].t}
+                        onChange={(e) => { const r = moveKey(customRef.current, selKey, +e.target.value); applyCustom(r.track); setSelKey(r.index); }} />
+                    </label>
+                    <label>时长 {custom.duration.toFixed(1)}s
+                      <input type="range" min="0.5" max="12" step="0.1" value={custom.duration}
+                        onChange={(e) => applyCustom(setMeta(customRef.current, { duration: +e.target.value }))} />
+                    </label>
+                    {EDIT_BONES.map((b) => (
+                      <details key={b} open={b === 'head' || b === 'rarm'}>
+                        <summary>{b}</summary>
+                        {EDIT_AXES.map((a) => {
+                          const v = (custom.keys[selKey].pose && custom.keys[selKey].pose[b] && custom.keys[selKey].pose[b][a]) || 0;
+                          return (
+                            <label key={a}>{a} {v.toFixed(2)}
+                              <input type="range" min="-2.8" max="2.8" step="0.01" value={v}
+                                data-ch={`${b}.${a}`} onChange={(e) => editCh(b, a, +e.target.value)} />
+                            </label>
+                          );
+                        })}
+                      </details>
+                    ))}
+                    <details>
+                      <summary>面部</summary>
+                      {FACE_CHANNELS.map((c) => {
+                        const f = custom.keys[selKey].face || {};
+                        const v = c.id === 'gazeX' ? ((f.gaze && f.gaze.x) || 0)
+                          : c.id === 'gazeY' ? ((f.gaze && f.gaze.y) || 0) : (f[c.id] || 0);
+                        return (
+                          <label key={c.id}>{c.name} {v.toFixed(2)}
+                            <input type="range" min={c.min} max={c.max} step={c.step} value={v}
+                              data-ch={`face.${c.id}`}
+                              onChange={(e) => applyCustom(setFace(customRef.current, selKey, c.id, +e.target.value))} />
+                          </label>
+                        );
+                      })}
+                    </details>
+                    <div className="row">
+                      <button onClick={saveTrack}>导出动作文件</button>
+                      <button onClick={() => fileRef.current && fileRef.current.click()}>导入</button>
+                    </div>
+                    <button onClick={() => { customRef.current = null; setCustom(null); actionRef.current = 'idle'; setAction('idle'); }}>放弃修改</button>
+                  </>
+                )}
+              </>
+            )}
+          </details>
+          <input ref={fileRef} type="file" accept=".json,application/json" hidden onChange={loadTrack} />
         </section>
 
         <section>
