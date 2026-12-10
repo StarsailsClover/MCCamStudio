@@ -54,7 +54,7 @@ const NP = () => { gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEA
 NP();
 
 /* ---------- 相机 ---------- */
-const cam = { yaw: 0.6, pitch: -0.12, dist: 4.2, target: [0, 0.95, 0] };
+const cam = { yaw: Math.PI, pitch: -0.08, dist: 4.0, target: [0, 0.95, 0] };
 let drag = null;
 cv.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY }; cv.setPointerCapture(e.pointerId); });
 cv.addEventListener('pointerup', () => { drag = null; });
@@ -110,7 +110,7 @@ function upload(pose) {
   return rig.length * 6;
 }
 
-let cur = CLIPS.walk, curT = 0, aiT = 0, last = performance.now();
+let cur = CLIPS.idle, curT = 0, aiT = 0, last = performance.now();
 
 function draw() {
   const n = upload(poseAt(cur, curT));
