@@ -2,7 +2,6 @@
  * 地形走图集 + 烘焙 AO；角色复用方块模型几何
  */
 //    GitHub@StarsailsClover
-import { SKY, ZENITH, SUN } from '../palette.js';
 import { BONE_COUNT } from '../../lib/charGeom.js';
 
 const VS_TERRAIN = `#version 300 es
@@ -14,15 +13,21 @@ void main(){ vUV=aUV; vShade=aShade; vAlpha=aAlpha; vW=aPos; vTint=aTint; vLight
 const FS_TERRAIN = `#version 300 es
 precision highp float;
 in vec2 vUV; in float vShade; in float vAlpha; in vec3 vW; in vec3 vTint; in float vLight;
-uniform sampler2D uTex; uniform vec3 uEye; uniform vec2 uFog;
+uniform sampler2D uTex; uniform vec3 uEye; uniform vec2 uFog; uniform vec3 uFogCol; uniform float uSkyK;
 out vec4 o;
 /* 天光 / 方块光解包：p = sky*16 + blk，各自走同一条亮度曲线，方块光额外带暖色 */
-vec2 lightMix(float p) {
+vec3 lightMix(float p) {
   float s15 = floor(p / 16.0);
   float b15 = p - s15 * 16.0;
-  float s = 0.16 + 0.84 * pow(s15 / 15.0, 1.8);
+  /* sky 那一路乘 uSkyK：夜里天光弱，火把（block）不受影响，反差自己就出来了 */
+  float s = (0.16 + 0.84 * pow(s15 / 15.0, 1.8)) * uSkyK;
   float b = 0.16 + 0.84 * pow(b15 / 15.0, 1.8);
-  return vec2(max(s, b), clamp((b - s) / 0.6, 0.0, 1.0) * 0.85);
+  float w = clamp((b - s) / 0.6, 0.0, 1.0) * 0.85;
+  /* 灯光色：方块光偏暖；天光在夜里偏冷（月光），两者都按占比混 */
+  vec3 warm = mix(vec3(1.0), vec3(1.0, 0.86, 0.67), w);
+  float night = 1.0 - clamp((uSkyK - 0.22) / 0.78, 0.0, 1.0);
+  vec3 cool = mix(vec3(1.0), vec3(0.74, 0.84, 1.15), night * (1.0 - w) * 0.85);
+  return max(s, b) * warm * cool;
 }
 void main(){
   /* uv.x < 0：流体面，纯色 + tint，不采样图集 */
@@ -30,10 +35,8 @@ void main(){
   if (vUV.x >= 0.0) { c = texture(uTex, vUV); if (c.a < 0.35) discard; }
   float d = length(vW - uEye);
   float fog = smoothstep(uFog.x, uFog.y, d) * (vUV.x < 0.0 ? 0.55 : 0.9);
-  vec2 lm = lightMix(vLight);
-  vec3 warm = mix(vec3(1.0), vec3(1.0, 0.86, 0.67), lm.y);
-  vec3 col = c.rgb * vTint * vShade * lm.x * warm;
-  col = mix(col, vec3(${SKY.join(',')}), fog);
+  vec3 col = c.rgb * vTint * vShade * lightMix(vLight);
+  col = mix(col, uFogCol, fog);
   o = vec4(col, c.a * vAlpha);
 }`;
 
@@ -53,7 +56,7 @@ void main(){
 
 const FS_CHAR = `#version 300 es
 precision highp float;
-uniform sampler2D uTex; uniform vec3 uEye; uniform vec2 uFog; uniform vec2 uCharL;
+uniform sampler2D uTex; uniform vec3 uEye; uniform vec2 uFog; uniform vec2 uCharL; uniform vec3 uFogCol;
 in vec2 vUV; in float vShade; in float vOverlay; in vec3 vW;
 out vec4 o;
 void main(){
@@ -64,7 +67,7 @@ void main(){
   float fog = smoothstep(uFog.x, uFog.y, length(vW - uEye));
   float lum = max(uCharL.x, uCharL.y);
   vec3 warm = mix(vec3(1.0), vec3(1.0, 0.86, 0.67), clamp((uCharL.y - uCharL.x) / 0.6, 0.0, 1.0) * 0.85);
-  o = vec4(mix(c.rgb * vShade * lum * warm, vec3(${SKY.join(',')}), fog * 0.9), a);
+  o = vec4(mix(c.rgb * vShade * lum * warm, uFogCol, fog * 0.9), a);
 }`;
 
 /* 眼屏：独立几何、顶点色 + 法线，不采样皮肤。
@@ -83,7 +86,7 @@ void main(){
 
 const FS_EYE = `#version 300 es
 precision highp float;
-uniform vec3 uEye; uniform vec2 uFog; uniform vec2 uCharL;
+uniform vec3 uEye; uniform vec2 uFog; uniform vec2 uCharL; uniform vec3 uFogCol;
 in vec3 vNor; in vec3 vCol; in vec3 vW;
 out vec4 o;
 void main(){
@@ -93,7 +96,7 @@ void main(){
   float fog = smoothstep(uFog.x, uFog.y, length(vW - uEye));
   float lum = max(uCharL.x, uCharL.y);
   vec3 warm = mix(vec3(1.0), vec3(1.0, 0.86, 0.67), clamp((uCharL.y - uCharL.x) / 0.6, 0.0, 1.0) * 0.85);
-  o = vec4(mix(vCol * d * lum * warm, vec3(${SKY.join(',')}), fog * 0.9), 1.0);
+  o = vec4(mix(vCol * d * lum * warm, uFogCol, fog * 0.9), 1.0);
 }`;
 
 const VS_SKY = `#version 300 es
@@ -103,14 +106,17 @@ void main(){ vNdc=aPos; gl_Position=vec4(aPos,0.9999,1.0); }`;
 const FS_SKY = `#version 300 es
 precision highp float;
 in vec2 vNdc;
-uniform vec3 uRight, uUp, uFwd, uSun; uniform float uTan, uAspect;
+uniform vec3 uRight, uUp, uFwd, uSun, uHorizon, uZenith;
+uniform float uTan, uAspect, uDayL;
 out vec4 o;
 void main(){
   vec3 d = normalize(uRight * (vNdc.x * uTan * uAspect) + uUp * (vNdc.y * uTan) + uFwd);
   float y = clamp(d.y, 0.0, 1.0);
-  vec3 col = mix(vec3(${SKY.join(',')}), vec3(${ZENITH.join(',')}), pow(y, 0.6));
+  vec3 col = mix(uHorizon, uZenith, pow(y, 0.6));
+  /* 太阳只有在地平线以上才画；贴着地平线时颜色偏橙，越高越白 */
   float s = max(dot(d, normalize(uSun)), 0.0);
-  col += vec3(1.0, 0.92, 0.72) * (pow(s, 220.0) * 0.9 + pow(s, 14.0) * 0.10);
+  vec3 glow = mix(vec3(1.0, 0.45, 0.18), vec3(1.0, 0.92, 0.72), uDayL);
+  col += glow * (pow(s, 220.0) * 0.9 + pow(s, 14.0) * 0.10) * smoothstep(-0.05, 0.04, uSun.y);
   o = vec4(col, 1.0);
 }`;
 
@@ -120,7 +126,7 @@ precision highp float;
 in vec2 vNdc;
 uniform vec3 uRight, uUp, uFwd, uEye;
 uniform float uTan, uAspect, uT;
-uniform sampler2D uClouds;
+uniform sampler2D uClouds; uniform vec3 uCloudCol;
 out vec4 o;
 void main(){
   vec3 d = normalize(uRight * (vNdc.x * uTan * uAspect) + uUp * (vNdc.y * uTan) + uFwd);
@@ -133,7 +139,7 @@ void main(){
   float dist = length(d.xz) * t;
   float fade = 1.0 - smoothstep(620.0, 1500.0, dist);
   if (fade <= 0.004) discard;
-  o = vec4(vec3(0.97, 0.975, 1.0), fade * 0.9);
+  o = vec4(uCloudCol, fade * 0.9);
 }`;
 
 const VS_SHADOW = `#version 300 es
@@ -219,7 +225,8 @@ export class Gl2Backend {
     gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-    gl.clearColor(SKY[0], SKY[1], SKY[2], 1);
+    /* 清屏色每帧在 render 里按当前时刻设（天空渐变之外的地方不该露出来） */
+    gl.clearColor(0.79, 0.86, 0.96, 1);
   }
 
   program(vsSrc, fsSrc) {
@@ -411,7 +418,11 @@ export class Gl2Backend {
   render(s) {
     const gl = this.gl;
     const { W, H, vp, eye, fog, sky } = s;
+    const atm = s.atm;
+    const fogCol = atm.horizon;
+    const skyK = atm.skyK;
     gl.viewport(0, 0, W, H);
+    gl.clearColor(s.atm.horizon[0], s.atm.horizon[1], s.atm.horizon[2], 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
     /* 天空：按视线方向做渐变，跟相机朝向一致 */
@@ -423,7 +434,10 @@ export class Gl2Backend {
       gl.uniform3fv(this.u(p, 'uRight'), sky.right);
       gl.uniform3fv(this.u(p, 'uUp'), sky.up);
       gl.uniform3fv(this.u(p, 'uFwd'), sky.fwd);
-      gl.uniform3fv(this.u(p, 'uSun'), SUN);
+      gl.uniform3fv(this.u(p, 'uSun'), atm.sun);
+      gl.uniform3fv(this.u(p, 'uHorizon'), atm.horizon);
+      gl.uniform3fv(this.u(p, 'uZenith'), atm.zenith);
+      gl.uniform1f(this.u(p, 'uDayL'), atm.dayL);
       gl.uniform1f(this.u(p, 'uTan'), sky.tan);
       gl.uniform1f(this.u(p, 'uAspect'), sky.aspect);
       gl.bindVertexArray(this.skyVao);
@@ -446,6 +460,7 @@ export class Gl2Backend {
       gl.uniform1f(this.u(p, 'uTan'), sky.tan);
       gl.uniform1f(this.u(p, 'uAspect'), sky.aspect);
       gl.uniform1f(this.u(p, 'uT'), s.t || 0);
+      gl.uniform3fv(this.u(p, 'uCloudCol'), atm.cloud);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, this.cloudTex);
       gl.uniform1i(this.u(p, 'uClouds'), 0);
@@ -463,6 +478,8 @@ export class Gl2Backend {
       gl.uniformMatrix4fv(this.u(p, 'uVP'), false, vp);
       gl.uniform3fv(this.u(p, 'uEye'), eye);
       gl.uniform2fv(this.u(p, 'uFog'), fog);
+      gl.uniform3fv(this.u(p, 'uFogCol'), fogCol);
+      gl.uniform1f(this.u(p, 'uSkyK'), skyK);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, this.tex);
       gl.uniform1i(this.u(p, 'uTex'), 0);
@@ -480,6 +497,8 @@ export class Gl2Backend {
       gl.uniformMatrix4fv(this.u(p, 'uVP'), false, vp);
       gl.uniform3fv(this.u(p, 'uEye'), eye);
       gl.uniform2fv(this.u(p, 'uFog'), fog);
+      gl.uniform3fv(this.u(p, 'uFogCol'), fogCol);
+      gl.uniform1f(this.u(p, 'uSkyK'), skyK);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, this.tex);
       gl.uniform1i(this.u(p, 'uTex'), 0);
@@ -516,6 +535,7 @@ export class Gl2Backend {
       gl.uniformMatrix4fv(this.u(p, 'uVP'), false, vp);
       gl.uniform3fv(this.u(p, 'uEye'), eye);
       gl.uniform2fv(this.u(p, 'uFog'), fog);
+      gl.uniform3fv(this.u(p, 'uFogCol'), fogCol);
       gl.uniform2f(this.u(p, 'uCharL'), s.charLight?.[0] ?? 1, s.charLight?.[1] ?? 0);
       gl.uniformMatrix4fv(this.u(p, 'uModel'), false, s.model);
       /* 6 个骨矩阵一次传完：uniform 数组从 [0] 起算 */

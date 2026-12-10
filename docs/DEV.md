@@ -167,6 +167,31 @@ Why not boxes: a real 4-block-thick cloud layer would need tens of thousands of 
 and the camera sits 120 blocks below it — the parallax you would gain is invisible, the draw cost is not.
 Cost measured on SwiftShader: the meadow shot drops from ~5 fps to ~4 fps at 1280×960.
 
+## Time of day is a table, not a curve
+
+One number — the hour, 0…24 — drives everything that used to be a shader constant. `src/world/sky.js` is
+the only place that knows what a given hour looks like:
+
+- **Sun arc.** `θ = (hour - 6) / 12 · π`, direction `(cosθ·cos AZ, sinθ, cosθ·sin AZ)` with `AZ = 0.83`
+  (47.6°). That plane was chosen so the old fixed `SUN` vector `(0.42, 0.78, 0.46)` sits on it at
+  09:25 — day shots look the same as before the feature landed.
+- **Colour.** A 12-entry table of `[hour, horizon, zenith]` pairs, linearly interpolated, then handed to
+  both backends as `skyh.xyz` / `skyz.xyz`. Fog colour *is* the horizon colour, and so is the GL clear
+  colour, so nothing can peek through a seam.
+- **`dayL`.** `smoothstep(-0.10, 0.30, sin θ)` — 0 at night, 1 in full sun, smooth across the two
+  twilight hours. It scales the **sky channel only** (`skyK = 0.22 + 0.78·dayL`) inside `lightMix`, so
+  caves and torch pools keep their contrast at midnight instead of being dimmed by the same factor.
+  Packed light itself is untouched: no rebake when you drag the slider.
+- **Sunset glow.** `sunset = 1 - |sinθ| / 0.22` tints the cloud colour toward `(0.98, 0.70, 0.55)` and
+  turns the sun-disc glow from `(1.0, 0.92, 0.72)` to `(1.0, 0.45, 0.18)`; the disc itself is multiplied
+  by `smoothstep(-0.05, 0.04, sun.y)` so it disappears when it sets.
+- **Night is blue, not just dark.** `lightMix` returns a `vec3` now: the warm term is unchanged, and a cool
+  term `(0.74, 0.84, 1.15)` is mixed in with `(1 - dayL) · (1 - w)`, where `w` is the block-light weight —
+  moonlight lands on the open meadow, torch light stays gold.
+
+Cost: three more `vec4` slots in the UBO (640 → 688 bytes) and one `uniform` set per pass; there is no
+per-frame CPU work beyond the table lookup.
+
 ## Gotchas found while porting
 
 - **Uniform cache must be per program.** Keying `getUniformLocation` by name alone made every program

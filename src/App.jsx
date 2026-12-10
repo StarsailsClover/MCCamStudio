@@ -42,6 +42,11 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
   const [head, setHead] = useState(0.08);
+  const [hour, setHour] = useState(() => {
+    const q = new URLSearchParams(location.search);
+    const h = Number(q.get('time') ?? q.get('hour'));
+    return Number.isFinite(h) ? Math.max(0, Math.min(24, h)) : 9.5;
+  });
   const [faceOn, setFaceOn] = useState(true);
   const [action, setAction] = useState('idle');
   /* 自定义轨道：非空时 'custom' 这一项才可用。ref 给渲染循环读，state 给 UI 读 */
@@ -201,6 +206,16 @@ export default function App() {
 
   useEffect(() => { probe().then(setCaps).catch(() => {}); }, []);
 
+  /* 时刻滑杆：只改场景里的 hour，下一帧就生效，不用重载世界。
+   * load() 是空依赖的 useCallback，拿不到最新 state，所以另存一份 ref。 */
+  const hourRef = useRef(hour);
+  const setTimeOfDay = (h) => {
+    const v = Math.max(0, Math.min(24, h));
+    hourRef.current = v;
+    setHour(v);
+    if (sceneRef.current) sceneRef.current.hour = v;
+  };
+
   /* 载入世界（scene 已经就绪时） */
   const load = useCallback(async (sceneArg) => {
     const scene = sceneArg || sceneRef.current;
@@ -212,6 +227,7 @@ export default function App() {
         regions: DEFAULT_REGIONS,
         onProgress: (p, msg) => { setProgress(p); setStatus(msg); },
       });
+      scene.hour = hourRef.current;
       const skin = await loadSkin(playerRef.current);
       scene.setSkin(skin);
       const sp = scene.world.findSpawn() || { x: 0, z: 0, y: scene.world.topSolid(0, 0) ?? 64 };
@@ -374,6 +390,8 @@ export default function App() {
     window.__pinCam = (v) => { pinCamRef.current = !!v; setPinCam(!!v); return pinCamRef.current; };
     window.__backend = () => ({ name: sceneRef.current?.backendName, info: backendInfo, caps, prefer });
     window.__probe = () => probe();
+    /* 时刻调试：传小时数，返回当前值 */
+    window.__time = (h) => { if (h != null) setTimeOfDay(h); return sceneRef.current?.hour; };
     /* 姿态调试：改 idle 幅度 / 读当前参数，无头取图时用得上 */
     window.__idle = (o) => { Object.assign(idleRef.current, o); return { ...idleRef.current }; };
     window.__poseNow = () => buildPose(clockRef.current.t).pose;
@@ -447,6 +465,9 @@ export default function App() {
           <h2>世界</h2>
           <label>半径 {radius}
             <input type="range" min="2" max="6" step="1" value={radius} onChange={(e) => setRadius(+e.target.value)} />
+          </label>
+          <label>时刻 {hour.toFixed(1)} 时
+            <input type="range" min="0" max="24" step="0.1" value={hour} onChange={(e) => setTimeOfDay(+e.target.value)} />
           </label>
           <button onClick={() => load()} disabled={busy}>载入 / 重载</button>
           <p className="status">{status}</p>

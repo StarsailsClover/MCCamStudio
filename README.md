@@ -16,10 +16,11 @@ npm run build          # static bundle in dist/
 ```
 
 Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x, y, z, yaw)`,
-`window.__fog(near, far)`, `window.__world()`, `window.__sec(s)`, `window.__exportB64()`.
+`window.__fog(near, far)`, `window.__time(hour)`, `window.__world()`, `window.__sec(s)`,
+`window.__exportB64()`. `?time=18.2` pins the clock of day.
 `node scripts/capture.mjs out/x.mp4 4 out/x.png --cam=1.55,0.72,30` pins the camera for a headless take.
 
-## What works today (v26.1.0-alpha.8)
+## What works today (v26.1.0-alpha.52)
 
 - **Real save → real geometry.** Region files are parsed (header table, zlib chunk, NBT), sections become a
   6-face-culled mesh with per-corner AO, one VAO per chunk. Radius 4 on the bundled save:
@@ -82,6 +83,13 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   it does not hang off a cliff.
 - **Sky + fog.** Full-screen gradient rebuilt from the camera basis (horizon → zenith + sun glow); fog is
   tied to the load radius so the world edge never shows up as a cut plane.
+- **Time of day.** `src/world/sky.js` turns one hour value into everything the sky family needs: sun
+  direction on a tilted arc (6 → east horizon, 12 → 52° up, 18 → west), horizon/zenith colour from a
+  12-entry lookup table, a `dayL` in 0…1, and the cloud tint. Both backends read the same numbers out of
+  their uniforms — no shader constant survives. `dayL` also scales the **sky** light channel only
+  (`skyK = 0.22 + 0.78 · dayL`), so a torch keeps its reach at midnight and the meadow goes moon-blue;
+  fog and clear colour follow the horizon, and the sun disc fades out below the horizon. Drag the 时刻
+  slider (or `?time=`) across 24 h without reloading the world.
 - **Props.** `src/world/props.js` writes a handful of blocks into the loaded save *before* the light bake:
   one small oak (log trunk + two-layer canopy) and four torches (three around the spawn, one on the cave
   floor). They exist so the lighting has something to prove — canopy shadow on grass, warm pool around a
@@ -106,7 +114,8 @@ src/world/blocks.js   atlas + blocks.json → material table, tint rules, transp
 src/world/mesher.js   chunk → interleaved buffer (10 floats: pos3 uv2 shade alpha tint3)
 src/world/world.js    chunk map, block lookup, height query, spawn picking
 src/world/scene.js    camera, matrices, frustum culling, contact shadow (backend-agnostic)
-src/world/backends/webgpu.js  WGSL pipelines, 4× MSAA, 640-byte UBO (6 bone matrices)
+src/world/sky.js      hour → sun arc, horizon/zenith table, dayL, cloud tint
+src/world/backends/webgpu.js  WGSL pipelines, 4× MSAA, 688-byte UBO (6 bone matrices + sky state)
 src/world/backends/gl2.js     GLSL ES 3.0 pipelines (fallback)
 src/world/backends/index.js   probe + auto selection (`?gpu=`)
 src/lib/charGeom.js   skin pixels → 8-float character mesh (pos3 uv2 shade bone overlay)

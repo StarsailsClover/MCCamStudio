@@ -2,14 +2,14 @@
  * 顶点布局与 WebGL2 后端保持逐字节一致，两个后端可以共用同一份网格数据
  */
 //    GitHub@StarsailsClover
-import { SKY, ZENITH, SUN, wgslVec3 } from '../palette.js';
 import { BONE_COUNT } from '../../lib/charGeom.js';
 
 const SAMPLES = 4;
 /* 布局（字节）：vp 0 · model 64 · bones 128（6×64）· eye 512 · fogp 528 ·
- * cam 544 · rightv 560 · upv 576 · fwdv 592 · sunv 608 · charl 624 → 640
+ * cam 544 · rightv 560 · upv 576 · fwdv 592 · sunv 608 · charl 624 ·
+ * skyh 640（地平线 rgb + dayL）· skyz 656（天顶 rgb + 保留）· skyc 672（云色 rgb + 保留）→ 688
  */
-const UBO_BYTES = 640;
+const UBO_BYTES = 688;
 
 const U_STRUCT = `
 struct U {
@@ -24,17 +24,26 @@ struct U {
   fwdv: vec4f,
   sunv: vec4f,
   charl: vec4f,
+  skyh: vec4f,
+  skyz: vec4f,
+  skyc: vec4f,
 };
 @group(0) @binding(0) var<uniform> u: U;
 `;
 
 const LIGHT_FN = `
-fn lightMix(p: f32) -> vec2f {
+fn lightMix(p: f32) -> vec3f {
   let s15 = floor(p / 16.0);
   let b15 = p - s15 * 16.0;
-  let s = 0.16 + 0.84 * pow(s15 / 15.0, 1.8);
+  /* sky 那一路乘天光系数（skyh.w = dayL，夜里接近 0），火把那一路不动 */
+  let k = 0.22 + 0.78 * u.skyh.w;
+  let s = (0.16 + 0.84 * pow(s15 / 15.0, 1.8)) * k;
   let b = 0.16 + 0.84 * pow(b15 / 15.0, 1.8);
-  return vec2f(max(s, b), clamp((b - s) / 0.6, 0.0, 1.0) * 0.85);
+  let w = clamp((b - s) / 0.6, 0.0, 1.0) * 0.85;
+  let warm = mix(vec3f(1.0), vec3f(1.0, 0.86, 0.67), w);
+  let night = 1.0 - clamp((k - 0.22) / 0.78, 0.0, 1.0);
+  let cool = mix(vec3f(1.0), vec3f(0.74, 0.84, 1.15), night * (1.0 - w) * 0.85);
+  return max(s, b) * warm * cool;
 }
 `;
 
@@ -82,10 +91,8 @@ struct VOut {
   if (c.a < 0.35) { discard; }
   let d = length(i.w - u.eye.xyz);
   let fog = smoothstep(u.fogp.x, u.fogp.y, d) * select(0.9, 0.55, i.uv.x < 0.0);
-  let lm = lightMix(i.light);
-  let warm = mix(vec3f(1.0), vec3f(1.0, 0.86, 0.67), lm.y);
-  var col = c.rgb * i.tint * i.shade * lm.x * warm;
-  col = mix(col, ${wgslVec3(SKY)}, fog);
+  var col = c.rgb * i.tint * i.shade * lightMix(i.light);
+  col = mix(col, u.skyh.xyz, fog);
   return vec4f(col, c.a * i.alpha);
 }
 `;
@@ -130,7 +137,7 @@ struct VOut {
   let fog = smoothstep(u.fogp.x, u.fogp.y, length(i.w - u.eye.xyz));
   let lum = max(u.charl.x, u.charl.y);
   let warm = mix(vec3f(1.0), vec3f(1.0, 0.86, 0.67), clamp((u.charl.y - u.charl.x) / 0.6, 0.0, 1.0) * 0.85);
-  return vec4f(mix(c.rgb * i.shade * lum * warm, ${wgslVec3(SKY)}, fog * 0.9), a);
+  return vec4f(mix(c.rgb * i.shade * lum * warm, u.skyh.xyz, fog * 0.9), a);
 }
 `;
 
@@ -168,7 +175,7 @@ struct EOut {
   let fog = smoothstep(u.fogp.x, u.fogp.y, length(i.w - u.eye.xyz));
   let lum = max(u.charl.x, u.charl.y);
   let warm = mix(vec3f(1.0), vec3f(1.0, 0.86, 0.67), clamp((u.charl.y - u.charl.x) / 0.6, 0.0, 1.0) * 0.85);
-  let col = mix(i.col * d * lum * warm, ${wgslVec3(SKY)}, fog * 0.9);
+  let col = mix(i.col * d * lum * warm, u.skyh.xyz, fog * 0.9);
   return vec4f(col, 1.0);
 }
 `;
@@ -201,7 +208,7 @@ struct VOut {
   let dist = length(d.xz) * t;
   let fade = 1.0 - smoothstep(620.0, 1500.0, dist);
   if (fade <= 0.004) { discard; }
-  return vec4f(0.97, 0.975, 1.0, fade * 0.9);
+  return vec4f(u.skyc.xyz, fade * 0.9);
 }
 `;
 
@@ -223,9 +230,12 @@ struct VOut {
 @fragment fn fs(i: VOut) -> @location(0) vec4f {
   let d = normalize(u.rightv.xyz * (i.ndc.x * u.cam.x * u.cam.y) + u.upv.xyz * (i.ndc.y * u.cam.x) + u.fwdv.xyz);
   let y = clamp(d.y, 0.0, 1.0);
-  var col = mix(${wgslVec3(SKY)}, ${wgslVec3(ZENITH)}, pow(y, 0.6));
+  var col = mix(u.skyh.xyz, u.skyz.xyz, pow(y, 0.6));
   let s = max(dot(d, normalize(u.sunv.xyz)), 0.0);
-  col += vec3f(1.0, 0.92, 0.72) * (pow(s, 220.0) * 0.9 + pow(s, 14.0) * 0.10);
+  /* 贴着地平线的太阳偏橙，越高越白；落下去就不画 */
+  let glow = mix(vec3f(1.0, 0.45, 0.18), vec3f(1.0, 0.92, 0.72), u.skyz.w);
+  let up = smoothstep(-0.05, 0.04, u.sunv.y);
+  col += glow * (pow(s, 220.0) * 0.9 + pow(s, 14.0) * 0.10) * up;
   return vec4f(col, 1.0);
 }
 `;
@@ -590,8 +600,12 @@ export class WebGpuBackend {
     u[140] = s.sky.right[0]; u[141] = s.sky.right[1]; u[142] = s.sky.right[2]; u[143] = 0;
     u[144] = s.sky.up[0]; u[145] = s.sky.up[1]; u[146] = s.sky.up[2]; u[147] = 0;
     u[148] = s.sky.fwd[0]; u[149] = s.sky.fwd[1]; u[150] = s.sky.fwd[2]; u[151] = 0;
-    u[152] = SUN[0]; u[153] = SUN[1]; u[154] = SUN[2]; u[155] = 0;
+    const atm = s.atm;
+    u[152] = atm.sun[0]; u[153] = atm.sun[1]; u[154] = atm.sun[2]; u[155] = 0;
     u[156] = s.charLight?.[0] ?? 1; u[157] = s.charLight?.[1] ?? 0; u[158] = 0; u[159] = 0;
+    u[160] = atm.horizon[0]; u[161] = atm.horizon[1]; u[162] = atm.horizon[2]; u[163] = atm.dayL;
+    u[164] = atm.zenith[0]; u[165] = atm.zenith[1]; u[166] = atm.zenith[2]; u[167] = atm.dayL;
+    u[168] = atm.cloud[0]; u[169] = atm.cloud[1]; u[170] = atm.cloud[2]; u[171] = 0;
     this.device.queue.writeBuffer(this.ubo, 0, u);
   }
 
@@ -605,7 +619,7 @@ export class WebGpuBackend {
       colorAttachments: [{
         view: this.msaaView,
         resolveTarget: this.ctx.getCurrentTexture().createView(),
-        clearValue: { r: SKY[0], g: SKY[1], b: SKY[2], a: 1 },
+        clearValue: { r: s.atm.horizon[0], g: s.atm.horizon[1], b: s.atm.horizon[2], a: 1 },
         loadOp: 'clear',
         storeOp: 'discard',
       }],

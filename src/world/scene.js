@@ -9,6 +9,7 @@ import { buildLight, lightFactor } from './light.js';
 import { buildCharGeometry, BONE_COUNT, BONE_INDEX } from '../lib/charGeom.js';
 import { makeCloudTexture } from './clouds.js';
 import { applyProps } from './props.js';
+import { skyAt } from './sky.js';
 import { mat } from '../lib/mat4.js';
 import { buildBoneMatrices, poseFromHead } from '../lib/pose.js';
 import { createFaceRig, paintFace } from '../lib/face.js';
@@ -34,6 +35,10 @@ export class WorldScene {
     this.quads = 0;
     this.vertBytes = 0;
     this.time = 0;
+    /* 时刻：0…24 小时，6 日出 / 12 正午 / 18 日落。?time= 可以钉住，UI 也能拖 */
+    const q = new URLSearchParams(location.search);
+    const h = Number(q.get('time') ?? q.get('hour'));
+    this.hour = Number.isFinite(h) ? Math.max(0, Math.min(24, h)) : 9.5;
     this.fog = [60, 150];
     this.lastShadow = new Float32Array(30);
   }
@@ -165,7 +170,9 @@ export class WorldScene {
     /* 角色脚下 +1 格各取一次：天光与方块光分开，火把下要暖、洞里要暗 */
     const pk = this.world ? this.world.lightPacked(charPos[0], charPos[1] + 1, charPos[2]) : 15 * 16;
     const cSky = Math.floor(pk / 16), cBlk = pk - cSky * 16;
-    const charLight = [lightFactor(cSky), lightFactor(cBlk)];
+    /* 天光要跟着时刻走：夜里站在露天也是暗的，火把那份照旧 */
+    const atm = skyAt(this.hour);
+    const charLight = [lightFactor(cSky) * atm.skyK, lightFactor(cBlk)];
     const model = mat.trs(charPos, charYaw, 1 / 16);
     /* 骨矩阵：先算模型空间内的关节变换，最后统一乘 model 落到世界 */
     const p = pose || (headPitch === undefined && headYaw === undefined
@@ -216,7 +223,7 @@ export class WorldScene {
     }
 
     this.backend.render({
-      W, H, vp, eye, fog: this.fog,
+      W, H, vp, eye, fog: this.fog, atm,
       sky: { right, up, fwd: f, tan: Math.tan(fov / 2), aspect },
       chunks: visible, water, shadow, model, bones, charLight, t, clouds: this.clouds, eyes,
     });
