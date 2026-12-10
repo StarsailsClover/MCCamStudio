@@ -40,6 +40,13 @@ SWIFTSHADER=1 node scripts/capture.mjs out/x.mp4 6   # software rendering (cloud
 `capture.mjs` starts a static server over `dist/`, waits for `window.__world().stats`, prints the
 backend/adapter, exports through the in-page encoder and writes the MP4.
 
+The panel no longer pulls the region files on mount, so the hook `window.__load()` is what presses
+「载入」 for a headless run. It has to wait, though: at the moment the hook is installed the scene does
+not exist yet (WebGPU is still awaiting adapter/device), and `load()` would return silently on a null
+`sceneRef` — the script then sits on `stats === false` until it times out with no clue why. So `__load`
+now polls `sceneRef` for up to 30 s and throws `scene 未就绪` instead of doing nothing, `capture.mjs`
+also waits for `window.__mccam.scene` before calling it, and it re-checks `stats` after the wait.
+
 ## mdl (MCDebugLauncher) integration
 
 `mdl` 26.6.0-alpha.3 is on PATH on the Windows box. It is the reference-frame source: launch a real
@@ -81,6 +88,8 @@ are additionally uploaded to the CDN when they are part of a report.
 |---|---|---|---|
 | WebGPU (D3D12) | ~174 fps | 4.8–5.4 s | 4× MSAA, `bgra8unorm` swapchain |
 | WebGL2 (ANGLE D3D11) | ~7 fps in headless probe* | 2.9 s | `preserveDrawingBuffer` costs; headless compositor throttles rAF |
+| WebGPU, 6 s day cycle (180 frames) | ~175 fps | 12.4 s | one pinned camera, `?day=2&time=6` |
+| WebGL2 + SwiftShader, same take (cloud) | — | 236.7 s | 240 frames, ~1 fps: software rasteriser |
 
 \* headless `requestAnimationFrame` is throttled when nothing forces frames — the fps readout in a
 headless window is not meaningful. Use a headed window for real numbers.

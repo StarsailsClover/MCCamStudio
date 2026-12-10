@@ -36,6 +36,12 @@ SWIFTSHADER=1 node scripts/capture.mjs out/x.mp4 6   # 软件渲染（云端）
 `capture.mjs` 起一个指向 `dist/` 的静态服务，等 `window.__world().stats`，打印后端与 adapter，
 再用页内编码器导出 MP4。
 
+面板不再在挂载时拉 region，所以无头取片要靠 `window.__load()` 替它按下「载入」。但这一步必须等：
+钩子挂上的那一刻 scene 还没建好（WebGPU 还在等 adapter/device），`load()` 会对着 null 的
+`sceneRef` 静默 return —— 脚本于是卡在 `stats === false` 一直等到超时，还看不出原因。现在 `__load`
+会轮询 `sceneRef` 最多 30 s，等不到就抛 `scene 未就绪`；`capture.mjs` 也会先等
+`window.__mccam.scene` 再调用，并在等待之后复检一次 `stats`。
+
 ## mdl（MCDebugLauncher）
 
 Windows 上 `mdl` 26.6.0-alpha.3 在 PATH 里。它的用途是「参考帧」：起一个真机实例，截游戏窗口，跟我们的渲染比对。
@@ -72,6 +78,8 @@ node scripts/sync.mjs status                    # 两边差多少
 |---|---|---|---|
 | WebGPU（D3D12） | 约 174 fps | 4.8–5.4 s | 4× MSAA，`bgra8unorm` 交换链 |
 | WebGL2（ANGLE D3D11） | 无头下约 7 fps* | 2.9 s | `preserveDrawingBuffer` 有代价；无头合成器会压 rAF |
+| WebGPU，6 秒日夜循环（180 帧） | 约 175 fps | 12.4 s | 单一钉住机位，`?day=2&time=6` |
+| WebGL2 + SwiftShader，同一镜（云端） | — | 236.7 s | 240 帧、约 1 fps：软件光栅 |
 
 \* 无头窗口里没有东西逼帧时 `requestAnimationFrame` 会被节流，fps 读数没有意义，要看真实帧率得开有头窗口。
 
