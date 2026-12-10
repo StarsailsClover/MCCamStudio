@@ -110,3 +110,26 @@ mod-side export for now. A separate line can take that up later instead of dragg
 1. Pixel-level comparison with `zombie.png`: map the six faces onto a box and diff against vanilla;
 2. Part hierarchy (head/body/arm/leg pivots and rotations) read from the `client.jar` classes;
 3. Animation: `AnimationDefinition` keyframes → interpolation → part rotation.
+
+## Rendering (WebGL2)
+
+`entity.html` draws the rig on WebGL2 since `alpha.50`, one draw call per frame over
+all 42 faces rebuilt from `poseAt()`. The pieces:
+
+- **Camera** - orbit by drag, zoom by wheel. The mob's forward axis is `-z`, so the
+  default `yaw` is `pi`; anything else starts at the back of its head.
+- **Vertices** - `pos3 + uv2`, stride 20, rebuilt each frame into a `DYNAMIC_DRAW`
+  buffer. 42 faces is far below the point where that costs anything.
+- **UVs** - computed from each corner's position inside its face, never from the
+  corner index. `rig.js` starts its corner ring at the top-right while the UV ring
+  starts at the top-left; pairing them by index rotated every face 180 degrees.
+  `u` runs along the outward view's left edge, `v` along model `+y`.
+- **Sheet size** - divided by the loaded image's `naturalWidth/Height`, because
+  skeleton sheets are 64x32 while zombies are 64x64.
+- **Alpha** - `if (a < 0.1) discard`, which is what makes the skeleton's rib gaps
+  see-through instead of black.
+
+Debug hooks: `?tex=label` swaps in a generated 64x64 sheet with `F`/`E`/`W`/`U`
+written into the head's four faces, so orientation can be checked without a mob
+texture; `npm run gl:shot -- <page>` screenshots any built page headlessly and
+prints `__stats()` plus `__dbg()`.
