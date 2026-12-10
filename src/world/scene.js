@@ -37,7 +37,9 @@ export class WorldScene {
     this.time = 0;
     /* 时刻：0…24 小时，6 日出 / 12 正午 / 18 日落。?time= 可以钉住，UI 也能拖 */
     const q = new URLSearchParams(location.search);
-    const h = Number(q.get('time') ?? q.get('hour'));
+    /* 同 App.jsx：Number(null) === 0，没带 ?time= 时必须落回 9.5 时而不是午夜 */
+    const raw = q.get('time') ?? q.get('hour');
+    const h = raw == null ? NaN : Number(raw);
     this.hour = Number.isFinite(h) ? Math.max(0, Math.min(24, h)) : 9.5;
     /* 日夜循环：?day=<每小时多少秒> 或者 UI 勾选。hourBase 钉住起点，
      * 时间用相机同一根时钟推进，导出的成片和预览走的是同一条曲线。 */

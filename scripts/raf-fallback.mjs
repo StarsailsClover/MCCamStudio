@@ -55,6 +55,11 @@ await new Promise((r) => setTimeout(r, 1500));
 const snapA = await page.evaluate(() => document.querySelector('canvas').toDataURL().length);
 ok('基线画布有内容', snapA > 5000, 'len=' + snapA);
 
+/* 不带 ?time= 打开时必须是白天。Number(null) 是 0，曾经让默认时刻掉进午夜：
+ * 页面一切就绪、却是一片黑。 */
+const hourLabel = await page.evaluate(() => document.body.innerText.match(/时刻\s*([\d.]+)\s*时/)?.[1]);
+ok('默认时刻是白天（不是 0 时）', Number(hourLabel) >= 6, 'hour=' + hourLabel);
+
 /* 打桩：rAF 永不回调，cancel 变空操作 */
 await page.evaluate(() => {
   window.__rafHits = 0;

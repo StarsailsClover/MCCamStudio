@@ -76,3 +76,28 @@ const tick = () => {
 同一轮远端把「页面加载就拉 region」去掉了（7.7 MB 的 `.mca` 只在点「载入 / 重载」时才下载），
 所以首屏现在只有天空和角色、没有地形。验证脚本要先点一次「载入 / 重载」再截图，
 `raf-fallback.mjs` 里已经这么做了。
+
+## 第二个原因：`Number(null) === 0`
+
+修完 rAF 兜底，本地真机还是「一打开就黑」。查下来是默认时刻：
+
+```js
+const h = Number(q.get('time') ?? q.get('hour'));   // 没有参数时 q.get() 是 null
+this.hour = Number.isFinite(h) ? clamp(h) : 9.5;    // Number(null) === 0，于是……
+```
+
+`Number(null)` 是 **0**，不是 `NaN`，所以 `Number.isFinite(0)` 为真，`?? 9.5` 那条默认分支永远走不到。
+页面默认落在 **0 时 = 午夜**：天空全黑、世界还没载入时画布上什么都没有，和「渲染坏掉」长得一模一样。
+
+修法是显式判 `null`：
+
+```js
+const raw = q.get('time') ?? q.get('hour');
+const h = raw == null ? NaN : Number(raw);
+```
+
+`App.jsx` 和 `world/scene.js` 两处都要改（各有一份初始值），`scripts/raf-fallback.mjs` 里加了
+一条断言「默认时刻 ≥ 6 时」。
+
+两个 bug 是叠加的：默认午夜让人以为渲染坏了，而窗口一失焦 rAF 又被停掉，
+`readPixels` 全零、`getError()` 干净，于是往 shader 和 UBO 上查了半天。

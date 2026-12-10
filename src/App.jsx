@@ -45,7 +45,10 @@ export default function App() {
   const [dayCycle, setDayCycle] = useState(false);
   const [hour, setHour] = useState(() => {
     const q = new URLSearchParams(location.search);
-    const h = Number(q.get('time') ?? q.get('hour'));
+    /* Number(null) 是 0 而不是 NaN —— 没带参数时不能拿它去算，否则默认掉进午夜，
+     * 打开页面一片黑。显式判 null，再退回默认的 9.5 时。 */
+    const raw = q.get('time') ?? q.get('hour');
+    const h = raw == null ? NaN : Number(raw);
     return Number.isFinite(h) ? Math.max(0, Math.min(24, h)) : 9.5;
   });
   const [faceOn, setFaceOn] = useState(true);
