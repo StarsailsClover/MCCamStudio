@@ -60,8 +60,8 @@ export default function TopBar({ ctx }) {
           <i className={`dot ${engine.backendInfo?.label ? '' : 'warn'}`} />
           {engine.backendInfo?.label || '初始化'}
         </span>
-        <span className="chip">{engine.fps ? `${engine.fps.toFixed(0)} fps` : '— fps'}</span>
-        <button className="chip chip-btn" title="搜索操作（F3）" onClick={ctx.openSearch}><Command size={11} /> F3</button>
+        <span className="chip opt">{engine.fps ? `${engine.fps.toFixed(0)} fps` : '— fps'}</span>
+        <button className="chip chip-btn opt" title="搜索操作（F3）" onClick={ctx.openSearch}><Command size={11} /> F3</button>
       </div>
     </div>
   );
