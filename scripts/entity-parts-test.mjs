@@ -1,6 +1,6 @@
 /* E0：人形骨架表必须和原版常量对得上，且每个盒子的 UV 都能展开 */
 //    GitHub@StarsailsClover
-import { HUMANOID, boxOf, texOf } from '../src/entity/parts.js';
+import { HUMANOID, humanoid, boxOf, texOf } from '../src/entity/parts.js';
 import { boxUV } from '../src/entity/boxUV.js';
 import { buildRig, rotateAboutPivot } from '../src/entity/rig.js';
 
@@ -45,5 +45,16 @@ ok(Math.min(...ys) === -8 && Math.max(...ys) === 24, `模型空间 y ${Math.min(
   ok(Math.max(...ys) - Math.min(...ys) > 10, `摆臂 30° 后右臂在竖直方向跨度 ${(Math.max(...ys) - Math.min(...ys)).toFixed(1)}`);
 }
 
+/* 粗/细手臂：classic 4 texel、slim 3 texel，pivot 不变 */
+{
+  const wide = humanoid({ slim: false }).find((p) => p.name === 'right_arm');
+  const thin = humanoid({ slim: true }).find((p) => p.name === 'right_arm');
+  ok(wide.box[3] === 4 && thin.box[3] === 3, `手臂宽度 classic ${wide.box[3]} / slim ${thin.box[3]}`);
+  ok(wide.pose[0] === thin.pose[0] && wide.pose[0] === -5, 'pivot 不变（-5）');
+  const l = humanoid({ slim: true }).find((p) => p.name === 'left_arm');
+  ok(l.box[0] === 0 && l.box[3] === 3, '左手内缩：x=0、宽 3');
+}
+
 console.log(fail ? `\n${fail} 项失败` : '\n全部通过');
 process.exit(fail ? 1 : 0);
+

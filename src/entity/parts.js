@@ -16,6 +16,17 @@ export const HUMANOID = [
   { name: 'left_leg',   tex: [0, 16],   box: [-2, 0, -2, 4, 12, 4],  pose: [1.9, 12, 0],  parent: null, mirrorLike: true },
 ];
 
+/* 玩家有粗/细两种手臂：classic 4 texel（Steve）、slim 3 texel（Alex）。
+ * 原版 PlayerModel(boolean slim) 里只改手臂宽度与内缩 1 texel，其余 part 不变。 */
+export function humanoid({ slim = false } = {}) {
+  if (!slim) return HUMANOID;
+  return HUMANOID.map((p) => {
+    if (p.name === 'right_arm') return { ...p, box: [-2, -2, -2, 3, 12, 4] };
+    if (p.name === 'left_arm') return { ...p, box: [0, -2, -2, 3, 12, 4] };
+    return p;
+  });
+}
+
 /* 盒子在 part 局部坐标里的 (x,y,z,w,h,d) */
 export function boxOf(part) {
   const [x, y, z, w, h, d] = part.box;

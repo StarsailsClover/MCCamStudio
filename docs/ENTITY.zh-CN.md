@@ -49,6 +49,10 @@ boxUV({ u: 16, v: 16, w: 8, h: 12, d: 4 })
 
 `npm run entity:parts` 把这张表和期望值逐项比对（含 hat 与左右镜像的偏移）。
 
+**粗/细手臂**：玩家模型有两套——classic 4 texel（Steve）与 slim 3 texel（Alex），
+原版是 `new PlayerModel(boolean slim)`。`humanoid({ slim: true })` 会把手臂盒子改成
+`right (-2,-2,-2, 3,12,4)` / `left (0,-2,-2, 3,12,4)`，pivot 仍钉在 ±5，所以肩宽不变、只是变细。
+
 ## 对照证据
 
 `npm run entity:shot -- <zombie.png> out/entity-uv.png` 把六面矩形画在贴图上（不同颜色 = 不同朝向）。

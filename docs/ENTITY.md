@@ -49,6 +49,11 @@ Layout (texels, origin top-left):
 
 `npm run entity:parts` checks every row, including the hat and the mirrored left limbs.
 
+**Thick vs slim arms**: the player model ships two variants — classic 4 texels (Steve) and slim 3 texels
+(Alex), selected by `new PlayerModel(boolean slim)`. `humanoid({ slim: true })` narrows the arm boxes to
+`right (-2,-2,-2, 3,12,4)` / `left (0,-2,-2, 3,12,4)` while the pivots stay at ±5, so the shoulders keep
+their width and only the arms get thinner.
+
 ## Evidence
 
 `npm run entity:shot -- <zombie.png> out/entity-uv.png` paints the six rects onto the texture (one colour
