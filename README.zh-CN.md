@@ -25,6 +25,8 @@ npm run build          # 静态产物在 dist/
   （1,152 方块 / 882 贴图，16 px 图块，半像素内缩）。十字模型（草、花、作物）标记 `cross: true`，用两张 45° 面画，
   否则草地永远是一张绿毯。
 - **角色进场景**：沿用旧梗图工程的皮肤解码，几何抽到 `src/lib/charGeom.js`，头部带枢轴，可以点头/转头。
+  默认皮肤是 `public/skins/character.png`（TNPmeme 那只 *Dissociate* 角色）；`Steve` 指合成的测试皮肤，
+  `debug` 是彩色格；调试想藏几何用 `?hide=minecraft:cornflower` 或 `?hide=cross`。
 - **接地阴影**：每帧按脚下地形高度重建的软圆斑，遇台阶落差会压平，不会顺着悬崖垂下去。
 - **天空 + 雾**：按相机基向量重建的全屏渐变（地平线 → 天顶 + 太阳辉光）；雾距跟着载入半径走，世界边缘不会露出「切面」。
 - **页内 H.264**：`encodeCanvas` → WebCodecs + `mp4-muxer`。1280×960 @ 30 fps，10 秒成片 **11.1 MB**，

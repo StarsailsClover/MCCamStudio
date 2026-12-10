@@ -13,6 +13,9 @@ const DIRS = [
 ];
 const NEI = ['up', 'down', 'north', 'south', 'west', 'east'];
 
+/* 调试开关：?hide=cross 不画十字植被，用来定位场景里可疑的几何体 */
+const HIDE = new Set((new URLSearchParams(location.search).get('hide') || '').split(',').filter(Boolean));
+
 /* 一个区块（16×16×全部 section）的可见面 */
 export function meshChunk(chunk, world) {
   const { cx, cz, secs } = chunk;
@@ -34,6 +37,7 @@ export function meshChunk(chunk, world) {
 
           /* 十字植被：两张对角面，双面可见（没有开面剔除） */
           if (mat.cross) {
+            if (HIDE.has('cross') || HIDE.has(mat.name)) continue;
             const [u0, v0, u1, v1] = world.palette.uv(mat.tex);
             const tint = mat.tint ? mat.tint.all : [1, 1, 1];
             const P = [

@@ -28,7 +28,9 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   (grass, flowers, crops) are tagged `cross: true` and drawn as two diagonal quads — otherwise meadows are
   bare green carpet.
 - **Character in the scene.** Same skin decoder as the old meme generator, geometry extracted into
-  `src/lib/charGeom.js`, drawn with a head pivot so pitch/yaw are animatable.
+  `src/lib/charGeom.js`, drawn with a head pivot so pitch/yaw are animatable. `public/skins/character.png`
+  is the default (the *Dissociate* character from TNPmeme); `Steve` maps to the synthetic test skin and
+  `debug` to a colour grid, `?hide=minecraft:cornflower` (or `?hide=cross`) drops geometry for debugging.
 - **Contact shadow.** A per-frame quad that follows the ground under the feet, clamped across step-downs so
   it does not hang off a cliff.
 - **Sky + fog.** Full-screen gradient rebuilt from the camera basis (horizon → zenith + sun glow); fog is

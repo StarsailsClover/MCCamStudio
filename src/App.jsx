@@ -13,15 +13,15 @@ export default function App() {
   const canvasRef = useRef(null);
   const sceneRef = useRef(null);
   const camRef = useRef({ az: 0.62, el: 0.24, dist: 13 });
-  const charRef = useRef({ pos: [0.5, 64, 0.5], yaw: Math.PI * 0.85 });
+  const charRef = useRef({ pos: [0.5, 64, 0.5], yaw: 0.45 });
   const secRef = useRef(6);
   const radiusRef = useRef(4);
-  const playerRef = useRef('Steve');
+  const playerRef = useRef('character');
 
   const [stats, setStats] = useState(null);
   const [status, setStatus] = useState('未载入');
   const [radius, setRadiusState] = useState(4);
-  const [player, setPlayerState] = useState('Steve');
+  const [player, setPlayerState] = useState('character');
   const [seconds, setSeconds] = useState(6);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -53,7 +53,7 @@ export default function App() {
       scene.setSkin(skin);
       const sp = scene.world.findSpawn() || { x: 0, z: 0, y: scene.world.topSolid(0, 0) ?? 64 };
       charRef.current.pos = [sp.x + 0.5, sp.y + 1, sp.z + 0.5];
-      camRef.current.az = 1.05; camRef.current.el = 0.22; camRef.current.dist = 7;
+      camRef.current.az = 0.75; camRef.current.el = 0.14; camRef.current.dist = 5.6;
       setStats(s);
       setStatus(`就绪 · ${s.backend} · ${s.chunks} 区块 / ${s.quads.toLocaleString()} 面`);
     } catch (e) {
@@ -187,6 +187,7 @@ export default function App() {
   useEffect(() => {
     window.__cam = (az, el, dist) => { camRef.current.az = az; camRef.current.el = el; camRef.current.dist = dist; };
     window.__char = (x, y, z, yaw) => { charRef.current.pos = [x, y, z]; charRef.current.yaw = yaw; };
+    window.__charState = () => ({ ...charRef.current, cam: { ...camRef.current } });
     window.__world = () => ({ stats, scene: sceneRef.current });
     window.__fog = (a, b) => { if (sceneRef.current) sceneRef.current.fog = [a, b]; };
     window.__sec = (v) => { secRef.current = v; setSeconds(v); };
@@ -252,7 +253,7 @@ export default function App() {
         <section>
           <h2>角色</h2>
           <div className="row">
-            <input value={player} onChange={(e) => setPlayer(e.target.value)} placeholder="玩家名" />
+            <input value={player} onChange={(e) => setPlayer(e.target.value)} placeholder="character / Steve / 网络名" />
             <button onClick={applySkin}>取皮肤</button>
           </div>
           <input type="file" accept="image/png" onChange={upload} />
@@ -312,11 +313,20 @@ function debugSkin() {
   return d;
 }
 
+/* 本地皮肤表：仓库自带的角色皮肤与调试图，不用联网 */
+const LOCAL_SKINS = {
+  character: 'skins/character.png',
+  steve: 'skins/default.png',
+  default: 'skins/default.png',
+};
+
 async function loadSkin(name) {
   if (name && name.toLowerCase() === 'debug') return debugSkin();
-  if (!name || /^(steve|default)$/i.test(name)) {
-    const img = await blobToImage(await (await fetch('skins/default.png')).blob());
-    return decodeSkin(img);
+  const key = (name || 'character').toLowerCase();
+  if (LOCAL_SKINS[key]) {
+    const r = await fetch(LOCAL_SKINS[key]);
+    if (!r.ok) throw new Error(`皮肤 ${LOCAL_SKINS[key]} HTTP ${r.status}`);
+    return decodeSkin(await blobToImage(await r.blob()));
   }
   const r = await fetch(`https://mc-heads.net/skin/${encodeURIComponent(name)}`);
   if (!r.ok) throw new Error('皮肤 HTTP ' + r.status);
