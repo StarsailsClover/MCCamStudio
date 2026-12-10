@@ -80,7 +80,9 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   key, a `smooth` flattening and a spline overshoot all look exactly like they will on screen.
   Dragging the square changes that key's value; dragging an end of the handle changes the tangent and
   converts the two adjacent segments to `spline`, because a tangent on a smoothstep segment would
-  change nothing and the drag would feel dead. Only the selected key has handles: fifty tracked frames
+  change nothing and the drag would feel dead. Two number fields repeat the same two edits for when
+  dragging is not precise enough (a tangent of 1.25 exactly), and `抬 / 压` offsets the selected keys
+  by 0.05 in the current channel — "this crouch is not deep enough" is one sentence, not three drags. Only the selected key has handles: fifty tracked frames
   with fifty handles is a thicket, not a curve.
   A selection can be **copied and pasted** (Ctrl+C / Ctrl+V) at the playhead. The clipboard is pure
   data with offsets relative to the leftmost copied key — absolute times only exist inside one track,

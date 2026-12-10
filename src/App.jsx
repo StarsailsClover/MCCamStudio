@@ -23,7 +23,8 @@ import { blinkAt } from './lib/blink.js';
 import { gazeAt } from './lib/gaze.js';
 import { ghostTimes } from './lib/onion.js';
 import {
-  channelsOf, sampleChannel, fitRange, handleAt, setTangent, clearTangent, keyValue as keyValueOf,
+  channelsOf, sampleChannel, fitRange, handleAt, setTangent, clearTangent, offsetChannel,
+  keyValue as keyValueOf,
   HANDLE_FRAC, HANDLE_MIN,
 } from './lib/curve.js';
 
@@ -84,6 +85,9 @@ export default function App() {
   /* 曲线视图看哪个通道。存 id（'head.rx'），换轨道后如果这个通道没了就退回第一个 */
   const [curveCh, setCurveCh] = useState('');
   const [curveW, setCurveW] = useState(0);
+  /* 值/切线的输入框：打字时不回写 state，否则每敲一个字符就被覆盖一次 */
+  const [curveDraft, setCurveDraft] = useState({ v: '', m: '' });
+  const curveTypingRef = useRef(false);
   /* 多选的额外成员（不含 selKey 本身）。selKey 永远是「主动帧」：
    * 下面的属性面板、单帧滑杆都只认它，批量操作认整个组。 */
   const [selExtra, setSelExtra] = useState([]);
@@ -516,6 +520,41 @@ export default function App() {
 
     curveHitRef.current = hit;
   }, [custom, selKey, curveCh, playhead, curveW, cch && cch.id]);
+
+  /* 输入框跟着选择走，但正在打字时不抢 */
+  const cchId = cch ? cch.id : '';
+  useEffect(() => {
+    if (curveTypingRef.current || !custom || !cch) return;
+    const hv = handleAt(custom, selKey, cch.bone, cch.axis);
+    setCurveDraft({
+      v: keyValueOf(custom, selKey, cch.bone, cch.axis).toFixed(3),
+      m: hv ? hv.m.toFixed(2) : '0.00',
+    });
+  }, [custom, selKey, cchId]);
+
+  const applyDraft = (which) => {
+    if (!customRef.current || !cch) return;
+    const num = parseFloat(curveDraft[which]);
+    if (!Number.isFinite(num)) return;
+    if (which === 'v') {
+      applyCustom(setChannel(customRef.current, selKey, cch.bone, cch.axis, num), 'cv' + selKey);
+      setStatus(`第 ${selKey + 1} 帧 · ${cch.label} = ${num.toFixed(3)}`);
+      return;
+    }
+    const hv = handleAt(customRef.current, selKey, cch.bone, cch.axis);
+    if (hv && hv.pinned && Math.abs(hv.m - num) < 1e-9) return;
+    applyCustom(setTangent(customRef.current, selKey, cch.bone, cch.axis, num), 'tan' + selKey);
+    setStatus(`第 ${selKey + 1} 帧 切线 ${num.toFixed(2)}/s`);
+  };
+
+  /* 选中的帧整段抬/压：曲线视图里「这段太浅」是一句话的事 */
+  const nudge = (dv) => {
+    if (!customRef.current || !cch) return;
+    const next = offsetChannel(customRef.current, selAll, cch.bone, cch.axis, dv);
+    if (next === customRef.current) { setStatus('没有可动的帧'); return; }
+    applyCustom(next, 'nudge' + cch.id);
+    setStatus(`${selAll.length} 帧 · ${cch.label} ${dv > 0 ? '抬' : '压'} ${Math.abs(dv).toFixed(2)}`);
+  };
 
   const curveValueAt = (hit, py) => hit.lo + ((hit.padT + hit.ih - py) / hit.ih) * (hit.hi - hit.lo);
 
@@ -1194,6 +1233,24 @@ export default function App() {
                   onPointerDown={curveDown} onPointerMove={curveMove}
                   onPointerUp={curveUp} onPointerCancel={curveUp}
                   title="拖方块改这一帧的值 · 拖两端的小圆改切线（相邻段自动切成样条）" />
+                <div className="curve-ops">
+                  <label className="num">值
+                    <input type="number" step="0.01" value={curveDraft.v} disabled={!cch}
+                      onFocus={() => { curveTypingRef.current = true; }}
+                      onChange={(e) => setCurveDraft((d) => ({ ...d, v: e.target.value }))}
+                      onBlur={() => { curveTypingRef.current = false; applyDraft('v'); }}
+                      onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+                  </label>
+                  <label className="num">切线
+                    <input type="number" step="0.05" value={curveDraft.m} disabled={!cch}
+                      onFocus={() => { curveTypingRef.current = true; }}
+                      onChange={(e) => setCurveDraft((d) => ({ ...d, m: e.target.value }))}
+                      onBlur={() => { curveTypingRef.current = false; applyDraft('m'); }}
+                      onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+                  </label>
+                  <button title="选中的帧在这个通道上整体抬 0.05" onClick={() => nudge(0.05)}>抬</button>
+                  <button title="选中的帧在这个通道上整体压 0.05" onClick={() => nudge(-0.05)}>压</button>
+                </div>
                 <label className="check onion">
                   <input type="checkbox" checked={onion}
                     onChange={(e) => { onionRef.current = e.target.checked; setOnion(e.target.checked); }} />

@@ -144,6 +144,78 @@ ok('状态栏说了切线数值', /切线/.test(afterTan.status), afterTan.statu
 const hC = await hash();
 ok('切线改了以后曲线形状变了', hC !== hB, `${hB} → ${hC}`);
 
+/* ── 数值输入：拖不准的地方靠打字 ── */
+const setNum = async (i, v) => {
+  await page.evaluate((idx, val) => {
+    const inp = document.querySelectorAll('.curve-ops input')[idx];
+    inp.focus();
+    /* React 接管了 value 的 setter，直接赋值不会触发 onChange */
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    setter.call(inp, val);
+    inp.dispatchEvent(new Event('input', { bubbles: true }));
+  }, i, v);
+  await wait(150);
+  await page.evaluate((idx) => document.querySelectorAll('.curve-ops input')[idx].blur(), i);
+  await wait(400);
+};
+
+ok('这排输入框不溢出面板', await page.evaluate(() => {
+  const ops = document.querySelector('.curve-ops');
+  const ed = document.querySelector('.editor');
+  return ops.scrollWidth <= ops.clientWidth + 1 && ed.scrollWidth <= ed.clientWidth + 1;
+}));
+ok('标签不换行（一行排得下）', await page.evaluate(() => {
+  const lbl = document.querySelector('.curve-ops .num');
+  return lbl.getBoundingClientRect().height < 26;
+}), await page.evaluate(() => String(document.querySelector('.curve-ops .num').getBoundingClientRect().height)));
+
+await setNum(0, '-0.10');
+const typed = await page.evaluate(() => {
+  const k = window.__track().keys[0];
+  return { v: (k.pose.body && k.pose.body.ty) || 0, status: document.querySelector('.status')?.textContent || '' };
+});
+ok('输入「值」把这一帧改成 -0.10', Math.abs(typed.v + 0.1) < 1e-6, String(typed.v));
+ok('状态栏说了新值', /-0\.100/.test(typed.status), typed.status);
+
+await setNum(1, '1.25');
+const typedTan = await page.evaluate(() => {
+  const k = window.__track().keys[0];
+  return { tan: k.tan ? k.tan.body && k.tan.body.ty : null, ease: k.ease || null,
+    shown: [...document.querySelectorAll('.curve-ops input')].map((i) => i.value) };
+});
+ok('输入「切线」写进 tan', typedTan.tan != null && Math.abs(typedTan.tan - 1.25) < 1e-6, String(typedTan.tan));
+ok('输入切线也会切成样条', typedTan.ease === 'spline', String(typedTan.ease));
+ok('两个框回填的是最新值', typedTan.shown[0] === '-0.100' && typedTan.shown[1] === '1.25', JSON.stringify(typedTan.shown));
+
+/* ── 抬/压：选中的帧整段动 ── */
+const beforeNudge = await page.evaluate(() => window.__track().keys.map((k) => (k.pose.body && k.pose.body.ty) || 0));
+await page.evaluate(() => [...document.querySelectorAll('.curve-ops button')].find((b) => b.textContent === '抬')?.click());
+await wait(400);
+const afterNudge = await page.evaluate(() => {
+  const t = window.__track();
+  return { vals: t.keys.map((k) => (k.pose.body && k.pose.body.ty) || 0),
+    status: document.querySelector('.status')?.textContent || '' };
+});
+ok('「抬」只动选中的那一帧', Math.abs(afterNudge.vals[0] - (beforeNudge[0] + 0.05)) < 1e-6
+  && Math.abs(afterNudge.vals[2] - beforeNudge[2]) < 1e-6, `${beforeNudge[0]} → ${afterNudge.vals[0]}`);
+ok('「抬」说了动了多少帧', /身 TY 抬 0\.05/.test(afterNudge.status), afterNudge.status);
+
+/* 多选两帧再抬：两帧一起动 */
+await page.evaluate(() => { document.querySelectorAll('.kf')[0].click(); });
+await wait(200);
+await page.evaluate(() => {
+  const btns = [...document.querySelectorAll('.kf')];
+  btns[2].dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
+});
+await wait(300);
+const pre2 = await page.evaluate(() => window.__track().keys.map((k) => (k.pose.body && k.pose.body.ty) || 0));
+await page.evaluate(() => [...document.querySelectorAll('.curve-ops button')].find((b) => b.textContent === '压')?.click());
+await wait(400);
+const post2 = await page.evaluate(() => window.__track().keys.map((k) => (k.pose.body && k.pose.body.ty) || 0));
+ok('多选时「压」两帧一起动', Math.abs(post2[0] - (pre2[0] - 0.05)) < 1e-6 && Math.abs(post2[2] - (pre2[2] - 0.05)) < 1e-6,
+  `${JSON.stringify(pre2.map((x) => +x.toFixed(2)))} → ${JSON.stringify(post2.map((x) => +x.toFixed(2)))}`);
+ok('没选中的帧不动', Math.abs(post2[1] - pre2[1]) < 1e-6);
+
 /* ── 自动：清掉切线 ── */
 await page.evaluate(() => [...document.querySelectorAll('.curve-head button')].find((b) => b.textContent === '自动')?.click());
 await wait(400);
@@ -157,7 +229,7 @@ await page.evaluate(() => document.querySelector('.curve-head').scrollIntoView({
 await wait(300);
 const rect = await page.evaluate(() => {
   const e = document.querySelector('.curve-head').getBoundingClientRect();
-  return { x: Math.max(0, Math.floor(e.x) - 6), y: Math.max(0, Math.floor(e.y) - 6), width: Math.ceil(e.width) + 12, height: 132 };
+  return { x: Math.max(0, Math.floor(e.x) - 6), y: Math.max(0, Math.floor(e.y) - 6), width: Math.ceil(e.width) + 12, height: 168 };
 });
 fs.mkdirSync(OUT, { recursive: true });
 await page.screenshot({ path: path.join(OUT, 'curve-ui.png'), clip: rect });

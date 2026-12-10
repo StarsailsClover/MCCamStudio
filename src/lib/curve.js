@@ -122,6 +122,25 @@ export function setTangent(track, i, bone, axis, m) {
   return { ...track, keys };
 }
 
+/** 把一批帧在某个通道上整体抬/压一个量。
+ *  曲线视图里「这段太浅了」是一句话的事，逐帧拖三次才是别扭的地方。
+ *  加完变 0 的帧把这个通道删掉，和 setChannel 的取舍一致。 */
+export function offsetChannel(track, indices, bone, axis, dv) {
+  const set = new Set(indices || []);
+  const d = Math.round(dv * 1e6) / 1e6;
+  if (!set.size || !d) return track;
+  const keys = track.keys.map((k, i) => {
+    if (!set.has(i)) return k;
+    const v = Math.round((((k.pose && k.pose[bone] && k.pose[bone][axis]) || 0) + d) * 1e6) / 1e6;
+    const pose = { ...(k.pose || {}) };
+    const ch = { ...(pose[bone] || {}) };
+    if (Math.abs(v) > 1e-6) ch[axis] = v; else delete ch[axis];
+    if (Object.keys(ch).length) pose[bone] = ch; else delete pose[bone];
+    return { ...k, pose };
+  });
+  return { ...track, keys };
+}
+
 /** 清掉一帧的切线，回到自动（曲线编辑器里「恢复自动」用的） */
 export function clearTangent(track, i, bone, axis) {
   const k = track.keys[i];

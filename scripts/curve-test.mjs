@@ -5,7 +5,7 @@
  * 变成了那个斜率、相邻段是不是真的切成了样条、求值曲线是不是真的跟着弯。
  */
 import {
-  channelsOf, sampleChannel, fitRange, keyValue, handleAt, setTangent, clearTangent,
+  channelsOf, sampleChannel, fitRange, keyValue, handleAt, setTangent, clearTangent, offsetChannel,
   HANDLE_FRAC, HANDLE_MIN,
 } from '../src/lib/curve.js';
 import { evaluateTrack } from '../src/lib/timeline.js';
@@ -76,6 +76,23 @@ console.log('clearTangent');
 const cl = clearTangent(pinned, 1, 'body', 'ty');
 ok('清掉后回到自动', !cl.keys[1].tan && !handleAt(cl, 1, 'body', 'ty').pinned);
 ok('清不存在的切线是空操作', clearTangent(jt, 1, 'body', 'ty') === jt);
+
+console.log('offsetChannel（整段抬/压）');
+const jt2 = jump();
+const up = offsetChannel(jt2, [1, 2], 'body', 'ty', 0.2);
+ok('只动选中的帧', near(up.keys[1].pose.body.ty, -0.15) && near(up.keys[2].pose.body.ty, 1.05));
+ok('没选中的帧原样', up.keys[3] === jt2.keys[3]);
+ok('原轨道不被改', near(jt2.keys[1].pose.body.ty, -0.35));
+ok('dv=0 是空操作', offsetChannel(jt2, [1], 'body', 'ty', 0) === jt2);
+ok('空选择是空操作', offsetChannel(jt2, [], 'body', 'ty', 0.2) === jt2);
+ok('加回 0 的通道被删掉', (() => {
+  const z = offsetChannel(jt2, [1], 'body', 'ty', 0.35);
+  return !(z.keys[1].pose.body && 'ty' in z.keys[1].pose.body);
+})());
+ok('抬 0.05 再压 0.05 回到原值', (() => {
+  const back = offsetChannel(offsetChannel(jt2, [1, 2], 'body', 'ty', 0.05), [1, 2], 'body', 'ty', -0.05);
+  return near(back.keys[1].pose.body.ty, jt2.keys[1].pose.body.ty) && near(back.keys[2].pose.body.ty, jt2.keys[2].pose.body.ty);
+})());
 
 console.log('手柄长度');
 ok('手柄比例是个有限的小数', HANDLE_FRAC > 0 && HANDLE_FRAC < 0.5 && HANDLE_MIN > 0);
