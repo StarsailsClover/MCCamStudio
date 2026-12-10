@@ -124,6 +124,30 @@ export default function Graph({ node, ctx }) {
     return d;
   };
 
+  /* 预览中的「落键后会变成什么样」：只影响 az / dist，把当前帧的值换成预览值重采样一遍 */
+  const ghost = (ch) => {
+    if (ch !== 'az' && ch !== 'dist') return null;
+    const live = ch === 'az' ? ctx.live?.az : ctx.live?.dist;
+    if (live == null) return null;
+    const f0 = Math.round(frame);
+    const real = evalTrack(shot.keys[ch], f0, shot.easings?.[ch], shot.autoClamp !== false);
+    if (Math.abs(live - real) < 1e-4) return null;
+    const keys = shot.keys[ch]
+      .filter((k) => Math.round(k.f) !== f0)
+      .map((k) => ({ ...k }))
+      .concat([{ f: f0, v: live }])
+      .sort((a, b) => a.f - b.f);
+    const c = CHANNELS.find((x) => x.id === ch);
+    let d = '';
+    for (let px = 0; px <= plotW; px += 2) {
+      const f = start + (px / plotW) * span;
+      const v = evalTrack(keys, f, shot.easings?.[ch], shot.autoClamp !== false);
+      const y = PAD.t + (1 - (v - c.min) / (c.max - c.min)) * plotH;
+      d += `${px === 0 ? 'M' : 'L'}${(PAD.l + px).toFixed(1)},${y.toFixed(1)}`;
+    }
+    return { d, v: live };
+  };
+
   const local = (e) => {
     const r = wrapRef.current.getBoundingClientRect();
     return { px: e.clientX - r.left, py: e.clientY - r.top };
@@ -326,12 +350,31 @@ export default function Graph({ node, ctx }) {
             <line x1={PAD.l} x2={PAD.l + plotW} y1={Y(0)} y2={Y(0)} stroke="#ffffff1f" strokeDasharray="3 3" pointerEvents="none" />
           ) : null}
 
-          {/* 其余通道：压暗当参照 */}
-          {CHANNELS.filter((c) => c.id !== active && shown[c.id]).map((c) => (
-            <path key={c.id} d={curvePath(c.id)} fill="none" stroke={c.color} strokeOpacity="0.26" strokeWidth="1" pointerEvents="none" />
-          ))}
+          {/* 其余通道：压暗当参照；预览中的那条也补一根淡虚线 */}
+          {CHANNELS.filter((c) => c.id !== active && shown[c.id]).map((c) => {
+            const gh = ghost(c.id);
+            return (
+              <g key={c.id} pointerEvents="none">
+                <path d={curvePath(c.id)} fill="none" stroke={c.color} strokeOpacity="0.26" strokeWidth="1" />
+                {gh ? <path d={gh.d} fill="none" stroke={c.color} strokeOpacity="0.5" strokeWidth="1" strokeDasharray="3 3" /> : null}
+              </g>
+            );
+          })}
           {/* 当前通道 */}
           <path d={curvePath(active)} fill="none" stroke={color(active)} strokeWidth="1.6" pointerEvents="none" />
+
+          {/* 预览：虚线是「落键后的曲线」，和实线差多少一眼就看得出 */}
+          {(() => {
+            const gh = ghost(active);
+            if (!gh) return null;
+            return (
+              <g pointerEvents="none">
+                <path d={gh.d} fill="none" stroke={color(active)} strokeOpacity="0.9" strokeWidth="1.3" strokeDasharray="4 3" />
+                <circle cx={X(Math.round(frame))} cy={Y(clampTo(meta, gh.v))} r="3.2" fill="none" stroke={color(active)} strokeWidth="1.2" />
+                <text x={PAD.l + 6} y={PAD.t + 10} className="g-ghost">预览 · Alt 落键</text>
+              </g>
+            );
+          })()}
 
           {/* 关键帧 */}
           {CHANNELS.filter((c) => shown[c.id]).map((c) => {

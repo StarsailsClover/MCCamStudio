@@ -1,1 +1,1 @@
-export const VERSION = '26.1.0-alpha.18';
+export const VERSION = '26.1.0-alpha.19';
