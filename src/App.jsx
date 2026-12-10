@@ -1,6 +1,7 @@
 /* MCCamStudio · World —— 浏览器里的 Minecraft 场景 / 动画工作台 */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 //    GitHub@StarsailsClover
+import { mobBones } from './world/mobs.js';
 import { WorldScene } from './world/scene.js';
 import { probe, wantedBackend, rememberBackend } from './world/backends/index.js';
 import { decodeSkin } from './lib/skin.js';
@@ -381,6 +382,20 @@ export default function App() {
           if (!disposed) scene.setSkin(skin0);
         } catch (e) { console.warn('[skin] 首屏皮肤加载失败：', e.message); }
 
+        /* 生物图集（四种人形生物共用一张 128×128 方格图）：
+         * 每次重新载入世界都补一遍——scene.load() 之后 VBO 是新的，图集也要跟上。 */
+        try {
+          const meta = await (await fetch('/entity/atlas.json')).json();
+          const img = await blobToImage(await (await fetch('/entity/atlas.png')).blob());
+          if (!disposed) {
+            const c = document.createElement('canvas');
+            c.width = meta.width; c.height = meta.height;
+            const g = c.getContext('2d');
+            g.drawImage(img, 0, 0);
+            scene.setMobAtlas(meta, new Uint8Array(g.getImageData(0, 0, meta.width, meta.height).data));
+          }
+        } catch (e) { console.warn('[mobs] 图集加载失败：', e.message); }
+
         let frames = 0, last = performance.now(), prev = last, headTick = 0, ticking = false;
         /* rAF 调度 + 兜底：Chrome 在窗口失焦 / 远程桌面 / 省电模式下会把 rAF 完全停掉
          * （不是降到 1 fps，是 0）。此时页面状态一切正常、就绪，但画布永远停在黑屏。
@@ -525,6 +540,11 @@ export default function App() {
     window.__char = (x, y, z, yaw) => { pinRef.current.char = true; charRef.current.pos = [x, y, z]; charRef.current.yaw = yaw; };
     window.__charState = () => ({ ...charRef.current, cam: { ...camRef.current } });
     window.__world = () => ({ stats, scene: sceneRef.current });
+    /* 生物调参：__mob('zombie', x, y, z, yaw, pose?) 往世界里放一只，返回当前数量 */
+    window.__mob = (kind, x, y, z, yaw = 0, pose = {}) => sceneRef.current?.addMob({ kind, x, y, z, yaw, pose }) ?? 0;
+    window.__clearMobs = () => { sceneRef.current?.clearMobs(); return 0; };
+    window.__mobs = () => sceneRef.current?.mobs ?? [];
+    window.__mobBones = (kind, pose = {}) => Array.from(mobBones?.(kind, pose) || []);
     /* 面板不再自动拉 region（7.7 MB 的 .mca 只在真要看世界时才下）：无头取片得自己按「载入」。
        挂载那一刻 scene 还没建好（WebGPU 要等 adapter/device），此时 load() 会静默 return ——
        无头脚本只看得到“什么都不发生”。所以先等 sceneRef 落地，等不到就明确抛错。 */

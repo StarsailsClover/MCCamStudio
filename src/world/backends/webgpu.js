@@ -596,6 +596,49 @@ export class WebGpuBackend {
     });
   }
 
+  /* 生物图集 + 每只生物一个 UBO 槽。
+   * 主 UBO 一帧只写一次，而生物的 model/bones 每只都不同；同一帧反复写同一个
+   * buffer 到 submit 时只剩最后一次，所以按槽位分开（和眼屏同一个坑）。 */
+  setMobAtlas(bytes, w, h) {
+    const device = this.device;
+    const tex = device.createTexture({
+      size: [w, h, 1], format: 'rgba8unorm',
+      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+    });
+    device.queue.writeTexture({ texture: tex }, bytes, { bytesPerRow: w * 4, rowsPerImage: h }, [w, h, 1]);
+    this.mobTex?.destroy();
+    this.mobTex = tex;
+    this.mobVao?.forEach((g) => g.buf.destroy());
+    this.mobVao = new Map();
+    this.mobSlots = [];
+    for (let i = 0; i < 8; i++) {
+      const buf = device.createBuffer({ size: UBO_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+      this.mobSlots.push({
+        ubo: buf,
+        data: new Float32Array(UBO_BYTES / 4),
+        bg: device.createBindGroup({
+          layout: this.pipeChar.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: { buffer: buf } },
+            { binding: 1, resource: tex.createView() },
+            { binding: 2, resource: this.sampler },
+          ],
+        }),
+      });
+    }
+  }
+
+  setMobGeometry(kind, data) {
+    if (!this.mobVao) this.mobVao = new Map();
+    this.mobVao.get(kind)?.buf.destroy();
+    const buf = this.device.createBuffer({
+      size: data.byteLength,
+      usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
+    });
+    this.device.queue.writeBuffer(buf, 0, data);
+    this.mobVao.set(kind, { buf, n: data.length / 8 });
+  }
+
   /* 眼屏：group0 复用主 UBO，group1 是只装 eyeMat 的 64 字节小缓冲，
    * 每帧写若干次（眼窝一次、两只虹膜各一次、眼睑各一次）。 */
   setEyeGeometry({ socket, iris, shutter }) {
@@ -652,6 +695,30 @@ export class WebGpuBackend {
     });
     this.device.queue.writeBuffer(this.charBuf, 0, data);
     this.charCount = data.length / 8;
+  }
+
+  /* 生物的 UBO：先按当前帧的公共量填一遍，再覆盖 model / bones / charl。
+   * 公共量（vp / eye / fog / 天空 / 太阳）和角色那条路是同一份。 */
+  writeMobUniform(slot, m, common) {
+    const u = slot.data;
+    u.set(common.vp, 0);
+    u.set(m.model, 16);
+    u.set(m.bones, 32);
+    u[128] = common.eye[0]; u[129] = common.eye[1]; u[130] = common.eye[2]; u[131] = 0;
+    u[132] = common.fog[0]; u[133] = common.fog[1]; u[134] = 0; u[135] = 0;
+    u[136] = common.sky.tan; u[137] = common.sky.aspect; u[138] = common.t || 0; u[139] = 0;
+    u[140] = common.sky.right[0]; u[141] = common.sky.right[1]; u[142] = common.sky.right[2]; u[143] = 0;
+    u[144] = common.sky.up[0]; u[145] = common.sky.up[1]; u[146] = common.sky.up[2]; u[147] = 0;
+    u[148] = common.sky.fwd[0]; u[149] = common.sky.fwd[1]; u[150] = common.sky.fwd[2]; u[151] = 0;
+    const atm = common.atm;
+    u[152] = atm.sun[0]; u[153] = atm.sun[1]; u[154] = atm.sun[2]; u[155] = 0;
+    u[156] = m.light?.[0] ?? 1; u[157] = m.light?.[1] ?? 0; u[158] = 0; u[159] = 0;
+    u[160] = atm.horizon[0]; u[161] = atm.horizon[1]; u[162] = atm.horizon[2]; u[163] = atm.dayL;
+    u[164] = atm.zenith[0]; u[165] = atm.zenith[1]; u[166] = atm.zenith[2]; u[167] = atm.dayL;
+    u[168] = atm.cloud[0]; u[169] = atm.cloud[1]; u[170] = atm.cloud[2]; u[171] = common.sunShade || 0;
+    u[172] = 0; u[173] = 0; u[174] = 0; u[175] = 0;
+    u[176] = BEND_POINT.arm; u[177] = BEND_POINT.leg; u[178] = 0; u[179] = 0;
+    this.device.queue.writeBuffer(slot.ubo, 0, u);
   }
 
   /* 把这些字节写进 UBO —— 偏移必须与 WGSL 结构对齐一致 */
@@ -755,6 +822,22 @@ export class WebGpuBackend {
       pass.setBindGroup(0, this.bgChar);
       pass.setVertexBuffer(0, this.charBuf);
       pass.draw(this.charCount);
+
+      /* 生物：每只一个 UBO 槽，写完立刻 draw——槽位互不覆盖 */
+      if (s.mobs && this.mobSlots) {
+        const common = { vp: s.vp, eye: s.eye, fog: s.fog, sky: s.sky, atm: s.atm, t: s.t, sunShade: s.sunShade };
+        let slot = 0;
+        for (const m of s.mobs) {
+          const g = this.mobVao?.get(m.kind);
+          if (!g || slot >= this.mobSlots.length) break;
+          const S = this.mobSlots[slot++];
+          this.writeMobUniform(S, m, common);
+          pass.setBindGroup(0, S.bg);
+          pass.setVertexBuffer(0, g.buf);
+          pass.draw(g.n);
+        }
+        pass.setBindGroup(0, this.bgChar);
+      }
     }
 
     /* 眼屏：同一深度缓冲，顶点已在头的模型空间。

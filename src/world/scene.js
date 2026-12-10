@@ -10,6 +10,7 @@ import { buildCharGeometry, BONE_COUNT, BONE_INDEX } from '../lib/charGeom.js';
 import { makeCloudTexture } from './clouds.js';
 import { applyProps } from './props.js';
 import { skyAt } from './sky.js';
+import { buildMobGeometry, mobBones } from './mobs.js';
 import { mat } from '../lib/mat4.js';
 import { buildBoneMatrices, poseFromHead } from '../lib/pose.js';
 import { createFaceRig, paintFace } from '../lib/face.js';
@@ -49,6 +50,10 @@ export class WorldScene {
     /* 太阳方向的明暗：正对太阳的面亮、背光面暗。?sunshade=off 关掉做 A/B */
     this.sunShade = q.get('sunshade') === 'off' ? 0 : 1;
     this.fog = [60, 150];
+    /* 生物：位置 + 朝向 + 可选的骨角度；图集与几何按需上传 */
+    this.mobs = [];
+    this.mobMeta = null;
+    this.mobGeo = new Map();
     this.lastShadow = new Float32Array(30);
   }
 
@@ -122,6 +127,24 @@ export class WorldScene {
   }
 
   /* ── 角色 ── */
+  /* 生物图集：一张 128×128 的方格图，四种人形生物共用，后端只绑一次 */
+  setMobAtlas(meta, bytes) {
+    this.mobMeta = meta;
+    this.mobGeo.clear();
+    this.backend.setMobAtlas(bytes, meta.width, meta.height);
+  }
+
+  addMob(m) {
+    this.mobs.push({
+      kind: m.kind || 'zombie',
+      x: m.x, y: m.y, z: m.z,
+      yaw: m.yaw || 0, pose: m.pose || {},
+    });
+    return this.mobs.length;
+  }
+
+  clearMobs() { this.mobs.length = 0; }
+
   setSkin(pixels) {
     const bytes = new Uint8Array(pixels.buffer || pixels);
     this.backend.setSkin(bytes);
@@ -240,10 +263,28 @@ export class WorldScene {
       };
     }
 
+    /* 生物：每只一份 model × 骨矩阵，光照取脚下 +1 格（和角色同一条曲线） */
+    const mobs = this.mobMeta && this.mobs.length ? this.mobs.map((m) => {
+      if (!this.mobGeo.has(m.kind)) {
+        this.mobGeo.set(m.kind, true);
+        this.backend.setMobGeometry(m.kind, buildMobGeometry(m.kind, this.mobMeta));
+      }
+      const mx = Math.floor(m.x), my = Math.floor(m.y), mz = Math.floor(m.z);
+      const mp = this.world ? this.world.lightPacked(mx, my + 1, mz) : 15 * 16;
+      const ms = Math.floor(mp / 16), mb = mp - ms * 16;
+      return {
+        kind: m.kind,
+        model: mat.trs([m.x, m.y, m.z], m.yaw, 1),
+        bones: mobBones(m.kind, m.pose),
+        light: [lightFactor(ms) * atm.skyK, lightFactor(mb)],
+      };
+    }) : null;
+
     this.backend.render({
       W, H, vp, eye, fog: this.fog, atm,
       sky: { right, up, fwd: f, tan: Math.tan(fov / 2), aspect },
       chunks: visible, water, shadow, studio, model, bones, bend, charLight, t, clouds: this.clouds, eyes,
+      mobs,
       /* 太阳落下去就把这一项平滑退掉，免得月亮位置还在给方块打方向光 */
       sunShade: this.sunShade * atm.sunUp,
     });

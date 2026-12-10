@@ -17,6 +17,10 @@ const qArg = argv.find((a) => a.startsWith('--q='));
 const Q = qArg ? qArg.slice(4) : '';
 const rest = argv.filter((a) => !a.startsWith('--'));
 const CAM = camArg ? camArg.split('=')[1].split(',').map(Number) : null;
+/* --eval=<js>：载入世界之后、开始取片之前跑一段页面脚本。
+ * 生物、姿势、时间轴这些还没进 UI 的东西，先用它摆位（示例见 docs/DEV.md）。 */
+const evalArg = argv.find((a) => a.startsWith('--eval='));
+const EVAL = evalArg ? evalArg.slice('--eval='.length) : null;
 const CHAR = charArg ? charArg.split('=')[1].split(',').map(Number) : null;
 const OUT = rest[0] || 'out/world.mp4';
 const SECONDS = Number(rest[1] || 10);
@@ -93,6 +97,14 @@ if (CAM) {
   /* 给了机位就把成片也钉住：否则导出会走默认推轨，跟静帧对不上 */
   await page.evaluate(() => window.__pinCam && window.__pinCam(true));
   await new Promise((r) => setTimeout(r, 400));
+}
+
+if (EVAL) {
+  await page.evaluate((src) => {
+    // eslint-disable-next-line no-new-func
+    new Function(src)();
+  }, EVAL);
+  await new Promise((r) => setTimeout(r, 300));
 }
 
 if (STILL) {

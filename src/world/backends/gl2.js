@@ -449,6 +449,42 @@ export class Gl2Backend {
     this.charCount = data.length / 8;
   }
 
+  /* 生物图集：和角色皮肤同一套参数，只是尺寸不固定（现在是 128×128） */
+  setMobAtlas(bytes, w, h) {
+    const gl = this.gl;
+    if (this.mobTex) gl.deleteTexture(this.mobTex);
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    this.mobTex = tex;
+    this.mobVao = new Map();
+  }
+
+  /* 每种生物的几何：和角色共用 progC 与顶点布局，只是 VAO 各存一份 */
+  setMobGeometry(kind, data) {
+    const gl = this.gl;
+    const prog = this.progC;
+    if (!this.mobVao) this.mobVao = new Map();
+    const old = this.mobVao.get(kind);
+    if (old) { gl.deleteVertexArray(old.vao); gl.deleteBuffer(old.vbo); }
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    const vbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+    [[gl.getAttribLocation(prog, 'aPos'), 3, 0], [gl.getAttribLocation(prog, 'aUV'), 2, 12],
+      [gl.getAttribLocation(prog, 'aShade'), 1, 20], [gl.getAttribLocation(prog, 'aBone'), 1, 24],
+      [gl.getAttribLocation(prog, 'aOverlay'), 1, 28]]
+      .forEach(([l, sz, off]) => { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, sz, gl.FLOAT, false, 32, off); });
+    gl.bindVertexArray(null);
+    this.mobVao.set(kind, { vao, vbo, n: data.length / 8 });
+  }
+
   /* 眼屏几何：三份静态缓冲（眼窝 / 虹膜 / 眼睑快门），9 float 一个顶点。
    * 虹膜和快门每帧只换 model 矩阵，不重传顶点。 */
   setEyeGeometry({ socket, iris, shutter }) {
@@ -631,6 +667,24 @@ export class Gl2Backend {
       gl.bindVertexArray(this.charVao);
       gl.drawArrays(gl.TRIANGLES, 0, this.charCount);
       gl.bindVertexArray(null);
+
+      /* 生物：同一套程序与顶点布局，只换几何 / 骨矩阵 / 贴图。
+         图集只有一张，循环里不用再 bindTexture。 */
+      if (s.mobs && this.mobTex && this.mobVao && this.mobVao.size) {
+        gl.bindTexture(gl.TEXTURE_2D, this.mobTex);
+        /* 角色的弯折角是上一轮留下的，生物不能继承：清零，免得整条手臂被折一次 */
+        gl.uniform4f(this.u(p, 'uBend'), 0, 0, 0, 0);
+        for (const m of s.mobs) {
+          const g = this.mobVao.get(m.kind);
+          if (!g) continue;
+          gl.uniformMatrix4fv(this.u(p, 'uModel'), false, m.model);
+          gl.uniformMatrix4fv(this.u(p, 'uBones[0]'), false, m.bones);
+          gl.uniform2f(this.u(p, 'uCharL'), m.light?.[0] ?? 1, m.light?.[1] ?? 0);
+          gl.bindVertexArray(g.vao);
+          gl.drawArrays(gl.TRIANGLES, 0, g.n);
+        }
+        gl.bindVertexArray(null);
+      }
 
       /* 眼屏：顶点已在头的模型空间，uEyeMat = model × headBone 由场景合成。
        * 眼窝一次画完；虹膜、眼睑快门各按左右眼的矩阵画一次——每帧只换矩阵，

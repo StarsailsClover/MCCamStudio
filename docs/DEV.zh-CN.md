@@ -217,3 +217,26 @@ float b15 = p - s15 * 16.0;
 - **一张 canvas 只能绑一种上下文。** `getContext('webgpu')` 失败后这张图就不能再要 WebGL2 了。
 - **`desynchronized: true` 会让 `VideoFrame(canvas)` 上下颠倒。** 低延迟 WebGL2 画布被 `VideoFrame` 按
   自下而上的行序读回：导出的 MP4 是倒的，码率还只有正常的三分之一。现在不再要 `desynchronized`。
+
+## 生物走的是角色那条管线
+
+原版僵尸不是另一套渲染器，只是一份别的网格。`src/world/mobs.js` 先从 `client.jar` 里取
+`textures/entity/{zombie,skeleton,zombie/husk,zombie/drowned}.png`，`scripts/bake-entity.mjs` 把它们
+烘成一张 128×128 的图集（四个 64 像素格子、2×2），再吐**和角色一样的 8 float 顶点**
+（`pos3, uv2, shade, bone, overlay`）。两个后端都因此用 `progC`、同样的 32 字节跨距画生物——
+不新增程序，也不新增属性。
+
+- **坐标系。** `buildRig(rigFor(kind))` 给的是原版 `ModelPart` 角点：y 向下、1/16 格、脚在 y = 24。
+  骨矩阵里带着翻转、0.9375 缩放和 1.5 格抬高，几何与骨矩阵对「模型根在哪」的理解始终一致。
+- **静止姿态烘进几何**。僵尸的手臂就是「绕肩枢轴转 −90°」；在 `buildMobGeometry` 里做掉，
+  顶点本身就已经朝前，`mobBones` 从 0 起算。于是 `__mob(..., pose)` 传进去的角度是**相对静止姿态的增量**。
+- **必须把 bend 清零。** `uBend` 是角色那趟留下的 uniform：生物的手臂整段都在 `BEND_POINT.arm` 以下，
+  继承一个弯折角就会绕一个「不在生物身上的关节」把整条手臂折一次。GL2 的 mob 循环在画之前写
+  `uBend = 0`；WebGPU 每只生物一个独立的 720 B UBO 槽，天然不会串。
+- **老皮肤是 64×32。** 骷髅贴图早于 64×64 布局：原样贴进格子左上角，UV 仍按 64 归一，
+  格子下半部分就是空的。
+- **朝向。** `yaw = 0` 时模型正面朝 −z，也就是背对位于 +z 的相机；要让它看镜头得用 `yaw = π`。
+  `__mob(kind, x, y, z, yaw, pose)` 返回当前数量。
+
+还没做：苦力怕那种非人形骨架、走路/攻击动画（`src/entity/anim.js` 还没接进来）、
+以及生物的影子——脚下那块 blob 仍然只跟着角色。

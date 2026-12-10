@@ -254,3 +254,28 @@ frozen at one hour. Derive it, don't store it. The checkbox sets the rate to 1.5
 - **`desynchronized: true` flips `VideoFrame(canvas)`.** A low-latency WebGL2 canvas is read back
   bottom-up by `VideoFrame`: the exported MP4 came out upside down (and at a third of the bitrate).
   The context no longer asks for `desynchronized`.
+
+## Mobs ride the character pipeline
+
+A vanilla zombie is not a different renderer, just a different mesh. `src/world/mobs.js` bakes
+`textures/entity/{zombie,skeleton,zombie/husk,zombie/drowned}.png` from `client.jar` into one 128×128
+atlas (`scripts/bake-entity.mjs`, four 64-px cells, 2×2), then emits the **same 8-float vertex layout**
+the character uses: `pos3, uv2, shade, bone, overlay`. Both backends therefore draw a mob with `progC`
+and the same 32-byte stride — no new program, no new attribute set.
+
+- **Coordinates.** `buildRig(rigFor(kind))` hands back vanilla `ModelPart` corners: y-down, 1/16 block,
+  feet at y = 24. Bone matrices carry the flip, the 0.9375 scale and the 1.5-block lift, exactly like
+  `mobBones` does, so geometry and bones never disagree about where the model root is.
+- **Rest pose is baked, not animated in**. A zombie's arms are the model rotated −90° about the shoulder;
+  doing that in `buildMobGeometry` means the vertices already point forward and `mobBones` starts at 0.
+  Pose values passed through `__mob(..., pose)` are therefore *deltas* from the rest pose.
+- **Bend must be zeroed.** `uBend` is a leftover uniform from the character pass: mob arms sit below
+  `BEND_POINT.arm`, so an inherited bend folds the whole arm around a joint that is not on the mob.
+  The GL2 mob loop sets `uBend = 0` before drawing; WebGPU gets a fresh 720 B UBO per mob slot.
+- **Old skins are 64×32.** The skeleton sheet predates the 64×64 layout: it is copied 1:1 into the top of
+  its cell and all UVs stay normalised to 64, so the lower half of the cell is simply unused.
+- **Facing.** `yaw = 0` puts the model's front at −z, i.e. away from a camera that sits at +z; a mob that
+  should look at the lens needs `yaw = π`. `__mob(kind, x, y, z, yaw, pose)` returns the new count.
+
+Not done yet: creeper-style non-humanoid rigs, walk/attack clips (`src/entity/anim.js` is not wired in),
+and mob shadows — the blob quad is still character-only.
