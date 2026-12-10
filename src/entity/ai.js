@@ -52,7 +52,7 @@ export function advance(mob, st, dt, sense) {
   let fuse = st.fuse || 0;
   let exploded = false;
   if (next.state === 'fuse') {
-    fuse = fuse > 0 ? fuse - dt : (mob.fuse || 0);
+    fuse = (fuse > 0 ? fuse : (mob.fuse || 0)) - dt;
     if (fuse <= 0) { exploded = true; fuse = 0; }
   } else fuse = 0;
   return { state: next.state, clip: next.clip, speed: next.speed, fuse, exploded };
