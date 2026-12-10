@@ -39,6 +39,25 @@ export function tintOf(name) {
   return null;
 }
 
+/* 一整格实心立方体：六个朝向都有、且每个面都铺满 0..16。
+   允许重复面——草方块/菌丝这类「底色 + 侧面 overlay」会烘出 10 个面。
+   这是「会不会挡住邻面 / 挡不挡光」的唯一判据，不能用方块名字猜：
+   pink_petals、wildflowers、litter 这些花草不是整块，按名字永远列不全。 */
+export function isFullCube(d) {
+  if (!d || d.cross || !Array.isArray(d.faces) || !d.faces.length) return false;
+  const seen = new Set();
+  for (const f of d.faces) {
+    seen.add(f.dir);
+    const ax = f.dir === 'up' || f.dir === 'down' ? [0, 2]
+      : f.dir === 'north' || f.dir === 'south' ? [0, 1] : [1, 2];
+    for (const a of ax) {
+      const vals = new Set(f.corners.map((c) => c[a]));
+      if (vals.size !== 2 || !vals.has(0) || !vals.has(16)) return false;
+    }
+  }
+  return seen.size === 6;
+}
+
 export function makePalette(defs) {
   const mats = [];
   const index = new Map();
@@ -51,12 +70,24 @@ export function makePalette(defs) {
       if (!d) { index.set(name, -1); return -1; }
       const i = mats.length;
       /* d.t 是烘焙时标出来的 force_translucent（26.x 的对象式贴图），名字匹配不到时靠它兜底 */
-      mats.push({ faces: d.faces, cross: !!d.cross, tex: d.tex, transparent: TRANSPARENT.test(name) || !!d.t, name, tint: tintOf(name) });
+      const transparent = TRANSPARENT.test(name) || !!d.t;
+      mats.push({
+        faces: d.faces, cross: !!d.cross, tex: d.tex, transparent,
+        occ: isFullCube(d) && !transparent,
+        name, tint: tintOf(name),
+      });
       index.set(name, i);
       return i;
     },
     uv(tex) { return defs.uv[tex] || [0, 0, 1, 1]; },
   };
+}
+
+/* 这个方块会不会把邻面挡住（实心整块才挡） */
+export function occludes(palette, name) {
+  if (!name) return false;
+  const i = palette.of(name);
+  return i >= 0 && palette.mats[i].occ;
 }
 
 export function loadImage(url) {

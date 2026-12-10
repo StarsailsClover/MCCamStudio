@@ -54,7 +54,9 @@ export function buildLight(world) {
             if (!nm) continue;
             const i = at(cx + lx, wy, wz);
             const damp = DAMP.test(nm);
-            kind[i] = damp ? 2 : (TRANSPARENT.test(nm) ? 0 : 1);
+            const mi = world.palette ? world.palette.of(nm) : -1;
+            const solidCube = mi >= 0 && world.palette.mats[mi].occ;
+            kind[i] = damp ? 2 : (solidCube ? 1 : 0);
             const e = EMIT[nm];
             if (e) blk[i] = e;
             if (kind[i] === 1) {

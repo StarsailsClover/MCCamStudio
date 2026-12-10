@@ -1,7 +1,7 @@
 /* 世界模型：region 包 → 区块表 + 方块名查询 + 地表高度 */
 //    GitHub@StarsailsClover
 import { loadRegion, paletteOf } from './region.js';
-import { OPAQUE_SKIP, TRANSPARENT } from './blocks.js';
+import { OPAQUE_SKIP, TRANSPARENT, occludes } from './blocks.js';
 import { lightAtWorld } from './light.js';
 
 const AIR = new Set(['minecraft:air', 'minecraft:cave_air', 'minecraft:void_air']);
@@ -53,9 +53,10 @@ export class WorldModel {
   /* 该格亮度 0..15（天光与方块光取大者）；没烘焙过就按露天处理 */
   lightAt(x, y, z) { return lightAtWorld(this, x, y, z); }
 
-  solid(nm) {
-    return nm && !AIR.has(nm) && !TRANSPARENT.test(nm) ? 1 : 0;
-  }
+  /* 实心整块（挡光挡面）；花草/栅栏/楼梯都不算 */
+  occludes(nm) { return nm ? occludes(this.palette, nm) : false; }
+
+  solid(nm) { return this.occludes(nm) ? 1 : 0; }
 
   /* 某一列最高的实体方块（脚下地面），找不到返回 null（带缓存，热路径） */
   topSolid(wx, wz) {
@@ -80,6 +81,8 @@ export class WorldModel {
             const nm = this.blockNameAt(p, lx, wy, lz);
             if (!nm || OPAQUE_SKIP.has(nm)) continue;
             if (TRANSPARENT.test(nm)) continue;
+            const mi = this.palette ? this.palette.of(nm) : -1;
+            if (mi >= 0 && this.palette.mats[mi].cross) continue;   // 花草/树苗不能站
             if (c.cx * 16 + lx === wx && c.cz * 16 + lz === wz) return wy;
           }
         }

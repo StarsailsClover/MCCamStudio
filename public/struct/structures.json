@@ -55,6 +55,17 @@
    ],
    "blocks": 4725,
    "palette": 40
+  },
+  {
+   "id": "accessory",
+   "name": "accessory",
+   "size": [
+    3,
+    2,
+    5
+   ],
+   "blocks": 30,
+   "palette": 10
   }
  ]
 }

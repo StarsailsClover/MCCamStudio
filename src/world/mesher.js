@@ -1,7 +1,7 @@
 /* 区块 → 顶点数组：六面剔除 + 每角点 AO + 面朝向明暗
  * 顶点布局 10 float：pos.xyz, uv.xy, shade, alpha, tint.rgb */
 //    GitHub@StarsailsClover
-import { TRANSPARENT, OPAQUE_SKIP, CROSS } from './blocks.js';
+import { OPAQUE_SKIP, CROSS } from './blocks.js';
 import { lightFactor } from './light.js';
 
 const DIRS = [
@@ -57,7 +57,7 @@ export function meshChunk(chunk, world) {
               if (f.n[1] && hasWaterAbove) continue;         // 顶上还有水就不用画
               const nb = world.blockNameAtWorld(wx + f.n[0], wy + f.n[1], wz + f.n[2]);
               if (nb === WATER) continue;                     // 水体内部
-              if (nb && !TRANSPARENT.test(nb)) continue;      // 被实心方块挡住
+              if (nb && world.occludes(nb)) continue;         // 被实心方块挡住
               const y1 = wy + (hasWaterAbove ? 1 : WATER_TOP);
               const x0 = wx, x1 = wx + 1, z0 = wz, z1 = wz + 1, y0 = wy;
               let q;
@@ -104,7 +104,8 @@ export function meshChunk(chunk, world) {
           for (let f = 0; f < 6; f++) {
             const d = DIRS[f];
             const nb = world.blockNameAtWorld(wx + d.n[0], wy + d.n[1], wz + d.n[2]);
-            if (nb && !TRANSPARENT.test(nb)) continue;
+            /* 只有实心整块才挡邻面：花草、栅栏、楼梯都不是 */
+            if (nb && world.occludes(nb)) continue;
             if (nb === nm) continue;
             const face = mat.faces.find((x) => x.dir === NEI[f]);
             if (!face) continue;

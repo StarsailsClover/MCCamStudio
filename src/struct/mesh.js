@@ -6,7 +6,7 @@
  *  - 水/岩浆是流体，单独按纯色面处理。
  */
 //    GitHub@StarsailsClover
-import { CROSS, TRANSPARENT } from '../world/blocks.js';
+import { CROSS } from '../world/blocks.js';
 import { variantOf, spinOf } from './variant.js';
 
 const DIRS = [
@@ -55,10 +55,9 @@ export function buildStructMesh(struct, palette, { ao = true } = {}) {
   };
   const solid = (x, y, z) => {
     const nm = nameAt(x, y, z);
-    if (!nm) return false;
-    if (nm === WATER || nm === LAVA) return false;
-    if (CROSS.test(nm) || TRANSPARENT.test(nm)) return false;
-    return palette.of(nm) >= 0;
+    if (!nm || nm === WATER || nm === LAVA) return false;
+    const i = palette.of(nm);
+    return i >= 0 && palette.mats[i].occ;
   };
   const push = (x, y, z, u, v, sh, a, t) => out.push(x, y, z, u, v, sh, a, t[0], t[1], t[2]);
 

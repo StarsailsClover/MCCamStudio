@@ -16,7 +16,7 @@ const JAR = process.argv[2] || '/home/user/Doubao/chats/38459484614393602/mcworl
 const defs = JSON.parse(fs.readFileSync(new URL('../public/world/blocks.json', import.meta.url), 'utf8'));
 const palette = makePalette(defs);
 
-const SAMPLES = ['plains_house', 'campsite', 'desert_well', 'end_tower', 'watchtower'];
+const SAMPLES = ['plains_house', 'campsite', 'desert_well', 'end_tower', 'watchtower', 'accessory'];
 let fail = 0;
 const ok = (cond, msg) => {
   console.log((cond ? '  ok  ' : ' FAIL ') + msg);
