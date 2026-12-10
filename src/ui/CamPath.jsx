@@ -15,6 +15,9 @@ export default function CamPath({ ctx, show, cone = true }) {
   const cvRef = useRef(null);
   const [size] = useState(SIZE);
   const [out, setOut] = useState(false);
+  /* 屏幕 ↔ 世界 的换算参数，画的时候存下来，指针事件直接用 */
+  const mapRef = useRef(null);
+  const dragRef = useRef(false);
 
   useEffect(() => {
     if (!show) return;
@@ -42,6 +45,7 @@ export default function CamPath({ ctx, show, cone = true }) {
     let reach = 2;
     for (const s of samples) reach = Math.max(reach, Math.hypot(s.eye[0] - cx, s.eye[2] - cz));
     const k = (size / 2 - 14) / reach;
+    mapRef.current = { cx, cz, k, el: evalShot(shot, ctx.frame).el };
     const sx = (x) => size / 2 + (x - cx) * k;
     const sy = (z) => size / 2 + (z - cz) * k;
 
@@ -149,10 +153,42 @@ export default function CamPath({ ctx, show, cone = true }) {
     setOut(now.eye[1] - pos[1] < 0.15);
   }, [ctx.shot, ctx.frame, ctx.engine.pose.pos, show, size, cone, ctx.ui?.lens]);
 
+  /* 点/拖小地图 = 把机位挪到那个方向：反解出方位与距离，写成当前帧的键
+     只动 az 和 dist，俯仰保持原值，这样拖出来的是绕角色的圆弧，不会莫名其妙改高度 */
+  const place = (e) => {
+    const m = mapRef.current;
+    const cv = cvRef.current;
+    if (!m || !cv) return;
+    const r = cv.getBoundingClientRect();
+    let mx = e.clientX - r.left - size / 2;
+    let my = e.clientY - r.top - size / 2;
+    const lim = size / 2 - 14;
+    const d = Math.hypot(mx, my);
+    if (d > lim) { mx = (mx / d) * lim; my = (my / d) * lim; }
+    const wx = m.cx + mx / m.k;
+    const wz = m.cz + my / m.k;
+    const dist = Math.hypot(wx - m.cx, wz - m.cz) / Math.max(0.2, Math.cos(m.el));
+    ctx.setKeyAtFrame('az', ctx.frame, Math.atan2(wx - m.cx, wz - m.cz));
+    ctx.setKeyAtFrame('dist', ctx.frame, Math.max(1.2, Math.min(80, dist)));
+  };
+
   if (!show) return null;
   return (
-    <div className="vp-path" ref={ref} title="相机路径（俯视）· 白菱形=关键帧，橙点=当前帧">
-      <canvas ref={cvRef} style={{ width: size, height: size }} />
+    <div className="vp-path" ref={ref} title="相机路径（俯视）· 白菱形=关键帧，橙点=当前帧；点/拖可直接摆机位">
+      <canvas
+        ref={cvRef}
+        style={{ width: size, height: size }}
+        onPointerDown={(e) => {
+          e.stopPropagation();
+          e.currentTarget.setPointerCapture(e.pointerId);
+          dragRef.current = true;
+          if (ctx.playing) ctx.setPlaying(false);
+          place(e);
+        }}
+        onPointerMove={(e) => { if (dragRef.current) place(e); }}
+        onPointerUp={(e) => { dragRef.current = false; e.currentTarget.releasePointerCapture?.(e.pointerId); }}
+        onPointerCancel={() => { dragRef.current = false; }}
+      />
       <span className={'vp-path-tag' + (out ? ' warn' : '')}>{out ? '路径 · 入地' : '路径'}</span>
     </div>
   );
