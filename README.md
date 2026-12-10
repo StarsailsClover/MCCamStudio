@@ -61,6 +61,13 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   runtime is loaded on demand from unpkg with jsdelivr as a fallback, so the 20 MB runtime never touches
   the bundle. GPU delegate falls back to CPU, CDN falls back to the second CDN. Vertical lift is **not**
   recovered — BlazePose puts the origin at the hips, so absolute up/down simply is not in the data.
+  Sampling has two paths and picks one per video: **seek** when the file has an index (fast, one decode per
+  keyframe), **realtime playback** when it does not — a `MediaRecorder` `.webm` typically never fires
+  `seeked`, which used to hang the job silently at 0 %. Every seek carries a 2.5 s timeout, so a video
+  without an index costs one timeout and then switches path; `duration === Infinity` is probed by poking
+  `currentTime` far past the end. `report.sample` records which path ran, and the button reads 「实时抽帧」
+  when it had to play the clip in real time. `mirror` (for footage shot from behind or the side) is a
+  checkbox next to the button.
 - **Studio floor.** Before a world is loaded the character stands on a studio floor instead of floating in
   sky: a 240-block ground plane with a 1-block grid out to 16 and a coarse 8-block grid beyond that, the
   two axes drawn in the accent blue. The plane's alpha fades to zero between 34 and 112 blocks, so the

@@ -8,7 +8,7 @@ import { encodeCanvas } from './lib/encode.js';
 import { idlePose } from './lib/pose.js';
 import { applyTrack } from './lib/timeline.js';
 import { ACTION_BY_ID, ACTION_OPTIONS } from './lib/actions.js';
-import { trackVideo, loadEngine, mediaPipeInfer } from './lib/videoTrack.js';
+import { trackVideo, loadEngine, mediaPipeInfer, sampleVideo, canSeek, seekOnce, probeDuration } from './lib/videoTrack.js';
 import { poseFromLandmarks } from './lib/poseTrack.js';
 import {
   EDIT_BONES, EDIT_AXES, BEND_BONES, FACE_CHANNELS, cloneTrack, setChannel, setFace,
@@ -64,9 +64,11 @@ export default function App() {
   /* 导出机位：默认沿用成片运镜（绕圈拉近），勾上就用预览机位原样不动 */
   const [pinCam, setPinCam] = useState(false);
   const pinCamRef = useRef(false);
-  /* 视频动作追踪：忙碌时的提示文案 / 失败信息 */
+  /* 视频动作追踪：忙碌时的提示文案 / 失败信息 / 左右镜像 */
   const [vidBusy, setVidBusy] = useState(null);
   const [vidErr, setVidErr] = useState('');
+  const [vidMirror, setVidMirror] = useState(false);
+  const vidMirrorRef = useRef(false);
   const vidRef = useRef(null);
   const [playing, setPlaying] = useState(true);
   const [playhead, setPlayhead] = useState(0);
@@ -109,13 +111,17 @@ export default function App() {
     try {
       const { track, report } = await trackVideo(f, {
         maxSeconds: 20,
+        mirror: vidMirrorRef.current,
         onStatus: (s2) => setVidBusy(s2),
         onProgress: (r) => setVidBusy(`推理 ${Math.round(r * 100)}%`),
       });
       if (!track) throw new Error((report && report.error) || '没生成轨道');
       applyCustom(track);
-      setVidBusy(`完成 · ${track.keys.length} 帧`);
-      setTimeout(() => setVidBusy(null), 2200);
+      /* 走的是 seek 还是实时播放，直接写在按钮文案里 —— 20 s 片子「秒出」和
+       * 「等 20 s」是两种体验，用户得知道自己在等什么 */
+      const how = report?.sample === 'play' ? ' · 实时抽帧' : '';
+      setVidBusy(`完成 · ${track.keys.length} 帧${how}`);
+      setTimeout(() => setVidBusy(null), 2600);
     } catch (err) {
       setVidBusy(null);
       setVidErr(String((err && err.message) || err).slice(0, 100));
@@ -347,7 +353,7 @@ export default function App() {
         if (disposed) { scene.dispose(); return; }
         sceneRef.current = scene;
         setBackendInfo(scene.info());
-        window.__mccam = { scene, info: scene.info(), video: { trackVideo, loadEngine, mediaPipeInfer, poseFromLandmarks } };
+        window.__mccam = { scene, info: scene.info(), video: { trackVideo, loadEngine, mediaPipeInfer, poseFromLandmarks, sampleVideo, canSeek, seekOnce, probeDuration } };
         /* 皮肤跟世界解耦：地形要等用户点「载入 / 重载」才拉（7.7 MB 的 .mca），
          * 但角色应该一打开就站在那儿——否则首屏只有一片天空，看着像坏了。 */
         try {
@@ -637,6 +643,14 @@ export default function App() {
             </button>
             <input ref={vidRef} type="file" accept="video/*" style={{ display: 'none' }} onChange={onVideo} />
           </div>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={vidMirror}
+              onChange={(e) => { vidMirrorRef.current = e.target.checked; setVidMirror(e.target.checked); }}
+            />
+            {' '}镜像（背朝/侧身时勾上，左右互换）
+          </label>
           {vidErr && <p className="err">{vidErr}</p>}
         </section>
 

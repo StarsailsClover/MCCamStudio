@@ -82,24 +82,144 @@ export function mediaPipeInfer(det) {
   };
 }
 
-function seek(video, t) {
+/* ── 抽帧的两条路 ────────────────────────────────────────────────────────
+ * seek：逐帧定位，比实时快一个量级，前提是视频有 seek 索引。
+ * play：实时播放 + rAF 取样，只要解得开就能走，代价是要等真实时长。
+ *
+ * 选路不能看容器后缀 —— 同一个 .webm，编码器收尾有没有写 cue 决定它能不能
+ * seek，MediaRecorder 录出来的那批基本没有。所以这里用「试一次，不回话就换路」，
+ * 并且 seek 必须带超时：无索引的视频给 currentTime 赋值后 'seeked' 永不触发，
+ * 没有超时就是整条链路静默卡死（无进度、无报错、也取消不了）。
+ */
+const SEEK_TIMEOUT = 2500;
+
+/** t 是否落在某个可 seek 区间里。TimeRanges 是类数组但只能 start(i)/end(i) */
+export function canSeek(video, t) {
+  const sk = video.seekable;
+  if (!sk || !sk.length) return false;
+  for (let i = 0; i < sk.length; i++) {
+    if (t >= sk.start(i) - 1e-3 && t <= sk.end(i) + 1e-3) return true;
+  }
+  return false;
+}
+
+/** seek 一次。true = 真到了；false = 超时/出错，当作没有索引 */
+export function seekOnce(video, t, timeout = SEEK_TIMEOUT) {
+  if (Math.abs(video.currentTime - t) < 1e-3 && video.readyState >= 2) return Promise.resolve(true);
   return new Promise((res) => {
-    if (Math.abs(video.currentTime - t) < 1e-3 && video.readyState >= 2) return res();
-    const done = () => { video.removeEventListener('seeked', done); res(); };
-    video.addEventListener('seeked', done);
-    video.currentTime = t;
+    let settled = false;
+    const fin = (ok) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      video.removeEventListener('seeked', onSeek);
+      video.removeEventListener('error', onErr);
+      res(ok);
+    };
+    const onSeek = () => fin(true);
+    const onErr = () => fin(false);
+    const timer = setTimeout(() => fin(false), timeout);
+    video.addEventListener('seeked', onSeek);
+    video.addEventListener('error', onErr);
+    try { video.currentTime = t; } catch { fin(false); }
   });
+}
+
+/** MediaRecorder 出来的视频常常 duration = Infinity（头里没写时长）。
+ *  办法是把 currentTime 甩到一个不可能的值，浏览器为了「定位」会去算总长，
+ *  补上时长后发 durationchange，再回 0。拿不到就返回 0。 */
+export async function probeDuration(video) {
+  if (Number.isFinite(video.duration) && video.duration > 0) return video.duration;
+  const d = await new Promise((res) => {
+    let settled = false;
+    const fin = (v) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      video.removeEventListener('durationchange', onDur);
+      res(v);
+    };
+    const onDur = () => { if (Number.isFinite(video.duration) && video.duration > 0) fin(video.duration); };
+    const timer = setTimeout(() => fin(0), 3000);
+    video.addEventListener('durationchange', onDur);
+    try { video.currentTime = 1e101; } catch { fin(0); }
+  });
+  try { video.currentTime = 0; } catch { /* 无索引时这个赋值本来也不生效 */ }
+  return d;
+}
+
+/* 快路：逐帧 seek。中途只要有一次 seek 不回话就整体放弃，返回 null 交给实时路 */
+async function sampleSeek(video, { cv, ctx, infer, fps, dur, onProgress }) {
+  const n = Math.max(2, Math.round(dur * fps));
+  const frames = [];
+  for (let i = 0; i < n; i++) {
+    /* 最后一帧别顶到 duration 上：某些容器在片尾 seek 会卡在 'seeked' 前 */
+    const t = +(((i / (n - 1)) * dur) * 0.999).toFixed(4);
+    if (!(await seekOnce(video, t))) return null;
+    ctx.drawImage(video, 0, 0, cv.width, cv.height);
+    let lm = null;
+    try { lm = infer(cv); } catch { lm = null; }
+    frames.push({ t, landmarks: lm });
+    onProgress?.((i + 1) / n, t);
+  }
+  return frames;
+}
+
+/* 慢路：实时播一遍，currentTime 走到采样点就抓一帧。
+ * 播放是 1× 速度，所以 20 s 视频要 20 s —— 这是「能出结果」换来的代价。 */
+async function sampleRealtime(video, { cv, ctx, infer, fps, dur, onProgress }) {
+  const n = Math.max(2, Math.round(dur * fps));
+  const step = dur / (n - 1);
+  const frames = [];
+  try { video.currentTime = 0; } catch { /* 忽略 */ }
+
+  const grab = () => {
+    ctx.drawImage(video, 0, 0, cv.width, cv.height);
+    let lm = null;
+    try { lm = infer(cv); } catch { lm = null; }
+    const t = +Math.min(video.currentTime, dur).toFixed(4);
+    frames.push({ t, landmarks: lm });
+    onProgress?.(frames.length / n, t);
+  };
+
+  await new Promise((res) => {
+    let raf = 0;
+    let done = false;
+    let next = 0;
+    const fin = () => {
+      if (done) return;
+      done = true;
+      if (raf) cancelAnimationFrame(raf);
+      video.removeEventListener('ended', fin);
+      try { video.pause(); } catch { /* 忽略 */ }
+      res();
+    };
+    const tick = () => {
+      if (done) return;
+      if (video.readyState >= 2 && video.currentTime >= next - 1e-3) {
+        grab();
+        next += step;
+      }
+      if (frames.length >= n) { fin(); return; }
+      raf = requestAnimationFrame(tick);
+    };
+    video.addEventListener('ended', fin);
+    video.play().then(() => { raf = requestAnimationFrame(tick); }).catch(fin);
+  });
+  return frames;
 }
 
 /**
  * 沿时间轴抽帧并逐帧推理
  * @param {HTMLVideoElement} video
  * @param {{fps?:number, maxSeconds?:number, width?:number, infer?:Function,
+ *          mode?:'auto'|'seek'|'play', onStatus?:(s:string)=>void,
  *          onProgress?:(r:number,t:number)=>void}} opts
- * @returns {Promise<{t:number, landmarks:any[]}[]>}
+ *        mode 默认 auto：能 seek 就 seek，不行就实时。测试用来强制走某条路。
+ * @returns {Promise<{frames:{t:number,landmarks:any[]}[], mode:'seek'|'play', dur:number}>}
  */
 export async function sampleVideo(video, opts = {}) {
-  const { fps = 12, maxSeconds = 20, width = 640, onProgress } = opts;
+  const { fps = 12, maxSeconds = 20, width = 640, onProgress, onStatus, mode = 'auto' } = opts;
   const infer = opts.infer;
   if (!infer) throw new Error('sampleVideo 需要一个 infer(canvas) 函数');
 
@@ -109,20 +229,23 @@ export async function sampleVideo(video, opts = {}) {
   cv.height = Math.max(2, Math.round((cv.width * vh) / vw));
   const ctx = cv.getContext('2d', { alpha: false });
 
-  const dur = Math.min(maxSeconds, Number.isFinite(video.duration) ? video.duration : maxSeconds);
-  const n = Math.max(2, Math.round(dur * fps));
-  const frames = [];
-  for (let i = 0; i < n; i++) {
-    /* 最后一帧别顶到 duration 上：某些容器在片尾 seek 会卡在 'seeked' 前 */
-    const t = +(((i / (n - 1)) * dur) * 0.999).toFixed(4);
-    await seek(video, t);
-    ctx.drawImage(video, 0, 0, cv.width, cv.height);
-    let lm = null;
-    try { lm = infer(cv); } catch { lm = null; }
-    frames.push({ t, landmarks: lm });
-    onProgress?.((i + 1) / n, t);
+  const real = await probeDuration(video);
+  const dur = Math.min(maxSeconds, real > 0 ? real : maxSeconds);
+  const plan = { cv, ctx, infer, fps, dur, onProgress };
+
+  let frames = null;
+  let used = 'play';
+  if (mode !== 'play') {
+    /* seekable 报的区间也可能骗人（区间有、索引没有），所以还要真等一次 seeked */
+    if (mode === 'seek' || (canSeek(video, 0) && canSeek(video, dur * 0.5))) {
+      frames = await sampleSeek(video, plan);
+      if (frames) used = 'seek';
+    }
+    if (!frames && mode === 'auto') onStatus?.('这条视频没有 seek 索引，改实时抽帧…');
   }
-  return frames;
+  if (!frames) { frames = await sampleRealtime(video, plan); used = 'play'; }
+
+  return { frames, mode: used, dur };
 }
 
 /**
@@ -157,10 +280,12 @@ export async function trackVideo(file, opts = {}) {
     }
 
     onStatus('抽帧推理…');
-    const frames = await sampleVideo(video, {
+    const { frames, mode, dur } = await sampleVideo(video, {
       fps: opts.fps ?? 12,
       maxSeconds: opts.maxSeconds ?? 20,
       infer,
+      mode: opts.mode,
+      onStatus,
       onProgress: (r, t) => onProgress(r, t),
     });
 
@@ -174,7 +299,10 @@ export async function trackVideo(file, opts = {}) {
       name: opts.name,
     });
     out.report.engine = engineKind || 'injected';
-    out.report.duration = +(video.duration || 0).toFixed(2);
+    /* 抽帧走的是哪条路要记下来：20 s 的视频「秒出」和「等 20 s」是两回事，
+     * 出问题时第一件事就是问这个 */
+    out.report.sample = mode;
+    out.report.duration = +dur.toFixed(2);
     return out;
   } finally {
     URL.revokeObjectURL(url);

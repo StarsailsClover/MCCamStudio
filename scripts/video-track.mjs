@@ -29,7 +29,7 @@ const browser = await puppeteer.launch({
   executablePath: '/usr/local/bin/chromium',
   headless: true,
   protocolTimeout: 900000,
-  args: ['--no-sandbox', '--disable-dev-shm-usage', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+  args: ['--no-sandbox', '--disable-dev-shm-usage', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'],
 });
 const page = await browser.newPage();
 await page.setViewport({ width: 1360, height: 900 });
@@ -101,7 +101,102 @@ ok('关键帧按 20fps 铺满时长', Math.abs(t.duration - 1.95) < 0.15 && t.ke
     return midY > 0.3 && midY < lift1 - 0.2;
   })(), 'mid=' + Math.abs(t.keys[Math.floor(t.keys.length / 2)].pose.rarm?.rx || 0));
   ok('报告里记了推理来源', r.engine === 'injected', JSON.stringify(r));
+  ok('有索引的视频走 seek 快路', r.sample === 'seek', JSON.stringify(r));
 }
+
+/* ── 选路逻辑本身 ────────────────────────────────────────────────────────
+ * 这三段全用假 video 对象打，不碰真解码：要验证的是「无索引时会不会永远挂住」，
+ * 而真挂住的现场在 CI 里复现一次要 5 分钟，不值得。 */
+const unit = await page.evaluate(async () => {
+  const api = window.__mccam.video;
+  const o = {};
+
+  const ranges = (rs) => ({
+    seekable: { length: rs.length, start: (i) => rs[i][0], end: (i) => rs[i][1] },
+  });
+  o.canIn = api.canSeek(ranges([[0, 5]]), 2);
+  o.canOut = api.canSeek(ranges([[0, 5]]), 9);
+  o.canEmpty = api.canSeek(ranges([]), 0);
+
+  /* 假 video：delay=null 表示 seeked 永远不来（无索引那条路） */
+  const mock = ({ delay, dur, after, emitDuration }) => {
+    const L = {};
+    const v = {
+      readyState: 2,
+      duration: dur,
+      addEventListener: (k, f) => { (L[k] = L[k] || []).push(f); },
+      removeEventListener: (k, f) => { L[k] = (L[k] || []).filter((x) => x !== f); },
+      emit: (k) => (L[k] || []).slice().forEach((f) => f()),
+    };
+    let ct = 0;
+    Object.defineProperty(v, 'currentTime', {
+      get: () => ct,
+      set: (x) => {
+        ct = x > 1e6 ? (Number.isFinite(v.duration) ? v.duration : 0) : x;
+        if (delay == null) return;
+        setTimeout(() => {
+          if (x > 1e6 && emitDuration) { v.duration = after; v.emit('durationchange'); } else v.emit('seeked');
+        }, delay);
+      },
+    });
+    return v;
+  };
+
+  const hit = mock({ delay: 5, dur: 10 });
+  o.seekOk = await api.seekOnce(hit, 3, 200);
+  o.seekPos = hit.currentTime;
+
+  const t0 = performance.now();
+  o.seekMiss = await api.seekOnce(mock({ delay: null, dur: 10 }), 3, 80);
+  o.seekMissMs = Math.round(performance.now() - t0);
+
+  o.seekAtZero = await api.seekOnce(mock({ delay: null, dur: 10 }), 0, 80);
+
+  o.durKnown = await api.probeDuration({ duration: 3.2 });
+  o.durProbe = await api.probeDuration(mock({ delay: 5, dur: Infinity, after: 3.2, emitDuration: true }));
+  o.durHopeless = await api.probeDuration(mock({ delay: null, dur: Infinity, after: 0 }));
+  return o;
+});
+
+ok('canSeek 命中区间', unit.canIn === true);
+ok('canSeek 区间外为 false', unit.canOut === false);
+ok('canSeek 空区间为 false', unit.canEmpty === false);
+ok('seekOnce 收到 seeked 返回 true 且落点正确', unit.seekOk === true && Math.abs(unit.seekPos - 3) < 1e-6, JSON.stringify(unit));
+ok('seekOnce 收不到 seeked 时按超时返回 false（不会挂死）', unit.seekMiss === false && unit.seekMissMs < 500, `miss=${unit.seekMiss} ${unit.seekMissMs}ms`);
+ok('已在目标时刻的 seek 直接返回 true', unit.seekAtZero === true);
+ok('有限时长直接返回，不必探测', unit.durKnown === 3.2);
+ok('duration=Infinity 能探到真时长', unit.durProbe === 3.2, String(unit.durProbe));
+ok('探不到时长时退回 0（由 maxSeconds 兜底）', unit.durHopeless === 0, String(unit.durHopeless));
+
+/* ── 实时路：强制 mode:'play' 跑真实 mp4 ────────────────────────────────
+ * 快路已经有索引可用，这里硬走慢路，验证「播放一遍取样」也能出正确的时刻序列。
+ * 也是唯一能证明无索引视频不会卡死的地方 —— 只是把触发条件换成了 flag。 */
+const play = await page.evaluate(async (b64) => {
+  const api = window.__mccam.video;
+  const bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+  const blob = new Blob([bin], { type: 'video/mp4' });
+  const lm = new Array(33).fill(null).map(() => ({ x: 0, y: 0, z: 0, visibility: 0 }));
+  const set = (i, x, y, z) => { lm[i] = { x, y: -y, z: -z, visibility: 1 }; };
+  set(0, 0, 0.65, 0.10);
+  set(11, 0.20, 0.50, 0); set(12, -0.20, 0.50, 0);
+  set(13, 0.20, 0.20, 0); set(14, -0.20, 0.20, 0); set(15, 0.20, -0.05, 0); set(16, -0.20, -0.05, 0);
+  set(23, 0.10, 0, 0); set(24, -0.10, 0, 0);
+  set(25, 0.10, -0.42, 0); set(26, -0.10, -0.42, 0); set(27, 0.10, -0.82, 0); set(28, -0.10, -0.82, 0);
+
+  const seen = [];
+  const { report } = await api.trackVideo(blob, {
+    fps: 8, maxSeconds: 2, alpha: 1, mode: 'play',
+    infer: () => lm,
+    onProgress: (r, t) => seen.push([+r.toFixed(2), +t.toFixed(2)]),
+  });
+  return { n: seen.length, ts: seen.map((s) => s[1]), sample: report.sample, dur: report.duration };
+}, b64);
+
+ok('实时路取到了足够的帧', play.n >= 6, JSON.stringify(play));
+ok('实时路标记为 play', play.sample === 'play', JSON.stringify(play));
+ok('实时路时间戳单调递增', play.ts.every((v, i) => i === 0 || v >= play.ts[i - 1]), JSON.stringify(play.ts));
+ok('实时路一直播到片尾附近', play.ts.at(-1) > 1.4, String(play.ts.at(-1)));
+ok('实时路时长为真实时长', Math.abs(play.dur - 2) < 0.35, String(play.dur));
 
 await page.screenshot({ path: process.argv[2] ? path.join(process.argv[2], 'video-track.png') : 'out/video-track.png' });
 await browser.close();
