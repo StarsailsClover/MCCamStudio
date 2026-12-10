@@ -208,6 +208,14 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   1500 blocks, `?clouds=off` A/Bs it.
 - **In-page H.264.** `encodeCanvas` → WebCodecs + `mp4-muxer`. 1280×960 @ 30 fps, 10 s clip = **11.1 MB**,
   ~190 s of encode on SwiftShader (~17 fps). The encoder, not the renderer, is the bottleneck.
+  The export is **cancellable** (an `AbortSignal` is checked every frame; the button turns into 「取消」)
+  and it **asks `VideoEncoder.isConfigSupported()` before configuring**. That second part is not
+  politeness: when `configure()` fails, Chrome does not make `encode()` throw — it makes `flush()` never
+  resolve, so the symptom is a progress bar stuck at 0 % and a button greyed out forever, with no error
+  anywhere. A machine without H.264 now gets one sentence instead of a hang.
+  The export button is gated on the renderer being up, not on a world being loaded: recording the
+  character on the **studio floor** is the one take that needs no 7.7 MB region download, and until the
+  gate moved it was silently disabled.
 
 ![Meadow](docs/assets/frame-meadow.png)
 
@@ -311,6 +319,10 @@ Linux box; GitHub `v26.1` is the source of truth.
 node scripts/sync.mjs push "feat(world): ..."   # commit + rebase pull + push
 node scripts/sync.mjs pull                      # hard reset to origin/v26.1, npm install if the lockfile moved
 node scripts/sync.mjs status
+
+npm test               # 18 groups: 11 node (1.3 s) + 7 gpu (162 s)
+npm run test:node      # pure logic only, no browser
+npm run test:gpu       # real Chromium under SWIFTSHADER=1
 
 npm run capture:gpu    # out/world-webgpu.{mp4,png}
 npm run capture:gl     # out/world-gl2.{mp4,png}
