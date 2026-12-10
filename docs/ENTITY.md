@@ -68,6 +68,17 @@ legs 4×12.
 This is still wireframe only (no texture sampling); the textured pass needs the software rasteriser to
 sample through the `boxUV` rects.
 
+## Keyframe interpolation (E1)
+
+`src/entity/anim.js`: a channel is `[[t, xRot, yRot, zRot], …]` in seconds; `sampleTrack()` lerps and wraps
+by the clip length, `poseAt(anim, t)` returns every bone's Euler angles at once.
+
+```js
+sampleTrack([[0,0,0,0],[0.5,-30,0,0],[1,0,0,0]], 0.25)  // → [-15, 0, 0]
+```
+
+`npm run entity:anim` covers endpoints, midpoints, exact keyframes, wrap-around and independent channels.
+
 ## Next
 
 1. Pixel-level comparison with `zombie.png`: map the six faces onto a box and diff against vanilla;
