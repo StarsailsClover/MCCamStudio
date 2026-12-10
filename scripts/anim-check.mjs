@@ -23,6 +23,7 @@ const OUT = args[0] || 'out/anim-sheet.png';
 const W = Number(args[1] || 1440);
 const H = Number(args[2] || 900);
 const FRAMES = flag('frames', '0,45,90,135,180').split(',').map(Number);
+const CENTER = process.argv.includes('--center');
 const root = path.resolve('dist');
 const MIME = {
   '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json',
@@ -80,6 +81,17 @@ for (const f of FRAMES) {
   });
   rows.push({ f, ...m });
   await page.screenshot({ path: `out/.frame-${f}.png`, clip: { x: ap.x, y: ap.y, width: ap.w, height: ap.h } });
+
+  /* 可选：只换 yaw 再拍一张，靠差分找角色质心——缩略图看位置看不准，得量 */
+  if (CENTER) {
+    await page.evaluate(() => {
+      const s = window.__shot();
+      window.__setShot({ ...s, keys: { ...s.keys, yaw: [{ f: 0, v: 3.6 }, { f: 180, v: 3.6 }] } });
+    });
+    await new Promise((r) => setTimeout(r, 520));
+    await page.screenshot({ path: `out/.cen-${f}.png`, clip: { x: ap.x, y: ap.y, width: ap.w, height: ap.h } });
+    await page.evaluate(() => { const s = window.__shot(); window.__setShot(s); });
+  }
 }
 await browser.close();
 srv.close();
