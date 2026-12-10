@@ -3,10 +3,11 @@
  */
 //    GitHub@StarsailsClover
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { loadAssets } from '../world/blocks.js';
+import { loadAssets } from '../assets/blocks.js';
 import { parseStructure } from './nbtStruct.js';
 import { buildStructMesh } from './mesh.js';
 import { StructRenderer, boxLines } from './render.js';
+import { growTree, SPECIES } from './tree.js';
 import './struct.css';
 
 const fmt = (n) => n.toLocaleString('en-US');
@@ -22,6 +23,8 @@ export default function StructStudio() {
   const [cur, setCur] = useState('');
   const [stats, setStats] = useState(null);
   const [status, setStatus] = useState('加载中…');
+  const [species, setSpecies] = useState('oak');
+  const [seed, setSeed] = useState(20261211);
 
   const frame = useCallback(() => {
     const r = rendRef.current;
@@ -29,16 +32,13 @@ export default function StructStudio() {
     r.draw({ ...camRef.current, bg: [0.078, 0.086, 0.102, 1] });
   }, []);
 
-  const load = useCallback(async (id) => {
+  /* 把一份结构网格画出来（NBT 读出来的、树生成器长出来的，都走这里） */
+  const paint = useCallback((st, id, extra = {}) => {
     const r = rendRef.current;
     if (!r || !paletteRef.current) return null;
-    setStatus('读取 ' + id + '.nbt …');
     const t0 = performance.now();
-    const buf = await fetch(`struct/${id}.nbt`).then((x) => x.arrayBuffer());
-    const st = await parseStructure(buf);
-    const t1 = performance.now();
     const m = buildStructMesh(st, paletteRef.current);
-    const t2 = performance.now();
+    const t1 = performance.now();
     r.setMesh(m.data);
     r.setLines(boxLines(st.size));
     const [sx, sy, sz] = st.size;
@@ -48,15 +48,32 @@ export default function StructStudio() {
     camsRef.current.set(id, camRef.current);
     frame();
     const s = {
-      id, size: st.size, blocks: m.cells, quads: m.quads,
-      missing: m.missing, parseMs: +(t1 - t0).toFixed(1), meshMs: +(t2 - t1).toFixed(1),
-      dataVersion: st.dataVersion,
+      id, size: st.size, blocks: m.cells, quads: m.quads, missing: m.missing,
+      parseMs: extra.parseMs ?? 0, meshMs: +(t1 - t0).toFixed(1),
+      dataVersion: st.dataVersion, meta: st.meta || null,
     };
     setStats(s);
     statsRef.current = s;
     setStatus('');
     return s;
   }, [frame]);
+
+  const load = useCallback(async (id) => {
+    if (!rendRef.current) return null;
+    setStatus('读取 ' + id + '.nbt …');
+    const t0 = performance.now();
+    const buf = await fetch(`struct/${id}.nbt`).then((x) => x.arrayBuffer());
+    const st = await parseStructure(buf);
+    return paint(st, id, { parseMs: +(performance.now() - t0).toFixed(1) });
+  }, [paint]);
+
+  const grow = useCallback((species, seed, height = 0) => {
+    if (!rendRef.current) return null;
+    const st = growTree({ species, seed: Number(seed) || 1, height: Number(height) || 0 });
+    const id = `gen:${species}`;
+    setCur(id);
+    return paint(st, id);
+  }, [paint]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -106,6 +123,7 @@ export default function StructStudio() {
       setCam(o) { Object.assign(camRef.current, o); frame(); },
       shot(o) { Object.assign(camRef.current, o || {}); frame(); return true; },
       samples: () => samples,
+      grow,
     };
     (async () => {
       const { defs, atlas, palette } = await loadAssets('world');
@@ -153,12 +171,26 @@ export default function StructStudio() {
             </button>
           ))}
         </div>
+        <div className="st-gen">
+          <span className="st-genlabel">生成</span>
+          <select value={species} onChange={(e) => setSpecies(e.target.value)}>
+            {Object.entries(SPECIES).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+          </select>
+          <input
+            type="number" value={seed} title="种子" className="st-seed"
+            onChange={(e) => setSeed(e.target.value)}
+          />
+          <button onClick={() => grow(species, seed)}>长一棵</button>
+        </div>
         <div className="st-stats">
           {status || (stats && (
             <>
               <span>{stats.blocks} 方块</span>
               <span>{fmt(stats.quads)} 面</span>
               <span>{stats.parseMs}+{stats.meshMs} ms</span>
+              {stats.meta?.source === 'tree' && (
+                <span className="tree">{stats.meta.species} · 干 {stats.meta.trunk} / 叶 {stats.meta.leaves}</span>
+              )}
               {stats.missing.length > 0 && (
                 <span className="warn" title={stats.missing.map((m) => `${m.name} ×${m.count}`).join('\n')}>
                   {stats.missing.length} 类方块无材质

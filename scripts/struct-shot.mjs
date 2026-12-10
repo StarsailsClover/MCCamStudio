@@ -47,11 +47,14 @@ pg.on('console', (m) => { if (m.type() === 'error') console.log('CONSOLE:', m.te
 await pg.goto(`http://127.0.0.1:${port}/struct.html`, { waitUntil: 'load' });
 await pg.waitForFunction('window.__struct && window.__struct.ready', { timeout: 30000 });
 const st = await pg.evaluate(async (id, cam) => {
-  const s = await window.__struct.load(id);
+  const s = id.startsWith('gen:')
+    ? window.__struct.grow(id.slice(4), cam.seed || 20261211)
+    : await window.__struct.load(id);
   window.__struct.shot(cam);
   return s;
 }, ID, {
   yaw: +(flags.yaw ?? 0.72), pitch: +(flags.pitch ?? 0.42),
+  ...(flags.seed ? { seed: +flags.seed } : {}),
   ...(flags.dist ? { dist: +flags.dist } : {}),
 });
 await new Promise((r) => setTimeout(r, 300));

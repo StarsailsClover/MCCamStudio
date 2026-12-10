@@ -2,7 +2,7 @@
  * 真正画图交给后端（WebGPU 或 WebGL2），两个后端共用同一份网格数据
  */
 //    GitHub@StarsailsClover
-import { loadAssets } from './blocks.js';
+import { loadAssets } from '../assets/blocks.js';
 import { loadWorld } from './world.js';
 import { meshChunk } from './mesher.js';
 import { buildLight, lightFactor } from './light.js';

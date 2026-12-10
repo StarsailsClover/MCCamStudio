@@ -32,6 +32,31 @@ node scripts/struct-test.mjs         # 纯 node 验收，不需要浏览器
    原木 `axis` 绕 Z/X 转 90°；
 4. `render.js`：WebGL2，图集采样 + 线框包围盒 + 轨道相机。
 
+## 树生成器（`src/struct/tree.js`）
+
+原版的树是 worldgen feature，不是结构文件。`minecraft:oak` 的定义就是：
+
+```
+straight_trunk_placer(base_height 4, height_rand_a 2, height_rand_b 0)
+blob_foliage_placer(height 3, radius 2, offset 0) + oak_log / oak_leaves
+```
+
+我们把参数照搬，输出和 NBT 读出来的**同构**，所以同一套 mesher/renderer 直接吃：
+
+```js
+growTree({ species: 'oak', seed: 20261211 })
+// → { size:[5,8,5], palette:[{name:'minecraft:oak_log',props:{axis:'y'}}, {name:'minecraft:oak_leaves',props:null}],
+//     blocks:Uint16Array, meta:{ height:7, trunk:4, leaves:54 } }
+```
+
+- 三种：`oak` / `birch`（blob 冠，半径 2）、`spruce`（锥形冠，半径 3）；
+- 种子决定高度与削角，**同种子字节级一致**（`mulberry32`）；
+- 两处刻意的取舍：树干止于冠底、冠心填叶（否则白桦亮树干会从叶子的镂空里透出来）；冠形用欧氏半径收角（原版也是随机缺角的）。
+
+UI 上在结构工具条选树种 + 种子 →「长一棵」，截图脚本 `node scripts/struct-shot.mjs gen:oak out/x.png --seed=7`。
+
+![oak](./assets/tree-oak.png)
+
 ## 覆盖率（`npm run struct:test`）
 
 - 5 个样本尺寸与 NBT 条目全部对上；

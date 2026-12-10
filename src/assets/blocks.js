@@ -1,0 +1,114 @@
+/* 资产层 · 方块：blocks.json（烘焙自 26.4 原版资源）+ 图集 UV + 几何口径
+ *
+ * 这里回答的是「这个方块是什么」，不是「怎么画」：
+ *   - 贴图/UV/面表（给网格用）
+ *   - isFullCube / occ：会不会挡邻面、挡不挡光（世界、结构、光照共用）
+ * 渲染器只消费，不再用名字正则自己猜。
+ */
+//    GitHub@StarsailsClover
+
+export const OPAQUE_SKIP = new Set(['minecraft:air', 'minecraft:cave_air', 'minecraft:void_air']);
+
+/* 透明/半透明方块：不遮挡邻面，画的时候要开混合。
+   注意别把 grass_block 这种整块方块写进名单 —— 早先 |grass| 把草方块也吞了。 */
+export const TRANSPARENT = new RegExp([
+  'water', 'glass', 'ice', 'leaves',
+  '_door', '_trapdoor', '_pane', 'carpet',
+  'short_grass', 'tall_grass', 'fern', 'seagrass', 'kelp',
+  'sapling', 'torch', 'lantern', 'vine', 'ladder', 'rail',
+  '_sign', 'banner', 'cobweb', 'sugar_cane', 'coral', 'mushroom',
+  'button', 'lever', 'pressure_plate', '_slab',
+  'dandelion', 'poppy', 'orchid', 'tulip', 'allium', 'bluet', 'cornflower', 'lily', 'sunflower',
+  'azalea', 'bush', 'moss_carpet',
+].join('|'));
+
+/* 十字形植被：不是一个立方体，要按两张对角面画 */
+export const CROSS = new RegExp([
+  'short_grass', 'tall_grass', 'fern', 'dead_bush', 'bush',
+  'dandelion', 'poppy', 'orchid', 'tulip', 'allium', 'bluet', 'cornflower', 'lily_of_the_valley',
+  'oxeye_daisy', 'azure_bluet', 'sapling', 'wheat', 'carrots', 'potatoes', 'beetroots',
+  'sugar_cane', 'seagrass', 'kelp', 'torchflower', 'pink_petals',
+].join('|'));
+
+/* 原版里由生物群系着色的方块，这里用固定近似色（没有 biome 数据） */
+/* 草方块只有顶面吃草色，侧面还是土色 —— 所以分「顶面着色」和「整体着色」两类 */
+const TOP_TINT = /(^|:)(grass_block|mycelium|podzol)/;
+const ALL_TINT = [
+  [/short_grass|tall_grass|fern|bush|azalea|moss_/, [0.57, 0.74, 0.35]],
+  [/leaves|vine|lily_pad|sugar_cane/, [0.42, 0.66, 0.22]],
+  [/water/, [0.25, 0.46, 0.89]],
+];
+const GRASS = [0.57, 0.74, 0.35];
+export function tintOf(name) {
+  if (TOP_TINT.test(name)) return { top: GRASS };
+  for (const [re, c] of ALL_TINT) if (re.test(name)) return { all: c };
+  return null;
+}
+
+/* 一整格实心立方体：六个朝向都有、且每个面都铺满 0..16。
+   允许重复面——草方块/菌丝这类「底色 + 侧面 overlay」会烘出 10 个面。
+   这是「会不会挡住邻面 / 挡不挡光」的唯一判据，不能用方块名字猜：
+   pink_petals、wildflowers、litter 这些花草不是整块，按名字永远列不全。 */
+export function isFullCube(d) {
+  if (!d || d.cross || !Array.isArray(d.faces) || !d.faces.length) return false;
+  const seen = new Set();
+  for (const f of d.faces) {
+    seen.add(f.dir);
+    const ax = f.dir === 'up' || f.dir === 'down' ? [0, 2]
+      : f.dir === 'north' || f.dir === 'south' ? [0, 1] : [1, 2];
+    for (const a of ax) {
+      const vals = new Set(f.corners.map((c) => c[a]));
+      if (vals.size !== 2 || !vals.has(0) || !vals.has(16)) return false;
+    }
+  }
+  return seen.size === 6;
+}
+
+export function makePalette(defs) {
+  const mats = [];
+  const index = new Map();
+  return {
+    mats,
+    /* 返回材质下标；未知方块（模组、新版本）返回 -1 */
+    of(name) {
+      if (index.has(name)) return index.get(name);
+      const d = defs.blocks[name];
+      if (!d) { index.set(name, -1); return -1; }
+      const i = mats.length;
+      /* d.t 是烘焙时标出来的 force_translucent（26.x 的对象式贴图），名字匹配不到时靠它兜底 */
+      const transparent = TRANSPARENT.test(name) || !!d.t;
+      mats.push({
+        faces: d.faces, cross: !!d.cross, tex: d.tex, transparent,
+        occ: isFullCube(d) && !transparent,
+        name, tint: tintOf(name),
+      });
+      index.set(name, i);
+      return i;
+    },
+    uv(tex) { return defs.uv[tex] || [0, 0, 1, 1]; },
+  };
+}
+
+/* 这个方块会不会把邻面挡住（实心整块才挡） */
+export function occludes(palette, name) {
+  if (!name) return false;
+  const i = palette.of(name);
+  return i >= 0 && palette.mats[i].occ;
+}
+
+export function loadImage(url) {
+  return new Promise((res, rej) => {
+    const i = new Image();
+    i.onload = () => res(i);
+    i.onerror = () => rej(new Error('image ' + url));
+    i.src = url;
+  });
+}
+
+export async function loadAssets(base = 'world') {
+  const [defs, atlas] = await Promise.all([
+    fetch(`${base}/blocks.json`).then((r) => r.json()),
+    loadImage(`${base}/atlas.png`),
+  ]);
+  return { defs, atlas, palette: makePalette(defs) };
+}

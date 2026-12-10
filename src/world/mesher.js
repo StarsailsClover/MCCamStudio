@@ -1,7 +1,7 @@
 /* 区块 → 顶点数组：六面剔除 + 每角点 AO + 面朝向明暗
  * 顶点布局 11 float：pos.xyz, uv.xy, shade, alpha, tint.rgb, light(sky*16+blk) */
 //    GitHub@StarsailsClover
-import { OPAQUE_SKIP, CROSS } from './blocks.js';
+import { OPAQUE_SKIP, CROSS } from '../assets/blocks.js';
 
 const DIRS = [
   { n: [0, 1, 0], shade: 1.00 },

@@ -34,6 +34,34 @@ only adds `DecompressionStream('gzip')`.
    (east 0 / south 1 / west 2 / north 3); log `axis` rotates 90° about Z/X;
 4. `render.js` — WebGL2, atlas sampling, bounding-box wireframe, orbit camera.
 
+## Tree generator (`src/struct/tree.js`)
+
+Trees in vanilla are worldgen features, not structure files. `minecraft:oak` is exactly:
+
+```
+straight_trunk_placer(base_height 4, height_rand_a 2, height_rand_b 0)
+blob_foliage_placer(height 3, radius 2, offset 0) + oak_log / oak_leaves
+```
+
+We copy the parameters and emit the **same shape** the NBT parser produces, so the existing
+mesher and renderer consume it unchanged:
+
+```js
+growTree({ species: 'oak', seed: 20261211 })
+// → { size:[5,8,5], palette:[...], blocks:Uint16Array, meta:{ height:7, trunk:4, leaves:54 } }
+```
+
+- Three species: `oak` / `birch` (blob crown, radius 2) and `spruce` (conical, radius 3);
+- Seed drives height and corner trimming — **byte-identical for the same seed** (`mulberry32`);
+- Two deliberate choices: the trunk stops at the crown floor and the crown core is leaf-filled
+  (otherwise birch bark shows through the leaf cutouts); crowns use a Euclidean radius with random
+  corner trimming, like vanilla.
+
+In the UI pick a species + seed and hit “Grow”; from the shell:
+`node scripts/struct-shot.mjs gen:oak out/x.png --seed=7`.
+
+![oak](./assets/tree-oak.png)
+
 ## Coverage (`npm run struct:test`)
 
 - Five samples: sizes and NBT entry counts all match;

@@ -1,7 +1,7 @@
 /* 世界模型：region 包 → 区块表 + 方块名查询 + 地表高度 */
 //    GitHub@StarsailsClover
 import { loadRegion, paletteOf } from './region.js';
-import { OPAQUE_SKIP, TRANSPARENT, occludes } from './blocks.js';
+import { OPAQUE_SKIP, TRANSPARENT, occludes } from '../assets/blocks.js';
 import { lightAtWorld, lightBothAtWorld } from './light.js';
 
 const AIR = new Set(['minecraft:air', 'minecraft:cave_air', 'minecraft:void_air']);

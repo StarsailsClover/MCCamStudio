@@ -6,7 +6,7 @@
  *  - 水/岩浆是流体，单独按纯色面处理。
  */
 //    GitHub@StarsailsClover
-import { CROSS } from '../world/blocks.js';
+import { CROSS } from '../assets/blocks.js';
 import { variantOf, spinOf } from './variant.js';
 
 const DIRS = [

@@ -11,7 +11,7 @@ import { buildMesh } from './mesh.js';
 import { ItemRenderer } from './render.js';
 import { pick } from './pick.js';
 import { buildPack, safeName } from './pack.js';
-import { tintOf } from '../world/blocks.js';
+import { tintOf } from '../assets/blocks.js';
 
 const ROW = 30;
 

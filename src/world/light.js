@@ -3,7 +3,7 @@
  * 不做原版的 16 级完整传播细节，只保证：露天全亮、洞穴与屋檐下衰减、火把有光晕。
  */
 //    GitHub@StarsailsClover
-import { TRANSPARENT } from './blocks.js';
+import { TRANSPARENT } from '../assets/blocks.js';
 
 /* 自发光方块 → 亮度（原版量级，够近似就行） */
 const EMIT = {

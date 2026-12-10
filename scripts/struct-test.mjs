@@ -1,6 +1,7 @@
 /* 结构线的验收：不碰浏览器，纯 node
  * 1) 5 个样本：尺寸 / 非空气方块数 / 面数 / 缺失方块名单
- * 2) 全部 1,710 个原版结构：调色板里有多少能映射到 public/world/blocks.json
+ * 1b) 树生成器：橡木/白桦/云杉 的确定性、干叶数量、网格化
+ * 2) 全部 1,511 个原版结构：调色板里有多少能映射到 public/world/blocks.json
  *
  * 用法：node scripts/struct-test.mjs [client.jar]
  */
