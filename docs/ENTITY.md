@@ -86,6 +86,7 @@ sampleTrack([[0,0,0,0],[0.5,-30,0,0],[1,0,0,0]], 0.25)  // → [-15, 0, 0]
 ![walk cycle](./assets/entity-walk.png)
 
 Legs split on frame 2, cross on 3, swap on 4 — the phase and left/right anti-phase both read correctly.
+A fourth argument picks the clip: `walk | run | wave | idle` (wave lifts the arm to -160°).
 
 ## Scope: MCCS only
 

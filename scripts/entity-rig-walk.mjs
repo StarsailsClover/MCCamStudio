@@ -7,11 +7,13 @@ import { PNG } from 'pngjs';
 import { HUMANOID } from '../src/entity/parts.js';
 import { buildRig, RIG_ROOT } from '../src/entity/rig.js';
 import { poseAt } from '../src/entity/anim.js';
-import { WALK } from '../src/entity/clips.js';
+import { CLIPS } from '../src/entity/clips.js';
 
 const TEX = process.argv[2] || process.env.MC_ZOMBIE || '';
 const OUT = process.argv[3] || 'out/zombie-walk.png';
-if (!TEX) { console.error('用法: node scripts/entity-rig-walk.mjs <zombie.png> [out.png]'); process.exit(2); }
+const CLIP = process.env.CLIP || process.argv[4] || 'walk';
+const WALK = CLIPS[CLIP] || CLIPS.walk;
+if (!TEX) { console.error('用法: node scripts/entity-rig-walk.mjs <zombie.png> [out.png] [walk|run|wave|idle]'); process.exit(2); }
 
 const tex = PNG.sync.read(fs.readFileSync(TEX));
 const S = 90, FW = 150, H = 380, N = 4;
@@ -46,4 +48,4 @@ for (let f = 0; f < N; f++) {
   }
 }
 fs.writeFileSync(OUT, PNG.sync.write(img));
-console.log(JSON.stringify({ out: OUT, frames: N, size: [img.width, img.height] }));
+console.log(JSON.stringify({ out: OUT, clip: CLIP, frames: N, size: [img.width, img.height] }));
