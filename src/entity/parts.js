@@ -35,3 +35,20 @@ export function boxOf(part) {
 
 /* 贴图 UV 偏移 */
 export const texOf = (part) => ({ u: part.tex[0], v: part.tex[1] });
+
+/* 骷髅：四肢比人形细一圈（2 texel），头和身体沿用 8 宽。
+ * 常量来自 javap SkeletonModel：right_arm box(-1,-2,-1, 2,12,2) @(-5,2,0)，leg 同理。 */
+export const SKELETON = HUMANOID.filter((p) => p.name !== 'hat').map((p) => {
+  if (p.name === 'right_arm') return { ...p, box: [-1, -2, -1, 2, 12, 2] };
+  if (p.name === 'left_arm') return { ...p, box: [-1, -2, -1, 2, 12, 2] };
+  if (p.name === 'right_leg') return { ...p, box: [-1, 0, -1, 2, 12, 2] };
+  if (p.name === 'left_leg') return { ...p, box: [-1, 0, -1, 2, 12, 2] };
+  return p;
+});
+
+/* 按实体取骨架：僵尸/玩家用 HUMANOID（可 slim），骷髅用 SKELETON */
+export function rigFor(kind = 'zombie') {
+  if (kind === 'skeleton') return SKELETON;
+  if (kind === 'player_slim') return humanoid({ slim: true });
+  return HUMANOID;
+}

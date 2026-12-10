@@ -1,6 +1,6 @@
 /* E0：人形骨架表必须和原版常量对得上，且每个盒子的 UV 都能展开 */
 //    GitHub@StarsailsClover
-import { HUMANOID, humanoid, boxOf, texOf } from '../src/entity/parts.js';
+import { HUMANOID, humanoid, SKELETON, rigFor, boxOf, texOf } from '../src/entity/parts.js';
 import { boxUV } from '../src/entity/boxUV.js';
 import { buildRig, rotateAboutPivot } from '../src/entity/rig.js';
 
@@ -55,6 +55,17 @@ ok(Math.min(...ys) === -8 && Math.max(...ys) === 24, `模型空间 y ${Math.min(
   ok(l.box[0] === 0 && l.box[3] === 3, '左手内缩：x=0、宽 3');
 }
 
+/* 骷髅：四肢 2 texel，没有 hat */
+{
+  const arm = SKELETON.find((p) => p.name === 'right_arm');
+  ok(arm.box[3] === 2 && arm.box[5] === 2, `骷髅手臂 ${arm.box[3]}×${arm.box[5]}（2 texel）`);
+  ok(!SKELETON.some((p) => p.name === 'hat'), '骷髅没有 hat 层');
+  ok(rigFor('skeleton') === SKELETON && rigFor('player_slim')[3].box[3] === 3, 'rigFor 按实体取骨架');
+  const faces = buildRig(SKELETON, {});
+  ok(faces.length === SKELETON.length * 6, `骷髅网格 ${faces.length} 面`);
+}
+
 console.log(fail ? `\n${fail} 项失败` : '\n全部通过');
 process.exit(fail ? 1 : 0);
+
 
