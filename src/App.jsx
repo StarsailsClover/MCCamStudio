@@ -11,6 +11,7 @@ import TopBar from './ui/TopBar.jsx';
 import StatusBar from './ui/StatusBar.jsx';
 import { AreaTree } from './ui/AreaTree.jsx';
 import Viewport from './ui/Viewport.jsx';
+import ItemStudio from './ui/ItemStudio.jsx';
 import Outliner from './ui/Outliner.jsx';
 import Properties from './ui/Properties.jsx';
 import Timeline from './ui/Timeline.jsx';
@@ -63,6 +64,9 @@ export default function App() {
     selection: 'character',
     hidden: {},
     overlay: { stats: true, axes: true, third: false, safe: false, center: false, frame: true },
+    /* ItemStudio：当前物品、图标尺寸、背景、预览/图标机位 */
+    item: { name: 'grass_block', size: 128, bg: 'checker', mode: 'preview', pixelated: true },
+    itemPanel: true,
     sidebar: false,
     toolbar: true,
     olFilter: { eye: true, obj: false, cam: false },
@@ -480,6 +484,7 @@ export default function App() {
     window.__fog = (a, b) => { if (engine.sceneRef.current) engine.sceneRef.current.fog = [a, b]; };
     window.__sec = (v) => setShot((s) => ({ ...s, range: [0, Math.round(v * FPS)] }));
     window.__frame = (f) => setFrame(f);
+    window.__ws = (w) => setWorkspace(w);
     /* 固定时间：头部摆动是 sin(t)，不冻住的话两次截图永远差一点点 */
     window.__freeze = (t) => { frozen.current = t; };
     /* 出片比对时把 HUD 关掉：fps 数字两边必然不同，不该算进画面差异 */
@@ -496,7 +501,7 @@ export default function App() {
     };
     window.__backend = () => ({ name: engine.sceneRef.current?.backendName, info: engine.backendInfo, caps: engine.caps, prefer: engine.prefer, fps: engine.fps });
     window.__probe = () => Promise.resolve(engine.caps);
-  }, [engine, exportMp4, renderMp4, setFrame, syncLive]);
+  }, [engine, exportMp4, renderMp4, setFrame, syncLive, setWorkspace]);
 
   useEffect(() => { syncLive(); }, [shot, frame, syncLive]);
 
@@ -534,7 +539,7 @@ export default function App() {
     ...areaCtx,
   };
 
-  const editors = { view3d: Viewport, outliner: Outliner, properties: Properties, timeline: Timeline };
+  const editors = { view3d: Viewport, outliner: Outliner, properties: Properties, timeline: Timeline, item: ItemStudio };
 
   return (
     <div className="app">

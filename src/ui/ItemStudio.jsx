@@ -1,0 +1,293 @@
+/* ItemStudio：物品预览 / 图标导出
+ *
+ * 和大纲、时间线一样是「一个区域」，可以拆、可以最大化。
+ * 渲染器在 src/item/render.js，这里只管交互与面板。
+ */
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AreaHeader } from './AreaTree.jsx';
+import { Popover, MenuItem, MenuCat, IconButton, NumberField, Segmented } from './widgets.jsx';
+import { Package, Download, ChevronDown, RotateCw, Sun, Grid3x3, Square, Check, Search } from './icons.jsx';
+import { createItemView } from '../item/render.js';
+
+const BASE = '/items';
+const SIZES = [16, 32, 64, 128, 256];
+
+/* items.json 只拉一次，切区域不重下 */
+let cache = null;
+const loadItems = () => {
+  if (!cache) cache = fetch(`${BASE}/items.json`).then((r) => r.json());
+  return cache;
+};
+
+export default function ItemStudio({ node, ctx }) {
+  const { ui, patchUi } = ctx;
+  const st = ui.item;
+  const canvasRef = useRef(null);
+  const viewRef = useRef(null);
+  const wrapRef = useRef(null);
+  const drag = useRef(null);
+  const wheelT = useRef(0);
+  const lastKind = useRef('');
+  const [data, setData] = useState(null);
+  const [err, setErr] = useState('');
+  const [pick, setPick] = useState('');
+  const [, force] = useState(0);          // 画布里拖完要让右侧的数字重算
+
+  useEffect(() => { loadItems().then(setData).catch((e) => setErr(String(e))); }, []);
+
+  const item = data?.items?.[st.name] || null;
+
+  /* 渲染器建一次；画布随区域尺寸走 */
+  useEffect(() => {
+    if (!canvasRef.current) return undefined;
+    const view = createItemView(canvasRef.current);
+    viewRef.current = view;
+    const ro = new ResizeObserver(() => {
+      const el = wrapRef.current;
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      view.resize(Math.max(1, Math.round(r.width)), Math.max(1, Math.round(r.height)));
+      view.draw();
+    });
+    if (wrapRef.current) ro.observe(wrapRef.current);
+    return () => { ro.disconnect(); view.dispose(); viewRef.current = null; };
+  }, []);
+
+  /* 物品 / 外观变化后重传 */
+  useEffect(() => {
+    const v = viewRef.current;
+    if (!v || !item) return;
+    v.setItem(item, `${BASE}/tex`);
+    v.set({ pixelated: !!st.pixelated, mode: st.mode || 'preview' });
+    /* 换了类型就给个合适的机位：方块看 3/4，平面物品正对着看 */
+    if (lastKind.current !== item.kind) {
+      lastKind.current = item.kind;
+      v.set(item.kind === 'sprite' ? { az: 0, el: 0, zoom: 0.92 } : { az: 0.62, el: 0.42, zoom: 0.88 });
+    }
+    v.draw();
+  }, [item, st.pixelated, st.mode]);
+
+  useEffect(() => {
+    window.__item = {
+      names: () => Object.keys(data?.items || {}),
+      show: (n) => patchUi({ item: { ...ui.item, name: n } }),
+      state: () => viewRef.current?.state,
+      png: (px) => viewRef.current?.exportPng(px || st.size),
+    };
+  }, [data, patchUi, ui.item, st.size]);
+
+  const down = (e) => {
+    if (e.button !== 0 && e.button !== 1) return;
+    e.preventDefault();
+    drag.current = { x: e.clientX, y: e.clientY };
+    wrapRef.current?.setPointerCapture(e.pointerId);
+  };
+  const move = (e) => {
+    const d = drag.current;
+    const v = viewRef.current;
+    if (!d || !v) return;
+    const dx = e.clientX - d.x, dy = e.clientY - d.y;
+    d.x = e.clientX; d.y = e.clientY;
+    v.set({ az: v.state.az - dx * 0.008, el: Math.max(-1.5, Math.min(1.5, v.state.el + dy * 0.008)) });
+    v.draw();
+  };
+  const up = (e) => {
+    drag.current = null;
+    if (wrapRef.current?.hasPointerCapture?.(e.pointerId)) wrapRef.current.releasePointerCapture(e.pointerId);
+    force((n) => n + 1);
+  };
+
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return undefined;
+    const onWheel = (e) => {
+      e.preventDefault();
+      const v = viewRef.current;
+      if (!v) return;
+      v.set({ zoom: Math.max(0.35, Math.min(4, v.state.zoom * Math.exp(-e.deltaY * 0.0012))) });
+      v.draw();
+      clearTimeout(wheelT.current);
+      wheelT.current = setTimeout(() => force((n) => n + 1), 180);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
+
+  const list = useMemo(() => Object.entries(data?.items || {}), [data]);
+  const shown = useMemo(() => {
+    const k = pick.trim().toLowerCase();
+    if (!k) return list;
+    return list.filter(([n, it]) => n.includes(k) || (it.label || '').includes(pick.trim()));
+  }, [list, pick]);
+
+  const exportPng = async () => {
+    const url = await viewRef.current?.exportPng(st.size);
+    if (!url) return;
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${st.name}_${st.size}.png`;
+    a.click();
+  };
+
+  const q = item?.quads?.length || 0;
+  const tx = item?.texs?.length || 0;
+
+  return (
+    <>
+      <AreaHeader
+        node={node}
+        ctx={ctx}
+        right={
+          <>
+            <span className="mono" style={{ color: 'var(--tx-3)' }}>{st.size}px</span>
+            <IconButton icon={Download} title="导出图标（PNG，透明底）" onClick={exportPng} size={14} />
+            <IconButton icon={Square} title="侧栏（N）" on={ui.itemPanel} onClick={() => patchUi({ itemPanel: !ui.itemPanel })} size={14} />
+          </>
+        }
+      >
+        <Popover
+          width={286}
+          button={({ toggle, open }) => (
+            <button className={`tb-btn ${open ? 'open' : ''}`} onClick={toggle} style={{ height: 20, padding: '0 6px' }}>
+              <Package size={13} strokeWidth={1.7} style={{ marginRight: 4 }} />
+              {item?.label || '物品'} <ChevronDown size={11} />
+            </button>
+          )}
+        >
+          {() => (
+            <>
+              <div className="item-search">
+                <Search size={11} />
+                <input
+                  autoFocus
+                  placeholder="搜索物品…"
+                  value={pick}
+                  onChange={(e) => setPick(e.target.value)}
+                  onKeyDown={(e) => e.stopPropagation()}
+                />
+              </div>
+              <div className="item-grid">
+                {shown.map(([n, it]) => (
+                  <button
+                    key={n}
+                    title={it.label}
+                    className={`item-cell ${n === st.name ? 'on' : ''}`}
+                    onClick={() => { patchUi({ item: { ...ui.item, name: n } }); }}
+                  >
+                    <img src={`${BASE}/tex/${it.texs[0]}.png`} alt="" />
+                    <span>{it.label}</span>
+                  </button>
+                ))}
+                {!shown.length ? <div className="hint" style={{ padding: 8 }}>没有匹配的物品</div> : null}
+              </div>
+            </>
+          )}
+        </Popover>
+        <span className="divider" />
+        {[
+          { k: 'preview', label: '预览', t: '自由视角（左键旋转 · 滚轮缩放）' },
+          { k: 'icon', label: '图标', t: 'MC 的 GUI 机位（rot 30/225 · scale 0.625）' },
+        ].map((m) => (
+          <button
+            key={m.k}
+            title={m.t}
+            className={`tb-btn ${(st.mode || 'preview') === m.k ? 'on' : ''}`}
+            onClick={() => patchUi({ item: { ...ui.item, mode: m.k } })}
+            style={{ height: 20, padding: '0 6px' }}
+          >
+            {m.label}
+          </button>
+        ))}
+      </AreaHeader>
+
+      <div
+        className={`area-body vp item-vp bg-${st.bg || 'checker'}`}
+        ref={wrapRef}
+        onPointerDown={down}
+        onPointerMove={move}
+        onPointerUp={up}
+        onPointerCancel={up}
+      >
+        <canvas ref={canvasRef} />
+
+        <div className="vp-hud vp-stats">
+          <span className="hd">{item?.label || '载入中…'}</span>
+          <span>{q ? `${q} 面` : '　'}</span>
+          <span className="sub">{tx ? `${tx} 张贴图 · ${item?.kind === 'sprite' ? '平面' : '方块模型'}` : '　'}</span>
+          <span className="sub">{err || (item?.gui ? `GUI ${item.gui.rot.join(' / ')} · ${item.gui.scale}` : 'GUI 默认')}</span>
+        </div>
+
+        <div className="vp-hud vp-cam">
+          {st.name} · {st.size}×{st.size}
+        </div>
+
+        <div className="vp-hint">
+          {st.mode === 'icon' ? '图标机位由模型自带的 display.gui 决定 · 导出即所见' : '左键旋转 · 滚轮缩放 · 图标模式对标 MC 背包'}
+        </div>
+
+      {ui.itemPanel ? (
+        <div className="item-panel">
+          <h4>图标</h4>
+          <div className="panel-body">
+            <div className="row"><label>尺寸</label>
+              <div className="seg-row">
+                {SIZES.map((s) => (
+                  <button key={s} className={`seg-item ${st.size === s ? 'on' : ''}`} onClick={() => patchUi({ item: { ...ui.item, size: s } })}>{s}</button>
+                ))}
+              </div>
+            </div>
+            <div className="row"><label>背景</label>
+              <Segmented
+                value={st.bg || 'checker'}
+                options={[{ value: 'checker', label: '棋盘' }, { value: 'dark', label: '深灰' }, { value: 'none', label: '纯黑' }]}
+                onChange={(v) => patchUi({ item: { ...ui.item, bg: v } })}
+              />
+            </div>
+            <div className="row"><label>像素化</label>
+              <button className={`sw ${st.pixelated ? 'on' : ''}`} onClick={() => patchUi({ item: { ...ui.item, pixelated: !st.pixelated } })}>
+                {st.pixelated ? <Check size={10} /> : null}
+              </button>
+            </div>
+            <button className="btn wide" onClick={exportPng}><Download size={12} /> 导出 {st.size}px PNG</button>
+          </div>
+
+          <h4>机位</h4>
+          <div className="panel-body">
+            <div className="row"><label>方位</label>
+              <NumberField
+                value={Math.round((viewRef.current?.state.az || 0) * 180 / Math.PI)}
+                onChange={(v) => { const w = viewRef.current; if (!w) return; w.set({ az: v * Math.PI / 180 }); w.draw(); }}
+                digits={0} step={5} unit="°"
+              />
+            </div>
+            <div className="row"><label>俯仰</label>
+              <NumberField
+                value={Math.round((viewRef.current?.state.el || 0) * 180 / Math.PI)}
+                onChange={(v) => { const w = viewRef.current; if (!w) return; w.set({ el: v * Math.PI / 180 }); w.draw(); }}
+                digits={0} step={5} unit="°" min={-80} max={80}
+              />
+            </div>
+            <div className="row"><label>缩放</label>
+              <NumberField
+                value={+(viewRef.current?.state.zoom || 1).toFixed(2)}
+                onChange={(v) => { const w = viewRef.current; if (!w) return; w.set({ zoom: v }); w.draw(); }}
+                digits={2} step={0.1} min={0.35} max={4}
+              />
+            </div>
+            <div className="hint">物品在 1×1×1 的格子里居中；平面物品朝 +Z。</div>
+          </div>
+
+          <h4>模型</h4>
+          <div className="panel-body">
+            <div className="row"><label>标识</label><span className="mono">{st.name}</span></div>
+            <div className="row"><label>类型</label><span className="mono">{item?.kind || '—'}</span></div>
+            <div className="row"><label>贴图</label><span className="mono">{tx} 张</span></div>
+            <div className="hint">资产由 scripts/items-build.mjs 从 client.jar 烘出。</div>
+          </div>
+        </div>
+      ) : null}
+      </div>
+
+    </>
+  );
+}

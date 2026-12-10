@@ -11,6 +11,7 @@ const argv = process.argv.slice(2);
 const OUT = argv[0] || 'out/ui.png';
 const WIDTH = Number(argv[1] || 1440);
 const HEIGHT = Number(argv[2] || 900);
+const WS = (argv.find((a) => a.startsWith('--workspace=')) || '').split('=')[1] || '';
 
 const MIME = {
   '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png',
@@ -52,6 +53,10 @@ page.on('console', (m) => { if (m.type() === 'error') console.log('CONSOLE', m.t
 
 await page.goto(`http://127.0.0.1:${server.address().port}/?gpu=${process.env.GPU || 'auto'}`, { waitUntil: 'load' });
 await page.waitForFunction('window.__world && window.__world().stats', { timeout: 180000 });
+if (WS) {
+  await page.evaluate((w) => window.__ws(w), WS);
+  await new Promise((r) => setTimeout(r, 900));
+}
 await new Promise((r) => setTimeout(r, 1200));
 
 fs.mkdirSync(path.dirname(OUT), { recursive: true });

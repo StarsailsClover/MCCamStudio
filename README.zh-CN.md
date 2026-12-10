@@ -20,7 +20,7 @@ npm run build          # 静态产物在 dist/
 无头取图用的调试钩子：`window.__cam(az, el, dist)`、`window.__char(x, y, z, yaw)`、`window.__fog(near, far)`、
 `window.__world()`、`window.__sec(s)`、`window.__exportB64()`。
 
-## 目前能跑通的部分（v26.1.0-alpha.7）
+## 目前能跑通的部分（v26.1.0-alpha.8）
 
 - **真存档 → 真几何**：解析 region 头表、zlib 区块、NBT 树，section 生成六面剔除网格 + 逐角 AO，一个区块一个 VAO。
   半径 4（随仓库附带的世界）：**65 区块 / 180,621 面 / 41.3 MB 显存**，载入 **1.9 s**，建网格 **4.3 s**（SwiftShader，无 GPU）。
@@ -68,6 +68,34 @@ Blender 是 GPL，这里没有它的一行源码；借的是那套「版式语�
 `docs/assets/brand/ndbc-460.png`。
 
 ![NDBlockConnect 标志 · 参考与复刻](docs/assets/brand/compare.png)
+
+## ItemStudio：从 client.jar 到能用的图标
+
+顶栏多了第四个工作区「物品」，整块区域是一个物品编辑器。它读的是真东西：`scripts/items-build.mjs`
+打开 client.jar，沿 `parent` 链合并模型、复制贴图、把坐标归一化到 1 格 = 1.0，
+烘出 47 个物品 / 58 张贴图（16 KB 的 `items.json`）。贴图原样复制，不重编码。
+
+![ItemStudio](docs/assets/itemstudio.png)
+
+物品是另一套渲染器（`src/item/render.js`，约 300 行）：正交相机、透明底、逐面着色。
+世界那套吃的是区块、图集、雾和透视相机，硬塞进去两边都会被污染。三个细节值得记：
+
+- **一份 VBO 装全部四边形**，按贴图切段画。每组一个 VBO 却用全局索引，第二组起全是野索引——
+  方块会塌成两片纸。
+- **导出走离屏 FBO**，不借主画布：改 `canvas.width` 会重置 WebGL 上下文，批量导出时直接掉设备。
+- **UV 按面的 (u,v) 轴算**，不是「顶点顺序配 UV 顺序」。后者让方块整体转 180°，草长在底边。
+
+图标机位用模型自带的 `display.gui`（`rot 30/225 · scale 0.625`，X 外套 Y），面光按 MC 的老规矩
+（顶 1.0 / 南北 0.8 / 东西 0.6 / 底 0.5）并且按物体空间算——明暗是烘在面上的，不随视角转。
+
+![物品图标](docs/assets/item-icons.png)
+
+```bash
+npm run items:build -- --jar=/path/to/client.jar   # 重新烘资产
+npm run items:icons                                # 批量出 64px 图标
+```
+
+细节和下一步（Blockbench 模型、群系染色、整包导出）写在 [`docs/ITEMSTUDIO.zh-CN.md`](docs/ITEMSTUDIO.zh-CN.md)。
 
 ## 模块
 

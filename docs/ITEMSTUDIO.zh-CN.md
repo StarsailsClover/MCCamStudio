@@ -1,0 +1,85 @@
+# ItemStudio：物品预览与图标导出
+
+MCCS 原来只有「相机」这一件事：世界、角色、镜头、时间线。ItemStudio 是同一套编辑器外壳里的
+第二个工作区（顶栏「物品」），从 client.jar 里读真实的物品模型和贴图，出的是能直接用的图标。
+
+## 为什么另起一个渲染器
+
+`src/world/scene.js` 是给世界准备的：区块里 16³ 的方块、一张烘焙图集、透视相机、雾。
+物品要的正好相反——一到六张小贴图、正交相机、透明底、逐面着色。硬塞进 chunk 管线，
+两边的假设都会被打穿，所以 `src/item/render.js` 单独一份，约 300 行，接口只有五个方法：
+
+```js
+const v = createItemView(canvas);
+v.setItem(item, '/items/tex');   // items.json 里的一项
+v.set({ az, el, zoom, mode, pixelated });
+v.draw();
+await v.exportPng(128);          // 离屏 FBO，不碰主画布
+```
+
+有两点是踩过坑才这么写的：
+
+- **一份 VBO 装全部四边形**，按贴图切段 `drawElements(count, offset)`。早先是每组一个 VBO、
+  索引却用全局偏移，第二组起全是野索引，方块会塌成两片纸。
+- **导出走离屏 framebuffer**，不借主画布。改 `canvas.width` 会把 WebGL 上下文重置，
+  批量导出十几个物品时尤其不稳（SwiftShader 下直接掉上下文）。
+
+## 资产管线
+
+```bash
+node scripts/items-build.mjs --jar=/path/to/client.jar    # 烘资产
+node scripts/item-icons.mjs out/icons.png 64              # 批量出图标
+```
+
+`items-build.mjs` 自己读 zip（中央目录 + `inflateRaw`，不引第三方包），沿 `parent` 链合并
+`textures` / `elements` / `display`，然后：
+
+- `builtin/generated` 的物品 → 一层层 16×16 的平面，层间错开 0.05 防 z-fighting；
+- 其余模型 → 每个 element 的六个面各一个四边形，坐标从 0..16 归一化到「1 格 = 1.0」并居中；
+- 贴图原样复制到 `public/items/tex/`，**不重编码**，像素一个都不动；
+- 输出 `public/items/items.json`：47 个物品 / 58 张贴图，16 KB。
+
+`tintindex` 的面（草方块顶、草边覆盖层）在游戏里由群系上色，这里钉成平原草色
+`#91BD59`，烘进顶点色。
+
+## UV 不是「顶点顺序配 UV 顺序」
+
+第一版按「第 1 个顶点配第 1 个 UV」硬凑，方块整个转了 180°：草长在底边，TNT 的字母倒着。
+正确做法是按每个面自己的 (u 轴, v 轴) 算归一化的 (s, t)：
+
+| 面 | u 轴 | v 轴（向下） |
+|---|---|---|
+| north | −X | −Y |
+| south | +X | −Y |
+| east | −Z | −Y |
+| west | +Z | −Y |
+| up | +X | +Z |
+| down | +X | −Z |
+
+于是 `uv = (u1 + s·(u2−u1), v1 + t·(v2−v1))`，`rotation` 只是在 (s,t) 平面里转 90° 的倍数。
+WebGL 里 `v=0` 是图片首行，所以最后除以 16 直接用，不再翻一次。
+
+## 图标机位
+
+方块模型自带 `display.gui`：`rotation [30, 225, 0]`、`scale 0.625`。矩阵顺序是 **X 外套 Y**
+（先绕 Y 转到 3/4 角，再整体俯 30°）；反过来会看到方块底面。平面物品不转，正对 +Z，
+正交半高 0.5 正好满格。
+
+面光按 MC 的老规矩：顶 1.0、南北 0.8、东西 0.6、底 0.5，且**按物体空间算**——
+明暗是烘在面上的，不该随视角转。平面物品的法线是 0，着色器识别后平涂。
+
+## 已经能用的
+
+- 顶栏「物品」工作区，整块给 ItemStudio；侧栏（N）调图标尺寸 16/32/64/128/256、背景、像素化、机位。
+- 物品选择器：46 个物品的缩略图网格 + 中英文搜索。
+- 左键旋转、滚轮缩放；预览（自由视角）与图标（MC 机位）两种模式。
+- 导出 PNG：透明底、`readPixels` 原图，不是截图。
+- 调试钩子：`__item.names() / show(name) / state() / png(size)`。
+
+## 下一步
+
+1. **自定义模型**：读 Blockbench 的 `.bbmodel` 和资源包里的 `models/item/*.json`（现在只读 jar）。
+2. **材质覆盖**：给 `tintindex` 换群系色、给皮革/药水加染色层。
+3. **批量导出**：一个物品列表 → 一整套 16/32/64 图标 + `pack.mcmeta` 骨架。
+4. **物品条目**：接 NBT / 战利品表，按真实物品栈（附魔光效、数量角标）出图。
+5. **后端**：ItemStudio 目前只走 WebGL2；WebGPU 版等世界那边的管线稳定后再抽公共层。

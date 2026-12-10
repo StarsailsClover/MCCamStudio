@@ -21,7 +21,7 @@ npm run build          # static bundle in dist/
 Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x, y, z, yaw)`,
 `window.__fog(near, far)`, `window.__world()`, `window.__sec(s)`, `window.__exportB64()`.
 
-## What works today (v26.1.0-alpha.7)
+## What works today (v26.1.0-alpha.8)
 
 - **Real save → real geometry.** Region files are parsed (header table, zlib chunk, NBT), sections become a
   6-face-culled mesh with per-corner AO, one VAO per chunk. Radius 4 on the bundled save:
@@ -79,6 +79,40 @@ left is the 1 px antialiasing rim. The mark ships as the favicon (`public/brand/
 17 px topbar logo, and as `docs/assets/brand/ndbc-460.png` for comparison.
 
 ![NDBlockConnect mark · reference vs replica](docs/assets/brand/compare.png)
+
+## ItemStudio: from client.jar to usable icons
+
+The topbar has a fourth workspace, **物品** (Items): the whole area is an item editor. It reads the real
+thing — `scripts/items-build.mjs` opens client.jar, merges models along their `parent` chain, copies the
+textures verbatim and normalises geometry to one block = 1.0, baking 47 items / 58 textures into a 16 KB
+`items.json`.
+
+![ItemStudio](docs/assets/itemstudio.png)
+
+Items get their own renderer (`src/item/render.js`, ~300 lines): orthographic camera, transparent
+background, per-face shading. The world renderer assumes chunks, one atlas, fog and perspective; forcing
+items through it would corrupt both. Three things worth remembering:
+
+- **One VBO for every quad**, drawn in per-texture ranges. One VBO per group with global indices leaves
+  every group after the first reading garbage — cubes collapse into two sheets of paper.
+- **Export renders into an offscreen FBO**, never the on-screen canvas: resizing `canvas.width` resets the
+  WebGL context, and batch exports lose the device.
+- **UVs come from each face's (u, v) axes**, not from pairing "vertex 1 with UV 1". The latter rotates every
+  block 180° — grass ends up on the bottom edge.
+
+Icon mode uses the model's own `display.gui` (`rot 30/225 · scale 0.625`, X outside Y), and face shading
+follows Minecraft's old table (top 1.0 / N-S 0.8 / E-W 0.6 / bottom 0.5) evaluated in object space, because
+the light is baked into the faces and must not swing with the camera.
+
+![Item icons](docs/assets/item-icons.png)
+
+```bash
+npm run items:build -- --jar=/path/to/client.jar   # re-bake the assets
+npm run items:icons                                # export 64 px icons
+```
+
+Design notes and the roadmap (Blockbench models, biome tint, full pack export) live in
+[`docs/ITEMSTUDIO.zh-CN.md`](docs/ITEMSTUDIO.zh-CN.md).
 
 ## Architecture
 
