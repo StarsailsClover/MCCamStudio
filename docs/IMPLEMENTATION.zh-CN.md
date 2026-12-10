@@ -22,6 +22,7 @@ README 的配套文档。下面所有数字都是实测的，不是估的：云�
 | `src/lib/blink.js` | 眨眼排期：smoothstep 闭-持-开，含双眼错开 |
 | `src/lib/gaze.js` | 眼动：慢扫 + 单眼阶跃 + 微颤 |
 | `src/lib/face.js` | 表情贴图：底图剥掉虹膜（眼珠格换眼白色存为 `blank`），每帧从 `blank` 起手按 gaze 重画虹膜，再按闭合量混眼皮色 |
+| `src/lib/eyePair.js` | 眼屏几何：socket（眼白 + 上下睑）/ iris（虹膜 + 瞳孔 + 高光）/ shutter（眼睑快门），顶点 `pos3 nor3 col3`；颜色全部从当前皮肤采样 |
 | `src/lib/skin.js` | 皮肤解码/补边 |
 | `src/lib/encode.js` | `canvas` → `VideoFrame` → `VideoEncoder` → `mp4-muxer` |
 | `src/App.jsx` | 面板状态、预览循环、导出、调试钩子 |

@@ -62,9 +62,13 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   at the gaze offset. The vacated cells are sclera by construction — no "patch the hole first" step — and a
   static frame is byte-identical to the original skin. Each eye closes over its own iris span, so the nose
   bridge between them is left untouched.
-  **Known limit**: the default skin's eyes are one texel tall, so there is no vertical room to slide them
-  (moving one texel paints the iris onto the forehead). Such skins get horizontal gaze plus blinking; vertical
-  eye travel needs an eye patch that raises the resolution first.
+  **Eye screens.** To get vertical travel as well, the iris is lifted off the skin entirely and drawn as a
+  pair of independent 3D screens (`src/lib/eyePair.js`) — sclera, lid and iris colours still sample the current
+  skin, but the iris is its own geometry, so a per-frame matrix slides it anywhere in the socket instead of
+  snapping to the 1-texel grid. The screens hang off the `head` bone and follow head motion; while they are on,
+  the face texture switches to the iris-free base, and turns back into the per-frame atlas when they are off.
+  **Cost**: eyes grow from a one-texel dot to a 2.05×1.62 screen, so they read more cartoonish than vanilla
+  skin — TNPmeme's face looks the same way.
 - **Contact shadow.** A per-frame quad that follows the ground under the feet, clamped across step-downs so
   it does not hang off a cliff.
 - **Sky + fog.** Full-screen gradient rebuilt from the camera basis (horizon → zenith + sun glow); fog is

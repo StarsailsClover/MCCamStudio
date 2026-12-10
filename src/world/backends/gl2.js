@@ -55,6 +55,33 @@ void main(){
   o = vec4(mix(c.rgb * vShade * uCharL, vec3(${SKY.join(',')}), fog * 0.9), a);
 }`;
 
+/* 眼屏：独立几何、顶点色 + 法线，不采样皮肤。
+ * 顶点在「头的模型空间」里，所以 uEyeMat 由场景传 model × headBone 合成。 */
+const VS_EYE = `#version 300 es
+in vec3 aPos; in vec3 aNor; in vec3 aCol;
+uniform mat4 uVP, uEyeMat;
+out vec3 vNor; out vec3 vCol; out vec3 vW;
+void main(){
+  vec4 p = uEyeMat * vec4(aPos, 1.0);
+  vW = p.xyz;
+  vNor = mat3(uEyeMat) * aNor;
+  vCol = aCol;
+  gl_Position = uVP * p;
+}`;
+
+const FS_EYE = `#version 300 es
+precision highp float;
+uniform vec3 uEye; uniform vec2 uFog; uniform float uCharL;
+in vec3 vNor; in vec3 vCol; in vec3 vW;
+out vec4 o;
+void main(){
+  vec3 n = normalize(vNor);
+  /* 固定侧上方光：眼球是个小凸面，够看出立体感就行 */
+  float d = max(dot(n, vec3(0.32, 0.66, 0.72)), 0.0) * 0.55 + 0.45;
+  float fog = smoothstep(uFog.x, uFog.y, length(vW - uEye));
+  o = vec4(mix(vCol * d * uCharL, vec3(${SKY.join(',')}), fog * 0.9), 1.0);
+}`;
+
 const VS_SKY = `#version 300 es
 in vec2 aPos; out vec2 vNdc;
 void main(){ vNdc=aPos; gl_Position=vec4(aPos,0.9999,1.0); }`;
@@ -129,6 +156,7 @@ export class Gl2Backend {
     this.progC = this.program(VS_CHAR, FS_CHAR);
     this.progSky = this.program(VS_SKY, FS_SKY);
     this.progCloud = this.program(VS_SKY, FS_CLOUD);
+    this.progE = this.program(VS_EYE, FS_EYE);
     this.progSh = this.program(VS_SHADOW, FS_SHADOW);
     this.loc = new WeakMap();
 
@@ -340,6 +368,32 @@ export class Gl2Backend {
     this.charCount = data.length / 8;
   }
 
+  /* 眼屏几何：三份静态缓冲（眼窝 / 虹膜 / 眼睑快门），9 float 一个顶点。
+   * 虹膜和快门每帧只换 model 矩阵，不重传顶点。 */
+  setEyeGeometry({ socket, iris, shutter }) {
+    const gl = this.gl;
+    const prog = this.progE;
+    const mk = (data) => {
+      const vao = gl.createVertexArray();
+      gl.bindVertexArray(vao);
+      const vbo = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+      gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+      [[gl.getAttribLocation(prog, 'aPos'), 3, 0],
+       [gl.getAttribLocation(prog, 'aNor'), 3, 12],
+       [gl.getAttribLocation(prog, 'aCol'), 3, 24]]
+        .forEach(([l, sz, off]) => { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, sz, gl.FLOAT, false, 36, off); });
+      gl.bindVertexArray(null);
+      return { vao, vbo, n: data.length / 9 };
+    };
+    if (this.eyeSocket) { gl.deleteVertexArray(this.eyeSocket.vao); gl.deleteBuffer(this.eyeSocket.vbo); }
+    if (this.eyeIris) { gl.deleteVertexArray(this.eyeIris.vao); gl.deleteBuffer(this.eyeIris.vbo); }
+    if (this.eyeShutter) { gl.deleteVertexArray(this.eyeShutter.vao); gl.deleteBuffer(this.eyeShutter.vbo); }
+    this.eyeSocket = mk(socket);
+    this.eyeIris = mk(iris);
+    this.eyeShutter = mk(shutter);
+  }
+
   render(s) {
     const gl = this.gl;
     const { W, H, vp, eye, fog, sky } = s;
@@ -458,6 +512,32 @@ export class Gl2Backend {
       gl.bindVertexArray(this.charVao);
       gl.drawArrays(gl.TRIANGLES, 0, this.charCount);
       gl.bindVertexArray(null);
+
+      /* 眼屏：顶点已在头的模型空间，uEyeMat = model × headBone 由场景合成。
+       * 眼窝一次画完；虹膜、眼睑快门各按左右眼的矩阵画一次——每帧只换矩阵，
+       * 顶点缓冲是静态的。 */
+      if (this.eyeSocket && s.eyes) {
+        const e = this.progE;
+        gl.useProgram(e);
+        gl.uniformMatrix4fv(this.u(e, 'uVP'), false, vp);
+        gl.uniform3fv(this.u(e, 'uEye'), eye);
+        gl.uniform2fv(this.u(e, 'uFog'), fog);
+        gl.uniform1f(this.u(e, 'uCharL'), s.charLight ?? 1);
+        gl.uniformMatrix4fv(this.u(e, 'uEyeMat'), false, s.eyes.mat);
+        gl.bindVertexArray(this.eyeSocket.vao);
+        gl.drawArrays(gl.TRIANGLES, 0, this.eyeSocket.n);
+        for (const side of s.eyes.sides) {
+          gl.uniformMatrix4fv(this.u(e, 'uEyeMat'), false, side.iris);
+          gl.bindVertexArray(this.eyeIris.vao);
+          gl.drawArrays(gl.TRIANGLES, 0, this.eyeIris.n);
+          if (side.blink > 0.002) {
+            gl.uniformMatrix4fv(this.u(e, 'uEyeMat'), false, side.shutter);
+            gl.bindVertexArray(this.eyeShutter.vao);
+            gl.drawArrays(gl.TRIANGLES, 0, this.eyeShutter.n);
+          }
+        }
+        gl.bindVertexArray(null);
+      }
     }
   }
 

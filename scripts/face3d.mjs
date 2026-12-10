@@ -69,6 +69,8 @@ const cases = [
   ['seqL', 1, 0, null],
   ['gazeL', 0, 0, { x: -1, y: 0 }],
   ['gazeR', 0, 0, { x: 1, y: 0 }],
+  ['gazeU', 0, 0, { x: 0, y: -1 }],
+  ['gazeD', 0, 0, { x: 0, y: 1 }],
 ];
 
 for (const [name, L, R, gz] of cases) {
@@ -77,7 +79,7 @@ for (const [name, L, R, gz] of cases) {
   await wait(420);
   await el.screenshot({ path: path.join(OUTDIR, `${name}.png`) });
   const box = await el.boundingBox();
-  await page.screenshot({ path: path.join(OUTDIR, `${name}-face.png`), clip: { x: box.x + box.width * 0.30, y: box.y + box.height * 0.28, width: box.width * 0.40, height: box.height * 0.42 } });
+  await page.screenshot({ path: path.join(OUTDIR, `${name}-face.png`), clip: { x: box.x + box.width * 0.20, y: box.y + box.height * 0.26, width: box.width * 0.60, height: box.height * 0.42 } });
   const f = await page.evaluate(() => window.__faceNow());
   console.log(name, JSON.stringify(f));
 }

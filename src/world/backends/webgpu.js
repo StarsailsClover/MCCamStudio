@@ -116,6 +116,43 @@ struct VOut {
 }
 `;
 
+/* 眼屏：独立几何 + 顶点色。顶点在头的模型空间，
+ * eyeMat 由场景合成 model × headBone，本端每帧只写 64 字节。 */
+const WGSL_EYE = `
+${U_STRUCT}
+@group(1) @binding(0) var<uniform> eyeMat: mat4x4f;
+
+struct EIn {
+  @location(0) pos: vec3f,
+  @location(1) nor: vec3f,
+  @location(2) col: vec3f,
+};
+struct EOut {
+  @builtin(position) clip: vec4f,
+  @location(0) nor: vec3f,
+  @location(1) col: vec3f,
+  @location(2) w: vec3f,
+};
+
+@vertex fn vs(v: EIn) -> EOut {
+  var o: EOut;
+  let p = eyeMat * vec4f(v.pos, 1.0);
+  o.clip = u.vp * p;
+  o.nor = (eyeMat * vec4f(v.nor, 0.0)).xyz;
+  o.w = p.xyz;
+  o.col = v.col;
+  return o;
+}
+
+@fragment fn fs(i: EOut) -> @location(0) vec4f {
+  let n = normalize(i.nor);
+  let d = max(dot(n, vec3f(0.32, 0.66, 0.72)), 0.0) * 0.55 + 0.45;
+  let fog = smoothstep(u.fogp.x, u.fogp.y, length(i.w - u.eye.xyz));
+  let col = mix(i.col * d * u.charl.x, ${wgslVec3(SKY)}, fog * 0.9);
+  return vec4f(col, 1.0);
+}
+`;
+
 const WGSL_CLOUD = `
 ${U_STRUCT}
 struct VOut {
@@ -272,6 +309,17 @@ export class WebGpuBackend {
           { shaderLocation: 2, offset: 20, format: 'float32' },
           { shaderLocation: 3, offset: 24, format: 'float32' },
           { shaderLocation: 4, offset: 28, format: 'float32' },
+        ],
+      }],
+    }, { depth: true, blend: true });
+
+    this.pipeEye = await this.pipeline(WGSL_EYE, {
+      buffers: [{
+        arrayStride: 36,
+        attributes: [
+          { shaderLocation: 0, offset: 0, format: 'float32x3' },
+          { shaderLocation: 1, offset: 12, format: 'float32x3' },
+          { shaderLocation: 2, offset: 24, format: 'float32x3' },
         ],
       }],
     }, { depth: true, blend: true });
@@ -451,6 +499,45 @@ export class WebGpuBackend {
     });
   }
 
+  /* 眼屏：group0 复用主 UBO，group1 是只装 eyeMat 的 64 字节小缓冲，
+   * 每帧写若干次（眼窝一次、两只虹膜各一次、眼睑各一次）。 */
+  setEyeGeometry({ socket, iris, shutter }) {
+    const device = this.device;
+    const mk = (data) => {
+      const buf = device.createBuffer({
+        size: data.byteLength,
+        usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
+      });
+      device.queue.writeBuffer(buf, 0, data);
+      return { buf, n: data.length / 9 };
+    };
+    this.eyeSocket?.buf.destroy();
+    this.eyeIris?.buf.destroy();
+    this.eyeShutter?.buf.destroy();
+    this.eyeSocket = mk(socket);
+    this.eyeIris = mk(iris);
+    this.eyeShutter = mk(shutter);
+    if (!this.bgEye0) {
+      this.bgEye0 = device.createBindGroup({
+        layout: this.pipeEye.getBindGroupLayout(0),
+        entries: [{ binding: 0, resource: { buffer: this.ubo } }],
+      });
+      /* 一帧里眼窝 + 两只虹膜 + 两片眼睑各要一个不同的矩阵，
+       * 而 queue.writeBuffer 是指令队列语义——同一帧反复写同一个 buffer，
+       * 到 submit 时只剩最后一次的值。所以每个 draw 用独立的小 buffer。 */
+      this.eyeSlots = [];
+      this.bgEyeSlots = [];
+      for (let i = 0; i < 6; i++) {
+        const b = device.createBuffer({ size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+        this.eyeSlots.push(b);
+        this.bgEyeSlots.push(device.createBindGroup({
+          layout: this.pipeEye.getBindGroupLayout(1),
+          entries: [{ binding: 0, resource: { buffer: b } }],
+        }));
+      }
+    }
+  }
+
   /* 表情贴图逐帧更新：复用同一个 GPUTexture，只重写 64×64 像素 */
   updateSkin(bytes) {
     if (!this.skin) { this.setSkin(bytes); return; }
@@ -550,6 +637,26 @@ export class WebGpuBackend {
       pass.setBindGroup(0, this.bgChar);
       pass.setVertexBuffer(0, this.charBuf);
       pass.draw(this.charCount);
+    }
+
+    /* 眼屏：同一深度缓冲，顶点已在头的模型空间。
+     * 每次 draw 前只重写 64 字节的 eyeMat —— 和 WebGL2 那条路完全一致。 */
+    if (this.eyeSocket && this.bgEye0 && s.eyes) {
+      pass.setPipeline(this.pipeEye);
+      pass.setBindGroup(0, this.bgEye0);
+      let slot = 0;
+      const draw = (mat, geo) => {
+        this.device.queue.writeBuffer(this.eyeSlots[slot], 0, mat);
+        pass.setBindGroup(1, this.bgEyeSlots[slot]);
+        pass.setVertexBuffer(0, geo.buf);
+        pass.draw(geo.n);
+        slot++;
+      };
+      draw(s.eyes.mat, this.eyeSocket);
+      for (const side of s.eyes.sides) {
+        draw(side.iris, this.eyeIris);
+        if (side.blink > 0.002) draw(side.shutter, this.eyeShutter);
+      }
     }
 
     pass.end();

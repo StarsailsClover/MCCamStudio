@@ -6,11 +6,12 @@ import { loadAssets } from './blocks.js';
 import { loadWorld } from './world.js';
 import { meshChunk } from './mesher.js';
 import { buildLight, lightFactor } from './light.js';
-import { buildCharGeometry, BONE_COUNT } from '../lib/charGeom.js';
+import { buildCharGeometry, BONE_COUNT, BONE_INDEX } from '../lib/charGeom.js';
 import { makeCloudTexture } from './clouds.js';
 import { mat } from '../lib/mat4.js';
 import { buildBoneMatrices, poseFromHead } from '../lib/pose.js';
 import { createFaceRig, paintFace } from '../lib/face.js';
+import { buildEyePair, irisOffset } from '../lib/eyePair.js';
 import { createBackend } from './backends/index.js';
 
 /* ── 矩阵 ──
@@ -110,8 +111,17 @@ export class WorldScene {
     this.charCount = geom.length / 8;
     /* 眼部 rig 跟着皮肤走：换了皮肤就重新找眼睛在哪一行 */
     this.faceRig = null;
+    this.eyePair = null;
+    this.blankApplied = false;
     try {
       this.faceRig = createFaceRig(bytes);
+      const rig = this.faceRig;
+      /* 眼屏的三种颜色都从这张皮肤上采：眼白 / 眼皮 / 虹膜均值 */
+      const n = rig.irises.length || 1;
+      const iris = rig.irises.reduce((a, c) => [a[0] + c.r, a[1] + c.g, a[2] + c.b], [0, 0, 0])
+        .map((v) => v / n);
+      this.eyePair = buildEyePair({ sclera: rig.sclera, lid: rig.lid, iris });
+      this.backend.setEyeGeometry(this.eyePair);
     } catch (e) {
       console.warn('[face] rig 建立失败，本张皮肤只做静态脸：', e.message);
     }
@@ -155,15 +165,52 @@ export class WorldScene {
       : poseFromHead(headPitch || 0, headYaw || 0));
     const bones = buildBoneMatrices(p, this.boneBuf || (this.boneBuf = new Float32Array(BONE_COUNT * 16)));
 
-    /* 表情：每帧重烘 64×64 贴图再上传，16 KB 一次，可以忽略 */
-    if (face && this.faceRig) {
-      this.backend.updateSkin(paintFace(this.faceRig, face.gaze, face.blinkL || 0, face.blinkR || 0));
+    /* 脸部贴图：
+     * - 有 3D 眼屏时，脸上只留眼白（blank），虹膜和眼皮都交给眼屏，
+     *   否则皮肤上会再多画一份虹膜，和眼屏打架。只在切换时传一次。
+     * - 没有眼屏（皮肤检测失败）才回落到逐帧重烘的 2D 表情贴图。 */
+    if (this.faceRig) {
+      const wantBlank = !!(face && this.eyePair);
+      if (wantBlank !== this.blankApplied) {
+        this.backend.updateSkin(wantBlank ? this.faceRig.blank : this.faceRig.base);
+        this.blankApplied = wantBlank;
+      }
+      if (face && !this.eyePair) {
+        this.backend.updateSkin(paintFace(this.faceRig, face.gaze, face.blinkL || 0, face.blinkR || 0));
+      }
+    }
+
+    /* 眼屏：顶点在头的模型空间，所以基矩阵是 model × headBone。
+     * 虹膜和眼睑各自再乘一个「平移 + 缩放」——每帧只算矩阵，不动顶点缓冲。 */
+    let eyes = null;
+    if (face && this.eyePair) {
+      const P = this.eyePair;
+      const hi = BONE_INDEX.head * 16;
+      const base = mat.mul(model, bones.subarray(hi, hi + 16));
+      const off = irisOffset(P, face.gaze ? face.gaze.x : 0, face.gaze ? face.gaze.y : 0);
+      /* 列主序：对角缩放 + 平移 */
+      const A = (sx, sy, sz, tx, ty, tz) => new Float32Array([
+        sx, 0, 0, 0, 0, sy, 0, 0, 0, 0, sz, 0, tx, ty, tz, 1,
+      ]);
+      const side = (dx, blink) => {
+        const a = Math.max(0, Math.min(1, blink || 0));
+        return {
+          blink: a,
+          iris: mat.mul(base, A(1, 1, 1, dx + off.x, P.eyeY + off.y, 0)),
+          /* 快门的 y 从 -1 到 0；按 a 缩放后正好从上边缘压到 a 处 */
+          shutter: mat.mul(base, A(1, Math.max(0.001, a) * P.cell.h, 1, dx, P.eyeY + P.cell.h / 2, 0)),
+        };
+      };
+      eyes = {
+        mat: base,
+        sides: [side(-P.eyeX, face.blinkL), side(P.eyeX, face.blinkR)],
+      };
     }
 
     this.backend.render({
       W, H, vp, eye, fog: this.fog,
       sky: { right, up, fwd: f, tan: Math.tan(fov / 2), aspect },
-      chunks: visible, water, shadow, model, bones, charLight, t, clouds: this.clouds,
+      chunks: visible, water, shadow, model, bones, charLight, t, clouds: this.clouds, eyes,
     });
     this.time = t;
   }
