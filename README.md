@@ -76,6 +76,12 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   `rx` or `bend`: rotation transforms as a pseudovector, so the component along the mirror normal keeps
   its sign — "raise the arm forward" mirrors to "raise it forward", "spread it out" mirrors to the
   other side. Faces are left alone; where the eyes look is not part of the limb pose.
+  The track **zooms** (×1 → ×16, with horizontal scroll) and grows a second ruler line. This is not a
+  nicety: a video-mocap take produces ~50 keyframes, and in a 287 px panel they sit 5.7 px apart while
+  each block is 9 px wide — they physically overlap, so a drag grabs the neighbour and nothing on screen
+  says so. Zoom is what makes 50 frames editable at all. Ruler density comes from real pixels per
+  second rather than from the duration, and labels are left-aligned to their tick, because a centred
+  label gets sliced into "50s" the moment it scrolls past the edge.
 - **Limb bend (elbow / knee).** The rig is six bones, so a limb is one rigid box — but MC limbs fold
   halfway down, the way Mine-imator's *Bending* does. Each arm and leg carries a `bend` angle; the
   vertex shader folds everything below `BEND_POINT` around that height before the bone matrix is

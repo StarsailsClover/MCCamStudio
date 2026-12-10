@@ -94,6 +94,12 @@ export default function App() {
   const vidRef = useRef(null);
   const [playing, setPlaying] = useState(true);
   const [playhead, setPlayhead] = useState(0);
+  /* 轨道缩放：1 = 整条轨道正好铺满面板。视频追踪一次能出 50 帧，9 px 宽的帧块
+   * 在 287 px 里平均只隔 5.7 px，物理上叠在一起 —— 放大是唯一解。 */
+  const [zoom, setZoom] = useState(1);
+  const ktsRef = useRef(null);
+  const ktInnerRef = useRef(null);
+  const [ktW, setKTW] = useState(0);
   /* 关键帧剪贴板：只存相对偏移的纯数据（见 editor.copyRange），所以换轨道、
    * 导入别的动作都还能贴。放 ref 是给键盘处理用，state 是给按钮文案用。 */
   const [clip, setClip] = useState(null);
@@ -280,6 +286,28 @@ export default function App() {
    * 把帧挪到 0.013 秒；而且 0.05 的倍数正好能被 moveKey 的两位小数表示。 */
   const ktRef = useRef(null);
   const ktDrag = useRef(null);
+
+  /* 轨道内层宽度 = 缩放后的实际像素宽。尺子要靠它算刻度密度，所以观察它而不是
+   * 猜面板宽：面板宽度随窗口/字体变化，猜出来总会错一档。 */
+  useEffect(() => {
+    const el = ktInnerRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(() => setKTW(el.offsetWidth));
+    ro.observe(el);
+    setKTW(el.offsetWidth);
+    return () => ro.disconnect();
+  }, [!!custom, zoom]); // eslint-disable-line
+
+  /* 放大之后轨道比面板宽，点到看不见的帧就把它滚进来。只在「定位」时滚
+   * （点空白/点帧列表），拖动中途不滚 —— 边拖边滚会让指针下的时间不断变化。 */
+  const revealTime = (t) => {
+    const box = ktsRef.current, cur = customRef.current;
+    if (!box || !cur || zoom <= 1) return;
+    const x = (t / Math.max(cur.duration, 1e-6)) * box.scrollWidth;
+    const pad = box.clientWidth * 0.18;
+    if (x < box.scrollLeft + pad) box.scrollLeft = Math.max(0, x - pad);
+    else if (x > box.scrollLeft + box.clientWidth - pad) box.scrollLeft = x - box.clientWidth + pad;
+  };
   const ktTimeAt = (clientX) => {
     const el = ktRef.current, cur = customRef.current;
     if (!el || !cur) return 0;
@@ -291,7 +319,7 @@ export default function App() {
     if (!customRef.current) return;
     const hit = e.target.closest('[data-key]');
     const t = ktTimeAt(e.clientX);
-    if (!hit) { scrub(Math.round(t * 100) / 100); return; }
+    if (!hit) { scrub(Math.round(t * 100) / 100); revealTime(t); return; }
     const i = +hit.dataset.key;
 
     /* Shift 点选只改选择、不起拖拽 —— 不然想加选一帧就得先把它拖歪 */
@@ -578,7 +606,9 @@ export default function App() {
           if (now - headTick > 100) {
             headTick = now;
             const d = durRef.current;
-            setPlayhead(d > 0 ? clk.t % d : clk.t);
+            /* 只有**在播**时才取模。暂停时也取模的话，把播放头拖到正好等于
+             * duration 会被写成 0 —— 也就是拖到最右端就弹回开头。 */
+            setPlayhead(clk.playing && d > 0 ? clk.t % d : Math.min(Math.max(clk.t, 0), d || clk.t));
           }
           ticking = false;
           arm();
@@ -737,6 +767,23 @@ export default function App() {
 
   const cam = camRef.current;
 
+  /* 尺子刻度：间距靠**实际像素**决定，不按时长拍脑袋。12 s 轨道上 13 个
+   * 「12s」标签会叠死，所以先算每像素多少秒，再挑一个能把标签拉开的步长。 */
+  const tickStep = (() => {
+    if (!custom) return 1;
+    const pps = Math.max(1, ktW) / Math.max(0.1, custom.duration);
+    /* 只给整秒/半秒，不给 0.25：动作的刻度是 0.05 s，尺子上标到 0.25
+     * 只会多出一堆小数点，反而看不清「现在是第几秒」。 */
+    return [0.5, 1, 2, 5, 10, 20].find((s) => s * pps >= 44) || 20;
+  })();
+  const ticks = (() => {
+    if (!custom) return [];
+    const dur = Math.max(0.1, custom.duration);
+    const out = [];
+    for (let t = 0; t <= dur + 1e-9; t += tickStep) out.push(+t.toFixed(4));
+    return out;
+  })();
+
   return (
     <div className="app">
       <aside className="panel">
@@ -863,18 +910,40 @@ export default function App() {
               </>
             ) : (
               <>
-                <div className="keytrack" ref={ktRef}
-                  onPointerDown={ktDown} onPointerMove={ktMove}
-                  onPointerUp={ktUp} onPointerCancel={ktUp}
-                  title="拖帧改时间 · Shift 点选多帧 · 拖任一选中帧整组平移 · 点空白定位播放头">
-                  {custom.keys.map((k, i) => (
-                    <i key={i} data-key={i}
-                      title={k.t.toFixed(2) + 's · ' + (EASE_MODES.find((m) => m.id === (k.ease || 'smooth')) || {}).label}
-                      className={'kt-key e-' + (k.ease || 'smooth') + (i === selKey ? ' on' : selExtra.includes(i) ? ' on2' : '')}
-                      style={{ left: `${(k.t / Math.max(custom.duration, 1e-6)) * 100}%` }} />
-                  ))}
-                  <i className="kt-ph"
-                    style={{ left: `${(Math.min(playhead, custom.duration) / Math.max(custom.duration, 1e-6)) * 100}%` }} />
+                <div className="row ktz">
+                  <span className="mono">轨道 ×{zoom}</span>
+                  <button onClick={() => setZoom((z) => Math.max(1, z / 2))} disabled={zoom <= 1}
+                    title="缩到能看全整条轨道">缩小</button>
+                  <button onClick={() => setZoom((z) => Math.min(16, z * 2))} disabled={zoom >= 16}
+                    title="放大到帧与帧不再重叠（50 帧的追踪结果需要它）">放大</button>
+                </div>
+                <div className="ktscroll" ref={ktsRef}>
+                  <div className="kt-inner" ref={ktInnerRef} style={{ width: `${zoom * 100}%` }}>
+                    <div className="kt-ruler">
+                      {ticks.map((t, i) => (
+                        <span key={t} className={i === ticks.length - 1 && t > 0 ? 'last' : ''}
+                          style={i === ticks.length - 1 && t > 0
+                            /* 最后一格右对齐：左对齐会被右边界裁掉半截 */
+                            ? { right: 2, left: 'auto' }
+                            : { left: `${(t / Math.max(custom.duration, 1e-6)) * 100}%` }}>
+                          {`${+t.toFixed(2)}s`}
+                        </span>
+                      ))}
+                    </div>
+                    <div className="keytrack" ref={ktRef}
+                      onPointerDown={ktDown} onPointerMove={ktMove}
+                      onPointerUp={ktUp} onPointerCancel={ktUp}
+                      title="拖帧改时间 · Shift 点选多帧 · 拖任一选中帧整组平移 · 点空白定位播放头">
+                      {custom.keys.map((k, i) => (
+                        <i key={i} data-key={i}
+                          title={k.t.toFixed(2) + 's · ' + (EASE_MODES.find((m) => m.id === (k.ease || 'smooth')) || {}).label}
+                          className={'kt-key e-' + (k.ease || 'smooth') + (i === selKey ? ' on' : selExtra.includes(i) ? ' on2' : '')}
+                          style={{ left: `${(k.t / Math.max(custom.duration, 1e-6)) * 100}%` }} />
+                      ))}
+                      <i className="kt-ph"
+                        style={{ left: `${(Math.min(playhead, custom.duration) / Math.max(custom.duration, 1e-6)) * 100}%` }} />
+                    </div>
+                  </div>
                 </div>
                 <div className="kf-list">
                   {custom.keys.map((k, i) => (
@@ -883,6 +952,9 @@ export default function App() {
                         if (e.shiftKey) { setSelExtra((xs) => (xs.includes(i) ? xs.filter((x) => x !== i) : [...xs, i])); return; }
                         setSelKey(i);
                         setSelExtra([]);
+                        /* 放大时点第 40 帧要能看到它 —— 顺带把播放头也挪过去 */
+                        revealTime(k.t);
+                        scrub(Math.round(k.t * 100) / 100);
                       }}>
                       {k.t.toFixed(2)}
                     </button>

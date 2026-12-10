@@ -37,10 +37,43 @@ button:disabled { opacity: .45; cursor: default; }
 .scrub .ticks i:first-child { background: var(--accent); }
 .editor summary { font-size: 11px; text-transform: uppercase; letter-spacing: .12em; color: var(--dim); }
 .editor .keytrack {
-  position: relative; height: 26px; margin: 8px 0 6px;
+  position: relative; height: 26px; margin: 0;
   background: #11141a; border: 1px solid var(--line); border-radius: 6px;
   cursor: crosshair; touch-action: none; user-select: none;
 }
+/* 轨道视口：放大后往右溢出，靠它横向滚。滚动条压细一点，
+ * 320 px 宽的面板里一条系统滚动条会吃掉一整行。 */
+.editor .ktscroll {
+  overflow-x: auto; overflow-y: hidden; margin: 8px 0 6px;
+  scrollbar-width: thin; scrollbar-color: #3a4457 transparent;
+}
+.editor .ktscroll::-webkit-scrollbar { height: 6px; }
+.editor .ktscroll::-webkit-scrollbar-thumb { background: #3a4457; border-radius: 3px; }
+.editor .ktscroll::-webkit-scrollbar-track { background: transparent; }
+.editor .kt-inner {
+  position: relative; min-width: 100%;
+  /* 只裁横向：帧块压在 0/duration 上会各自探出半个身位，不裁的话
+   *「溢出」会撑大 scrollWidth，×1 时就冒出一条没有内容的滚动条。
+   * 纵向必须留着 —— 播放头那根线是故意上下探出轨道的。 */
+  overflow-x: clip;
+}
+/* 尺子：刻度密度按实际像素算（见 App.jsx 的 tickStep），这里只管画 */
+.editor .kt-ruler { position: relative; height: 14px; font-size: 9px; color: var(--dim); }
+.editor .kt-ruler span {
+  position: absolute; top: 0; padding-left: 3px;
+  white-space: nowrap; font-family: ui-monospace, Menlo, monospace; letter-spacing: .02em;
+}
+/* 标签左对齐、刻度线贴在它的左缘：居中对齐一旦被滚动位置切到左边
+ * 就会只剩「50s」这种残句，看着像数据错了。 */
+.editor .kt-ruler span::after {
+  content: ''; position: absolute; left: 0; bottom: -3px; width: 1px; height: 4px;
+  background: currentColor; opacity: .45;
+}
+/* 最后一格是右对齐的，刻度线也得跟着挪到右缘，否则会离实际时刻差一个标签宽 */
+.editor .kt-ruler span.last::after { left: auto; right: 0; }
+.editor .row.ktz { align-items: center; gap: 6px; margin: 6px 0 0; }
+.editor .row.ktz button { flex: 0 0 auto; padding: 3px 10px; font-size: 11px; }
+.editor .row.ktz .mono { flex: 1; }
 .editor .keytrack .kt-key {
   position: absolute; top: 4px; width: 9px; height: 18px; margin-left: -4.5px;
   background: #3a4457; border: 1px solid #4d5a72; border-radius: 3px; cursor: grab;

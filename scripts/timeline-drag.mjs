@@ -428,6 +428,83 @@ ok('左右镜像：手臂/腿互换且 ry/rz 反号', mirrorOk, mirrorDetail);
 ok('镜像状态栏说清做了什么', await page.evaluate(() =>
   (document.querySelector('.status')?.textContent || '').includes('左右镜像')));
 
+/* ── 轨道缩放 ─────────────────────────────────────────────────────────
+ * 50 帧的追踪结果在 287 px 里每帧只隔 5.7 px，帧块本体 9 px —— 必然重叠。
+ * 这里验三件事：能滚、帧间距真的被拉开、放大后点击的时间映射仍然对。 */
+const zoomBox = () => page.evaluate(() => {
+  const b = document.querySelector('.ktscroll');
+  const r = b.getBoundingClientRect();
+  return { sw: b.scrollWidth, cw: b.clientWidth, left: r.left, top: r.top, w: r.width, h: r.height };
+});
+const gaps = () => page.evaluate(() => {
+  const xs = [...document.querySelectorAll('.kt-key')].map((k) => k.getBoundingClientRect().left).sort((a, b) => a - b);
+  return xs.slice(1).map((x, i) => +(x - xs[i]).toFixed(2));
+});
+const readClock = () => page.evaluate(() => {
+  const n = [...document.querySelectorAll('span.mono')].find((x) => /^[\d.]+ \/ [\d.]+s$/.test(x.textContent.trim()));
+  if (!n) return { t: NaN, dur: NaN };
+  const [a, b] = n.textContent.trim().split('/').map((x) => parseFloat(x));
+  return { t: a, dur: b };
+});
+const zoomLabel = () => page.evaluate(() => [...document.querySelectorAll('.row.ktz .mono')].map((n) => n.textContent).join('|'));
+
+const z0 = await zoomBox();
+const g0 = await gaps();
+ok('默认不缩放：轨道正好铺满面板', Math.abs(z0.sw - z0.cw) <= 2, JSON.stringify([z0.sw, z0.cw]));
+ok('缩放标签是 ×1', (await zoomLabel()).includes('×1'), await zoomLabel());
+
+const ruler0 = await page.evaluate(() => [...document.querySelectorAll('.kt-ruler span')].map((s) => s.textContent));
+ok('尺子有刻度且从 0s 起', ruler0.length >= 2 && ruler0[0] === '0s', JSON.stringify(ruler0));
+
+await btn('放大');
+await new Promise((r) => setTimeout(r, 350));
+const z1 = await zoomBox();
+const g1 = await gaps();
+ok('放大后可以横向滚动（内容宽约为两倍）',
+  Math.abs(z1.sw / z1.cw - 2) < 0.08, (z1.sw / z1.cw).toFixed(2));
+ok('放大后帧间距翻倍（不再是 5.7 px）',
+  g1.length && Math.abs(Math.min(...g1) / Math.max(0.1, Math.min(...g0)) - 2) < 0.1,
+  `${Math.min(...g0).toFixed(1)} → ${Math.min(...g1).toFixed(1)}`);
+ok('放大后标签变 ×2', (await zoomLabel()).includes('×2'), await zoomLabel());
+
+/* 滚到最右再点最右边：时间映射必须仍然跟着轨道走，不能按视口算 */
+/* 面板比自己长，轨道可能不在视口里 —— 先滚进视口再取坐标，
+ * 否则鼠标事件打在空白页面上，什么都不发生（也不报错）。 */
+await page.evaluate(() => document.querySelector('.ktscroll').scrollIntoView({ block: 'center' }));
+await new Promise((r) => setTimeout(r, 250));
+await page.evaluate(() => { const b = document.querySelector('.ktscroll'); b.scrollLeft = b.scrollWidth; });
+await new Promise((r) => setTimeout(r, 150));
+/* 坐标取自轨道**自己**的矩形：滚过之后它的 left 是负的，按视口算会偏 */
+const ktRect = await page.evaluate(() => {
+  const r = document.querySelector('.keytrack').getBoundingClientRect();
+  return { right: r.right, top: r.top, mid: r.top + r.height / 2, viewH: innerHeight };
+});
+await page.mouse.click(ktRect.right - 3, ktRect.mid);
+await new Promise((r) => setTimeout(r, 200));
+const clockEnd = await readClock();
+const tEnd = clockEnd.t, dur = clockEnd.dur;
+ok('放大 + 滚到右端后点最右边 ≈ 片尾（映射按轨道宽算）',
+  tEnd > dur - 0.25 && tEnd <= dur + 1e-6, `${tEnd} / ${dur}`);
+
+await btn('缩小');
+await new Promise((r) => setTimeout(r, 300));
+const z2 = await zoomBox();
+ok('缩回来仍是铺满（没有留下空白）', Math.abs(z2.sw - z2.cw) <= 2, JSON.stringify([z2.sw, z2.cw]));
+ok('缩小按钮在 ×1 时禁用', await page.evaluate(() =>
+  [...document.querySelectorAll('.row.ktz button')].find((b) => b.textContent === '缩小').disabled));
+
+/* 顺带钉住一个真 bug：rAF 回写播放头时无条件对 duration 取模，
+ * 于是「拖到最右端」会被写成 0，看起来像弹回开头。只有播放中才该取模。 */
+const durNow = (await readClock()).dur;
+await setPlayhead(durNow);
+await new Promise((r) => setTimeout(r, 400));
+const atEnd = await readClock();
+ok('把播放头拖到片尾不会被取模弹回开头', Math.abs(atEnd.t - durNow) < 1e-6, `${atEnd.t} / ${durNow}`);
+
+/* 截图留一张放大的样子 */
+await btn('放大');
+await new Promise((r) => setTimeout(r, 300));
+
 await page.screenshot({ path: process.argv[2] ? path.join(process.argv[2], 'timeline-drag.png') : 'out/timeline-drag.png' });
 await browser.close();
 server.close();
