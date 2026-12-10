@@ -72,12 +72,12 @@ MC_ASSETS=… node scripts/bake-assets.mjs /tmp/bake              # or a custom 
 ```
 
 The pack is just `assets/minecraft` inside `client.jar` (unzip it, no game launch needed):
-1,217 blocks over 1,039 atlas tiles (512×528 atlas).
+1,268 blocks (51 of them synthetic) over 1,039 atlas tiles (512×528 atlas).
 
 ## Coverage (`npm run struct:test`)
 
 - Five samples: sizes and NBT entry counts all match;
-- All 1,511 structures: palette coverage against `public/world/blocks.json` is **96.8% (18,568 / 19,173)**;
+- All 1,511 structures: palette coverage against `public/world/blocks.json` is **99.0% (18,987 / 19,173)**;
 - Top misses: `wall_torch 359`, `chest 310`, `water 123`, `lava 55`, `oxidized_copper_chest 49`, `banner 34`.
   Water and lava are handled by the fluid branch; the rest are block-entity renderers (chests, banners, beds).
 
@@ -99,6 +99,20 @@ guessing needed — the mesher just filters parts by props:
 
 The bake only treats directional conditions (north/south/east/west/up) this way; anything else
 (`flower_amount` and friends) falls back to the single-model path so petals don't render four times.
+
+## Entity blocks (`synth: 1`)
+
+Chests, banners and copper golem statues go through `builtin/entity` in vanilla — the resource pack has
+no elements for them at all. They get **box approximations** instead:
+
+| block | approximation |
+| --- | --- |
+| `*_chest` | body `(1,0,1)–(15,10,15)` + lid `(1,10,1)–(15,14,15)`, texture `oak_planks` / `oxidized_copper` |
+| `*_wall_banner` / `*_banner` | thin slab `(7,2,0)–(15,14,1)` using the matching `*_wool` tile |
+| `*_golem_statue` | small box `(3,0,3)–(13,12,13)` using `copper_block` |
+
+They carry `synth: 1` in `blocks.json` and never take part in neighbour culling. What is still uncovered:
+water/lava (fluid pass) plus eight decorative block entities (pots, skulls, dragon head).
 
 ## S0 limits
 

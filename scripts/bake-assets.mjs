@@ -231,11 +231,49 @@ function bakeBlock(stateJson, used) {
   return { faces: baked.faces, ...(baked.translucent ? { t: 1 } : {}) };
 }
 
+/* 原版用实体渲染器画的方块（builtin/entity）：资源包里没有 elements，烘不出来。
+ * 这里用「盒子近似」补上，比洋红占位强得多，并明确标记 synth: 1。
+ * 尺寸按原版观感估的（箱体 14×10×14 + 盖 14×4×14 等），贴图借用同类方块。 */
+function boxFaces(from, to, tex, skip = []) {
+  const [x0, y0, z0] = from, [x1, y1, z1] = to;
+  const F = [
+    ['up', [[x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0]]],
+    ['down', [[x0, y0, z1], [x0, y0, z0], [x1, y0, z0], [x1, y0, z1]]],
+    ['north', [[x1, y0, z0], [x1, y1, z0], [x0, y1, z0], [x0, y0, z0]]],
+    ['south', [[x0, y0, z1], [x0, y1, z1], [x1, y1, z1], [x1, y0, z1]]],
+    ['west', [[x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1]]],
+    ['east', [[x1, y0, z1], [x1, y1, z1], [x1, y1, z0], [x1, y0, z0]]],
+  ];
+  return F.filter(([d]) => !skip.includes(d)).map(([dir, corners]) => ({ dir, corners, uv: [0, 0, 16, 16], tex, cull: null }));
+}
+
+const CHEST_TEX = (n) => (/copper/.test(n) ? 'block/oxidized_copper' : /ender/.test(n) ? 'block/obsidian' : 'block/oak_planks');
+function synthBlock(name) {
+  if (/(^|:)chest$|_chest$/.test(name)) {
+    const t = CHEST_TEX(name);
+    return { faces: [...boxFaces([1, 0, 1], [15, 10, 15], t), ...boxFaces([1, 10, 1], [15, 14, 15], t, ['down'])], synth: 1 };
+  }
+  if (/_wall_banner$/.test(name)) {
+    const color = name.replace(/^.*:/, '').replace(/_wall_banner$/, '');
+    return { faces: boxFaces([7, 2, 0], [15, 14, 1], `block/${color}_wool`), synth: 1 };
+  }
+  if (/_banner$/.test(name)) {
+    const color = name.replace(/^.*:/, '').replace(/_banner$/, '');
+    return { faces: boxFaces([7, 2, 7], [15, 14, 9], `block/${color}_wool`), synth: 1 };
+  }
+  if (/_golem_statue$/.test(name)) {
+    return { faces: boxFaces([3, 0, 3], [13, 12, 13], 'block/copper_block'), synth: 1 };
+  }
+  return null;
+}
+
 /* ---- 遍历所有方块状态，收集贴图 ---- */
 const blocks = {};
 const used = new Set();
 for (const f of blockstates) {
   const name = 'minecraft:' + f.replace('.json', '');
+  const syn = synthBlock(name);
+  if (syn) { for (const fa of syn.faces) used.add(fa.tex); blocks[name] = syn; continue; }
   const baked = bakeBlock(readJ(`${A}/blockstates/${f}`), used);
   if (!baked) continue;
   blocks[name] = baked.cross ? { cross: true, tex: baked.tex }

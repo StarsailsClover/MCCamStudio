@@ -66,12 +66,12 @@ MC_ASSETS=/path/to/assets/minecraft npm run bake:assets         # 输出到 publ
 MC_ASSETS=… node scripts/bake-assets.mjs /tmp/bake              # 或指定输出目录
 ```
 
-资源包就是 `client.jar` 里的 `assets/minecraft`（解包即可，不用启动游戏）。1,217 个方块 / 1,039 张图集贴图（atlas 512×528）。
+资源包就是 `client.jar` 里的 `assets/minecraft`（解包即可，不用启动游戏）。1,268 个方块（其中 51 个是合成几何）/ 1,039 张图集贴图（atlas 512×528）。
 
 ## 覆盖率（`npm run struct:test`）
 
 - 5 个样本尺寸与 NBT 条目全部对上；
-- 全量 1,511 个结构，调色板对 `public/world/blocks.json` 的覆盖率 **96.8%（18,568 / 19,173）**；
+- 全量 1,511 个结构，调色板对 `public/world/blocks.json` 的覆盖率 **99.0%（18,987 / 19,173）**；
 - 未覆盖 top：`wall_torch 359` / `chest 310` / `water 123` / `lava 55` / `oxidized_copper_chest 49` / `banner 34`。
   水和岩浆在渲染时单独处理，不依赖 blocks.json；其余是「实体渲染器方块」（箱子、旗帜、床）。
 
@@ -106,6 +106,18 @@ MC_ASSETS=… node scripts/bake-assets.mjs /tmp/bake              # 或指定输
 
 烘焙端只认方向类条件（north/south/east/west/up），遇到 `flower_amount` 这类非连接条件就退回单模型，
 免得把花瓣一次画四朵。
+
+## 实体方块（`synth: 1`）
+
+箱子、旗帜、铜傀儡雕像在原版走 `builtin/entity`，资源包里根本没有 elements。这一层用**盒子近似**补：
+
+| 方块 | 近似 |
+| --- | --- |
+| `*_chest` | 箱体 `(1,0,1)–(15,10,15)` + 盖 `(1,10,1)–(15,14,15)`，贴图按材质取 `oak_planks` / `oxidized_copper` |
+| `*_wall_banner` / `*_banner` | 贴墙的窄板 `(7,2,0)–(15,14,1)`，贴图取对应颜色的 `*_wool` |
+| `*_golem_statue` | 一个小盒子 `(3,0,3)–(13,12,13)`，贴 `copper_block` |
+
+这类方块在 `blocks.json` 里带 `synth: 1`，渲染时正常参与深度但**不做邻接剔除**。剩余未覆盖只有水/岩浆（走流体分支）和 8 个装饰性方块实体（花盆、头颅、龙首）。
 
 ## S0 限制
 
