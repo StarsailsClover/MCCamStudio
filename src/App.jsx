@@ -5,6 +5,7 @@ import { WorldScene } from './world/scene.js';
 import { probe, wantedBackend, rememberBackend } from './world/backends/index.js';
 import { decodeSkin } from './lib/skin.js';
 import { encodeCanvas } from './lib/encode.js';
+import { idlePose } from './lib/pose.js';
 
 const W = 1280, H = 960;
 const DEFAULT_REGIONS = ['r.0.0', 'r.0.-1', 'r.-1.0'];
@@ -29,6 +30,9 @@ export default function App() {
   const [progress, setProgress] = useState(0);
   const [head, setHead] = useState(0.08);
   const headRef = useRef(0.08);
+  /* idle 动画参数：滑杆只改头部幅度（弧度 → 度），其余沿用参考片量出来的默认值 */
+  const DEG = 180 / Math.PI;
+  const idleRef = useRef({ headDeg: 0.08 * DEG, tilt: 0.06, armDeg: 1.8, bob: 0.12 });
   const [fps, setFps] = useState(0);
   const [caps, setCaps] = useState(null);
   const [backendInfo, setBackendInfo] = useState(null);
@@ -90,7 +94,7 @@ export default function App() {
           const look = [pos[0], pos[1] + 1.05, pos[2]];
           const eye = [look[0] + Math.sin(az) * Math.cos(el) * dist, look[1] + Math.sin(el) * dist, look[2] + Math.cos(az) * Math.cos(el) * dist];
           try {
-            scene.render({ eye, target: look, charPos: pos, charYaw: yaw, headPitch: Math.sin(t * 0.9) * headRef.current, headYaw: Math.sin(t * 0.5) * headRef.current * 0.6, t });
+            scene.render({ eye, target: look, charPos: pos, charYaw: yaw, pose: idlePose(t, idleRef.current), t });
           } catch (err) {
             /* 设备在运行中丢失（驱动崩溃 / SwiftShader 掉线）：换 canvas 退 WebGL2 */
             console.error('[render]', err);
@@ -163,8 +167,8 @@ export default function App() {
           const eye = [look[0] + Math.sin(az) * Math.cos(el) * dist, look[1] + Math.sin(el) * dist, look[2] + Math.cos(az) * Math.cos(el) * dist];
           scene.render({
             eye, target: look, charPos: pos, charYaw: yaw,
-            headPitch: 0.10 + Math.sin(t * 0.8) * 0.05,
-            headYaw: Math.sin(t * 0.45) * 0.05,
+            /* 成片固定带一点低头，比纯正视更有镜头感 */
+            pose: idlePose(t, { ...idleRef.current, pitch: 5.5 }),
             t,
           });
         },
@@ -196,6 +200,9 @@ export default function App() {
     window.__export = () => exportMp4();
     window.__backend = () => ({ name: sceneRef.current?.backendName, info: backendInfo, caps, prefer });
     window.__probe = () => probe();
+    /* 姿态调试：改 idle 幅度 / 读当前参数，无头取图时用得上 */
+    window.__idle = (o) => { Object.assign(idleRef.current, o); return { ...idleRef.current }; };
+    window.__poseNow = () => idlePose(performance.now() / 1000, idleRef.current);
     /* 无头取片：把 mp4 以 base64 交回，绕过浏览器下载目录 */
     window.__exportB64 = async () => {
       const r = await renderMp4();
@@ -261,7 +268,7 @@ export default function App() {
           </div>
           <input type="file" accept="image/png" onChange={upload} />
           <label>转头幅度 {(head * 100).toFixed(0)}%
-            <input type="range" min="0" max="0.3" step="0.01" value={head} onChange={(e) => { headRef.current = +e.target.value; setHead(+e.target.value); }} />
+            <input type="range" min="0" max="0.3" step="0.01" value={head} onChange={(e) => { const v = +e.target.value; headRef.current = v; idleRef.current.headDeg = v * DEG; setHead(v); }} />
           </label>
         </section>
 

@@ -13,11 +13,12 @@ Companion to the README. Numbers below were measured on this build (SwiftShader,
 | `src/world/mesher.js` | Chunk → interleaved `Float32Array`; 6-face culling, per-corner AO, cross quads, tint per face |
 | `src/world/world.js` | Chunk map, `blockNameAtWorld`, memoised `topSolid`, `findSpawn` scoring |
 | `src/world/scene.js` | Backend-agnostic scene: camera, matrices, sky basis, frustum culling, contact-shadow quad |
-| `src/world/backends/webgpu.js` | WGSL pipelines (terrain/char/sky/shadow), 4× MSAA, 320-byte UBO, dynamic shadow buffer |
+| `src/world/backends/webgpu.js` | WGSL pipelines (terrain/char/sky/shadow), 4× MSAA, 624-byte UBO, dynamic shadow buffer |
 | `src/world/backends/gl2.js` | GLSL ES 3.0 pipelines, per-program uniform cache, `polygonOffset` shadow |
 | `src/world/backends/index.js` | Capability probe, `?gpu=` preference, auto selection with canvas remount on failure |
 | `src/world/palette.js` | Sky / zenith / sun constants shared by both shading languages |
-| `src/lib/charGeom.js` | Skin pixels → character mesh (pos3, uv2, shade, part, overlay), head pivot |
+| `src/lib/charGeom.js` | Skin pixels → character mesh (pos3, uv2, shade, bone, overlay); bone index per part |
+| `src/lib/pose.js` | Six rigid joints: pivots, parent links, per-bone matrices, idle motion |
 | `src/lib/skin.js` | Skin decode / padding |
 | `src/lib/encode.js` | `canvas` → `VideoFrame` → `VideoEncoder` → `mp4-muxer` |
 | `src/App.jsx` | Panel state, preview loop, export, debug hooks |
@@ -41,7 +42,7 @@ The encoder, not the renderer, is the bottleneck on the cloud box; on a real GPU
 the MSAA resolve plus the 2D blit per frame.
 
 Vertex layout, terrain: 10 floats (`pos3 uv2 shade alpha tint3`, stride 40). Character: 8 floats
-(`pos3 uv2 shade part overlay`, stride 32).
+(`pos3 uv2 shade bone overlay`, stride 32) — the fifth float is a bone index into `uBones[6]`.
 
 ## The bugs that mattered
 
@@ -94,11 +95,15 @@ this because its frames go through a 2D blit.
 ## Backend layer
 
 `WorldScene` owns everything that is not a draw call (camera, `vp`, sky basis, frustum culling, shadow
-vertex generation, model/head matrices) and hands one frame state object to a backend:
+vertex generation, model and bone matrices) and hands one frame state object to a backend:
 
 ```
-{ W, H, vp, eye, fog, sky:{right,up,fwd,tan,aspect}, chunks, shadow, model, head, t }
+{ W, H, vp, eye, fog, sky:{right,up,fwd,tan,aspect}, chunks, shadow, model, bones, t }
 ```
+
+`bones` is a 6×16 column-major `Float32Array`, already multiplied down the parent chain. Both backends
+just upload it verbatim and index it from the per-vertex bone id — `u.bones[i]` in WGSL, `uBones[i]`
+in GLSL.
 
 - WebGPU: 4× MSAA colour + `depth24plus`, resolve to `bgra8unorm`; sky pipeline uses `depthCompare:
   'always'` and `depthWriteEnabled: false`; the contact shadow uses `depthBias: -2`,

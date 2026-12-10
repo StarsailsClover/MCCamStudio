@@ -28,6 +28,7 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   `mcworld/build-assets.mjs` (1,187 blocks / 917 textures, 16 px tiles, half-pixel inset). Cross models
   (grass, flowers, crops) are tagged `cross: true` and drawn as two diagonal quads — otherwise meadows are
   bare green carpet.
+<<<<<<< HEAD
 - **Character in the scene.** Same skin decoder as the old meme generator, geometry extracted into
   `src/lib/charGeom.js`, drawn with a head pivot so pitch/yaw are animatable. `public/skins/character.png`
   is the default (the *Dissociate* character from TNPmeme); `Steve` maps to the synthetic test skin and
@@ -48,6 +49,16 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   `blocks.json` (and therefore from the world). Unwrapping the object and tagging `force_translucent` brings the
   bake to **1,187 blocks / 917 textures, atlas 512×448 → 512×464**; all 1,152 previously baked blocks compare
   face-for-face identical.
+=======
+- **Character in the scene.** Same skin decoder as the old meme generator, geometry in
+  `src/lib/charGeom.js`, skeleton in `src/lib/pose.js`. Six rigid joints (head / torso / arms / legs)
+  each rotate about their own pivot, with one level of inheritance (head and arms ride the torso bob);
+  the per-vertex bone index indexes straight into the bone-matrix array uploaded per frame — the same
+  rigid-bone model Bedrock geometry uses. `idlePose(t)` layers breathing-scale motion on top. The default
+  skin is `public/skins/character.png` (the *Dissociate* character from TNPmeme); `Steve` maps to the
+  synthetic test skin and `debug` to a colour grid, `?hide=minecraft:cornflower` (or `?hide=cross`) drops
+  geometry for debugging.
+>>>>>>> 68bc902 (feat(character): six rigid bone joints with per-bone matrices)
 - **Contact shadow.** A per-frame quad that follows the ground under the feet, clamped across step-downs so
   it does not hang off a cliff.
 - **Sky + fog.** Full-screen gradient rebuilt from the camera basis (horizon → zenith + sun glow); fog is
@@ -72,10 +83,12 @@ src/world/blocks.js   atlas + blocks.json → material table, tint rules, transp
 src/world/mesher.js   chunk → interleaved buffer (10 floats: pos3 uv2 shade alpha tint3)
 src/world/world.js    chunk map, block lookup, height query, spawn picking
 src/world/scene.js    camera, matrices, frustum culling, contact shadow (backend-agnostic)
-src/world/backends/webgpu.js  WGSL pipelines, 4× MSAA, 320-byte UBO
+src/world/backends/webgpu.js  WGSL pipelines, 4× MSAA, 624-byte UBO (6 bone matrices)
 src/world/backends/gl2.js     GLSL ES 3.0 pipelines (fallback)
 src/world/backends/index.js   probe + auto selection (`?gpu=`)
-src/lib/charGeom.js   skin pixels → 8-float character mesh (pos3 uv2 shade part overlay)
+src/lib/charGeom.js   skin pixels → 8-float character mesh (pos3 uv2 shade bone overlay)
+src/lib/pose.js       6 rigid bone joints: pivots, one-level inheritance, idle motion
+src/lib/mat4.js       4×4 matrices (perspective / view / rigid pivot transform)
 src/lib/encode.js     canvas → VideoFrame → VideoEncoder → mp4-muxer
 
 src/item/grid.js      TexelCube grid (base colour + per-face over), RLE + base64
@@ -119,7 +132,7 @@ capability probe; `?gpu=webgpu|webgl2|auto` (persisted in `localStorage`) forces
 | | WebGPU | WebGL2 |
 |---|---|---|
 | Pipeline | WGSL, 4× MSAA resolve to the swapchain | GLSL ES 3.0, `antialias: true` |
-| Uniforms | one 320-byte UBO, offsets hand-aligned to the WGSL struct | per-program `uniformMatrix4fv` |
+| Uniforms | one 624-byte UBO, offsets hand-aligned to the WGSL struct | per-program `uniformMatrix4fv` (bone matrices in one call) |
 | Depth | `depth24plus`, `depthBias -2 / slope -4` on the contact shadow | `DEPTH_TEST` + `polygonOffset(-2, -4)` |
 | Export | canvas → 2D blit → `VideoFrame` | canvas → `VideoFrame` |
 | Fallback | if `navigator.gpu` or the adapter is missing | always available |

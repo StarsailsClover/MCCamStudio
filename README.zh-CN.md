@@ -24,7 +24,10 @@ npm run build          # 静态产物在 dist/
 - **烘焙的原版图集**：`blocks.json` + `atlas.png` 由 `mcworld/build-assets.mjs` 从 client.jar 现取
   （1,187 方块 / 917 贴图，16 px 图块，半像素内缩）。十字模型（草、花、作物）标记 `cross: true`，用两张 45° 面画，
   否则草地永远是一张绿毯。
-- **角色进场景**：沿用旧梗图工程的皮肤解码，几何抽到 `src/lib/charGeom.js`，头部带枢轴，可以点头/转头。
+- **角色进场景**：沿用旧梗图工程的皮肤解码，几何抽到 `src/lib/charGeom.js`，骨架在 `src/lib/pose.js`。
+  6 个刚体关节（头 / 躯干 / 双臂 / 双腿）各绕自己的枢轴转，躯干带一级继承（头与双臂跟着浮沉），
+  顶点里的骨索引直接查后端上传的骨矩阵数组——和 Bedrock 的刚体骨骼是同一套模型。
+  `idlePose(t)` 叠呼吸式微动（臂 ±1.8° 错相 0.4π / 4.2s、躯干 ±0.12 单位 / 2.8s、头 ±0.6° / 5.5s）。
   默认皮肤是 `public/skins/character.png`（TNPmeme 那只 *Dissociate* 角色）；`Steve` 指合成的测试皮肤，
   `debug` 是彩色格；调试想藏几何用 `?hide=minecraft:cornflower` 或 `?hide=cross`。
 - **玻璃家族补回来了**：26.x 把 `textures` 的层写成对象 `{sprite, force_translucent}`，旧的烘焙器只认字符串，
@@ -47,10 +50,12 @@ src/world/blocks.js   图集 + blocks.json → 材质表、着色规则、透明
 src/world/mesher.js   区块 → 交错顶点缓冲（10 float：pos3 uv2 shade alpha tint3）
 src/world/world.js    区块表、方块查询、高度查询、出生点挑选
 src/world/scene.js    相机、矩阵、视锥剔除、接地阴影（与后端无关）
-src/world/backends/webgpu.js  WGSL 管线、4× MSAA、320 字节 UBO
+src/world/backends/webgpu.js  WGSL 管线、4× MSAA、624 字节 UBO（含 6 个骨矩阵）
 src/world/backends/gl2.js     GLSL ES 3.0 管线（兜底）
 src/world/backends/index.js   能力探测 + 自动选择（`?gpu=`）
-src/lib/charGeom.js   皮肤像素 → 8 float 角色网格（pos3 uv2 shade part overlay）
+src/lib/charGeom.js   皮肤像素 → 8 float 角色网格（pos3 uv2 shade bone overlay）
+src/lib/pose.js       6 骨刚体关节：枢轴、一级继承、idle 微动
+src/lib/mat4.js       4×4 矩阵（透视 / 视 / 绕枢轴刚体变换）
 src/lib/encode.js     画布 → VideoFrame → VideoEncoder → mp4-muxer
 
 src/item/grid.js      TexelCube 网格（基色 + 逐面 over）、RLE + base64
@@ -89,7 +94,7 @@ adapter 字符串和能力探测；`?gpu=webgpu|webgl2|auto`（写进 `localStor
 | | WebGPU | WebGL2 |
 |---|---|---|
 | 管线 | WGSL，4× MSAA 解析到交换链 | GLSL ES 3.0，`antialias: true` |
-| uniform | 一个 320 字节 UBO，偏移手工对齐 WGSL 结构 | 逐 program `uniformMatrix4fv` |
+| uniform | 一个 624 字节 UBO，偏移手工对齐 WGSL 结构 | 逐 program `uniformMatrix4fv`（骨矩阵一次传 6 个） |
 | 深度 | `depth24plus`，接地阴影 `depthBias -2 / slope -4` | `DEPTH_TEST` + `polygonOffset(-2, -4)` |
 | 导出 | 画布 → 2D blit → `VideoFrame` | 画布 → `VideoFrame` |
 | 兜底 | `navigator.gpu` 或 adapter 缺失时退 WebGL2 | 始终可用 |

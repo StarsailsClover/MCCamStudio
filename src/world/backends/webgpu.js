@@ -3,15 +3,19 @@
  */
 //    GitHub@StarsailsClover
 import { SKY, ZENITH, SUN, wgslVec3 } from '../palette.js';
+import { BONE_COUNT } from '../../lib/charGeom.js';
 
 const SAMPLES = 4;
-const UBO_BYTES = 320;
+/* 布局（字节）：vp 0 · model 64 · bones 128（6×64）· eye 512 · fogp 528 ·
+ * cam 544 · rightv 560 · upv 576 · fwdv 592 · sunv 608 → 624
+ */
+const UBO_BYTES = 640;
 
 const U_STRUCT = `
 struct U {
   vp: mat4x4f,
   model: mat4x4f,
-  head: mat4x4f,
+  bones: array<mat4x4f, ${BONE_COUNT}>,
   eye: vec4f,
   fogp: vec4f,
   cam: vec4f,
@@ -79,7 +83,7 @@ struct VIn {
   @location(0) pos: vec3f,
   @location(1) uv: vec2f,
   @location(2) shade: f32,
-  @location(3) part: f32,
+  @location(3) bone: f32,
   @location(4) overlay: f32,
 };
 struct VOut {
@@ -91,8 +95,8 @@ struct VOut {
 };
 
 @vertex fn vs(v: VIn) -> VOut {
-  var p = vec4f(v.pos, 1.0);
-  if (v.part > 0.5) { p = u.head * p; }
+  /* v.bone 是骨索引，取该骨的模型空间矩阵（已含绕枢轴的平移） */
+  var p = u.bones[u32(v.bone + 0.5)] * vec4f(v.pos, 1.0);
   p = u.model * p;
   var o: VOut;
   o.clip = u.vp * p;
@@ -462,15 +466,15 @@ export class WebGpuBackend {
     const u = this.uboData;
     u.set(s.vp, 0);
     u.set(s.model, 16);
-    u.set(s.head, 32);
-    u[48] = s.eye[0]; u[49] = s.eye[1]; u[50] = s.eye[2]; u[51] = 0;
-    u[52] = s.fog[0]; u[53] = s.fog[1]; u[54] = 0; u[55] = 0;
-    u[56] = s.sky.tan; u[57] = s.sky.aspect; u[58] = s.t || 0; u[59] = 0;
-    u[60] = s.sky.right[0]; u[61] = s.sky.right[1]; u[62] = s.sky.right[2]; u[63] = 0;
-    u[64] = s.sky.up[0]; u[65] = s.sky.up[1]; u[66] = s.sky.up[2]; u[67] = 0;
-    u[68] = s.sky.fwd[0]; u[69] = s.sky.fwd[1]; u[70] = s.sky.fwd[2]; u[71] = 0;
-    u[72] = SUN[0]; u[73] = SUN[1]; u[74] = SUN[2]; u[75] = 0;
-    u[76] = s.charLight ?? 1;
+    u.set(s.bones, 32);                                    /* 6 × 64 B = 384 B，到 512 */
+    u[128] = s.eye[0]; u[129] = s.eye[1]; u[130] = s.eye[2]; u[131] = 0;
+    u[132] = s.fog[0]; u[133] = s.fog[1]; u[134] = 0; u[135] = 0;
+    u[136] = s.sky.tan; u[137] = s.sky.aspect; u[138] = s.t || 0; u[139] = 0;
+    u[140] = s.sky.right[0]; u[141] = s.sky.right[1]; u[142] = s.sky.right[2]; u[143] = 0;
+    u[144] = s.sky.up[0]; u[145] = s.sky.up[1]; u[146] = s.sky.up[2]; u[147] = 0;
+    u[148] = s.sky.fwd[0]; u[149] = s.sky.fwd[1]; u[150] = s.sky.fwd[2]; u[151] = 0;
+    u[152] = SUN[0]; u[153] = SUN[1]; u[154] = SUN[2]; u[155] = 0;
+    u[156] = s.charLight ?? 1; u[157] = 0; u[158] = 0; u[159] = 0;
     this.device.queue.writeBuffer(this.ubo, 0, u);
   }
 

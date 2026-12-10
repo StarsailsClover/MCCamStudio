@@ -13,11 +13,12 @@ README 的配套文档。下面所有数字都是实测的，不是估的：云�
 | `src/world/mesher.js` | 区块 → 交错 `Float32Array`；六面剔除、逐角 AO、十字面、逐面着色 |
 | `src/world/world.js` | 区块表、`blockNameAtWorld`、带缓存的 `topSolid`、`findSpawn` 打分 |
 | `src/world/scene.js` | 与后端无关的场景：相机、矩阵、天空基向量、视锥剔除、接地阴影顶点 |
-| `src/world/backends/webgpu.js` | WGSL 管线（地形/角色/天空/阴影）、4× MSAA、320 字节 UBO、动态阴影缓冲 |
+| `src/world/backends/webgpu.js` | WGSL 管线（地形/角色/天空/阴影）、4× MSAA、624 字节 UBO、动态阴影缓冲 |
 | `src/world/backends/gl2.js` | GLSL ES 3.0 管线、按 program 缓存的 uniform、`polygonOffset` 阴影 |
 | `src/world/backends/index.js` | 能力探测、`?gpu=` 偏好、失败时换 canvas 重挂再退 WebGL2 |
 | `src/world/palette.js` | 两套着色语言共用的天空/天顶/太阳常量 |
-| `src/lib/charGeom.js` | 皮肤像素 → 角色网格（pos3, uv2, shade, part, overlay），头部枢轴 |
+| `src/lib/charGeom.js` | 皮肤像素 → 角色网格（pos3, uv2, shade, bone, overlay），每部件带骨索引 |
+| `src/lib/pose.js` | 6 个刚体关节：枢轴、父子关系、逐骨矩阵、idle 微动 |
 | `src/lib/skin.js` | 皮肤解码/补边 |
 | `src/lib/encode.js` | `canvas` → `VideoFrame` → `VideoEncoder` → `mp4-muxer` |
 | `src/App.jsx` | 面板状态、预览循环、导出、调试钩子 |
@@ -37,7 +38,7 @@ README 的配套文档。下面所有数字都是实测的，不是估的：云�
 | 导出 10 s @ 1280×960 / 30 fps | 11.1 MB，约 190 s（≈17 fps） | — |
 | 导出 2 s @ 1280×960 / 30 fps | 约 38 s（由 10 s 那次折算） | 4.8–5.4 s |
 
-顶点布局：地形 10 float（`pos3 uv2 shade alpha tint3`，stride 40），角色 8 float（`pos3 uv2 shade part overlay`，stride 32）。
+顶点布局：地形 10 float（`pos3 uv2 shade alpha tint3`，stride 40），角色 8 float（`pos3 uv2 shade bone overlay`，stride 32）——第五个 float 是骨索引，直接查 `uBones[6]`。
 
 ## 真正卡住过的 bug
 
@@ -81,12 +82,15 @@ canvas 再试 WebGL2。`StrictMode` 也一起去掉了：开发期它会把 effe
 
 ## 后端层
 
-`WorldScene` 只负责与绘制无关的部分（相机、`vp`、天空基向量、视锥剔除、阴影顶点、模型/头部矩阵），
+`WorldScene` 只负责与绘制无关的部分（相机、`vp`、天空基向量、视锥剔除、阴影顶点、模型矩阵、骨矩阵），
 每帧打包成一个状态对象交给后端：
 
 ```
-{ W, H, vp, eye, fog, sky:{right,up,fwd,tan,aspect}, chunks, shadow, model, head, t }
+{ W, H, vp, eye, fog, sky:{right,up,fwd,tan,aspect}, chunks, shadow, model, bones, t }
 ```
+
+`bones` 是 6×16 的列主序 `Float32Array`，已按父骨累乘好；两个后端都只是把它原样上传，
+再从顶点里的骨索引取值——WebGPU 走 `u.bones[i]`，WebGL2 走 `uBones[i]`。
 
 - WebGPU：4× MSAA 颜色 + `depth24plus`，解析到 `bgra8unorm`；天空管线 `depthCompare: 'always'`、
   `depthWriteEnabled: false`；接地阴影 `depthBias: -2`、`depthBiasSlopeScale: -4`；顶点布局与 GL 的 stride

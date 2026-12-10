@@ -6,51 +6,18 @@ import { loadAssets } from './blocks.js';
 import { loadWorld } from './world.js';
 import { meshChunk } from './mesher.js';
 import { buildLight, lightFactor } from './light.js';
-import { buildCharGeometry } from '../lib/charGeom.js';
+import { buildCharGeometry, BONE_COUNT } from '../lib/charGeom.js';
 import { makeCloudTexture } from './clouds.js';
+import { mat } from '../lib/mat4.js';
+import { buildBoneMatrices, poseFromHead } from '../lib/pose.js';
 import { createBackend } from './backends/index.js';
 
-/* ── 矩阵 ── */
-export const mat = {
-  ident: () => new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]),
-  mul(a, b) {
-    const o = new Float32Array(16);
-    for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) {
-      let s = 0;
-      for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k];
-      o[c * 4 + r] = s;
-    }
-    return o;
-  },
-  perspective(fovy, aspect, near, far) {
-    const f = 1 / Math.tan(fovy / 2), nf = 1 / (near - far);
-    return new Float32Array([f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) * nf, -1, 0, 0, 2 * far * near * nf, 0]);
-  },
-  lookAt(eye, center, up) {
-    const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-    const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-    const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-    const norm = (a) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
-    const z = norm(sub(eye, center)), x = norm(cross(up, z)), y = cross(z, x);
-    return new Float32Array([x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -dot(x, eye), -dot(y, eye), -dot(z, eye), 1]);
-  },
-  /* 平移 · Y 轴旋转 · 均匀缩放 */
-  trs(t, yaw, s) {
-    const c = Math.cos(yaw), n = Math.sin(yaw);
-    return new Float32Array([c * s, 0, -n * s, 0, 0, s, 0, 0, n * s, 0, c * s, 0, t[0], t[1], t[2], 1]);
-  },
-  /* 绕枢轴 (px,py,pz) 的 X/Z 小角度旋转（点头/转头用） */
-  pivot(pv, rx, ry) {
-    const cx = Math.cos(rx), sx = Math.sin(rx), cy = Math.cos(ry), sy = Math.sin(ry);
-    const Ry = [cy, 0, sy, 0, 0, 1, 0, 0, -sy, 0, cy, 0, 0, 0, 0, 1];
-    const Rx = [1, 0, 0, 0, 0, cx, sx, 0, 0, -sx, cx, 0, 0, 0, 0, 1];
-    const R = mat.mul(Ry, Rx);
-    R[12] = pv[0] - (R[0] * pv[0] + R[4] * pv[1] + R[8] * pv[2]);
-    R[13] = pv[1] - (R[1] * pv[0] + R[5] * pv[1] + R[9] * pv[2]);
-    R[14] = pv[2] - (R[2] * pv[0] + R[6] * pv[1] + R[10] * pv[2]);
-    return R;
-  },
-};
+/* ── 矩阵 ──
+ * mat 已抽到 ../lib/mat4.js，pose.js 与这里共用；场景仍从这里 re-export，
+ * 老调用点（任何 import { mat } from scene.js 的地方）不用改。
+ */
+export { mat };
+
 
 export class WorldScene {
   constructor(canvas, backend) {
@@ -142,8 +109,11 @@ export class WorldScene {
     this.charCount = geom.length / 8;
   }
 
-  /* ── 渲染 ── */
-  render({ eye, target, fov = 0.9, charPos = [0.5, 64, 0.5], charYaw = Math.PI, headPitch = 0, headYaw = 0, t = 0 }) {
+  /* ── 渲染 ──
+   * pose：{ head: {rx,ry,rz,tx,ty,tz}, body: {...}, ... }（缺省骨按零变换）
+   * 仍接受旧的 headPitch / headYaw 两参数，内部合成一份只有头的 pose。
+   */
+  render({ eye, target, fov = 0.9, charPos = [0.5, 64, 0.5], charYaw = Math.PI, pose = null, headPitch, headYaw, t = 0 }) {
     const W = this.canvas.width, H = this.canvas.height;
     const aspect = W / H;
     const proj = mat.perspective(fov, aspect, 0.08, 600);
@@ -170,12 +140,16 @@ export class WorldScene {
     /* 角色也吃环境光：站在洞口/洞里会跟着暗，别变成自发光 */
     const charLight = lightFactor(this.world ? this.world.lightAt(charPos[0], charPos[1] + 1, charPos[2]) : 15);
     const model = mat.trs(charPos, charYaw, 1 / 16);
-    const head = mat.pivot([0, 24, 0], headPitch, headYaw);
+    /* 骨矩阵：先算模型空间内的关节变换，最后统一乘 model 落到世界 */
+    const p = pose || (headPitch === undefined && headYaw === undefined
+      ? null
+      : poseFromHead(headPitch || 0, headYaw || 0));
+    const bones = buildBoneMatrices(p, this.boneBuf || (this.boneBuf = new Float32Array(BONE_COUNT * 16)));
 
     this.backend.render({
       W, H, vp, eye, fog: this.fog,
       sky: { right, up, fwd: f, tan: Math.tan(fov / 2), aspect },
-      chunks: visible, water, shadow, model, head, charLight, t, clouds: this.clouds,
+      chunks: visible, water, shadow, model, bones, charLight, t, clouds: this.clouds,
     });
     this.time = t;
   }

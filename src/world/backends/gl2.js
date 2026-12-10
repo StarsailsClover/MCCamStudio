@@ -3,6 +3,7 @@
  */
 //    GitHub@StarsailsClover
 import { SKY, ZENITH, SUN } from '../palette.js';
+import { BONE_COUNT } from '../../lib/charGeom.js';
 
 const VS_TERRAIN = `#version 300 es
 in vec3 aPos; in vec2 aUV; in float aShade; in float aAlpha; in vec3 aTint;
@@ -27,12 +28,13 @@ void main(){
 }`;
 
 const VS_CHAR = `#version 300 es
-in vec3 aPos; in vec2 aUV; in float aShade; in float aPart; in float aOverlay;
-uniform mat4 uVP, uModel, uHead;
+in vec3 aPos; in vec2 aUV; in float aShade; in float aBone; in float aOverlay;
+uniform mat4 uVP, uModel;
+uniform mat4 uBones[${BONE_COUNT}];
 out vec2 vUV; out float vShade; out float vOverlay; out vec3 vW;
 void main(){
-  vec4 p = vec4(aPos,1.0);
-  if (aPart > 0.5) p = uHead * p;
+  /* aBone 是骨索引，取该骨的模型空间矩阵；骨矩阵里已经含了绕枢轴的平移 */
+  vec4 p = uBones[int(aBone + 0.5)] * vec4(aPos,1.0);
   p = uModel * p;
   vW = p.xyz;
   gl_Position = uVP * p;
@@ -321,7 +323,7 @@ export class Gl2Backend {
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
     gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
     [[gl.getAttribLocation(prog, 'aPos'), 3, 0], [gl.getAttribLocation(prog, 'aUV'), 2, 12],
-      [gl.getAttribLocation(prog, 'aShade'), 1, 20], [gl.getAttribLocation(prog, 'aPart'), 1, 24],
+      [gl.getAttribLocation(prog, 'aShade'), 1, 20], [gl.getAttribLocation(prog, 'aBone'), 1, 24],
       [gl.getAttribLocation(prog, 'aOverlay'), 1, 28]]
       .forEach(([l, sz, off]) => { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, sz, gl.FLOAT, false, 32, off); });
     gl.bindVertexArray(null);
@@ -440,7 +442,8 @@ export class Gl2Backend {
       gl.uniform2fv(this.u(p, 'uFog'), fog);
       gl.uniform1f(this.u(p, 'uCharL'), s.charLight ?? 1);
       gl.uniformMatrix4fv(this.u(p, 'uModel'), false, s.model);
-      gl.uniformMatrix4fv(this.u(p, 'uHead'), false, s.head);
+      /* 6 个骨矩阵一次传完：uniform 数组从 [0] 起算 */
+      gl.uniformMatrix4fv(this.u(p, 'uBones[0]'), false, s.bones);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, this.skinTex);
       gl.uniform1i(this.u(p, 'uTex'), 0);

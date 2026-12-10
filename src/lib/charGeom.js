@@ -22,6 +22,11 @@ const PARTS = [
     ov: { top: [4, 48, 4, 4], bottom: [8, 48, 4, 4], right: [0, 52, 4, 12], front: [4, 52, 4, 12], left: [8, 52, 4, 12], back: [12, 52, 4, 12] } },
 ];
 
+/* 骨名表：索引即顶点第 7 个分量里的骨号；pose.js 的骨架按同一顺序定义 */
+export const BONES = PARTS.map((p) => p.n);
+export const BONE_COUNT = BONES.length;
+export const BONE_INDEX = Object.fromEntries(BONES.map((n, i) => [n, i]));
+
 const FACE = {
   top:    { du: [1, 0, 0], dv: [0, 0, 1],  n: [0, 1, 0],  sh: 1.00, w: 'w', h: 'd' },
   bottom: { du: [1, 0, 0], dv: [0, 0, -1], n: [0, -1, 0], sh: 0.50, w: 'w', h: 'd' },
@@ -65,9 +70,11 @@ export function buildCharGeometry(base, thick, only = null) {
   V.length = 0;
   const alphaAt = (x, y) => (x < 0 || y < 0 || x > 63 || y > 63) ? 0 : base[(y * 64 + x) * 4 + 3];
 
-  for (const part of PARTS) {
+  for (let bi = 0; bi < PARTS.length; bi++) {
+    const part = PARTS[bi];
     if (only && !only.includes(part.n)) continue;
-    const flag = part.n === 'head' ? 1 : 0;
+    /* 顶点第 7 个分量的语义：骨索引（pose.js 的 BONES 与此同序） */
+    const flag = bi;
 //  GitHub@StarsailsClover
     for (const key in FACE) {
       const fr = faceFrame(part, key, 0);
