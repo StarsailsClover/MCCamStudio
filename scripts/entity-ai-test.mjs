@@ -1,5 +1,5 @@
 //    GitHub@StarsailsClover
-import { MOBS, nextState, step, simulate, advance } from '../src/entity/ai.js';
+import { MOBS, nextState, step, simulate, advance, resolveAttack } from '../src/entity/ai.js';
 let fail = 0;
 const ok = (c, m) => { console.log(c ? '  ok  ' : '  FAIL', m); if (!c) fail++; };
 const z = MOBS.zombie;
@@ -37,6 +37,15 @@ ok(step(MOBS.villager, 'idle', { dist: 30, visible: true }).clip === 'look', '�
   ok(st.exploded, '再过 1.1s 触发爆炸事件');
   const z = advance(MOBS.zombie, { state: 'idle', fuse: 0 }, 0.5, sense);
   ok(!z.exploded && z.fuse === 0, '僵尸没有引信');
+}
+
+{
+  ok(resolveAttack('zombie', { state: 'attack' }).damage === 3, '僵尸挥爪 3 点');
+  ok(resolveAttack('skeleton', { state: 'attack' }).kind === 'arrow', '骷髅是箭伤');
+  const boom = resolveAttack('creeper', { state: 'fuse', exploded: true });
+  ok(boom && boom.damage === 22 && boom.vanish, '苦力怕爆炸 22 点并消失');
+  ok(resolveAttack('creeper', { state: 'fuse', exploded: false }) === null, '引信未炸无伤害');
+  ok(resolveAttack('villager', { state: 'attack' }).damage === 0, '村民不造成伤害');
 }
 
 console.log(fail ? `\n${fail} 项失败` : '\n全部通过');

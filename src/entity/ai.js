@@ -57,3 +57,20 @@ export function advance(mob, st, dt, sense) {
   } else fuse = 0;
   return { state: next.state, clip: next.clip, speed: next.speed, fuse, exploded };
 }
+
+/* 命中结算：不同实体的「伤害 / 击退 / 是否消失」——引信炸完苦力怕自己也没了 */
+export const ATTACK = {
+  zombie:   { damage: 3,  knockback: 0.4, vanish: false },
+  skeleton: { damage: 4,  knockback: 0.2, vanish: false, ranged: true },
+  creeper:  { damage: 22, knockback: 1.2, vanish: true },
+  villager: { damage: 0,  knockback: 0,   vanish: false },
+};
+
+/* 返回一次命中的结果；非攻击状态返回 null */
+export function resolveAttack(mobKey, st) {
+  const a = ATTACK[mobKey];
+  if (!a) return null;
+  if (st.state === 'fuse') return st.exploded ? { ...a, kind: 'blast' } : null;
+  if (st.state === 'attack') return { ...a, kind: a.ranged ? 'arrow' : 'melee' };
+  return null;
+}
