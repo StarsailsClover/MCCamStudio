@@ -9,7 +9,8 @@ const srv = http.createServer((q, r) => {
   const f = fs.existsSync(p) && fs.statSync(p).isDirectory() ? p + '/index.html' : p;
   if (!fs.existsSync(f)) { r.writeHead(404); return r.end('x'); }
   const e = path.extname(f);
-  r.writeHead(200, { 'content-type': e === '.js' ? 'text/javascript' : e === '.html' ? 'text/html' : 'application/octet-stream' });
+  const MIME = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.html': 'text/html', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml' };
+  r.writeHead(200, { 'content-type': MIME[e] || 'application/octet-stream' });
   fs.createReadStream(f).pipe(r);
 }).listen(4183);
 const b = await puppeteer.launch({ executablePath: '/usr/local/bin/chromium', headless: 'new', args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
@@ -22,5 +23,6 @@ const stats = await pg.evaluate(() => (window.__stats ? window.__stats() : null)
 const dbg = await pg.evaluate(() => (window.__dbg ? window.__dbg() : null));
 fs.mkdirSync(path.dirname(out), { recursive: true });
 await pg.screenshot({ path: out });
-console.log(JSON.stringify({ dbg, stats, hud: await pg.evaluate(() => document.getElementById('hud')?.textContent), pageErrors: errs }));
+console.log(JSON.stringify({ dbg, stats, hud: await pg.evaluate(() => document.getElementById('hud')?.textContent),
+  tail: await pg.evaluate(() => document.body.innerText.slice(-90).replace(/\s+/g, ' ')), pageErrors: errs }));
 await b.close(); srv.close();

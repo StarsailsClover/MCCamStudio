@@ -165,8 +165,9 @@ export default function ItemStudio() {
     let note = '';
     if (rec.k === 'generated' || rec.k === 'handheld') {
       g = voxelizeItem(rec, c.sampler);
-    } else if (rec.k === 'block') {
-      const src = rec.b ? c.blocks[rec.b] : { faces: rec.f };
+    } else if (rec.k === 'block' || (c.blocks[id] && c.blocks[id].faces)) {
+      /* 方块实体的头颅/陶罐现在有烘好的 faces，按方块走 */
+      const src = c.blocks[id] || (rec.b ? c.blocks[rec.b] : { faces: rec.f });
       if (src && src.cross) {
         /* 十字模型：摊平成一块板，能看不能编 */
         g = voxelizeItem({ ...rec, t: [src.tex] }, c.sampler);
@@ -204,6 +205,16 @@ export default function ItemStudio() {
   }, [catalog, rebuild, draw]);
 
   useEffect(() => { window.__itemLoad = load; }, [load]);
+
+  /* ?block=minecraft:stone：直接打开某个方块，方便截图核对合成形状 */
+  useEffect(() => {
+    if (!catalog) return;
+    const want = new URLSearchParams(location.search).get('block');
+    if (!want) return;
+    const id = want.includes(':') ? want : `minecraft:${want}`;
+    const t = setTimeout(() => load(id), 0);   // 排在草稿恢复之后
+    return () => clearTimeout(t);
+  }, [catalog, load]);
 
   /* 目录就绪后把上次的草稿接回来（没有就什么都不做） */
   useEffect(() => {
