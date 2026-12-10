@@ -310,6 +310,56 @@ if (recentFirst.cell !== '钻石剑') pickFails.push(`最近首项「${recentFir
 await page.keyboard.press('Escape');
 rows.push({ ws: '物品选择器', fails: pickFails });
 
+/* 结构样本条：缩略图、分组、过滤、批量出图 */
+await page.evaluate(() => window.__ws('结构'));
+/* 上一轮循环里已经挂过结构工作区，__struct.ready 会留在全局；先等新一版 DOM 真的在 */
+await page.waitForSelector('.struct-rail', { timeout: 60000 });
+await new Promise((r) => setTimeout(r, 400));
+await page.waitForFunction('window.__struct && window.__struct.ready', { timeout: 120000 });
+const structFails = [];
+try {
+  await page.waitForFunction('Object.keys(window.__struct.thumbs()).length === 6', { timeout: 120000 });
+} catch {
+  structFails.push('缩略图没齐');
+}
+const rail = await page.evaluate(() => ({
+  w: Math.round(document.querySelector('.struct-rail').getBoundingClientRect().width),
+  groups: [...document.querySelectorAll('.struct-group')].map((x) => x.innerText.replace(/\s+/g, ' ').trim()),
+  items: document.querySelectorAll('.struct-item').length,
+  thumbs: document.querySelectorAll('.struct-item .si-thumb img').length,
+}));
+if (rail.w !== 168) structFails.push(`样本条 ${rail.w}≠168`);
+if (rail.items !== 6) structFails.push(`样本行 ${rail.items}≠6`);
+if (rail.thumbs !== 6) structFails.push(`缩略图 ${rail.thumbs}≠6`);
+if (!rail.groups.includes('建筑 2')) structFails.push(`建筑组「${rail.groups.join('/')}」`);
+if (!rail.groups.includes('遗迹 3')) structFails.push(`遗迹组「${rail.groups.join('/')}」`);
+
+await page.click('.struct-find input');
+await page.keyboard.type('tower', { delay: 40 });
+await new Promise((r) => setTimeout(r, 250));
+const filtered = await page.evaluate(() => document.querySelectorAll('.struct-item').length);
+if (filtered !== 2) structFails.push(`过滤 tower 剩 ${filtered}≠2`);
+await page.evaluate(() => {
+  const i = document.querySelector('.struct-find input');
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+  setter.call(i, '');
+  i.dispatchEvent(new Event('input', { bubbles: true }));
+});
+await new Promise((r) => setTimeout(r, 250));
+
+const sheet = await page.evaluate(() => window.__struct.sheet(192));
+if (!sheet || !sheet.startsWith('data:image/png')) structFails.push('批量图没生成');
+else {
+  const dim = await page.evaluate((u) => new Promise((res) => {
+    const i = new Image();
+    i.onload = () => res([i.width, i.height]);
+    i.onerror = () => res(null);
+    i.src = u;
+  }), sheet);
+  if (!dim || dim[0] !== 576 || dim[1] !== 436) structFails.push(`批量图尺寸 ${dim?.join('×')}≠576×436`);
+}
+rows.push({ ws: '结构样本条', fails: structFails });
+
 await browser.close();
 srv.close();
 

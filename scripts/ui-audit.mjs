@@ -23,7 +23,7 @@ const RULES = [
   ['.panel-body .row', 20],
   ['.props .tab', 26],
   ['.ol-row', 20],
-  ['.struct-item', 22],
+  ['.struct-item', 46],
 ];
 
 const MIME = {

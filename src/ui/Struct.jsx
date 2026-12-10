@@ -4,10 +4,10 @@
  * 版式按 MCCS 的区域规范来：一条 26px 区域头（样本 / 生成器 / 统计），下面左边样本轨、右边画布。
  * 拖拽旋转、滚轮缩放；生成器长出来的树和读进来的结构走同一条渲染路径。
  */
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AreaHeader } from './AreaTree.jsx';
 import { IconButton, NumberField } from './widgets.jsx';
-import { Focus, TreePine } from './icons.jsx';
+import { Download, Focus, Search, TreePine } from './icons.jsx';
 import { loadAssets } from '../assets/blocks.js';
 import { parseStructure } from '../struct/nbtStruct.js';
 import { buildStructMesh } from '../struct/mesh.js';
@@ -15,6 +15,22 @@ import { StructRenderer, boxLines } from '../struct/render.js';
 import { growTree, SPECIES } from '../struct/tree.js';
 
 const fmt = (n) => n.toLocaleString('en-US');
+const GROUP_ORDER = ['建筑', '遗迹', '构件', '其他'];
+
+/* 一个结构 → 一张离屏图。缩略图条和批量出图共用同一条路径，免得两处画得不一样 */
+function renderStructTo(canvas, st, palette, atlas, { bg = [0, 0, 0, 0], lines = false } = {}) {
+  const r = new StructRenderer(canvas);
+  r.setTexture(atlas);
+  const m = buildStructMesh(st, palette);
+  r.setMesh(m.data);
+  if (lines) r.setLines(boxLines(st.size));
+  const [sx, sy, sz] = st.size;
+  r.draw({
+    yaw: 0.72, pitch: 0.42, dist: Math.max(sx, sy, sz) * 1.9 + 4,
+    target: [sx / 2, sy / 2, sz / 2], bg,
+  });
+  return m;
+}
 
 export default function Struct({ node, ctx }) {
   const canvasRef = useRef(null);
@@ -23,8 +39,13 @@ export default function Struct({ node, ctx }) {
   const camsRef = useRef(new Map());
   const statsRef = useRef(null);
   const camRef = useRef({ yaw: 0.72, pitch: 0.42, dist: 40, target: [8, 8, 8] });
+  const assetsRef = useRef(null);
+  const thumbsRef = useRef({});
+  const sheetRef = useRef(null);
 
   const [samples, setSamples] = useState([]);
+  const [thumbs, setThumbs] = useState({});
+  const [find, setFind] = useState('');
   const [cur, setCur] = useState('');
   const [stats, setStats] = useState(null);
   const [status, setStatus] = useState('加载中…');
@@ -81,6 +102,78 @@ export default function Struct({ node, ctx }) {
     return paint(st, id);
   }, [paint]);
 
+  /* 批量出图：每个样本 384px 渲一遍，拼成 3 列的一张图（一次下载，不用打包） */
+  const buildSheet = useCallback(async (cell = 384) => {
+    const assets = assetsRef.current;
+    if (!assets || !samples.length) return null;
+    const cols = 3;
+    const rows = Math.ceil(samples.length / cols);
+    const pad = 26;
+    const sheet = document.createElement('canvas');
+    sheet.width = cols * cell;
+    sheet.height = rows * (cell + pad);
+    const ctx = sheet.getContext('2d');
+    ctx.fillStyle = '#191b1f';
+    ctx.fillRect(0, 0, sheet.width, sheet.height);
+    for (let i = 0; i < samples.length; i++) {
+      const sm = samples[i];
+      setStatus(`出图 ${i + 1}/${samples.length} · ${sm.id}`);
+      const buf = await fetch(`struct/${sm.id}.nbt`).then((x) => x.arrayBuffer());
+      const st = await parseStructure(buf);
+      const c = document.createElement('canvas');
+      c.width = cell; c.height = cell;
+      renderStructTo(c, st, assets.palette, assets.atlas, { bg: [0.09, 0.1, 0.115, 1] });
+      const x = (i % cols) * cell;
+      const y = Math.floor(i / cols) * (cell + pad);
+      ctx.drawImage(c, x, y);
+      ctx.fillStyle = '#8a949f';
+      ctx.font = '13px ui-monospace, monospace';
+      ctx.fillText(`${sm.id} · ${sm.size.join('×')}`, x + 12, y + cell + 18);
+      c.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext();
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    setStatus('');
+    return sheet.toDataURL('image/png');
+  }, [samples]);
+
+  sheetRef.current = buildSheet;
+
+  const exportSheet = useCallback(async () => {
+    const url = await buildSheet();
+    if (!url) return;
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'mccs-struct-sheet.png';
+    a.click();
+  }, [buildSheet]);
+
+  /* 缩略图：等首个样本出来后在后台排隊，一个样本一个离屏 context，用完就丢 */
+  useEffect(() => {
+    if (!samples.length || !assetsRef.current) return;
+    let dead = false;
+    (async () => {
+      const { atlas, palette } = assetsRef.current;
+      for (const sm of samples) {
+        if (dead) return;
+        if (thumbsRef.current[sm.id]) continue;
+        try {
+          const buf = await fetch(`struct/${sm.id}.nbt`).then((x) => x.arrayBuffer());
+          const st = await parseStructure(buf);
+          const c = document.createElement('canvas');
+          c.width = 76; c.height = 76;
+          renderStructTo(c, st, palette, atlas, { bg: [0, 0, 0, 0] });
+          thumbsRef.current = { ...thumbsRef.current, [sm.id]: c.toDataURL('image/png') };
+          setThumbs(thumbsRef.current);
+          c.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext();
+        } catch (e) {
+          console.warn('[struct] thumb', sm.id, e);
+        }
+        await new Promise((r) => setTimeout(r, 30));
+      }
+    })();
+    return () => { dead = true; };
+  }, [samples]);
+
   useEffect(() => {
     const canvas = canvasRef.current;
     const r = new StructRenderer(canvas);
@@ -124,12 +217,15 @@ export default function Struct({ node, ctx }) {
     window.__struct = {
       ready: false, load, grow, frame,
       setCam(o) { Object.assign(camRef.current, o); frame(); },
+      sheet: (cell) => sheetRef.current?.(cell),
+      thumbs: () => thumbsRef.current,
       stats: () => statsRef.current,
       cur: () => cur,
     };
     (async () => {
       const { atlas, palette } = await loadAssets('world');
       paletteRef.current = palette;
+      assetsRef.current = { atlas, palette };
       r.setTexture(atlas);
       const man = await fetch('struct/structures.json').then((x) => x.json());
       setSamples(man.samples);
@@ -154,6 +250,17 @@ export default function Struct({ node, ctx }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const filtered = useMemo(() => {
+    const k = find.trim().toLowerCase();
+    return k ? samples.filter((x) => x.id.includes(k)) : samples;
+  }, [samples, find]);
+
+  const GROUPS = useMemo(() => {
+    const map = new Map(GROUP_ORDER.map((n) => [n, []]));
+    for (const x of filtered) (map.get(x.group) || map.get('其他')).push(x);
+    return GROUP_ORDER.map((name) => ({ name, items: map.get(name) })).filter((g) => g.items.length);
+  }, [filtered]);
+
   const size = stats ? stats.size.join(' × ') : '';
 
   return (
@@ -163,6 +270,7 @@ export default function Struct({ node, ctx }) {
         ctx={ctx}
         right={
           <>
+            <IconButton icon={Download} title="批量出图：每个样本一张 384px，拼成一张 PNG" onClick={exportSheet} size={14} />
             <span className="mono" style={{ color: 'var(--tx-3)' }}>{status || (stats ? `${stats.blocks} 方块 · ${fmt(stats.quads)} 面 · ${stats.parseMs}+${stats.meshMs} ms` : '')}</span>
             {stats?.missing?.length ? (
               <span className="struct-warn" title={stats.missing.map((m) => `${m.name} ×${m.count}`).join('\n')}>
@@ -186,22 +294,41 @@ export default function Struct({ node, ctx }) {
 
       <div className="area-body struct-body">
         <div className="struct-rail">
-          <div className="struct-railhd">样本</div>
-          {samples.map((s) => (
-            <button
-              key={s.id}
-              className={`struct-item ${s.id === cur ? 'on' : ''}`}
-              onClick={() => load(s.id)}
-              title={`${s.id} · ${s.size.join('×')}`}
-            >
-              <span>{s.id}</span>
-              <i className="mono">{s.size.join('×')}</i>
-            </button>
+          <div className="struct-find">
+            <Search size={11} />
+            <input
+              placeholder="过滤样本…"
+              value={find}
+              onChange={(e) => setFind(e.target.value)}
+              onKeyDown={(e) => e.stopPropagation()}
+            />
+            <span className="mono">{filtered.length}</span>
+          </div>
+          {GROUPS.map((g) => (
+            <React.Fragment key={g.name}>
+              <div className="struct-group">{g.name}<span>{g.items.length}</span></div>
+              {g.items.map((s) => (
+                <button
+                  key={s.id}
+                  className={`struct-item ${s.id === cur ? 'on' : ''}`}
+                  onClick={() => load(s.id)}
+                  title={`${s.id} · ${s.size.join('×')}`}
+                >
+                  <span className="si-thumb">
+                    {thumbs[s.id] ? <img src={thumbs[s.id]} alt="" /> : <span className="si-ph" />}
+                  </span>
+                  <span className="si-txt">
+                    <span>{s.id}</span>
+                    <i className="mono">{s.size.join('×')}</i>
+                  </span>
+                </button>
+              ))}
+            </React.Fragment>
           ))}
           {cur.startsWith('gen:') ? (
             <button className="struct-item on">
-              <span>{cur.slice(4)}</span>
-              <i className="mono">生成</i>
+              <span className="si-thumb"><span className="si-ph" /></span>
+              <span className="si-txt"><span>{cur.slice(4)}</span><i className="mono">生成</i></span>
             </button>
           ) : null}
 

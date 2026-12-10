@@ -10,7 +10,8 @@
     7
    ],
    "blocks": 343,
-   "palette": 24
+   "palette": 24,
+   "group": "建筑"
   },
   {
    "id": "campsite",
@@ -21,7 +22,8 @@
     10
    ],
    "blocks": 123,
-   "palette": 15
+   "palette": 15,
+   "group": "遗迹"
   },
   {
    "id": "desert_well",
@@ -32,7 +34,8 @@
     5
    ],
    "blocks": 127,
-   "palette": 5
+   "palette": 5,
+   "group": "遗迹"
   },
   {
    "id": "end_tower",
@@ -43,7 +46,8 @@
     13
    ],
    "blocks": 676,
-   "palette": 14
+   "palette": 14,
+   "group": "遗迹"
   },
   {
    "id": "watchtower",
@@ -54,7 +58,8 @@
     15
    ],
    "blocks": 4725,
-   "palette": 40
+   "palette": 40,
+   "group": "建筑"
   },
   {
    "id": "accessory",
@@ -65,7 +70,8 @@
     5
    ],
    "blocks": 30,
-   "palette": 10
+   "palette": 10,
+   "group": "构件"
   }
  ]
 }

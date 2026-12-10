@@ -21,7 +21,7 @@ npm run build          # static bundle in dist/
 Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x, y, z, yaw)`,
 `window.__fog(near, far)`, `window.__world()`, `window.__sec(s)`, `window.__exportB64()`.
 
-## What works today (v26.1.0-alpha.32)
+## What works today (v26.1.0-alpha.33)
 
 - **Real save → real geometry.** Region files are parsed (header table, zlib chunk, NBT), sections become a
   6-face-culled mesh with per-corner AO, one VAO per chunk. Radius 4 on the bundled save:
@@ -48,6 +48,9 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
 - **Item picker with groups.** 47 items bucketed into recent / blocks / tools / food / materials / misc,
   searchable by name or id, ↑↓ + Enter, last six kept in `localStorage`. Fixed on the way:
   `.area-hd { overflow: hidden }` clipped the picker to its search row.
+- **Struct rail with real thumbnails.** Six NBT samples bucketed into 建筑 / 遗迹 / 构件, each row
+  carrying a 76px render (not a screenshot), plus a contact sheet export — `npm run struct:sheet`
+  writes 1152×820 / 411 KB in 0.7 s.
 - **In-page H.264.** `encodeCanvas` → WebCodecs + `mp4-muxer`. 1280×960 @ 30 fps, 10 s clip = **11.1 MB**,
   ~190 s of encode on SwiftShader (~17 fps). The encoder, not the renderer, is the bottleneck.
 
