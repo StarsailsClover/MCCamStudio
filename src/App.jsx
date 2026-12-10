@@ -83,6 +83,7 @@ export default function App() {
   const modalRef = useRef(null);
   const lastUiFrame = useRef(0);
   const lastUiTick = useRef(0);
+  const frozen = useRef(null);       // 调试：固定时间，用于跨后端出同一帧
 
   /* ── 引擎 ── */
   const poseRef = useRef(null);
@@ -114,7 +115,7 @@ export default function App() {
     const o = offs.current;
     const pos = engine.charRef.current.pos;
     const cam = camPose(s, o, pos);
-    const t = now / 1000;
+    const t = frozen.current ?? now / 1000;
     const amp = engine.headRef.current;
     const hidden = uiRef.current.hidden.character;
     return {
@@ -479,6 +480,10 @@ export default function App() {
     window.__fog = (a, b) => { if (engine.sceneRef.current) engine.sceneRef.current.fog = [a, b]; };
     window.__sec = (v) => setShot((s) => ({ ...s, range: [0, Math.round(v * FPS)] }));
     window.__frame = (f) => setFrame(f);
+    /* 固定时间：头部摆动是 sin(t)，不冻住的话两次截图永远差一点点 */
+    window.__freeze = (t) => { frozen.current = t; };
+    /* 出片比对时把 HUD 关掉：fps 数字两边必然不同，不该算进画面差异 */
+    window.__hud = (on) => setUi((u) => ({ ...u, overlay: { ...u.overlay, stats: !!on, axes: !!on } }));
     window.__export = () => exportMp4();
     window.__exportB64 = async () => {
       const r = await renderMp4();
@@ -489,7 +494,7 @@ export default function App() {
       for (let i = 0; i < buf.length; i += CH) s += String.fromCharCode(...buf.subarray(i, i + CH));
       return { b64: btoa(s), size: buf.length, ms: r.ms, backend: engine.sceneRef.current?.backendName };
     };
-    window.__backend = () => ({ name: engine.sceneRef.current?.backendName, info: engine.backendInfo, caps: engine.caps, prefer: engine.prefer });
+    window.__backend = () => ({ name: engine.sceneRef.current?.backendName, info: engine.backendInfo, caps: engine.caps, prefer: engine.prefer, fps: engine.fps });
     window.__probe = () => Promise.resolve(engine.caps);
   }, [engine, exportMp4, renderMp4, setFrame, syncLive]);
 

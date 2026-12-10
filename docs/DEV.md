@@ -6,10 +6,10 @@ commands; only the browser differs.
 | | Local | Cloud |
 |---|---|---|
 | OS | Windows 11 (`ZC的STRIKE6`) | Linux |
-| Repo | `D:\Workspace\01-Active\MCCamStudio` | `/home/user/Doubao/chats/38459484614393602/mcskin-studio` |
+| Repo | `D:\Workspace\01-Active\MCCamStudio` | `/home/user/Doubao/chats/38459720109901314/MCCamStudio` |
 | GPU | Intel Iris Xe (Gen-12LP) | none — Chromium + SwiftShader |
 | Browser for capture | Edge / Chrome (`scripts/capture.mjs` auto-detects) | `/usr/local/bin/chromium` |
-| Renderer that actually runs | **WebGPU** (WebGL2 also works, ANGLE/D3D11) | **WebGL2** (no `navigator.gpu` → auto-fallback) |
+| Renderer that actually runs | **WebGPU** (WebGL2 also works, ANGLE/D3D11) | **WebGL2** (adapter exists, first submit loses the device → auto-fallback) |
 
 ## Renderer selection
 
@@ -18,7 +18,7 @@ commands; only the browser differs.
   (one canvas = one context type), so the app remounts a fresh `<canvas>` for the fallback.
 - Properties › Render and the status bar show the live backend, the adapter string and a capability probe (adapter
   features/limits for WebGPU, unmasked renderer/limits/extensions for WebGL2).
-- `window.__backend()` returns `{ name, info, caps, prefer }` for headless checks.
+- `window.__backend()` returns `{ name, info, caps, prefer, fps }` for headless checks.
 - Some environments hand out an adapter and a device that is lost on the first submit (headless Linux
   with SwiftShader does exactly this). `WebGpuBackend.init()` therefore runs a smoke test right after
   `configure` — empty `submit()` + `onSubmittedWorkDone()` with a 4 s timeout — and throws if it fails,
@@ -39,6 +39,28 @@ SWIFTSHADER=1 node scripts/capture.mjs out/x.mp4 6   # software rendering (cloud
 
 `capture.mjs` starts a static server over `dist/`, waits for `window.__world().stats`, prints the
 backend/adapter, exports through the in-page encoder and writes the MP4.
+
+## Verifying WebGPU on the local machine
+
+The cloud box can only reach WebGL2; real WebGPU has to be verified on the local Windows machine.
+Both machines run the same script, so the output is directly comparable:
+
+```bash
+npm run build
+npm run gpu:check        # one frame on WebGPU + one on WebGL2, then a pixel diff
+node scripts/gpu-check.mjs --only=webgpu
+node scripts/gpu-check.mjs --pair=out/gpu-webgpu.png,out/gpu-webgl2.png
+```
+
+Three things are pinned, otherwise the two shots never match: camera (`__cam(0.72, 0.22, 6.2)`),
+character yaw (`__char(..., 0.4)`) and time (`__freeze(0)` — head bob is `sin(t)`). `__hud(false)` hides
+the fps/axis readouts before capture, since those numbers legitimately differ between backends.
+
+Artifacts: `out/gpu-webgpu.png`, `out/gpu-webgl2.png`, `out/gpu-diff.png` (white = identical, darker = worse)
+and `out/gpu-report.json` (adapter string, fps, mean / pctOver8 / max). Read it as: `mean < 2` with
+`< 4%` of pixels over 8 is the same picture. WebGPU's 4× MSAA and WebGL2 `antialias` genuinely differ
+on grass edges — do not chase 0. On the cloud box the WebGPU leg records `available: true` but loses the
+device on the first submit; the report keeps the reason and the WebGL2 leg still finishes with exit code 0.
 
 ## mdl (MCDebugLauncher) integration
 

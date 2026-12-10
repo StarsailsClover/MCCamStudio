@@ -5,10 +5,10 @@ MCCamStudio 在两台机器上开发，用 GitHub 的 `v26.1` 分支同步；命
 | | 本地 | 云端 |
 |---|---|---|
 | 系统 | Windows 11（`ZC的STRIKE6`） | Linux |
-| 工程 | `D:\Workspace\01-Active\MCCamStudio` | `/home/user/Doubao/chats/38459484614393602/mcskin-studio` |
+| 工程 | `D:\Workspace\01-Active\MCCamStudio` | `/home/user/Doubao/chats/38459720109901314/MCCamStudio` |
 | GPU | Intel Iris Xe（Gen-12LP） | 无 GPU，Chromium + SwiftShader |
 | 取片浏览器 | Edge / Chrome（`capture.mjs` 自动找） | `/usr/local/bin/chromium` |
-| 实际跑的渲染后端 | **WebGPU**（WebGL2 也通，走 ANGLE/D3D11） | **WebGL2**（没有 `navigator.gpu`，自动回退） |
+| 实际跑的渲染后端 | **WebGPU**（WebGL2 也通，走 ANGLE/D3D11） | **WebGL2**（有 adapter，首个 submit 必丢设备，自动回退） |
 
 ## 后端选择
 
@@ -16,7 +16,7 @@ MCCamStudio 在两台机器上开发，用 GitHub 的 `v26.1` 分支同步；命
 - `auto` 先试 WebGPU，再退 WebGL2。WebGPU 初始化失败没法在同一张 canvas 上换后端（一张 canvas 只能绑一种上下文），
   所以应用会换一张新的 `<canvas>` 重挂再退。
 - 属性 › 渲染页签与状态栏显示当前后端、adapter 字符串和能力探测（WebGPU 的 features/limits，WebGL2 的 unmasked renderer/limits/extensions）。
-- 无头检查用 `window.__backend()`，返回 `{ name, info, caps, prefer }`。
+- 无头检查用 `window.__backend()`，返回 `{ name, info, caps, prefer, fps }`。
 - 有的环境能拿到 adapter 和 device，但 device 一提交就丢（无 GPU 的 Linux + SwiftShader 就是这样）。所以
   `WebGpuBackend.init()` 在 `configure` 之后做一次空提交冒烟测试（`submit(empty)` + `onSubmittedWorkDone()`，4 s 超时），
   失败即抛错走 `auto` 的换 canvas 回退；运行中 `scene.render` 抛错也会被 RAF 循环接住，切 WebGL2 重挂。
@@ -35,6 +35,27 @@ SWIFTSHADER=1 node scripts/capture.mjs out/x.mp4 6   # 软件渲染（云端）
 
 `capture.mjs` 起一个指向 `dist/` 的静态服务，等 `window.__world().stats`，打印后端与 adapter，
 再用页内编码器导出 MP4。
+
+## 本地验证 WebGPU
+
+云端只能跑到 WebGL2，真机 WebGPU 必须在本地这台 Windows 上验。两边跑同一份脚本，产物可以直接比：
+
+```bash
+npm run build
+npm run gpu:check        # WebGPU + WebGL2 各出一帧，再逐像素比对
+node scripts/gpu-check.mjs --only=webgpu
+node scripts/gpu-check.mjs --pair=out/gpu-webgpu.png,out/gpu-webgl2.png
+```
+
+脚本钉死三件事，否则两次截图永远差一点点：机位（`__cam(0.72, 0.22, 6.2)`）、角色朝向（`__char(..., 0.4)`）、
+时间（`__freeze(0)` —— 头部摆动是 `sin(t)`，不冻住就是两张不同的画）。出片前 `__hud(false)` 关掉 fps 和坐标轴读数，
+HUD 上的数字不该算进画面差异。
+
+产物：`out/gpu-webgpu.png`、`out/gpu-webgl2.png`、`out/gpu-diff.png`（白=一致，越黑差越多）、
+`out/gpu-report.json`（adapter 字符串、fps、mean / pctOver8 / max）。
+判读：`mean < 2` 且差值 >8 的像素占比 `< 4%` 就是同一张画。MSAA（WebGPU 4×）和 WebGL2 的 `antialias`
+在草叶边缘天然有差，不要拿 0 当目标。云端跑同一脚本时 WebGPU 那段会记成 `available: true` 但首帧失联，
+报告里写明 `reason` 并继续跑完 WebGL2，退出码仍是 0。
 
 ## mdl（MCDebugLauncher）
 
