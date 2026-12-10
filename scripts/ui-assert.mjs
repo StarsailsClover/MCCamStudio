@@ -167,6 +167,33 @@ for (const c of CASES) {
   await page.screenshot({ path: `out/ws-${c.ws}.png` });
 }
 
+/* 状态栏性能面板：点开要有曲线、要有分位数字，Esc 要能收掉 */
+await page.evaluate(() => window.__ws('动画'));
+await new Promise((r) => setTimeout(r, 700));
+await page.evaluate(() => document.querySelector('.status-perf')?.click());
+await new Promise((r) => setTimeout(r, 900));
+const perf = await page.evaluate(() => {
+  const host = document.querySelector('.perf-pop');
+  const line = document.querySelector('.perf-spark .perf-line');
+  const box = host ? host.closest('.pop').getBoundingClientRect() : null;
+  return {
+    open: !!host,
+    dLen: (line?.getAttribute('d') || '').length,
+    w: box ? Math.round(box.width) : 0,
+    meta: (document.querySelector('.perf-meta')?.innerText || '').replace(/\s+/g, ' ').trim(),
+  };
+});
+await page.keyboard.press('Escape');
+await new Promise((r) => setTimeout(r, 200));
+const perfClosed = await page.evaluate(() => !document.querySelector('.perf-pop'));
+const perfFails = [];
+if (!perf.open) perfFails.push('性能面板没打开');
+if (perf.dLen < 80) perfFails.push(`曲线路径 ${perf.dLen}<80`);
+if (perf.w !== 264) perfFails.push(`面板宽 ${perf.w}≠264`);
+if (!/P50/.test(perf.meta) || !/P95/.test(perf.meta)) perfFails.push('分位数字缺失');
+if (!perfClosed) perfFails.push('Esc 没关掉');
+rows.push({ ws: '性能', fails: perfFails });
+
 await browser.close();
 srv.close();
 
@@ -178,5 +205,5 @@ if (pageErrs.length) {
   console.log('pageerror:', pageErrs.slice(0, 3));
   bad++;
 }
-console.log(bad ? `\n${bad} 个工作区不通过` : '\n五个工作区全部通过');
+console.log(bad ? `\n${bad} 个区域不通过` : `\n${rows.length} 个区域全部通过`);
 process.exitCode = bad ? 1 : 0;

@@ -1,6 +1,8 @@
 /* 状态栏：左边是操作提示，右边是场景账本 */
 import React from 'react';
 import { VERSION } from '../app/version.js';
+import { Popover } from './widgets.jsx';
+import PerfPlot from './Perf.jsx';
 
 export default function StatusBar({ ctx }) {
   const { engine, ui, live } = ctx;
@@ -32,7 +34,23 @@ export default function StatusBar({ ctx }) {
       {engine.perf ? (
         <>
           <span className="sep" />
-          <span title="最近 240 帧的渲染间隔分位">帧 {engine.perf.p50.toFixed(1)} / {engine.perf.p95.toFixed(1)} ms</span>
+          <Popover
+            align="right"
+            dir="up"
+            width={264}
+            button={({ open, toggle }) => (
+              <button
+                type="button"
+                className={`status-perf ${open ? 'on' : ''}`}
+                title="最近 240 帧的渲染间隔——点开看分布"
+                onClick={toggle}
+              >
+                帧 {engine.perf.p50.toFixed(1)} / {engine.perf.p95.toFixed(1)} ms
+              </button>
+            )}
+          >
+            <PerfPlot engine={engine} />
+          </Popover>
         </>
       ) : null}
       <span className="sep" />

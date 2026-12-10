@@ -21,7 +21,7 @@ npm run build          # static bundle in dist/
 Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x, y, z, yaw)`,
 `window.__fog(near, far)`, `window.__world()`, `window.__sec(s)`, `window.__exportB64()`.
 
-## What works today (v26.1.0-alpha.28)
+## What works today (v26.1.0-alpha.29)
 
 - **Real save → real geometry.** Region files are parsed (header table, zlib chunk, NBT), sections become a
   6-face-culled mesh with per-corner AO, one VAO per chunk. Radius 4 on the bundled save:
@@ -38,6 +38,9 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   it does not hang off a cliff.
 - **Sky + fog.** Full-screen gradient rebuilt from the camera basis (horizon → zenith + sun glow); fog is
   tied to the load radius so the world edge never shows up as a cut plane.
+- **Frame budget on the status bar.** Clicking `帧 P50 / P95 ms` opens the last 240 raw frame intervals,
+  with 16.7 / 33.3 ms budget lines, a P50 rule and max — spikes are visible, not averaged away.
+  `npm run perf:check` plays 4 s and compares timeline advance (29.1 fps of 30) against frame timing.
 - **In-page H.264.** `encodeCanvas` → WebCodecs + `mp4-muxer`. 1280×960 @ 30 fps, 10 s clip = **11.1 MB**,
   ~190 s of encode on SwiftShader (~17 fps). The encoder, not the renderer, is the bottleneck.
 

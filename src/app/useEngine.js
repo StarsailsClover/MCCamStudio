@@ -50,6 +50,8 @@ export function useEngine({ poseRef, tickRef }) {
   const [caps, setCaps] = useState(null);
   const [fps, setFps] = useState(0);
   const [perf, setPerf] = useState(null);
+  /* 原始帧间隔序列：给状态栏的小曲线用，按时间顺序吐出（环形缓冲要拆成两段拼） */
+  const ringRef = useRef({ buf: null, n: 0 });
   const [radius, setRadiusState] = useState(4);
   const [player, setPlayerState] = useState('character');
   const [head, setHeadState] = useState(0.08);
@@ -131,6 +133,7 @@ export function useEngine({ poseRef, tickRef }) {
         /* 帧时间：环形缓冲 240 帧（约 4 秒 @60fps），每 30 帧算一次分位，避免每帧 setState */
         const dtRing = new Float32Array(240);
         let dtN = 0;
+        ringRef.current = { buf: dtRing, n: () => dtN };
         const loop = (now) => {
           const dt = now - prev;
           prev = now;
@@ -202,8 +205,17 @@ export function useEngine({ poseRef, tickRef }) {
     setStatus('载入本地皮肤');
   }, []);
 
+  const perfSeries = useCallback(() => {
+    const { buf, n } = ringRef.current;
+    if (!buf) return [];
+    const count = Math.min(n(), 240);
+    if (count < 240) return Array.from(buf.subarray(0, count));
+    const k = n() % 240;
+    return [...buf.subarray(k), ...buf.subarray(0, k)];
+  }, []);
+
   return {
-    canvasRef, hostRef, sceneRef, charRef, headRef, secRef, sizeRef, perf,
+    canvasRef, hostRef, sceneRef, charRef, headRef, secRef, sizeRef, perf, perfSeries,
     mountKey, prefer, setPrefer, stats, status, setStatus, busy, progress,
     backendInfo, caps, fps, radius, setRadius, player, setPlayer, head, setHead,
     pose, setCharPos, load, applySkin, uploadSkin,

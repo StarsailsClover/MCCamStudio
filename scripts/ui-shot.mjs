@@ -1,5 +1,5 @@
 /* UI 截图：起静态服务 → 载入世界 → 按视口尺寸截一张整页图
- *   node scripts/ui-shot.mjs out/ui.png [宽] [高] [--workspace=动画]
+ *   node scripts/ui-shot.mjs out/ui.png [宽] [高] [--workspace=动画] [--click=.status-perf] [--pause=900]
  * 只给开发时看版式用，不进产品包。
  */
 import http from 'node:http';
@@ -12,6 +12,8 @@ const OUT = argv[0] || 'out/ui.png';
 const WIDTH = Number(argv[1] || 1440);
 const HEIGHT = Number(argv[2] || 900);
 const WS = (argv.find((a) => a.startsWith('--workspace=')) || '').split('=')[1] || '';
+const CLICK = (argv.find((a) => a.startsWith('--click=')) || '').split('=')[1] || '';
+const PAUSE = Number((argv.find((a) => a.startsWith('--pause=')) || '').split('=')[1] || 900);
 
 const MIME = {
   '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png',
@@ -58,6 +60,17 @@ if (WS) {
   await new Promise((r) => setTimeout(r, 900));
 }
 await new Promise((r) => setTimeout(r, 1200));
+/* 想拍弹出层就点一下；选择器不存在时直接报错，免得拍出一张「看着正常其实没打开」的图 */
+if (CLICK) {
+  const hit = await page.evaluate((sel) => {
+    const el = document.querySelector(sel);
+    if (!el) return false;
+    el.click();
+    return true;
+  }, CLICK);
+  if (!hit) throw new Error(`找不到 ${CLICK}`);
+  await new Promise((r) => setTimeout(r, PAUSE));
+}
 
 fs.mkdirSync(path.dirname(OUT), { recursive: true });
 await page.screenshot({ path: OUT });
