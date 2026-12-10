@@ -85,9 +85,11 @@ export function meshChunk(chunk, world) {
             const [u0, v0, u1, v1] = world.palette.uv(mat.tex);
             const tint = mat.tint ? mat.tint.all : [1, 1, 1];
             const lit = world.lightPacked(wx, wy, wz);
+            /* 和原版 block/cross 对齐：0.05–0.95 的对角线（面宽 14.4 + 45° rescale） */
+            const A0 = 0.05, B1 = 0.95;
             const P = [
-              [[0, 0, 0], [1, 0, 1], [1, 1, 1], [0, 1, 0]],
-              [[1, 0, 0], [0, 0, 1], [0, 1, 1], [1, 1, 0]],
+              [[A0, 0, A0], [B1, 0, B1], [B1, 1, B1], [A0, 1, A0]],
+              [[B1, 0, A0], [A0, 0, B1], [A0, 1, B1], [B1, 1, A0]],
             ];
             const T = [[u0, v1], [u1, v1], [u1, v0], [u0, v0]];
             for (const quad of P) {
