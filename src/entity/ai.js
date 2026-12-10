@@ -6,14 +6,17 @@
 export const MOBS = {
   zombie: { name: '僵尸', speed: 1.1, sight: 16, clips: { idle: 'idle', walk: 'walk', run: 'run', attack: 'wave' } },
   skeleton: { name: '骷髅', speed: 1.2, sight: 16, clips: { idle: 'idle', walk: 'walk', run: 'run', attack: 'shoot' } },
-  creeper: { name: '苦力怕', speed: 1.0, sight: 12, clips: { idle: 'idle', walk: 'walk', run: 'run', attack: 'ignite' } },
+  creeper: { name: '苦力怕', speed: 1.0, sight: 12, fuse: 1.5, clips: { idle: 'idle', walk: 'walk', run: 'run', attack: 'ignite' } },
   villager: { name: '村民', speed: 0.9, sight: 8, clips: { idle: 'look', walk: 'walk', run: 'walk', attack: 'idle' } },
 };
 
 /* 状态：idle | walk | run | attack；输入是「到目标的距离」与是否看得见 */
 export function nextState(state, { dist, visible, cooldown = 0 }, mob) {
   if (!visible || dist > mob.sight) return state === 'walk' ? 'idle' : state === 'run' ? 'walk' : 'idle';
-  if (dist <= 2.2) return cooldown <= 0 ? 'attack' : 'idle';
+  if (dist <= 2.2) {
+    if (mob.fuse) return 'fuse';          // 苦力怕：贴脸先点引信，不走 attack
+    return cooldown <= 0 ? 'attack' : 'idle';
+  }
   if (dist <= mob.sight / 2) return 'run';
   return 'walk';
 }
@@ -22,7 +25,8 @@ export function nextState(state, { dist, visible, cooldown = 0 }, mob) {
 export function step(mob, state, sense) {
   const s = nextState(state, sense, mob);
   const speed = s === 'run' ? mob.speed * 1.6 : s === 'walk' ? mob.speed : 0;
-  return { state: s, clip: mob.clips[s] || mob.clips.idle, speed };
+  const clip = s === 'fuse' ? (mob.clips.attack || 'idle') : (mob.clips[s] || mob.clips.idle);
+  return { state: s, clip, speed, fuse: s === 'fuse' ? (mob.fuse || 0) : 0 };
 }
 
 /* 演示用：让一个假想目标站在玩家前方，按 dt 推进，返回这一帧该播什么
