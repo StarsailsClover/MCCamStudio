@@ -179,7 +179,7 @@ export default function Viewport({ node, ctx }) {
         onPointerCancel={up}
         onContextMenu={ctxMenu}
       >
-        <canvas key={engine.mountKey} ref={engine.canvasRef} />
+        <div className="engine-host" ref={engine.hostRef} />
 
         <CamPath ctx={ctx} show={ui.overlay.path !== false} cone={ui.overlay.pathCone !== false} />
 

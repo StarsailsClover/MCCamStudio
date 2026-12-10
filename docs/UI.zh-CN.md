@@ -172,3 +172,23 @@ npm run check   # ui:audit → ui:assert → anim:center → export-check(2s)
 ```
 
 尺寸、结构、运镜、成片四层，任一不合格非零退出。软件渲染下约 3 分钟；只改样式时跑前两条就够。
+
+## 12. 一块画布（引擎单例）
+
+切工作区以前会把 `<canvas>` 整个换掉：新节点 → 新 scene → 重新分块上传 65 个区块，约 4 秒，
+期间 HUD 还挂着旧统计，看上去像渲染坏了（踩过一次）。
+
+现在画布是**一块**的：`document.createElement('canvas')` 建一次，`engine.hostRef` 把它 append 到当前
+3D 视口的 `.engine-host` 容器里，切走时只是从 DOM 上摘下来（`canvas.isConnected === false` 时渲染循环空转跳过）。
+GL 上下文、网格缓冲、图集纹理都不重建，切回来只剩一次 `applySize`。
+
+实测（1440×900、65 区块）：
+
+| 动作 | 之前 | 现在 |
+| --- | --- | --- |
+| 布局 → 渲染 | 重建引擎 + 重新分块 ≈ 4s | 直接换容器 ≈ 0.1s（只剩画布 resize） |
+| 渲染 → 动画 | 同上 | 同上 |
+| 动画 → 物品（无 3D 视口） | 重建，回来再重建一次 | 画布摘下来挂起，回来立即接上 |
+
+代价：画布是模块级单例，`engine.canvasRef.current` 永远指向同一节点，别指望它跟着区域重建；
+要拿「当前视口尺寸」读 `canvas.width/height` 即可，`sizeRef()` 负责按 host 的实际像素重设。

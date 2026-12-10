@@ -13,16 +13,24 @@ export const DEFAULT_REGIONS = ['r.0.0', 'r.0.-1', 'r.-1.0'];
 export function useEngine({ poseRef, tickRef }) {
   /* 画布可能因为区域被拆/合而换成新 DOM 节点，这时必须重绑后端；
    * 用 callback ref 记下每次挂载，epoch 变了就重建场景（姿态和角色位置都在 state 里，不会丢）。 */
+  /* 画布是「一块」的：切工作区只是把它挂到另一个容器里，GL 上下文、网格、纹理都不重建。
+   * 以前的写法是每个 Viewport 自带 <canvas>，切一次工作区就要重新分块上传 65 个区块（约 4 秒）。
+   * 现在 canvasRef 指向那块唯一的 canvas，hostRef 是它临时的家。 */
   const [epoch, setEpoch] = useState(0);
-  const lastEl = useRef(null);
-  const canvasRef = useCallback((el) => {
-    if (el && el !== lastEl.current) {
-      lastEl.current = el;
-      canvasRef.current = el;
-      setEpoch((x) => x + 1);
-    } else if (!el) {
-      canvasRef.current = null;
-    }
+  const hostEl = useRef(null);
+  const canvasEl = useRef(null);
+  if (!canvasEl.current && typeof document !== 'undefined') {
+    const c = document.createElement('canvas');
+    c.className = 'engine-canvas';
+    canvasEl.current = c;
+  }
+  const canvasRef = useRef(canvasEl.current);
+  const hostRef = useCallback((el) => {
+    hostEl.current = el;
+    const c = canvasEl.current;
+    if (!el || !c) return;
+    if (c.parentElement !== el) el.appendChild(c);
+    setEpoch((x) => x + 1);
   }, []);
   const sceneRef = useRef(null);
   const charRef = useRef({ pos: [0.5, 64, 0.5] });
@@ -84,8 +92,14 @@ export function useEngine({ poseRef, tickRef }) {
   }, []);
 
   useEffect(() => {
-    const canvas = canvasRef.current;
+    const canvas = canvasEl.current;
     if (!canvas) return;
+    /* 已经有一份同后端、同画布的场景就复用——切工作区不会走到重建分支 */
+    const prev = sceneRef.current;
+    if (prev && prev.canvas === canvas && prev.backendName === prefer) {
+      sizeRef.current?.();
+      return undefined;
+    }
     let scene = null, raf = 0, disposed = false;
     sceneRef.current = null;
 
@@ -112,6 +126,8 @@ export function useEngine({ poseRef, tickRef }) {
         let frames = 0, last = performance.now();
         const loop = (now) => {
           const dt = now - last;
+          /* 画布被摘下来（正在切工作区）时不做无用的渲染 */
+          if (!canvas.isConnected) { last = now; raf = requestAnimationFrame(loop); return; }
           if (tickRef?.current) tickRef.current(dt);
           try {
             scene.render(poseRef.current(now));
@@ -149,7 +165,7 @@ export function useEngine({ poseRef, tickRef }) {
       cancelAnimationFrame(raf);
       scene?.dispose();
     };
-  }, [prefer, mountKey, epoch, load, poseRef, tickRef]);
+  }, [prefer, mountKey, load, poseRef, tickRef]);
 
   const applySkin = useCallback(async () => {
     const scene = sceneRef.current;
@@ -166,7 +182,7 @@ export function useEngine({ poseRef, tickRef }) {
   }, []);
 
   return {
-    canvasRef, sceneRef, charRef, headRef, secRef, sizeRef,
+    canvasRef, hostRef, sceneRef, charRef, headRef, secRef, sizeRef,
     mountKey, prefer, setPrefer, stats, status, setStatus, busy, progress,
     backendInfo, caps, fps, radius, setRadius, player, setPlayer, head, setHead,
     pose, setCharPos, load, applySkin, uploadSkin,

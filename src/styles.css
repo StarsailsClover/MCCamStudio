@@ -114,6 +114,9 @@ svg.lucide { flex: none; }
 /* ---------- 视口 ---------- */
 .vp { position: relative; flex: 1 1 auto; min-width: 0; background: #1d1d1d; overflow: hidden; }
 .vp canvas { display: block; width: 100%; height: 100%; outline: none; }
+/* 引擎画布的容器：画布是单例，靠它换家 */
+.engine-host { position: absolute; inset: 0; }
+.engine-host canvas { display: block; width: 100%; height: 100%; outline: none; }
 .vp.grabbing { cursor: grabbing; }
 .vp-hud { position: absolute; pointer-events: none; font-variant-numeric: tabular-nums; z-index: 3; }
 /* 相机遮幅：成片范围之外压暗，标签报导出尺寸 */
