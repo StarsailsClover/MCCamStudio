@@ -25,7 +25,7 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   6-face-culled mesh with per-corner AO, one VAO per chunk. Radius 4 on the bundled save:
   **65 chunks / 180,621 quads / 41.3 MB VRAM**, load **1.9 s**, mesh **4.3 s** (SwiftShader, no GPU).
 - **Baked vanilla atlas.** `blocks.json` + `atlas.png` are generated from the client jar by
-  `mcworld/build-assets.mjs` (1,152 blocks / 882 textures, 16 px tiles, half-pixel inset). Cross models
+  `mcworld/build-assets.mjs` (1,187 blocks / 917 textures, 16 px tiles, half-pixel inset). Cross models
   (grass, flowers, crops) are tagged `cross: true` and drawn as two diagonal quads — otherwise meadows are
   bare green carpet.
 - **Character in the scene.** Same skin decoder as the old meme generator, geometry extracted into
@@ -37,6 +37,11 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   pass after opaque terrain with depth writes off. The shader keys on `uv.x < 0` — a sentinel that means
   "fluid, use the flat tint, skip the atlas" — and gets a milder fog factor so lakes stay blue at range.
   Radius 4 on the bundled save: **29 chunks / 5,343 water quads / +1.2 MB VRAM**.
+- **Glass family recovered.** 26.x writes `textures` layers as objects (`{sprite, force_translucent}`); the old
+  baker only accepted strings, so `glass` / `glass_pane` and the 17 stained variants vanished from
+  `blocks.json` (and therefore from the world). Unwrapping the object and tagging `force_translucent` brings the
+  bake to **1,187 blocks / 917 textures, atlas 512×448 → 512×464**; all 1,152 previously baked blocks compare
+  face-for-face identical.
 - **Contact shadow.** A per-frame quad that follows the ground under the feet, clamped across step-downs so
   it does not hang off a cliff.
 - **Sky + fog.** Full-screen gradient rebuilt from the camera basis (horizon → zenith + sun glow); fog is

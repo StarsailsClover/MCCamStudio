@@ -50,7 +50,8 @@ export function makePalette(defs) {
       const d = defs.blocks[name];
       if (!d) { index.set(name, -1); return -1; }
       const i = mats.length;
-      mats.push({ faces: d.faces, cross: !!d.cross, tex: d.tex, transparent: TRANSPARENT.test(name), name, tint: tintOf(name) });
+      /* d.t 是烘焙时标出来的 force_translucent（26.x 的对象式贴图），名字匹配不到时靠它兜底 */
+      mats.push({ faces: d.faces, cross: !!d.cross, tex: d.tex, transparent: TRANSPARENT.test(name) || !!d.t, name, tint: tintOf(name) });
       index.set(name, i);
       return i;
     },
