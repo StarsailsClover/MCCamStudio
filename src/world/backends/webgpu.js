@@ -2,14 +2,15 @@
  * 顶点布局与 WebGL2 后端保持逐字节一致，两个后端可以共用同一份网格数据
  */
 //    GitHub@StarsailsClover
-import { BONE_COUNT } from '../../lib/charGeom.js';
+import { BONE_COUNT, BONE_INDEX, BEND_POINT } from '../../lib/charGeom.js';
 
 const SAMPLES = 4;
 /* 布局（字节）：vp 0 · model 64 · bones 128（6×64）· eye 512 · fogp 528 ·
  * cam 544 · rightv 560 · upv 576 · fwdv 592 · sunv 608 · charl 624 ·
- * skyh 640（地平线 rgb + dayL）· skyz 656（天顶 rgb + 保留）· skyc 672（云色 rgb + 保留）→ 688
+ * skyh 640（地平线 rgb + dayL）· skyz 656（天顶 rgb + 保留）· skyc 672（云色 rgb + 保留）·
+ * bendv 688（四肢折角）· bendy 704（臂/腿折点）→ 720
  */
-const UBO_BYTES = 688;
+const UBO_BYTES = 720;
 
 const U_STRUCT = `
 struct U {
@@ -27,6 +28,8 @@ struct U {
   skyh: vec4f,
   skyz: vec4f,
   skyc: vec4f,
+  bendv: vec4f,
+  bendy: vec4f,
 };
 @group(0) @binding(0) var<uniform> u: U;
 `;
@@ -119,7 +122,22 @@ struct VOut {
 
 @vertex fn vs(v: VIn) -> VOut {
   /* v.bone 是骨索引，取该骨的模型空间矩阵（已含绕枢轴的平移） */
-  var p = u.bones[u32(v.bone + 0.5)] * vec4f(v.pos, 1.0);
+  let bi = u32(v.bone + 0.5);
+  /* 肢体下半段绕折点折一下，再进骨矩阵——和 GL2 的 VS_CHAR 保持一致 */
+  var q = v.pos;
+  var ang = 0.0;
+  var by = 0.0;
+  if (bi == ${BONE_INDEX.rarm}u) { ang = u.bendv.x; by = u.bendy.x; }
+  else if (bi == ${BONE_INDEX.larm}u) { ang = u.bendv.y; by = u.bendy.x; }
+  else if (bi == ${BONE_INDEX.rleg}u) { ang = u.bendv.z; by = u.bendy.y; }
+  else if (bi == ${BONE_INDEX.lleg}u) { ang = u.bendv.w; by = u.bendy.y; }
+  if (ang != 0.0 && q.y < by) {
+    let d = q - vec3f(0.0, by, 0.0);
+    let c = cos(ang);
+    let sn = sin(ang);
+    q = vec3f(d.x, c * d.y - sn * d.z, sn * d.y + c * d.z) + vec3f(0.0, by, 0.0);
+  }
+  var p = u.bones[bi] * vec4f(q, 1.0);
   p = u.model * p;
   var o: VOut;
   o.clip = u.vp * p;
@@ -606,6 +624,9 @@ export class WebGpuBackend {
     u[160] = atm.horizon[0]; u[161] = atm.horizon[1]; u[162] = atm.horizon[2]; u[163] = atm.dayL;
     u[164] = atm.zenith[0]; u[165] = atm.zenith[1]; u[166] = atm.zenith[2]; u[167] = atm.dayL;
     u[168] = atm.cloud[0]; u[169] = atm.cloud[1]; u[170] = atm.cloud[2]; u[171] = 0;
+    const bd = s.bend || [0, 0, 0, 0];
+    u[172] = bd[0]; u[173] = bd[1]; u[174] = bd[2]; u[175] = bd[3];
+    u[176] = BEND_POINT.arm; u[177] = BEND_POINT.leg; u[178] = 0; u[179] = 0;
     this.device.queue.writeBuffer(this.ubo, 0, u);
   }
 

@@ -51,5 +51,25 @@ const ev2 = evaluateTrack(track, 0.75);
 ok('头在 0.75s 有 rx', !!ev2.pose.head && Math.abs(ev2.pose.head.rx || 0) > 0.01,
   JSON.stringify(ev2.pose.head));
 
+console.log('屈肘屈膝 → bend');
+{
+  const eb = parseBVH(fs.readFileSync('scripts/fixtures/elbow.bvh', 'utf8'));
+  const emap = autoMap(eb);
+  ok('次级关节匹配到右前臂', emap['#rightfam'] && emap['#rightfam'].name === 'RightForeArm',
+    JSON.stringify(emap['#rightfam']));
+  ok('次级关节匹配到右小腿', emap['#rightshin'] && emap['#rightshin'].name === 'RightShin');
+  const { track: et, report: er } = retarget(eb, { fps: 15 });
+  ok('缺骨报告不把次级关节算成缺失', er.missing.length === 0, JSON.stringify(er.missing));
+  const armPeak = Math.max(...et.keys.map((k) => Math.abs((k.pose.rarm || {}).bend || 0)));
+  const legPeak = Math.max(...et.keys.map((k) => Math.abs((k.pose.rleg || {}).bend || 0)));
+  ok('rarm.bend 峰值 ≈ 70°', near(armPeak, (70 * Math.PI) / 180, 0.06), armPeak.toFixed(3));
+  ok('rleg.bend 峰值 ≈ 60°', near(legPeak, (60 * Math.PI) / 180, 0.06), legPeak.toFixed(3));
+  const armK = et.keys.find((k) => k.pose.rarm && Math.abs(k.pose.rarm.bend) > 1);
+  ok('肘为负（向前折）', armK.pose.rarm.bend < 0);
+  const legK = et.keys.find((k) => k.pose.rleg && Math.abs(k.pose.rleg.bend) > 0.9);
+  ok('膝为正（向后折）', legK.pose.rleg.bend > 0);
+  ok('首帧不带 bend', !(et.keys[0].pose.rarm || {}).bend && !(et.keys[0].pose.rleg || {}).bend);
+}
+
 console.log(`\n${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

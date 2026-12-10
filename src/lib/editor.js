@@ -12,6 +12,8 @@ import { evaluateTrack } from './timeline.js';
 
 export const EDIT_BONES = ['body', 'head', 'rarm', 'larm', 'rleg', 'lleg'];
 export const EDIT_AXES = ['rx', 'ry', 'rz'];
+/* 只有四肢能弯：bend 不是骨矩阵的通道，交给顶点着色器折下半段（见 lib/bend.js） */
+export const BEND_BONES = ['rarm', 'larm', 'rleg', 'lleg'];
 export const FACE_CHANNELS = [
   { id: 'blinkL', name: '闭眼 L', min: 0, max: 1, step: 0.01 },
   { id: 'blinkR', name: '闭眼 R', min: 0, max: 1, step: 0.01 },

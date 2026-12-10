@@ -9,7 +9,7 @@ import { idlePose } from './lib/pose.js';
 import { applyTrack } from './lib/timeline.js';
 import { ACTION_BY_ID, ACTION_OPTIONS } from './lib/actions.js';
 import {
-  EDIT_BONES, EDIT_AXES, FACE_CHANNELS, cloneTrack, setChannel, setFace,
+  EDIT_BONES, EDIT_AXES, BEND_BONES, FACE_CHANNELS, cloneTrack, setChannel, setFace,
   insertKey, removeKey, moveKey, setMeta, toFile, fromFile,
 } from './lib/editor.js';
 import { parseBVH, retarget } from './lib/bvh.js';
@@ -67,6 +67,7 @@ export default function App() {
   const faceRef = useRef({ on: true, look: 0.012 });
   /* 无头验证用：强制闭眼量 / 强制视线位移 / 抬高镜头目标点（默认看腰，拍脸要抬到 1.75） */
   const blinkForceRef = useRef(null);
+  const bendForceRef = useRef(null);
   const gazeForceRef = useRef(null);
   const lookYRef = useRef(1.05);
   /* 当前动作轨道；'idle' 表示不编排 */
@@ -188,6 +189,10 @@ export default function App() {
     } else {
       pose = idle;
       face = { gaze: g, blinkL: b.L, blinkR: b.R };
+    }
+    /* 弯折调试：直接盖掉四肢的 bend，无头取图用；正常路径走动作/编辑器的 bend 通道 */
+    if (bendForceRef.current) {
+      for (const k in bendForceRef.current) if (pose[k]) pose[k].bend = bendForceRef.current[k];
     }
     /* 视线带着头动一点：MC 角色没有眼球骨骼，头是唯一看得见的视线信号 */
     if (faceRef.current.on) {
@@ -404,6 +409,8 @@ export default function App() {
     /* 姿态调试：改 idle 幅度 / 读当前参数，无头取图时用得上 */
     window.__idle = (o) => { Object.assign(idleRef.current, o); return { ...idleRef.current }; };
     window.__poseNow = () => buildPose(clockRef.current.t).pose;
+    /* __bend({rleg:-1.2, rarm:0.8}) 锁死四肢折角（弧度）；传 null 交回动作/编辑器 */
+    window.__bend = (b) => { bendForceRef.current = b ? { ...b } : null; return bendForceRef.current; };
     /* 表情调试：开关注释、读当前 gaze / blink */
     window.__face = (on) => { faceRef.current.on = !!on; setFaceOn(!!on); return { ...faceRef.current }; };
     window.__faceNow = () => buildPose(clockRef.current.t).face;
@@ -578,11 +585,12 @@ export default function App() {
                     {EDIT_BONES.map((b) => (
                       <details key={b} open={b === 'head' || b === 'rarm'}>
                         <summary>{b}</summary>
-                        {EDIT_AXES.map((a) => {
+                        {[...EDIT_AXES, ...(BEND_BONES.includes(b) ? ['bend'] : [])].map((a) => {
                           const v = (custom.keys[selKey].pose && custom.keys[selKey].pose[b] && custom.keys[selKey].pose[b][a]) || 0;
+                          const lim = a === 'bend' ? 2.0 : 2.8;
                           return (
                             <label key={a}>{a} {v.toFixed(2)}
-                              <input type="range" min="-2.8" max="2.8" step="0.01" value={v}
+                              <input type="range" min={-lim} max={lim} step="0.01" value={v}
                                 data-ch={`${b}.${a}`} onChange={(e) => editCh(b, a, +e.target.value)} />
                             </label>
                           );

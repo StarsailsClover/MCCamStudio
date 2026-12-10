@@ -38,10 +38,18 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   character keeps breathing through a wave or a bow; four presets (wave / nod / look / bow) are picked
   from a dropdown, and a **timeline panel** gives a scrub head, play/pause and the keyframe ticks —
   the preview clock is decoupled from wall time, so a pose can be held and inspected.
-  Any preset can be cloned into an editable copy: 18 bone channels and 4 face channels per
-  keyframe, insert/delete/retime, export-import as `mccam-track/1` JSON. **BVH import**
-  (`src/lib/bvh.js`) parses a mocap take and retargets six joints onto the six bones, so a
-  Blender or CMU capture becomes an ordinary track you can then edit. The default
+  Any preset can be cloned into an editable copy: 18 bone channels, 4 limb **bend** channels and
+  4 face channels per keyframe, insert/delete/retime, export-import as `mccam-track/1` JSON.
+  **BVH import** (`src/lib/bvh.js`) parses a mocap take and retargets six joints onto the six bones,
+  so a Blender or CMU capture becomes an ordinary track you can then edit; forearms and shins in the
+  source are turned into the bend channel instead of being thrown away.
+- **Limb bend (elbow / knee).** The rig is six bones, so a limb is one rigid box — but MC limbs fold
+  halfway down, the way Mine-imator's *Bending* does. Each arm and leg carries a `bend` angle; the
+  vertex shader folds everything below `BEND_POINT` around that height before the bone matrix is
+  applied (`src/lib/bend.js` is the same maths in JS, and it is what the unit tests check). The
+  geometry gets a pair of cross-section quads at the fold so the box does not open into a hollow
+  shell, one pair pinned above the fold and one below it so each half keeps its own cap.
+  Bone count stays six, so poses, actions and both backends needed no structural change. The default
   skin is `public/skins/character.png` (the *Dissociate* character from TNPmeme); `Steve` maps to the
   synthetic test skin and `debug` to a colour grid, `?hide=minecraft:cornflower` (or `?hide=cross`) drops
   geometry for debugging.
@@ -116,7 +124,7 @@ src/world/mesher.js   chunk → interleaved buffer (10 floats: pos3 uv2 shade al
 src/world/world.js    chunk map, block lookup, height query, spawn picking
 src/world/scene.js    camera, matrices, frustum culling, contact shadow (backend-agnostic)
 src/world/sky.js      hour → sun arc, horizon/zenith table, dayL, cloud tint
-src/world/backends/webgpu.js  WGSL pipelines, 4× MSAA, 688-byte UBO (6 bone matrices + sky state)
+src/world/backends/webgpu.js  WGSL pipelines, 4× MSAA, 720-byte UBO (6 bone matrices + sky state + limb bend)
 src/world/backends/gl2.js     GLSL ES 3.0 pipelines (fallback)
 src/world/backends/index.js   probe + auto selection (`?gpu=`)
 src/lib/charGeom.js   skin pixels → 8-float character mesh (pos3 uv2 shade bone overlay)
@@ -185,7 +193,7 @@ capability probe; `?gpu=webgpu|webgl2|auto` (persisted in `localStorage`) forces
 | | WebGPU | WebGL2 |
 |---|---|---|
 | Pipeline | WGSL, 4× MSAA resolve to the swapchain | GLSL ES 3.0, `antialias: true` |
-| Uniforms | one 640-byte UBO, offsets hand-aligned to the WGSL struct | per-program `uniformMatrix4fv` (bone matrices in one call) |
+| Uniforms | one 720-byte UBO, offsets hand-aligned to the WGSL struct | per-program `uniformMatrix4fv` (bone matrices in one call) |
 | Depth | `depth24plus`, `depthBias -2 / slope -4` on the contact shadow | `DEPTH_TEST` + `polygonOffset(-2, -4)` |
 | Export | canvas → 2D blit → `VideoFrame` | canvas → `VideoFrame` |
 | Fallback | if `navigator.gpu` or the adapter is missing | always available |

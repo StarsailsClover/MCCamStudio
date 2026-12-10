@@ -188,6 +188,10 @@ export class WorldScene {
       ? null
       : poseFromHead(headPitch || 0, headYaw || 0));
     const bones = buildBoneMatrices(p, this.boneBuf || (this.boneBuf = new Float32Array(BONE_COUNT * 16)));
+    /* 弯折：只有四肢有语义，打包成 [rarm, larm, rleg, lleg] 交给后端着色器 */
+    const bend = [
+      p.rarm?.bend || 0, p.larm?.bend || 0, p.rleg?.bend || 0, p.lleg?.bend || 0,
+    ];
 
     /* 脸部贴图：
      * - 有 3D 眼屏时，脸上只留眼白（blank），虹膜和眼皮都交给眼屏，
@@ -234,7 +238,7 @@ export class WorldScene {
     this.backend.render({
       W, H, vp, eye, fog: this.fog, atm,
       sky: { right, up, fwd: f, tan: Math.tan(fov / 2), aspect },
-      chunks: visible, water, shadow, model, bones, charLight, t, clouds: this.clouds, eyes,
+      chunks: visible, water, shadow, model, bones, bend, charLight, t, clouds: this.clouds, eyes,
     });
     this.time = t;
   }

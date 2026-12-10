@@ -27,6 +27,13 @@ export const BONES = PARTS.map((p) => p.n);
 export const BONE_COUNT = BONES.length;
 export const BONE_INDEX = Object.fromEntries(BONES.map((n, i) => [n, i]));
 
+/* 弯折点（模型空间 y）：bend 绕它转。臂 22→10、腿 12→0，都取中点。
+ * 顶点着色器拿它判断「这个顶点属于肢体的下半段吗」，只在四肢上有意义。 */
+export const BEND_POINT = { arm: 16, leg: 6 };
+
+/* 哪根骨在哪个高度折（只有四肢）。charGeom 用它补断面，shader 用它判上下半段。 */
+const BEND_ON = { rarm: BEND_POINT.arm, larm: BEND_POINT.arm, rleg: BEND_POINT.leg, lleg: BEND_POINT.leg };
+
 const FACE = {
   top:    { du: [1, 0, 0], dv: [0, 0, 1],  n: [0, 1, 0],  sh: 1.00, w: 'w', h: 'd' },
   bottom: { du: [1, 0, 0], dv: [0, 0, -1], n: [0, -1, 0], sh: 0.50, w: 'w', h: 'd' },
@@ -76,6 +83,21 @@ export function buildCharGeometry(base, thick, only = null) {
     /* 顶点第 7 个分量的语义：骨索引（pose.js 的 BONES 与此同序） */
     const flag = bi;
 //  GitHub@StarsailsClover
+    /* 折点断面：四肢是一整个盒子，中间没有面。bend 折开后会从折点看到空腔，
+     * 所以在折点高度补两对 quad——上半段的一对固定在折点上方，下半段的一对
+     * 放在折点下方（y 略小，顶点着色器就把它算进下半段，跟着一起转）。 */
+    const by = BEND_ON[part.n];
+    if (by) {
+      const [x0, x1, , y1, z0, z1] = part.box;
+      const [fu, fv, fpw] = part.faces.front;
+      const tu = (fu + (fpw >> 1) + 0.5) / 64;
+      const tv = (fv + (y1 - by) + 0.5) / 64;
+      const up = (y, sh) => quad([x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1], tu, tv, tu, tv, sh, flag, 0);
+      const dn = (y, sh) => quad([x0, y, z1], [x1, y, z1], [x1, y, z0], [x0, y, z0], tu, tv, tu, tv, sh, flag, 0);
+      const E = 0.02;
+      up(by + E, 0.55); dn(by + E, 0.44);
+      up(by - E, 0.55); dn(by - E, 0.44);
+    }
     for (const key in FACE) {
       const fr = faceFrame(part, key, 0);
       const [u0, v0, pw, ph] = part.faces[key];

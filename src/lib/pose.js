@@ -41,7 +41,9 @@ const SLOT = Object.fromEntries(BONES.map((n, i) => [n, i]));
 const STRIDE = 16;
 
 /* 一个骨的局部变换：三轴旋转（弧度）+ 模型空间绝对平移 */
-const FIELDS = ['rx', 'ry', 'rz', 'tx', 'ty', 'tz'];
+/* bend 不参与骨矩阵：它由顶点着色器在模型空间里折肢体下半段，见 BEND_POINT。
+ * 放进 FIELDS 只是为了让 normalizePose / mergePose 别把它丢掉。 */
+const FIELDS = ['rx', 'ry', 'rz', 'tx', 'ty', 'tz', 'bend'];
 
 function localMatrix(name, p) {
   if (!p) return mat.pivotTrs(PIVOT[name]);
@@ -68,7 +70,7 @@ export function buildBoneMatrices(pose, out = new Float32Array(BONES.length * ST
 /* 静止姿态：每骨零变换 */
 export function restPose() {
   const p = {};
-  for (const n of BONES) p[n] = { rx: 0, ry: 0, rz: 0, tx: 0, ty: 0, tz: 0 };
+  for (const n of BONES) p[n] = { rx: 0, ry: 0, rz: 0, tx: 0, ty: 0, tz: 0, bend: 0 };
   return p;
 }
 

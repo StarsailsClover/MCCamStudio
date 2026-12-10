@@ -12,7 +12,7 @@
  *
  * 已知限制（写在这里，不用试错去发现）：
  * - 源角色必须面朝 +z（BVH 惯例）。面朝 -z 的文件会前后颠倒，用 yaw 参数补 180°；
- * - 没有肘膝，源动画里的屈肘屈膝会被压平；
+ * - 屈肘屈膝会经由 bend 通道还原（取前臂/小腿相对上段的转角，只能绕模型 X 折）；
  * - 位移只取根关节的垂直分量（跳跃 / 下蹲的起伏），水平位移丢弃。
  */
 //    GitHub@StarsailsClover
@@ -168,12 +168,27 @@ const CANDIDATES = {
   lleg: [/\bleft[\s_]*(up[\s_]*)?leg\b/i, /\bleft[\s_]*thigh\b/i],
 };
 
+/* 次级关节：不落到目标骨上，只用来算 bend（屈肘屈膝）。
+ * 每一项是「哪根目标肢体的下半段」，取它相对上段的转角。 */
+const BEND_CHILD = {
+  rightfam: { bone: 'rarm', sign: -1, pats: [/\bright[\s_]*(fore|lower)[\s_]*arm\b/i, /\bright[\s_]*elbow\b/i] },
+  leftfam: { bone: 'larm', sign: -1, pats: [/\bleft[\s_]*(fore|lower)[\s_]*arm\b/i, /\bleft[\s_]*elbow\b/i] },
+  rightshin: { bone: 'rleg', sign: 1, pats: [/\bright[\s_]*(shin|calf|lower[\s_]*leg)\b/i, /\bright[\s_]*knee\b/i] },
+  leftshin: { bone: 'lleg', sign: 1, pats: [/\bleft[\s_]*(shin|calf|lower[\s_]*leg)\b/i, /\bleft[\s_]*knee\b/i] },
+};
+
 export function autoMap(bvh) {
   const names = bvh.joints.map((j) => j.name);
   const map = {};
   for (const [bone, pats] of Object.entries(CANDIDATES)) {
     pats.forEach((re, rank) => {
       for (const n of names) if (re.test(n)) map[bone] = { name: n, rank };
+    });
+  }
+  /* 次级关节单独放，键名不占六根骨的位子 */
+  for (const [id, spec] of Object.entries(BEND_CHILD)) {
+    spec.pats.forEach((re, rank) => {
+      for (const n of names) if (re.test(n)) map['#' + id] = { name: n, rank };
     });
   }
   return map;
@@ -207,6 +222,20 @@ export function retarget(bvh, opts = {}) {
     corr[bone] = n && rest.has(n) ? m3.inv(m3.from4(rest.get(n))) : m3.ident();
   }
 
+  /* 屈肘屈膝：源骨架如果有前臂 / 小腿，取它相对上段的转角喂给 bend。
+   * 我们的 bend 只能在模型空间绕 X 折，所以只取「弯了多少」这个标量，
+   * 方向按解剖学分——膝只能后弯（正），肘向前弯（负）。 */
+  const bendPairs = [];
+  for (const [id, spec] of Object.entries(BEND_CHILD)) {
+    const child = map['#' + id] && map['#' + id].name;
+    const parent = map[spec.bone] && map[spec.bone].name;
+    if (!child || !parent || !rest.has(child) || !rest.has(parent)) continue;
+    bendPairs.push({
+      bone: spec.bone, sign: spec.sign, child, parent,
+      restRel: m3.mul(m3.inv(m3.from4(rest.get(parent))), m3.from4(rest.get(child))),
+    });
+  }
+
   /* 起伏恒取根关节：躯干旋转用 Spine 更合适（反弹在脊柱），但上下位移只有 Hips 有。
    * 两者分开取，body.ty 才和双腿 ty 是同一个来源。 */
   const hips = bvh.root && bvh.root.name;
@@ -231,6 +260,18 @@ export function retarget(bvh, opts = {}) {
       if (Math.abs(ry) > 1e-4) o.ry = ry;
       if (Math.abs(rz) > 1e-4) o.rz = rz;
       if (Object.keys(o).length) pose[bone] = o;
+    }
+    /* 屈肘屈膝：相对转角（去掉 rest）的欧拉里最大的那个分量当弯曲角 */
+    for (const bp of bendPairs) {
+      const rel = m3.mul(m3.inv(m3.from4(w.get(bp.parent))), m3.from4(w.get(bp.child)));
+      const d = m3.mul(rel, m3.inv(bp.restRel));
+      const e = eulerFromM3(d);
+      let k = 0;
+      for (let j = 1; j < 3; j++) if (Math.abs(e[j]) > Math.abs(e[k])) k = j;
+      const v = Math.abs(e[k]);
+      if (v > 0.03) {
+        pose[bp.bone] = { ...(pose[bp.bone] || {}), bend: Math.min(2.0, v) * bp.sign };
+      }
     }
     /* 根关节的垂直起伏 → body.ty（双腿跟着抬，否则人会被拉长） */
     if (hips && w.has(hips)) {

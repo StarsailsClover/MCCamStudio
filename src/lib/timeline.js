@@ -16,7 +16,8 @@ import { normalizePose, mergePose } from './pose.js';
 const smooth = (x) => x * x * (3 - 2 * x);
 const lerp = (a, b, k) => a + (b - a) * k;
 
-const BONE_KEYS = ['rx', 'ry', 'rz', 'tx', 'ty', 'tz'];
+/* bend 也参与插值：它不在骨矩阵里，但一样是逐帧变化的标量 */
+const BONE_KEYS = ['rx', 'ry', 'rz', 'tx', 'ty', 'tz', 'bend'];
 
 /* 两个 pose 之间逐骨逐分量插值。两边先归一化，缺省的骨按零变换参与，
  * 这样「只写了一只胳膊」的关键帧也能正确地把别的骨拉回静止位。 */

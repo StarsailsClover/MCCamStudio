@@ -2,7 +2,7 @@
  * 地形走图集 + 烘焙 AO；角色复用方块模型几何
  */
 //    GitHub@StarsailsClover
-import { BONE_COUNT } from '../../lib/charGeom.js';
+import { BONE_COUNT, BONE_INDEX, BEND_POINT } from '../../lib/charGeom.js';
 
 const VS_TERRAIN = `#version 300 es
 in vec3 aPos; in vec2 aUV; in float aShade; in float aAlpha; in vec3 aTint; in float aLight;
@@ -44,10 +44,27 @@ const VS_CHAR = `#version 300 es
 in vec3 aPos; in vec2 aUV; in float aShade; in float aBone; in float aOverlay;
 uniform mat4 uVP, uModel;
 uniform mat4 uBones[${BONE_COUNT}];
+/* 弯折：x..w 对应 [rarm, larm, rleg, lleg] 的折角，uBendY 是臂/腿的折点高度 */
+uniform vec4 uBend; uniform vec2 uBendY;
 out vec2 vUV; out float vShade; out float vOverlay; out vec3 vW;
 void main(){
   /* aBone 是骨索引，取该骨的模型空间矩阵；骨矩阵里已经含了绕枢轴的平移 */
-  vec4 p = uBones[int(aBone + 0.5)] * vec4(aPos,1.0);
+  int bi = int(aBone + 0.5);
+  /* 肢体下半段绕折点折一下。放在骨矩阵之前：先弯，再跟着骨一起转。
+   * 绕 X 轴，所以 x 分量不动，折点只需要 y。 */
+  vec3 q = aPos;
+  float ang = 0.0, by = 0.0;
+  if (bi == ${BONE_INDEX.rarm}) { ang = uBend.x; by = uBendY.x; }
+  else if (bi == ${BONE_INDEX.larm}) { ang = uBend.y; by = uBendY.x; }
+  else if (bi == ${BONE_INDEX.rleg}) { ang = uBend.z; by = uBendY.y; }
+  else if (bi == ${BONE_INDEX.lleg}) { ang = uBend.w; by = uBendY.y; }
+  if (ang != 0.0 && q.y < by) {
+    vec3 d = q - vec3(0.0, by, 0.0);
+    float c = cos(ang), s = sin(ang);
+    d = vec3(d.x, c * d.y - s * d.z, s * d.y + c * d.z);
+    q = d + vec3(0.0, by, 0.0);
+  }
+  vec4 p = uBones[bi] * vec4(q,1.0);
   p = uModel * p;
   vW = p.xyz;
   gl_Position = uVP * p;
@@ -540,6 +557,8 @@ export class Gl2Backend {
       gl.uniformMatrix4fv(this.u(p, 'uModel'), false, s.model);
       /* 6 个骨矩阵一次传完：uniform 数组从 [0] 起算 */
       gl.uniformMatrix4fv(this.u(p, 'uBones[0]'), false, s.bones);
+      if (s.bend) gl.uniform4fv(this.u(p, 'uBend'), s.bend);
+      gl.uniform2f(this.u(p, 'uBendY'), BEND_POINT.arm, BEND_POINT.leg);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, this.skinTex);
       gl.uniform1i(this.u(p, 'uTex'), 0);
