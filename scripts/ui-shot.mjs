@@ -1,5 +1,5 @@
 /* UI 截图：起静态服务 → 载入世界 → 按视口尺寸截一张整页图
- *   node scripts/ui-shot.mjs out/ui.png [宽] [高] [--workspace=动画] [--click=.status-perf] [--pause=900]
+ *   node scripts/ui-shot.mjs out/ui.png [宽] [高] [--workspace=动画] [--click=.status-perf] [--key=F3] [--type=遮幅] [--pause=900]
  * 只给开发时看版式用，不进产品包。
  */
 import http from 'node:http';
@@ -19,6 +19,8 @@ const kv = (name) => {
 const WS = kv('workspace');
 const CLICK = kv('click');
 const PAUSE = Number(kv('pause') || 900);
+const KEY = kv('key');
+const TYPE = kv('type');
 
 const MIME = {
   '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png',
@@ -66,6 +68,14 @@ if (WS) {
 }
 await new Promise((r) => setTimeout(r, 1200));
 /* 想拍弹出层就点一下；选择器不存在时直接报错，免得拍出一张「看着正常其实没打开」的图 */
+if (KEY) {
+  await page.keyboard.press(KEY);
+  await new Promise((r) => setTimeout(r, 250));
+}
+if (TYPE) {
+  await page.keyboard.type(TYPE, { delay: 40 });
+  await new Promise((r) => setTimeout(r, 250));
+}
 if (CLICK) {
   /* 必须走真实点击：evaluate 里 el.click() 打不开 React 的弹出层 */
   await page.click(CLICK);

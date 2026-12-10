@@ -315,6 +315,11 @@ input[type="range"]:hover::-webkit-slider-thumb { background: #e6e6e6; }
 .sr .sc { margin-left: auto; font-family: ui-monospace, monospace; font-size: 10px; color: var(--tx-3); }
 .sr.on .sc { color: #cfe0f7; }
 .search-empty { padding: 16px; text-align: center; color: var(--tx-3); }
+.sg { padding: 7px 8px 3px; color: var(--tx-3); font-size: 9.5px; letter-spacing: .08em; text-transform: uppercase; }
+.sr mark { background: #e0b25f42; color: #ffe2ae; border-radius: 2px; padding: 0 1px; }
+.sr.on mark { background: #ffffff2e; color: #fff; }
+.sr .tick { color: #8fbf7f; font-size: 10px; margin-left: -2px; }
+.sr.on .tick { color: #bfe0ad; }
 
 /* 上下文菜单 */
 .ctx { position: fixed; z-index: 80; min-width: 200px; background: #262626; border: 1px solid #0a0a0a; border-radius: 4px; padding: 3px; box-shadow: 0 12px 34px #000b; }

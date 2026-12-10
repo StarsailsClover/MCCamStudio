@@ -240,6 +240,38 @@ await page.evaluate(() => window.__op('view.o.frame'));
 await new Promise((r) => setTimeout(r, 200));
 const fBack = await frameCount();
 if (!(fBefore === 1 && fOff === 0 && fBack === 1)) opFails.push(`遮幅开关 ${fBefore}/${fOff}/${fBack}≠1/0/1`);
+
+/* F3：搜「遮幅」应唯一命中并被高亮，回车执行；再打开时「最近」里排第一 */
+await page.keyboard.press('F3');
+await new Promise((r) => setTimeout(r, 300));
+await page.keyboard.type('遮幅', { delay: 40 });
+await new Promise((r) => setTimeout(r, 300));
+const hit = await page.evaluate(() => {
+  const rows = [...document.querySelectorAll('.sr')];
+  return { n: rows.length, text: rows[0]?.innerText.replace(/\s+/g, ' ').trim() || '', mark: rows[0]?.querySelector('mark')?.textContent || '' };
+});
+if (hit.n !== 1) opFails.push(`搜「遮幅」命中 ${hit.n} 项≠1`);
+if (!hit.text.includes('相机遮幅')) opFails.push(`首项不是相机遮幅（${hit.text}）`);
+if (hit.mark !== '遮幅') opFails.push(`高亮「${hit.mark}」≠遮幅`);
+await page.keyboard.press('Enter');
+await new Promise((r) => setTimeout(r, 300));
+const fSearchOff = await frameCount();
+if (fSearchOff !== 0) opFails.push(`回车没执行（遮幅 ${fSearchOff}≠0）`);
+
+await page.keyboard.press('F3');
+await new Promise((r) => setTimeout(r, 300));
+const recent = await page.evaluate(() => {
+  const sg = [...document.querySelectorAll('.sg')].map((x) => x.textContent);
+  const first = document.querySelector('.sr')?.innerText.replace(/\s+/g, ' ').trim() || '';
+  return { sg, first };
+});
+if (recent.sg[0] !== '最近') opFails.push(`首组是「${recent.sg[0]}」≠最近`);
+if (!recent.first.includes('相机遮幅')) opFails.push(`最近首项是「${recent.first}」`);
+await page.keyboard.press('Escape');
+await new Promise((r) => setTimeout(r, 200));
+await page.evaluate(() => window.__op('view.o.frame'));
+await new Promise((r) => setTimeout(r, 200));
+if ((await frameCount()) !== 1) opFails.push('遮幅没恢复');
 rows.push({ ws: '操作表', fails: opFails });
 
 await browser.close();
