@@ -55,3 +55,11 @@
   `firstpaint` 3 / `timeline-drag` 8 全绿
 
 截图：`out/studio/studio.png`（SwiftShader 13 fps，地面 + 网格 + 中轴 + 角色）
+
+## 真机复验（WebGPU, Intel Iris Xe）
+
+- 首屏（未载入世界）：**120 fps**，地面 + 网格 + 中轴 + 角色 + 接地阴影都对
+- 点「载入 / 重载」：**120 fps**，65 区块 / 180,880 面，`studio` 正确消失（`s.studio` 为 null）
+- 顺手排掉一个误判：角色两条腿在 43° 视角下几乎完全重叠，看着像只有一条。查过
+  `buildCharGeometry` 的逐骨顶点数，`rleg` x ∈ [-4,0]、`lleg` x ∈ [0,4] 都在，原版模型两条腿
+  本来就是紧贴无间隙，不是几何缺失。
