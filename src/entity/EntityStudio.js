@@ -6,12 +6,14 @@ import { HUMANOID } from './parts.js';
 import { buildRig, RIG_ROOT } from './rig.js';
 import { poseAt } from './anim.js';
 import { CLIPS } from './clips.js';
+import { simulate, MOBS } from './ai.js';
 
 const cv = document.getElementById('cv');
 const ctx = cv.getContext('2d');
 const sel = document.getElementById('clip');
 const slider = document.getElementById('time');
 const hud = document.getElementById('hud');
+const aiBox = document.getElementById('ai');
 const S = 150;
 
 let tex = null, cur = CLIPS.walk;
@@ -52,4 +54,24 @@ img.src = '/entity/zombie.png';
 draw(0);
 
 sel.onchange = () => { cur = CLIPS[sel.value]; slider.max = cur.length; slider.value = 0; draw(0); };
+
+/* AI 演示：每帧推进 simulate()，片段与时间都跟着行为机走 */
+let aiT = 0, last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  if (aiBox.checked) {
+    aiT += dt;
+    const r = simulate(MOBS.zombie, aiT % 24);
+    cur = CLIPS[r.clip] || CLIPS.idle;
+    sel.value = r.clip;
+    const t = r.time % cur.length;
+    slider.max = cur.length; slider.value = t;
+    hud.dataset.ai = `${r.state} · ${r.dist.toFixed(1)}格`;
+    draw(t);
+    hud.textContent = `${r.clip} · ${r.state} · 距离 ${r.dist.toFixed(1)} 格`;
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
 slider.oninput = () => draw(+slider.value);
