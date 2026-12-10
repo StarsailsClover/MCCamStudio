@@ -72,6 +72,9 @@ After touching `src/ui/Graph.jsx`, run these four — each one has bitten us:
    group shifts by the same number of frames.
 6. Select a few keys → `Ctrl+C` → click empty space to move the playhead → `Ctrl+V` → pasted keys land relative to
    the playhead, spacing preserved.
+7. Switch to `Bezier` → the selected key grows white control points → drag one → the mid-curve height changes and
+   `__shot().keys.az[0].hr` carries `df/dv`.
+8. `F` tightens `range` onto the selection with headroom, `Home` takes it back to all keys.
 
 Step 3 once did nothing at all: the decorative crosshair `<line>` was drawn after the dots and swallowed the
 `pointerdown`. Grid lines, curves, crosshair and playhead are all `pointerEvents="none"` now; only the dots

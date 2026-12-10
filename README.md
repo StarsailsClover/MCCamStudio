@@ -21,7 +21,7 @@ npm run build          # static bundle in dist/
 Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x, y, z, yaw)`,
 `window.__fog(near, far)`, `window.__world()`, `window.__sec(s)`, `window.__exportB64()`.
 
-## What works today (v26.1.0-alpha.10)
+## What works today (v26.1.0-alpha.11)
 
 - **Real save → real geometry.** Region files are parsed (header table, zlib chunk, NBT), sections become a
   6-face-culled mesh with per-corner AO, one VAO per chunk. Radius 4 on the bundled save:
@@ -146,6 +146,13 @@ shows up in the other immediately.
   and the group is written back through `moveKeys` (strip the old frames, then insert the new ones) — issuing
   single `editKey` calls would eat each other's keys. `Ctrl+C / Ctrl+V` pastes at the playhead, keeping relative
   frame offsets.
+- **Bezier**: switch to `Bezier` and the selected key grows white control points on either side — Blender's
+  F-curve handles. Horizontally a handle is clamped inside its own segment so it cannot flip behind a neighbour;
+  vertically it is free. Unset handles default to a third of the segment, close to smooth but bendable. Evaluation
+  solves "frame → parameter t" by bisection (there is no closed form); the curve is sampled every 2 px, so the
+  error is invisible.
+- **F frames the selection, Home frames everything**: `F` pulls the time axis onto the selected keys with 15 %
+  headroom, `Home` takes it back to all keys — the same muscle memory as Blender's Frame Selected / Frame All.
 - **The ruler thins itself out**: at least 34 px per label, spacing picked from 10 / 15 / 30 / 60 / 120, so
   180 frames never collapse into `170180`.
 - **Range is editable and looping can be turned off**: two number fields set start and end; the loop toggle

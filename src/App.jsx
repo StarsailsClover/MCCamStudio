@@ -4,7 +4,7 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useEngine, W, H } from './app/useEngine.js';
-import { initialShot, evalShot, setKey, removeKey, moveKey, editKey, moveKeys, hasKey, FPS, shotSeconds } from './state/shot.js';
+import { initialShot, evalShot, setKey, removeKey, moveKey, editKey, moveKeys, setHandle, hasKey, FPS, shotSeconds } from './state/shot.js';
 import { workspaceTree, setKind, splitArea, joinArea, findArea, resizeSplit, countKind } from './state/layout.js';
 import { encodeCanvas } from './lib/encode.js';
 import TopBar from './ui/TopBar.jsx';
@@ -546,6 +546,7 @@ export default function App() {
     removeKeyAt: (ch, f) => setShot((s) => removeKey(s, ch, f)),
     setRange: (a, b) => setShot((s) => ({ ...s, range: [Math.round(a), Math.round(b)] })),
     setEase: (ch, mode) => setShot((s) => ({ ...s, easings: { ...(s.easings || {}), [ch]: mode } })),
+    setHandle: (ch, f, side, df, dv) => setShot((s) => setHandle(s, ch, f, side, df, dv)),
     setWorkspace, openSearch: () => setSearchOpen(true),
     modal, exporting, progress, lastExport, exportMp4,
     ...areaCtx,

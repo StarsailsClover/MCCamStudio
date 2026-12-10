@@ -10,7 +10,7 @@
  */
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AreaHeader } from './AreaTree.jsx';
-import { CHANNELS, evalTrack } from '../state/shot.js';
+import { CHANNELS, evalTrack, handlesOf } from '../state/shot.js';
 
 const PAD = { l: 40, r: 22, t: 10, b: 20 };
 
@@ -62,7 +62,24 @@ export default function Graph({ node, ctx }) {
         setSel(out);
         return;
       }
-      if (e.key === 'Escape') setSel([]);
+      if (e.key === 'Escape') { setSel([]); return; }
+      /* F = 把视图收到选中键上，Home = 收回全部键（Blender 的 Frame Selected / Frame All） */
+      if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey && !e.altKey && sel.length) {
+        e.preventDefault();
+        const fs = sel.map((x) => x.f);
+        const a = Math.min(...fs), b = Math.max(...fs);
+        const pad = Math.max(6, Math.round((b - a) * 0.15));
+        ctx.setRange(Math.max(0, a - pad), b + pad);
+        return;
+      }
+      if (e.key === 'Home') {
+        e.preventDefault();
+        const all = CHANNELS.flatMap((c) => shot.keys[c.id].map((k) => k.f)).concat([shot.range[1]]);
+        const a = Math.min(...all), b = Math.max(...all);
+        const pad = Math.max(6, Math.round((b - a) * 0.08));
+        ctx.setRange(Math.max(0, a - pad), b + pad);
+        return;
+      }
     };
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
@@ -141,6 +158,18 @@ export default function Graph({ node, ctx }) {
     if (d.mode === 'band') {
       d.x2 = px; d.y2 = py;
       setBand({ x1: d.x1, y1: d.y1, x2: px, y2: py });
+      return;
+    }
+    if (d.mode === 'handle') {
+      /* 把手：帧方向 ±，值方向自由；横向夹在本段之内，不让把手翻到邻居背后 */
+      const dfF = invX(px) - invX(d.x0);
+      const dvF = invY(py) - invY(d.y0);
+      const df = d.side === 'out'
+        ? Math.min(d.gap, Math.max(0, d.baseF + dfF))
+        : Math.max(-d.gap, Math.min(0, d.baseF + dfF));
+      const dv = d.baseV + dvF;
+      ctx.setHandle(d.ch, d.f, d.side, df, dv);
+      d.last = { df, dv };
       return;
     }
     /* mode === 'keys'：整组搬。df 是帧差，dv 是「量程比例」差 */
@@ -240,7 +269,7 @@ export default function Graph({ node, ctx }) {
           </button>
         ))}
         <span className="divider" />
-        {Object.entries({ smooth: '平滑', linear: '线性', hold: '恒定' }).map(([k, label]) => (
+        {Object.entries({ smooth: '平滑', linear: '线性', hold: '恒定', bezier: '贝塞尔' }).map(([k, label]) => (
           <button
             key={k}
             className={`ch-chip ${ease === k ? 'act' : ''}`}
@@ -345,6 +374,55 @@ export default function Graph({ node, ctx }) {
             });
           })}
 
+          {/* 贝塞尔把手：只在当前通道、且该键被选中时露出来 */}
+          {ease === 'bezier'
+            ? sel.filter((x) => x.ch === active).map((x) => {
+                const list = shot.keys[active];
+                const i = list.findIndex((k) => Math.round(k.f) === Math.round(x.f));
+                const k = list[i];
+                if (!k) return null;
+                const a = list[i - 1], b = list[i + 1];
+                const gapIn = a ? k.f - a.f : 30;
+                const gapOut = b ? b.f - k.f : 30;
+                const pairA = a ? handlesOf(a, k) : null;
+                const pairB = handlesOf(k, b || { f: k.f + gapOut, v: k.v });
+                const hp = {
+                  in: pairA ? pairA.b : { x: k.f - gapIn / 3, y: k.v },
+                  out: pairB.a,
+                };
+                return ['in', 'out'].map((side) => {
+                  if (side === 'in' && !a) return null;
+                  if (side === 'out' && !b) return null;
+                  const p = hp[side];
+                  const px = X(p.x), py = Y(clampTo(meta, p.y));
+                  return (
+                    <g key={`${side}-${k.f}`}>
+                      <line x1={X(k.f)} y1={Y(clampTo(meta, k.v))} x2={px} y2={py}
+                        stroke="#f2f2f2" strokeOpacity="0.62" strokeWidth="1" pointerEvents="none" />
+                      <circle
+                        cx={px} cy={py} r="3.4" fill="#1a1a1a" stroke="#f2f2f2" strokeWidth="1.4"
+                        style={{ cursor: 'move' }}
+                        onPointerDown={(e) => {
+                          if (e.button !== 0) return;
+                          e.stopPropagation();
+                          const { px: lx, py: ly } = local(e);
+                          wrapRef.current.setPointerCapture(e.pointerId);
+                          const isOut = side === 'out';
+                          const rel = isOut ? k.hr : k.hl;
+                          const baseX = (isOut ? gapOut : -gapIn) / 3;
+                          drag.current = {
+                            mode: 'handle', ch: active, f: k.f, side, x0: lx, y0: ly,
+                            gap: isOut ? gapOut : gapIn,
+                            baseF: rel?.df ?? baseX, baseV: rel?.dv ?? 0,
+                          };
+                        }}
+                      />
+                    </g>
+                  );
+                });
+              })
+            : null}
+
           {/* 框选矩形 */}
           {band ? (
             <rect
@@ -364,7 +442,7 @@ export default function Graph({ node, ctx }) {
           <line x1={X(frame)} x2={X(frame)} y1={PAD.t - 4} y2={PAD.t + plotH} stroke="#e8e8e8" strokeOpacity="0.75" pointerEvents="none" />
           <circle cx={X(frame)} cy={PAD.t - 4} r="2.4" fill="#e8e8e8" pointerEvents="none" />
         </svg>
-        <div className="g-hint">双击补键 · 拖点改帧与值 · Shift 拖框选 · Ctrl+C/V · Delete 删</div>
+        <div className="g-hint">双击补键 · 拖点改帧与值 · Shift 框选 · F 聚焦 · 贝塞尔拖白点 · Ctrl+C/V</div>
       </div>
     </>
   );

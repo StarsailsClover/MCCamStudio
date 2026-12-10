@@ -13,7 +13,7 @@ export const GROUPS = ['Camera', 'Character'];
 
 export const FPS = 30;
 
-export const EASINGS = { smooth: '平滑', linear: '线性', hold: '恒定' };
+export const EASINGS = { smooth: '平滑', linear: '线性', hold: '恒定', bezier: '贝塞尔' };
 
 export function initialShot() {
   return {
@@ -34,6 +34,28 @@ const EASE = {
   hold: () => 0,
 };
 
+const cubic = (p0, p1, p2, p3, t) => {
+  const u = 1 - t;
+  return u * u * u * p0 + 3 * u * u * t * p1 + 3 * u * t * t * p2 + t * t * t * p3;
+};
+
+/* 贝塞尔段：控制点 = 端点的把手（没设就用段长的 1/3，等价于一条平直的缓动）。
+ * 帧 → 参数 t 没有解析解，二分 24 次足够（曲线每 2px 采一个点，误差看不出来）。 */
+function bezierAt(a, b, f) {
+  const x0 = a.f, y0 = a.v, x3 = b.f, y3 = b.v;
+  const gap = x3 - x0;
+  const hr = a.hr || { df: gap / 3, dv: 0 };
+  const hl = b.hl || { df: -gap / 3, dv: 0 };
+  const x1 = x0 + hr.df, y1 = y0 + hr.dv;
+  const x2 = x3 + hl.df, y2 = y3 + hl.dv;
+  let lo = 0, hi = 1, t = 0.5;
+  for (let i = 0; i < 24; i++) {
+    t = (lo + hi) / 2;
+    if (cubic(x0, x1, x2, x3, t) < f) lo = t; else hi = t;
+  }
+  return cubic(y0, y1, y2, y3, t);
+}
+
 export function evalTrack(keys, f, mode = 'smooth') {
   if (!keys.length) return 0;
   if (f <= keys[0].f) return keys[0].v;
@@ -42,6 +64,7 @@ export function evalTrack(keys, f, mode = 'smooth') {
   for (let i = 0; i < keys.length - 1; i++) {
     const a = keys[i], b = keys[i + 1];
     if (f >= a.f && f <= b.f) {
+      if (mode === 'bezier') return bezierAt(a, b, f);
       const t = b.f === a.f ? 0 : (f - a.f) / (b.f - a.f);
       return a.v + (b.v - a.v) * (EASE[mode] || EASE.smooth)(t);
     }
@@ -88,6 +111,23 @@ export function moveKeys(shot, moves) {
   }
   for (const ch of Object.keys(keys)) keys[ch].sort((a, b) => a.f - b.f);
   return { ...shot, keys };
+}
+
+/* 把手：'out' 是键右侧那个，'in' 是左侧那个；存的是相对键的帧/值偏移 */
+export function setHandle(shot, ch, f, side, df, dv) {
+  const list = shot.keys[ch].map((k) => (Math.round(k.f) === Math.round(f)
+    ? { ...k, [side === 'out' ? 'hr' : 'hl']: { df, dv } }
+    : k));
+  return { ...shot, keys: { ...shot.keys, [ch]: list } };
+}
+
+/* 段控制点（没设把手时给默认值），UI 画把手线要用同一套 */
+export function handlesOf(a, b) {
+  const gap = Math.max(1, b.f - a.f);
+  return {
+    a: { x: a.f + (a.hr?.df ?? gap / 3), y: a.v + (a.hr?.dv ?? 0) },
+    b: { x: b.f + (b.hl?.df ?? -gap / 3), y: b.v + (b.hl?.dv ?? 0) },
+  };
 }
 
 export function hasKey(shot, ch, f) {
