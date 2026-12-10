@@ -83,6 +83,16 @@ for (const t of picked) {
     process.stdout.write('↻ ');
     r = await run(t);
   }
+  /* 一次失败不等于坏：gpu 组跑在 SwiftShader 上，两组挨着跑时偶发超时
+   * （洋葱皮那次 32 条里挂 1 条，单跑就过）。给一次干净的重跑，并在汇总里
+   * 标出来 —— 「重试后通过」和「通过」不是一回事，不能悄悄抹平。 */
+  let flaky = false;
+  if (r.code !== 0 && t.kind === 'gpu' && !LAUNCH_FAIL.test(r.out)) {
+    await new Promise((s) => setTimeout(s, 3000));
+    process.stdout.write('↻ ');
+    r = await run(t);
+    flaky = r.code === 0;
+  }
   const ms = Date.now() - started;
   const okRun = r.code === 0;
   console.log(okRun ? `✓  ${(ms / 1000).toFixed(1)}s` : `✗  ${(ms / 1000).toFixed(1)}s`);
@@ -92,7 +102,7 @@ for (const t of picked) {
     console.log(r.out.trim().split('\n').slice(-40).join('\n'));
     console.log('─'.repeat(70));
   }
-  rows.push({ name: t.name, kind: t.kind, ok: okRun, ms, note: okRun ? lastLine(r.out) : '', tries });
+  rows.push({ name: t.name, kind: t.kind, ok: okRun, ms, note: okRun ? lastLine(r.out) : '', tries, flaky });
   if (t.kind === 'gpu') await new Promise((s) => setTimeout(s, 1500));
 }
 
@@ -100,7 +110,7 @@ const bad = rows.filter((r) => !r.ok);
 const total = ((Date.now() - t0) / 1000).toFixed(1);
 console.log(`\n${'测试'.padEnd(20)}${'结果'.padEnd(8)}${'用时'.padEnd(10)}备注`);
 for (const r of rows) {
-  console.log(`${r.name.padEnd(22)}${(r.ok ? '✓' : '✗').padEnd(10)}${((r.ms / 1000).toFixed(1) + 's').padEnd(10)}${r.note}${r.tries > 1 ? `（重试 ${r.tries - 1} 次）` : ''}`);
+  console.log(`${r.name.padEnd(22)}${(r.ok ? '✓' : '✗').padEnd(10)}${((r.ms / 1000).toFixed(1) + 's').padEnd(10)}${r.note}${r.flaky ? '（重试后通过：这组不稳）' : ''}${r.tries > 1 ? `（重试 ${r.tries - 1} 次）` : ''}`);
 }
 console.log(`\n${rows.length - bad.length} / ${rows.length} 组通过 · 总用时 ${total}s`);
 
