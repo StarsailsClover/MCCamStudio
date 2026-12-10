@@ -19,6 +19,7 @@ import {
 import { EASE_MODES } from './lib/timeline.js';
 import { parseBVH, retarget } from './lib/bvh.js';
 import { createHistory, record, endGesture, undo, redo, canUndo, canRedo } from './lib/history.js';
+import { readLibrary, writeLibrary, addEntry, dropEntry, findEntry, entryLabel } from './lib/library.js';
 import { blinkAt } from './lib/blink.js';
 import { gazeAt } from './lib/gaze.js';
 import { ghostTimes } from './lib/onion.js';
@@ -84,6 +85,13 @@ export default function App() {
   /* 自定义轨道：非空时 'custom' 这一项才可用。ref 给渲染循环读，state 给 UI 读 */
   const [custom, setCustom] = useState(null);
   const customRef = useRef(null);
+  /* 本地动作库：localStorage 在隐私模式/被禁时 setItem 会抛，拿到 null 就当没有库，
+   * 页面照常能开 —— 动画工具的第一职责是能打开。 */
+  const libStore = (() => { try { return window.localStorage; } catch { return null; } })();
+  const [lib, setLib] = useState(() => readLibrary(libStore));
+  const [libName, setLibName] = useState('');
+  const [libPick, setLibPick] = useState('');
+  const libRef = useRef({ lib: [], pick: '' });
   const [selKey, setSelKey] = useState(0);
   /* 曲线视图看哪个通道。存 id（'head.rx'），换轨道后如果这个通道没了就退回第一个 */
   const [curveCh, setCurveCh] = useState('');
@@ -163,6 +171,36 @@ export default function App() {
       secRef.current = next.duration;
       setSeconds(next.duration);
     }
+  };
+
+  /* ── 本地动作库 ────────────────────────────────────────────────────────
+   * 存的是 `mccam-track/1` 原件，读回来一律过 fromFile()。刷新之后还在，
+   * 这是「能做出动作」和「能当工作台用」之间最硬的那条线。 */
+  const saveLib = () => {
+    const tr = customRef.current;
+    if (!tr) { setStatus('先有一份可编辑的动作，再存'); return; }
+    const r = addEntry(lib, libName || tr.name, tr, Date.now());
+    if (!writeLibrary(libStore, r.list)) { setStatus('本地库写不进去（存储满了或被浏览器禁用）'); return; }
+    setLib(r.list);
+    setLibPick(r.entry.id);
+    setLibName(r.entry.name);
+    setStatus(`${r.replaced ? '覆盖' : '存到本地'}：${r.entry.name} · ${r.entry.track.keys.length} 帧`);
+  };
+  const loadLib = () => {
+    const e = findEntry(lib, libPick);
+    if (!e) return;
+    applyCustom(cloneTrack(e.track));
+    setSelKey(0);
+    setLibName(e.name);
+    setStatus(`已载入本地动作：${e.name}`);
+  };
+  const delLib = () => {
+    const e = findEntry(lib, libPick);
+    if (!e) return;
+    const list = dropEntry(lib, libPick);
+    writeLibrary(libStore, list);
+    setLib(list);
+    setStatus(`已删除本地动作：${e.name}`);
   };
 
   /* 编辑入口：所有会改轨道的操作都从这里过，所以历史只用在这一个地方记。
@@ -958,11 +996,20 @@ export default function App() {
     setStatus(`导出完成 · ${(r.blob.size / 1048576).toFixed(1)}MB · ${(r.ms / 1000).toFixed(1)}s`);
   };
 
+  /* 库变了就把选中项拉回一条存在的（删掉当前项、刷新后空库都走这里） */
+  useEffect(() => {
+    if (!lib.length) { if (libPick) setLibPick(''); return; }
+    if (!lib.some((e) => e.id === libPick)) setLibPick(lib[0].id);
+  }, [lib]); // eslint-disable-line
+
+  libRef.current = { lib: lib.map((e) => e.id), pick: libPick, names: lib.map((e) => e.name) };
+
   useEffect(() => {
     window.__cam = (az, el, dist) => { pinRef.current.cam = true; camRef.current.az = az; camRef.current.el = el; camRef.current.dist = dist; };
     window.__char = (x, y, z, yaw) => { pinRef.current.char = true; charRef.current.pos = [x, y, z]; charRef.current.yaw = yaw; };
     window.__charState = () => ({ ...charRef.current, cam: { ...camRef.current } });
     window.__world = () => ({ stats, scene: sceneRef.current });
+    window.__lib = () => libRef.current;
     /* 生物调参：__mob('zombie', x, y, z, yaw, pose?) 往世界里放一只，返回当前数量 */
     window.__mob = (kind, x, y, z, yaw = 0, pose = {}, anim = null) => sceneRef.current?.addMob({ kind, x, y, z, yaw, pose, anim }) ?? 0;
     /* 让一只生物沿折线走：__walk('zombie', [[x,z],[x,z],…], 1.2, { loop:true, snap:true, y }) */
@@ -1177,6 +1224,23 @@ export default function App() {
             导出 {seconds}s · 关键帧 {(activeTrack()?.keys || []).length}
             {activeTrack()?.loop ? ' · 循环' : ''}
           </p>
+        </section>
+
+        <section>
+          <h2>本地动作库</h2>
+          <div className="row lib">
+            <input value={libName} placeholder={custom ? custom.name : '动作名'}
+              onChange={(e) => setLibName(e.target.value)} />
+            <button onClick={saveLib} disabled={!custom} title={custom ? '存进浏览器，刷新之后还在' : '先复制/导入一份可编辑的动作'}>存到本地</button>
+          </div>
+          <div className="row">
+            <select value={libPick} onChange={(e) => setLibPick(e.target.value)} disabled={!lib.length}>
+              {!lib.length && <option value="">（还没有存过动作）</option>}
+              {lib.map((e) => <option key={e.id} value={e.id}>{entryLabel(e)}</option>)}
+            </select>
+            <button onClick={loadLib} disabled={!libPick}>载入</button>
+            <button className="stop" onClick={delLib} disabled={!libPick}>删</button>
+          </div>
         </section>
 
         <section>

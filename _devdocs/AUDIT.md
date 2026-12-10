@@ -133,5 +133,9 @@
 - **不支持编码时秒报错** —— `configure()` 失败时 Chrome 不让 `encode()` 报错、只让 `flush()` 永不 resolve，
   表现是进度条停在 0、按钮永远灰着。现在先问 `isConfigSupported()`，一句人话代替卡死。
 
-还留在原地的：真机跑洋葱皮 + 曲线（要本地机在线）；`localStorage` 动作库；循环开关 UI；剪切 / 区间删除；
+- **本地动作库**（`library.js`）—— 编好的轨道存进 `localStorage`（存 `mccam-track/1` 原件，
+  读回来过 `fromFile()`），刷新之后还在；同名覆盖、脏数据静默丢弃、配额满只报错不崩。
+  验收 `library-test` 33 条 + `library-ui` 18 条（真浏览器里走「存 → 刷新 → 载入」，这一步纯 node 测不到）。
+
+还留在原地的：真机跑洋葱皮 + 曲线（要本地机在线）；循环开关 UI；剪切 / 区间删除；
 表情预设；曲线框选与全通道总览；60 fps / 单帧 PNG 导出；`pose_landmarker_full`。

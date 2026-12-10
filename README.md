@@ -89,6 +89,14 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   and a clip has to survive being pasted somewhere else. Pasting onto an occupied instant replaces
   that keyframe (including its curve), and when the block does not fit it slides back as a whole
   instead of squashing, the same rule dragging uses.
+  A track can be **saved to a local library** (`src/lib/library.js`, `localStorage` under
+  `mccam:library:v1`): name it, and it survives a refresh — which is the whole point, because before
+  this the only copy of an hour's work was a React state object and closing the tab lost it. What is
+  stored is a `mccam-track/1` document, and reading it back goes through `fromFile()`, so the same
+  validation that guards an imported file guards the store: a hand-edited or half-written entry is
+  dropped instead of crashing the panel. Same name overwrites (two entries called 「走路」 are
+  indistinguishable in a dropdown); the status line says which of the two happened. Loading an entry
+  goes through the normal edit path, so it is undoable and the duration slider follows it.
   **Time-reverse** flips a selection inside its own span (`t' = lo + hi - t`) and swaps `in` ↔ `out`
   with it — played backwards, an ease-in *is* an ease-out, while `hold` / `linear` / `smooth` are
   self-symmetric. **Mirror left/right** swaps arm and leg pairs and negates `ry` / `rz` / `tx` but not
@@ -320,7 +328,7 @@ node scripts/sync.mjs push "feat(world): ..."   # commit + rebase pull + push
 node scripts/sync.mjs pull                      # hard reset to origin/v26.1, npm install if the lockfile moved
 node scripts/sync.mjs status
 
-npm test               # 18 groups: 11 node (1.3 s) + 7 gpu (162 s)
+npm test               # 20 groups: 12 node (1.4 s) + 8 gpu (176 s)
 npm run test:node      # pure logic only, no browser
 npm run test:gpu       # real Chromium under SWIFTSHADER=1
 

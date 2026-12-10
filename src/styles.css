@@ -33,6 +33,9 @@ button:hover { border-color: var(--accent); }
 button:disabled { opacity: .45; cursor: default; }
 .row { display: flex; gap: 8px; margin: 8px 0; }
 .row input { flex: 1; }
+/* 本地库那两行：名字框吃掉剩余宽度，下拉不许把「载入 / 删」挤出面板 */
+.row.lib input { min-width: 0; }
+.row select { flex: 1; min-width: 0; }
 .scrub { position: relative; margin: 2px 0 0; }
 .scrub .ticks { position: relative; height: 10px; margin-top: 2px; }
 .scrub .ticks i { position: absolute; top: 0; width: 1px; height: 6px; background: #6b7280; transform: translateX(-50%); }
