@@ -10,7 +10,7 @@ const b=await puppeteer.launch({executablePath:'/usr/local/bin/chromium',headles
  args:['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-dev-shm-usage','--font-render-hinting=none']});
 const pg=await b.newPage(); await pg.setViewport({width:1600,height:1000});
 pg.on('pageerror',e=>console.log('ERR',e.message));
-await pg.goto(`http://127.0.0.1:${server.address().port}/`,{waitUntil:'load'});
+await pg.goto(`http://127.0.0.1:${server.address().port}/?irisLock=${process.env.IRISLOCK ?? 1}`,{waitUntil:'load'});
 await pg.waitForFunction('window.__studio', {timeout:20000});
 const skinArg = process.argv[2];
 if (skinArg) {
@@ -37,6 +37,6 @@ const b64=await pg.evaluate(async()=>{
   return {b64:btoa(s), ms};
 });
 fs.mkdirSync('out',{recursive:true});
-fs.writeFileSync('out/trochlear_slide.mp4', Buffer.from(b64.b64,'base64'));
+fs.writeFileSync(process.env.OUT || 'out/trochlear_slide.mp4', Buffer.from(b64.b64,'base64'));
 console.log('mp4', (fs.statSync('out/trochlear_slide.mp4').size/1024).toFixed(0)+'KB', 'encode', (b64.ms/1000).toFixed(1)+'s');
 await b.close(); server.close();

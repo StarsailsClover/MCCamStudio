@@ -2,6 +2,7 @@
    GL 画布无绘制缓存，每个场景必须渲染后立刻贴图。 */
 import { glCanvas, beginFrame, drawTexMesh, projectPoint, CANVAS_SIZE } from './gl.js';
 import { charCamera, charBBox, pivotRot } from './character.js';
+import { irisOffsets } from './lid.js';
 // GitHub@StarsailsClover
 import { drawEyeScene, eyeMap } from './eyeScene.js';
 
@@ -134,6 +135,7 @@ export function drawSlide(ctx, S) {
     const py = (v) => L.y + (v - L.srcY) / L.srcH * L.cellH;
     const tw = Math.round(L.cell / L.half), th = Math.round(L.cellH / L.srcH);
     const room = Math.max(0, eyes[0].w - iris.w);
+    const D = irisOffsets(eyes, iris, S.gaze.L.p, S.irisLock !== 0);
     const V = S.vRange ?? 0.55;
     const offL = iris.x - eyes[0].x;
     const offR = eyes[1].w - iris.w - offL;
@@ -142,7 +144,7 @@ export function drawSlide(ctx, S) {
     [S.gaze.L, S.gaze.R].forEach((g, i) => {
       const e = eyes[i];
       const srcX = i === 0 ? iris.x : e.x + offR;
-      const off = g.p * room;                    // 双眼同向
+      const off = i === 0 ? D.L : D.R;
       const dx = Math.round(px(e.x) + off * (L.cell / L.half)) + Math.round(off * 0) ; // 面板 x 取整
       const destX = px(e.x) + off * (L.cell / L.half);
       const destY = py(e.y) + (g.q - 0.5) * V * th;
