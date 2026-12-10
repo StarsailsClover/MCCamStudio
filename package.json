@@ -3,12 +3,12 @@
   "version": "26.0.0-alpha.1",
   "private": true,
   "type": "module",
-  "description": "WebMCCamStudio — render Minecraft skins into medical-slide style meme videos. Vite + React + WebGL2, in-page H.264 export.",
+  "description": "MCCamStudio — render Minecraft skins into medical-slide style meme videos. Vite + React + WebGL2, in-page H.264 export.",
   "license": "MIT",
-  "homepage": "https://github.com/StarsailsClover/WebMCCamStudio",
+  "homepage": "https://github.com/StarsailsClover/MCCamStudio",
   "repository": {
     "type": "git",
-    "url": "git@github.com:StarsailsClover/WebMCCamStudio.git"
+    "url": "git@github.com:StarsailsClover/MCCamStudio.git"
   },
   "scripts": {
     "dev": "vite",
