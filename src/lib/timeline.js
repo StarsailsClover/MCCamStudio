@@ -135,9 +135,9 @@ function splineFace(prev, a, b, next, k, span) {
     return hermite(va, vb, m0, m1, span, k);
   };
   out.gaze = { x: axis((g) => g.x || 0), y: axis((g) => g.y || 0) };
-  for (const key of ['blinkL', 'blinkR']) {
+  for (const key of ['blinkL', 'blinkR', 'mouth', 'open']) {
     if (A[key] != null || B[key] != null) {
-      /* 眨眼是 0..1 的量，过冲没有意义：样条段也只走标量曲线 */
+      /* 眨眼/表情都是取值有界的标量，过冲没有意义：样条段也只走标量曲线 */
       out[key] = lerp(A[key] || 0, B[key] || 0, easeCurve('spline', k));
     }
   }
@@ -172,7 +172,7 @@ function blendFace(a, b, k) {
     const ga = A.gaze || { x: 0, y: 0 }, gb = B.gaze || { x: 0, y: 0 };
     out.gaze = { x: lerp(ga.x || 0, gb.x || 0, k), y: lerp(ga.y || 0, gb.y || 0, k) };
   }
-  for (const key of ['blinkL', 'blinkR']) {
+  for (const key of ['blinkL', 'blinkR', 'mouth', 'open']) {
     if (A[key] != null || B[key] != null) out[key] = lerp(A[key] || 0, B[key] || 0, k);
   }
   return out;
@@ -243,5 +243,8 @@ export function applyTrack(idle, track, t, auto = {}) {
    * 但自动的生理眨眼也不会被动作整段掐掉 */
   face.blinkL = Math.max(got.face.blinkL || 0, ab.L || 0);
   face.blinkR = Math.max(got.face.blinkR || 0, ab.R || 0);
+  /* 表情两个通道：没有就是 0（平嘴、闭嘴），不参与自动眨眼那套 max 合并 */
+  face.mouth = got.face.mouth || 0;
+  face.open = got.face.open || 0;
   return { pose, face };
 }

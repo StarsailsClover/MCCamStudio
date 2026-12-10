@@ -12,7 +12,7 @@ import { ACTION_BY_ID, ACTION_OPTIONS } from './lib/actions.js';
 import { trackVideo, loadEngine, mediaPipeInfer, sampleVideo, canSeek, seekOnce, probeDuration } from './lib/videoTrack.js';
 import { poseFromLandmarks } from './lib/poseTrack.js';
 import {
-  EDIT_BONES, EDIT_AXES, BEND_BONES, FACE_CHANNELS, cloneTrack, setChannel, setFace,
+  EDIT_BONES, EDIT_AXES, BEND_BONES, FACE_CHANNELS, EXPR_PRESETS, cloneTrack, setChannel, setFace,
   insertKey, moveKey, moveKeys, removeKeys, scaleKeys, setMeta, toFile, fromFile, setEase,
   copyRange, pasteClip, mirrorTime, mirrorLR, cutRange, insertTime,
 } from './lib/editor.js';
@@ -1562,6 +1562,22 @@ export default function App() {
                     ))}
                     <details>
                       <summary>面部</summary>
+                      <div className="row expr">
+                        {EXPR_PRESETS.map((p) => (
+                          <button key={p.id} title={`嘴形 ${p.mouth} · 张嘴 ${p.open}`}
+                            onClick={() => {
+                              const next = setFace(setFace(customRef.current, selKey, 'mouth', p.mouth), selKey, 'open', p.open);
+                              /* 一次点击 = 一步撤销：不结掉上一步的话，连着点三个表情
+                               * 会合并成一步，撤销一下直接回到「什么都没改」 */
+                              endGesture(histRef.current);
+                              applyCustom(next, 'face:expr');
+                              const kt = customRef.current.keys[selKey]?.t ?? 0;
+                              setStatus(`表情「${p.name}」写在 ${kt.toFixed(2)}s`);
+                            }}>
+                            {p.name}
+                          </button>
+                        ))}
+                      </div>
                       {FACE_CHANNELS.map((c) => {
                         const f = custom.keys[selKey].face || {};
                         const v = c.id === 'gazeX' ? ((f.gaze && f.gaze.x) || 0)

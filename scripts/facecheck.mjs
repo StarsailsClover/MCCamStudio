@@ -106,7 +106,8 @@ console.log("row", rig.row, "| eye", JSON.stringify(rig.eye), "| iris", JSON.str
 console.log('lid  ', rig.lid.map((v) => v.toFixed(2)).join(','));
 console.log('sclera', rig.sclera.map((v) => v.toFixed(2)).join(','));
 
-/* 关键帧：静止 / 上扫 / 下扫 / 横向左右 / 半闭 / 全闭 / 单眼显著上跳 */
+/* 关键帧：静止 / 上扫 / 下扫 / 横向左右 / 半闭 / 全闭 / 单眼显著上跳
+ * 后五格是表情：嘴形（-1 难过 … 1 笑）和张嘴量，两个连续通道画的不是贴图 */
 const frames = [
   ['base', null, 0, 0],
   ['gaze up', { x: 0, y: -1 }, 0, 0],
@@ -119,6 +120,11 @@ const frames = [
   ['palsy L up', { x: 0, y: 0, L: { x: 0, y: -1 }, R: { x: 0, y: 0 } }, 0, 0],
   ['gaze up + blink', { x: 0, y: -1 }, 0.6, 0.6],
   ['gaze right + blink L', { x: 1, y: 0 }, 1, 0],
+  ['mouth: smile', null, 0, 0, 1, 0],
+  ['mouth: sad', null, 0, 0, -1, 0],
+  ['mouth: open', null, 0, 0, 0, 1],
+  ['mouth: laugh', null, 0, 0, 1, 0.8],
+  ['mouth: oh!', null, 0, 0, 0, 0.5],
 ];
 
 /* 只裁脸：整张皮肤放大到 6 倍也看不清 1 texel 的眼睛，直接取 UV (8,7)-(16,16) 这 8×9 */
@@ -130,8 +136,8 @@ const W = COLS * (cellW + PAD) + PAD;
 const H = ROWS * (cellH + PAD) + PAD;
 const canvas = new Uint8Array(W * H * 4).fill(24);
 
-frames.forEach(([name, gaze, bl, br], i) => {
-  const tex = paintFace(rig, gaze, bl, br);
+frames.forEach(([name, gaze, bl, br, mo, op], i) => {
+  const tex = paintFace(rig, gaze, bl, br, mo || 0, op || 0);
   const cx = PAD + (i % COLS) * (cellW + PAD);
   const cy = PAD + Math.floor(i / COLS) * (cellH + PAD);
   for (let y = 0; y < cellH; y++) {

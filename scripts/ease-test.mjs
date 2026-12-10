@@ -217,5 +217,21 @@ const withTan = { duration: 1, loop: false, keys: [
   { t: 1, pose: { head: { rx: 1 } } } ] };
 ok('smooth 段忽略 tan', near(rx(withTan, 0.3), rx(lane(), 0.3)));
 
+/* ── 表情通道也走同一条插值 ────────────────────────────────────────────
+ * 嘴形（-1..1）和张嘴（0..1）是后加的两个标量通道。它们要是没进 blendFace，
+ * 数据上改了、脸上永远不变 —— 而且「改一个数」看起来是对的，最难查。 */
+console.log('表情通道');
+const expr = (ease = 'linear') => ({
+  id: 'custom', builtin: false, name: 'e', duration: 1, loop: false,
+  keys: [{ t: 0, pose: {}, face: { mouth: -1, open: 0 }, ...(ease !== 'linear' ? { ease } : {}) },
+    { t: 1, pose: {}, face: { mouth: 1, open: 1 } }],
+});
+const ef = (tr, t) => evaluateTrack(tr, t).face;
+ok('线性段中间是 0（-1 → 1 的中点是平嘴）', near(ef(expr('linear'), 0.5).mouth, 0, 1e-9), String(ef(expr('linear'), 0.5).mouth));
+ok('张嘴也插值', near(ef(expr('linear'), 0.5).open, 0.5, 1e-9));
+ok('hold 段前一刻还是 -1', near(ef(expr('hold'), 0.99).mouth, -1, 1e-9));
+ok('smooth 段两端仍是精确值', near(ef(expr('smooth'), 0).mouth, -1, 1e-9) && near(ef(expr('smooth'), 1).mouth, 1, 1e-9));
+ok('来路不明的通道不会凭空出现', ef(expr('linear'), 0.5).nonExistent === undefined);
+
 console.log(`\n${pass} 通过 / ${fail} 失败`);
 if (fail) process.exit(1);

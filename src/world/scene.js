@@ -13,7 +13,7 @@ import { skyAt } from './sky.js';
 import { buildMobGeometry, mobBones, mobAnimPose, MOBS_SAMPLE, mobClipPose, clipLength } from './mobs.js';
 import { mat } from '../lib/mat4.js';
 import { buildBoneMatrices, poseFromHead } from '../lib/pose.js';
-import { createFaceRig, paintFace } from '../lib/face.js';
+import { createFaceRig, paintFace, paintMouthInto } from '../lib/face.js';
 import { buildEyePair, irisOffset } from '../lib/eyePair.js';
 import { buildStudio } from '../lib/studio.js';
 import { createBackend } from './backends/index.js';
@@ -168,7 +168,7 @@ export class WorldScene {
     /* 眼部 rig 跟着皮肤走：换了皮肤就重新找眼睛在哪一行 */
     this.faceRig = null;
     this.eyePair = null;
-    this.blankApplied = false;
+    this.skinKey = '';
     try {
       this.faceRig = createFaceRig(bytes);
       const rig = this.faceRig;
@@ -242,13 +242,27 @@ export class WorldScene {
      *   否则皮肤上会再多画一份虹膜，和眼屏打架。只在切换时传一次。
      * - 没有眼屏（皮肤检测失败）才回落到逐帧重烘的 2D 表情贴图。 */
     if (this.faceRig) {
+      const mouth = face ? (face.mouth || 0) : 0;
+      const open = face ? (face.open || 0) : 0;
       const wantBlank = !!(face && this.eyePair);
-      if (wantBlank !== this.blankApplied) {
-        this.backend.updateSkin(wantBlank ? this.faceRig.blank : this.faceRig.base);
-        this.blankApplied = wantBlank;
-      }
-      if (face && !this.eyePair) {
-        this.backend.updateSkin(paintFace(this.faceRig, face.gaze, face.blinkL || 0, face.blinkR || 0));
+      if (wantBlank) {
+        /* 眼屏模式下脸上只有眼白 + 嘴：嘴不是每帧都在变，参数没动就不用重传
+         * （16 KB 上传不贵，但一帧一次是白给的） */
+        const key = `b|${mouth.toFixed(2)}|${open.toFixed(2)}`;
+        if (key !== this.skinKey) {
+          /* lastSkin 只给无头验证看：贴图内容不能靠截图猜，直接读像素 */
+          this.lastSkin = paintMouthInto(new Uint8Array(this.faceRig.blank), this.faceRig, mouth, open);
+          this.backend.updateSkin(this.lastSkin);
+          this.skinKey = key;
+        }
+      } else if (face) {
+        this.lastSkin = paintFace(this.faceRig, face.gaze, face.blinkL || 0, face.blinkR || 0, mouth, open);
+        this.backend.updateSkin(this.lastSkin);
+        this.skinKey = 'paint';
+      } else if (this.skinKey !== 'base') {
+        this.lastSkin = this.faceRig.base;
+        this.backend.updateSkin(this.faceRig.base);
+        this.skinKey = 'base';
       }
     }
 

@@ -119,6 +119,21 @@ export function createFaceRig(base) {
     blank[i] = sclera[0]; blank[i + 1] = sclera[1]; blank[i + 2] = sclera[2];
   }
 
+  /* 嘴的颜色从皮肤自己身上取：脸区最暗的那个不透明像素（这张皮肤是 8a5d70，
+   * 既是虹膜也是描边色）。硬编码一个「嘴色」在换皮肤时会立刻露馅。 */
+  let mouthLine = [138, 93, 112];
+  let best = 1e9;
+  for (let y = FACE_Y0; y <= FACE_Y1; y++) {
+    for (let x = 8; x <= 15; x++) {
+      const i = px(x, y);
+      if (base[i + 3] < 24) continue;
+      const l = lum(base[i], base[i + 1], base[i + 2]);
+      if (l < best) { best = l; mouthLine = [base[i], base[i + 1], base[i + 2]]; }
+    }
+  }
+  /* 口腔内部：同一条色相压暗，别用纯黑（纯黑在浅色脸上像挖了个洞） */
+  const mouthFill = mouthLine.map((v) => Math.round(v * 0.45));
+
   const y0 = Math.max(FACE_Y0, row - 1);
   const y1 = Math.min(FACE_Y1, row + 1);
 
@@ -142,6 +157,8 @@ export function createFaceRig(base) {
     spanR,
     lid,
     sclera,
+    mouthLine,
+    mouthFill,
     /* 单行虹膜没有纵向余量：往上/下搬一格就把眼珠画到额头或脸颊上。
      * 横向是安全的（眼窝两侧本来就是眼白），所以只禁纵向。 */
     canShiftY: iris.h >= 2,
@@ -156,7 +173,56 @@ export function createFaceRig(base) {
  * @param {number} blinkR 右眼闭合量 0..1
  * @returns {Uint8Array} 复用的缓冲，内容为这一帧的 64×64 RGBA
  */
-export function paintFace(rig, gaze, blinkL, blinkR) {
+/**
+ * 把嘴画进一张 64×64 的脸贴图（原地改，返回同一个 buf）。
+ *
+ * 为什么不做成「几套贴图」：表情要能在关键帧之间插值，离散贴图只能硬切、
+ * 切的时候整张脸闪一下。这里收两个连续量，插值出来自然就是「从笑到不笑」。
+ * 8 px 的脸没有亚像素可言，所以按 0.25 / 0.5 取整 —— 三档，够用。
+ *
+ * @param {Uint8Array} buf   64×64 RGBA
+ * @param {object} rig
+ * @param {number} mouth -1 噘嘴/难过 · 0 平 · 1 笑
+ * @param {number} open   0 闭嘴 · 1 张嘴（再叠 mouth 就是「笑着张嘴」）
+ */
+export function paintMouthInto(buf, rig, mouth = 0, open = 0) {
+  const m = Math.max(-1, Math.min(1, Number(mouth) || 0));
+  const o = Math.max(0, Math.min(1, Number(open) || 0));
+  const smile = m >= 0.25;
+  const sad = m <= -0.25;
+  if (!smile && !sad && o < 0.25) return buf;
+  const line = rig.mouthLine;
+  const fill = rig.mouthFill;
+  const put = (x, y, c) => {
+    if (x < 8 || x > 15 || y < 8 || y > 15) return;
+    const i = px(x, y);
+    buf[i] = c[0]; buf[i + 1] = c[1]; buf[i + 2] = c[2];
+  };
+  /* 嘴在脸的第 13/14 行、中间四列（x10..13）。
+   * 为什么不是最下两行（14/15）：第 15 行在脖子上，MC 的脖子/衣领会正好盖住它 ——
+   * 实测画在那儿，整张嘴只剩最上面一像素露出来，像下巴上一道阴影。 */
+  const UP = 13, LOW = 14;
+  if (o >= 0.25) {
+    /* 张嘴：中间两列挖成口腔，张得越大越高 */
+    const y0 = o >= 0.6 ? UP : LOW;
+    for (let y = y0; y <= LOW; y++) for (let x = 11; x <= 12; x++) put(x, y, fill);
+    if (smile) { put(10, UP, line); put(13, UP, line); }
+    if (sad) { put(10, LOW, line); put(13, LOW, line); }
+    return buf;
+  }
+  if (smile) {
+    /* 微笑：嘴角抬到上一行，中间留在下一行 —— 一个 U */
+    put(10, UP, line); put(13, UP, line);
+    put(11, LOW, line); put(12, LOW, line);
+  } else {
+    /* 难过：中间抬起来，嘴角垂下去 —— 一个 ∩ */
+    put(11, UP, line); put(12, UP, line);
+    put(10, LOW, line); put(13, LOW, line);
+  }
+  return buf;
+}
+
+export function paintFace(rig, gaze, blinkL, blinkR, mouth = 0, open = 0) {
   const { blank, buf, row, irises, midX, lid } = rig;
   buf.set(blank);   /* 底图本来就不含虹膜，不用再补白 */
 
@@ -199,6 +265,9 @@ export function paintFace(rig, gaze, blinkL, blinkR) {
   };
   sweep(rig.spanL[0], rig.spanL[1], dxL, blinkL);
   sweep(rig.spanR[0], rig.spanR[1], dxR, blinkR);
+
+  /* 3. 嘴：最后画，盖在眼皮/虹膜之上都对（它们不在一行上） */
+  paintMouthInto(buf, rig, mouth, open);
 
   return buf;
 }

@@ -97,6 +97,17 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   dropped instead of crashing the panel. Same name overwrites (two entries called 「走路」 are
   indistinguishable in a dropdown); the status line says which of the two happened. Loading an entry
   goes through the normal edit path, so it is undoable and the duration slider follows it.
+  **Expressions** are two continuous face channels (`mouth` -1…1, `open` 0…1) rather than a set of
+  pre-baked face textures: a texture can only hard-cut, and cutting mid-segment makes the whole face
+  flick, while two numbers interpolate into "slowly breaks into a smile" and compose (smiling with an
+  open mouth). The mouth is rasterised into the 8×8 face by `paintMouthInto`, with the line colour
+  taken from the darkest pixel of the face — a hard-coded mouth colour would give itself away the
+  moment a different skin loads. Five presets (自然 / 微笑 / 大笑 / 张嘴 / 难过) are just constants
+  written into the selected keyframe, so they undo in one step and interpolate like any other channel.
+  Two placement rules came out of testing: the mouth sits on rows 13–14 (**not** the bottom two —
+  row 15 is the neck, and a collar covers it, leaving a one-pixel smudge on the chin), and it is drawn
+  in **both** face paths: the per-frame 2D repaint and the eye-screen mode, where the face texture is
+  the iris-free blank and would otherwise never show a mouth at all.
   **Time-reverse** flips a selection inside its own span (`t' = lo + hi - t`) and swaps `in` ↔ `out`
   with it — played backwards, an ease-in *is* an ease-out, while `hold` / `linear` / `smooth` are
   self-symmetric. **Mirror left/right** swaps arm and leg pairs and negates `ry` / `rz` / `tx` but not

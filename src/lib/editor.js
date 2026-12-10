@@ -19,6 +19,20 @@ export const FACE_CHANNELS = [
   { id: 'blinkR', name: '闭眼 R', min: 0, max: 1, step: 0.01 },
   { id: 'gazeX', name: '视线 X', min: -1, max: 1, step: 0.01 },
   { id: 'gazeY', name: '视线 Y', min: -1, max: 1, step: 0.01 },
+  /* 表情：两个连续量而不是「几套贴图」。贴图只能硬切，插值时整张脸会闪；
+   * 连续量插出来就是「慢慢笑开」，而且能叠（笑着张嘴）。 */
+  { id: 'mouth', name: '嘴形', min: -1, max: 1, step: 0.01 },
+  { id: 'open', name: '张嘴', min: 0, max: 1, step: 0.01 },
+];
+
+/* 表情预设：一组 (mouth, open) 常数。只是把两个通道一起写进某一帧，
+ * 所以关键帧之间照样插值、照样能撤销。 */
+export const EXPR_PRESETS = [
+  { id: 'neutral', name: '自然', mouth: 0, open: 0 },
+  { id: 'smile', name: '微笑', mouth: 1, open: 0 },
+  { id: 'laugh', name: '大笑', mouth: 1, open: 0.8 },
+  { id: 'open', name: '张嘴', mouth: 0, open: 0.8 },
+  { id: 'sad', name: '难过', mouth: -1, open: 0 },
 ];
 
 const clone = (o) => JSON.parse(JSON.stringify(o));

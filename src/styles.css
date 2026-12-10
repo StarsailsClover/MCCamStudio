@@ -35,6 +35,9 @@ button:disabled { opacity: .45; cursor: default; }
 .row input { flex: 1; }
 /* 本地库那两行：名字框吃掉剩余宽度，下拉不许把「载入 / 删」挤出面板 */
 .row.lib input { min-width: 0; }
+/* 表情预设：五个两字按钮挤在 287 px 里，默认 padding 会换行 */
+.row.expr { gap: 4px; }
+.row.expr button { flex: 1 1 auto; padding: 3px 0; font-size: 11px; }
 .row select { flex: 1; min-width: 0; }
 .scrub { position: relative; margin: 2px 0 0; }
 .scrub .ticks { position: relative; height: 10px; margin-top: 2px; }
