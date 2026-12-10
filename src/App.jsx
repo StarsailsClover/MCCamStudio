@@ -1,200 +1,485 @@
-/* MCCamStudio · World —— 浏览器里的 Minecraft 场景 / 动画工作台 */
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-//    GitHub@StarsailsClover
-import { WorldScene } from './world/scene.js';
-import { probe, wantedBackend, rememberBackend } from './world/backends/index.js';
-import { decodeSkin } from './lib/skin.js';
+/* MCCamStudio · 编辑器外壳
+ * 版式、交互、快捷键都照 Blender 的路子来：区域可拆可合、F3 搜索、G/R 模态变换、
+ * 数字字段拖着调值。视口里跑的还是原来那套 WebGPU / WebGL2 场景。
+ */
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEngine, W, H } from './app/useEngine.js';
+import { initialShot, evalShot, setKey, removeKey, moveKey, hasKey, FPS, shotSeconds } from './state/shot.js';
+import { workspaceTree, setKind, splitArea, joinArea, findArea, resizeSplit, countKind } from './state/layout.js';
 import { encodeCanvas } from './lib/encode.js';
+import TopBar from './ui/TopBar.jsx';
+import StatusBar from './ui/StatusBar.jsx';
+import { AreaTree } from './ui/AreaTree.jsx';
+import Viewport from './ui/Viewport.jsx';
+import Outliner from './ui/Outliner.jsx';
+import Properties from './ui/Properties.jsx';
+import Timeline from './ui/Timeline.jsx';
+import SearchMenu from './ui/SearchMenu.jsx';
+import ContextMenu from './ui/ContextMenu.jsx';
 
-const W = 1280, H = 960;
-const DEFAULT_REGIONS = ['r.0.0', 'r.0.-1', 'r.-1.0'];
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const fovFromLens = (mm) => 2 * Math.atan(13.5 / mm);
+
+/* 镜头求值：轨道参数 → 注视点 / 眼位
+ * pan 是屏幕平面的世界位移（右 / 上两个方向），所以必须先有 az/el 才能落成世界坐标——
+ * 这也是当初 pan[2] 取到 undefined 把整台相机算成 NaN 的坑，这里一次算清楚。
+ */
+function camPose(s, o, pos) {
+  const az = o.absAz ?? s.az + o.az;
+  const el = o.absEl ?? clamp(s.el + o.el, -0.3, 1.4);
+  const dist = Math.max(1.2, o.absDist ?? s.dist * o.zoom);
+  const [px, py] = o.pan;
+  const rx = Math.cos(az), rz = -Math.sin(az);                                  // 屏幕右
+  const ux = -Math.sin(az) * Math.sin(el), uy = Math.cos(el), uz = -Math.cos(az) * Math.sin(el); // 屏幕上
+  const look = [
+    pos[0] + rx * px + ux * py,
+    pos[1] + 1.05 + uy * py,
+    pos[2] + rz * px + uz * py,
+  ];
+  const eye = [
+    look[0] + Math.sin(az) * Math.cos(el) * dist,
+    look[1] + Math.sin(el) * dist,
+    look[2] + Math.cos(az) * Math.cos(el) * dist,
+  ];
+  return { az, el, dist, look, eye };
+}
 
 export default function App() {
-  const canvasRef = useRef(null);
-  const sceneRef = useRef(null);
-  const camRef = useRef({ az: 0.62, el: 0.24, dist: 13 });
-  const charRef = useRef({ pos: [0.5, 64, 0.5], yaw: 0.45 });
-  const secRef = useRef(6);
-  const radiusRef = useRef(4);
-  const playerRef = useRef('character');
-
-  const [stats, setStats] = useState(null);
-  const [status, setStatus] = useState('未载入');
-  const [radius, setRadiusState] = useState(4);
-  const [player, setPlayerState] = useState('character');
-  const [seconds, setSeconds] = useState(6);
-  const [busy, setBusy] = useState(false);
+  const [shot, setShot] = useState(initialShot);
+  const [frame, setFrameState] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [ui, setUi] = useState({
+    workspace: '布局',
+    tree: workspaceTree('布局'),
+    maxId: null,
+    propsTab: 'render',
+    mode: '物体模式',
+    tool: 'select',
+    orient: '全局',
+    snap: false,
+    lens: 28,
+    loop: true,
+    autoKey: false,
+    selection: 'character',
+    hidden: {},
+    overlay: { stats: true, axes: true, third: false, safe: false, center: false },
+    sidebar: false,
+    toolbar: true,
+    olFilter: { eye: true, obj: false, cam: false },
+  });
+  const [live, setLive] = useState({ az: 0.55, el: 0.32, dist: 11.5, yaw: 0.45 });
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [menu, setMenu] = useState(null);
+  const [modal, setModal] = useState(null);
+  const [exporting, setExporting] = useState(false);
   const [progress, setProgress] = useState(0);
-  const [head, setHead] = useState(0.08);
-  const headRef = useRef(0.08);
-  const [fps, setFps] = useState(0);
-  const [caps, setCaps] = useState(null);
-  const [backendInfo, setBackendInfo] = useState(null);
-  const [prefer, setPrefer] = useState(wantedBackend());
-  const [mount, setMount] = useState(0);
+  const [lastExport, setLastExport] = useState(null);
 
-  const setRadius = (v) => { radiusRef.current = v; setRadiusState(v); };
-  const setPlayer = (v) => { playerRef.current = v; setPlayerState(v); };
+  const shotRef = useRef(shot); shotRef.current = shot;
+  const uiRef = useRef(ui); uiRef.current = ui;
+  const frameRef = useRef(0);
+  const playingRef = useRef(false);
+  const offs = useRef({ az: 0, el: 0, zoom: 1, pan: [0, 0], yawAdd: 0, absAz: null, absEl: null, absDist: null, absYaw: null });
+  const modalRef = useRef(null);
+  const lastUiFrame = useRef(0);
+  const lastUiTick = useRef(0);
 
-  useEffect(() => { probe().then(setCaps).catch(() => {}); }, []);
+  /* ── 引擎 ── */
+  const poseRef = useRef(null);
+  const tickRef = useRef(null);
+  const engine = useEngine({ poseRef, tickRef });
 
-  /* 载入世界（scene 已经就绪时） */
-  const load = useCallback(async (sceneArg) => {
-    const scene = sceneArg || sceneRef.current;
-    if (!scene) return;
-    setBusy(true); setProgress(0); setStatus('载入资源…');
-    try {
-      const s = await scene.load({
-        radius: radiusRef.current,
-        regions: DEFAULT_REGIONS,
-        onProgress: (p, msg) => { setProgress(p); setStatus(msg); },
-      });
-      const skin = await loadSkin(playerRef.current);
-      scene.setSkin(skin);
-      const sp = scene.world.findSpawn() || { x: 0, z: 0, y: scene.world.topSolid(0, 0) ?? 64 };
-      charRef.current.pos = [sp.x + 0.5, sp.y + 1, sp.z + 0.5];
-      camRef.current.az = 0.75; camRef.current.el = 0.14; camRef.current.dist = 5.6;
-      setStats(s);
-      setStatus(`就绪 · ${s.backend} · ${s.chunks} 区块 / ${s.quads.toLocaleString()} 面`);
-    } catch (e) {
-      setStatus('失败：' + e.message);
-    } finally {
-      setBusy(false); setProgress(0);
-    }
+  const setFrame = useCallback((f) => {
+    const [a, b] = shotRef.current.range;
+    frameRef.current = clamp(f, a, b);
+    setFrameState(frameRef.current);
   }, []);
 
-  /* 预览循环：先建后端，再自动载入一次 */
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    canvas.width = W; canvas.height = H;
-    let scene = null, raf = 0, disposed = false;
-    sceneRef.current = null;
+  const setPlayingSafe = useCallback((v) => { playingRef.current = v; setPlaying(v); }, []);
 
-    (async () => {
-      try {
-        scene = await WorldScene.create(canvas, { prefer });
-        if (disposed) { scene.dispose(); return; }
-        sceneRef.current = scene;
-        setBackendInfo(scene.info());
-        window.__mccam = { scene, info: scene.info() };
+  const syncLive = useCallback(() => {
+    const s = evalShot(shotRef.current, frameRef.current);
+    const o = offs.current;
+    setLive({
+      az: o.absAz ?? s.az + o.az,
+      el: o.absEl ?? clamp(s.el + o.el, -0.3, 1.4),
+      dist: o.absDist ?? s.dist * o.zoom,
+      yaw: o.absYaw ?? s.yaw + o.yawAdd,
+    });
+  }, []);
 
-        const t0 = performance.now();
-        let frames = 0, last = t0;
-        const loop = () => {
-          const { az, el, dist } = camRef.current;
-          const { pos, yaw } = charRef.current;
-          const t = (performance.now() - t0) / 1000;
-          const look = [pos[0], pos[1] + 1.05, pos[2]];
-          const eye = [look[0] + Math.sin(az) * Math.cos(el) * dist, look[1] + Math.sin(el) * dist, look[2] + Math.cos(az) * Math.cos(el) * dist];
-          try {
-            scene.render({ eye, target: look, charPos: pos, charYaw: yaw, headPitch: Math.sin(t * 0.9) * headRef.current, headYaw: Math.sin(t * 0.5) * headRef.current * 0.6, t });
-          } catch (err) {
-            /* 设备在运行中丢失（驱动崩溃 / SwiftShader 掉线）：换 canvas 退 WebGL2 */
-            console.error('[render]', err);
-            if (scene.backendName === 'webgpu' && prefer !== 'webgl2') {
-              setStatus('WebGPU 运行中断，切 WebGL2：' + err.message);
-              setPrefer('webgl2');
-              setMount((m) => m + 1);
-            } else {
-              setStatus('渲染中断：' + err.message);
-            }
-            return;
-          }
-          frames++;
-          const now = performance.now();
-          if (now - last > 500) { setFps((frames * 1000) / (now - last)); frames = 0; last = now; }
-          raf = requestAnimationFrame(loop);
-        };
-        raf = requestAnimationFrame(loop);
-        await load(scene);
-      } catch (e) {
-        /* WebGPU 初始化失败会把 canvas 绑死，换一张新 canvas 用 WebGL2 重来 */
-        if (e.poisoned && prefer !== 'webgl2') {
-          setStatus(`WebGPU 不可用，回退 WebGL2：${e.message}`);
-          setPrefer('webgl2');
-          setMount((m) => m + 1);
-        } else {
-          setStatus('渲染初始化失败：' + e.message);
-        }
-      }
-    })();
-
-    return () => {
-      disposed = true;
-      cancelAnimationFrame(raf);
-      scene?.dispose();
+  /* 每帧：先推进时间，再把姿态算出来喂给引擎 */
+  poseRef.current = (now) => {
+    const s = evalShot(shotRef.current, frameRef.current);
+    const o = offs.current;
+    const pos = engine.charRef.current.pos;
+    const cam = camPose(s, o, pos);
+    const t = now / 1000;
+    const amp = engine.headRef.current;
+    const hidden = uiRef.current.hidden.character;
+    return {
+      eye: cam.eye,
+      target: cam.look,
+      fov: fovFromLens(uiRef.current.lens),
+      charPos: hidden ? [pos[0], -10000, pos[2]] : pos,
+      charYaw: o.absYaw ?? s.yaw + o.yawAdd,
+      headPitch: Math.sin(t * 0.9) * amp,
+      headYaw: Math.sin(t * 0.5) * amp * 0.6,
+      t,
     };
-  }, [prefer, mount, load]);
-
-  const applySkin = async () => {
-    const scene = sceneRef.current;
-    if (!scene) return;
-    scene.setSkin(await loadSkin(playerRef.current));
-    setStatus('皮肤已更新');
   };
 
-  const upload = async (e) => {
-    const f = e.target.files?.[0];
-    if (!f) return;
-    const img = await blobToImage(f);
-    sceneRef.current?.setSkin(decodeSkin(img));
-    setStatus('载入本地皮肤');
+  tickRef.current = (dt) => {
+    if (!playingRef.current) return;
+    const [a, b] = shotRef.current.range;
+    let f = frameRef.current + (dt / 1000) * FPS;
+    if (f > b) {
+      if (uiRef.current.loop) f = a + ((f - a) % Math.max(1, b - a));
+      else { f = b; playingRef.current = false; setPlaying(false); }
+    }
+    frameRef.current = f;
+    const now = performance.now();
+    if (Math.round(f) !== Math.round(lastUiFrame.current) && now - lastUiTick.current > 55) {
+      lastUiTick.current = now;
+      lastUiFrame.current = f;
+      setFrameState(Math.round(f));
+    }
   };
 
-  const renderMp4 = async () => {
-    const scene = sceneRef.current;
-    if (!scene || busy) return null;
-    setBusy(true); setProgress(0);
-    const { pos, yaw } = charRef.current;
-    const look = [pos[0], pos[1] + 1.05, pos[2]];
+  /* ── 视口操作 ── */
+  const view = useMemo(() => ({
+    orbit(dx, dy) {
+      const o = offs.current;
+      o.absAz = null; o.absEl = null;
+      o.az -= dx * 0.006;
+      o.el = clamp(o.el + dy * 0.005, -0.6, 1.1);
+      syncLive();
+    },
+    pan(dx, dy) {
+      const o = offs.current;
+      const s = evalShot(shotRef.current, frameRef.current);
+      const k = Math.max(1.2, o.absDist ?? s.dist * o.zoom) * 0.0016;
+      /* 只存屏幕平面的位移，落到世界坐标是求姿态时的事 */
+      o.pan = [o.pan[0] - dx * k, o.pan[1] + dy * k];
+      syncLive();
+    },
+    zoom(k) {
+      const o = offs.current;
+      o.absDist = null;
+      o.zoom = clamp(o.zoom * k, 0.18, 5);
+      syncLive();
+    },
+    setDist(v) {
+      const [a, b] = shotRef.current.range;
+      setShot((s) => setKey(s, 'dist', frameRef.current, clamp(v, 1.5, 60)));
+      offs.current.absDist = null;
+      offs.current.zoom = 1;
+      setTimeout(syncLive, 0);
+    },
+  }), [syncLive]);
+
+  const patchUi = useCallback((p) => setUi((u) => ({ ...u, ...p })), []);
+
+  const setKeyAt = useCallback((ch, v) => {
+    setShot((s) => setKey(s, ch, frameRef.current, v));
+    const o = offs.current;
+    if (ch === 'az') { o.absAz = null; o.az = 0; }
+    if (ch === 'el') { o.absEl = null; o.el = 0; }
+    if (ch === 'dist') { o.absDist = null; o.zoom = 1; }
+    if (ch === 'yaw') { o.absYaw = null; o.yawAdd = 0; }
+    setTimeout(syncLive, 0);
+  }, [syncLive]);
+
+  const keyAll = useCallback(() => {
+    setShot((s) => {
+      let n = s;
+      const cur = evalShot(s, frameRef.current);
+      for (const ch of ['az', 'el', 'dist', 'yaw']) n = setKey(n, ch, frameRef.current, cur[ch]);
+      return n;
+    });
+    engine.setStatus(`已在第 ${Math.round(frameRef.current)} 帧插入关键帧`);
+  }, [engine]);
+
+  const unkeyAll = useCallback(() => {
+    setShot((s) => {
+      let n = s;
+      for (const ch of ['az', 'el', 'dist', 'yaw']) n = removeKey(n, ch, frameRef.current);
+      return n;
+    });
+  }, []);
+
+  const setWorkspace = useCallback((w) => {
+    setUi((u) => ({ ...u, workspace: w, tree: workspaceTree(w), maxId: null, propsTab: w === '渲染' ? 'output' : u.propsTab }));
+  }, []);
+
+  /* ── 渲染导出 ── */
+  const poseAt = useCallback((f) => {
+    const s = evalShot(shotRef.current, f);
+    const cam = camPose(s, offs.current, engine.charRef.current.pos);
+    return {
+      eye: cam.eye,
+      target: cam.look,
+      fov: fovFromLens(uiRef.current.lens),
+      charPos: engine.charRef.current.pos,
+      charYaw: offs.current.absYaw ?? s.yaw + offs.current.yawAdd,
+      headPitch: 0,
+      headYaw: 0,
+      t: 0,
+    };
+  }, [engine]);
+
+  const renderMp4 = useCallback(async () => {
+    const scene = engine.sceneRef.current;
+    if (!scene || exporting) return null;
+    setExporting(true); setProgress(0);
+    const [a] = shotRef.current.range;
+    const secs = shotSeconds(shotRef.current);
+    const amp = engine.headRef.current;
+    const canvas = scene.canvas;
+    const keep = [canvas.width, canvas.height];
+    /* 成片固定 1280×960：借一次画布尺寸，导完立刻还原，视口分辨率不受影响 */
+    canvas.width = W; canvas.height = H;
     try {
-      const secs = secRef.current;
-      const { blob, ms } = await encodeCanvas(scene.canvas, {
-        seconds: secs, fps: 30, bitrate: 9e6, blit: scene.backendName === 'webgpu',
-        onProgress: (p) => setProgress(p),
+      const { blob, ms } = await encodeCanvas(canvas, {
+        seconds: secs, fps: FPS, bitrate: 9e6, blit: scene.backendName === 'webgpu',
+        onProgress: setProgress,
         draw: (t) => {
-          const k = secs > 0 ? t / secs : 0;
-          const az = 0.55 + (1.75 - 0.55) * ease(k);
-          const dist = 11.5 - 4.7 * ease(k);
-          const el = 0.32 - 0.16 * ease(k);
-          const eye = [look[0] + Math.sin(az) * Math.cos(el) * dist, look[1] + Math.sin(el) * dist, look[2] + Math.cos(az) * Math.cos(el) * dist];
+          const p = poseAt(a + t * FPS);
           scene.render({
-            eye, target: look, charPos: pos, charYaw: yaw,
-            headPitch: 0.10 + Math.sin(t * 0.8) * 0.05,
-            headYaw: Math.sin(t * 0.45) * 0.05,
+            ...p,
+            headPitch: Math.sin(t * 0.9) * amp,
+            headYaw: Math.sin(t * 0.5) * amp * 0.6,
             t,
           });
         },
       });
-      return { blob, ms };
+      return { blob, ms, secs };
     } catch (e) {
-      setStatus('导出失败：' + e.message);
+      engine.setStatus('导出失败：' + e.message);
       return null;
-    } finally { setBusy(false); setProgress(0); }
-  };
+    } finally {
+      canvas.width = keep[0]; canvas.height = keep[1];
+      engine.sizeRef.current?.();
+      setExporting(false); setProgress(0);
+    }
+  }, [engine, exporting, poseAt]);
 
-  const exportMp4 = async () => {
+  const exportMp4 = useCallback(async () => {
     const r = await renderMp4();
     if (!r) return;
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(r.blob);
-    a.download = 'mccam_world.mp4';
-    a.click();
-    setStatus(`导出完成 · ${(r.blob.size / 1048576).toFixed(1)}MB · ${(r.ms / 1000).toFixed(1)}s`);
-  };
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(r.blob);
+    link.download = 'mccam_world.mp4';
+    link.click();
+    setLastExport({ size: `${(r.blob.size / 1048576).toFixed(1)} MB`, sec: r.secs.toFixed(1) });
+    engine.setStatus(`导出完成 · ${(r.blob.size / 1048576).toFixed(1)}MB · ${(r.ms / 1000).toFixed(1)}s`);
+  }, [renderMp4, engine]);
+
+  const exportPng = useCallback(() => {
+    const scene = engine.sceneRef.current;
+    if (!scene) return;
+    const canvas = scene.canvas;
+    const keep = [canvas.width, canvas.height];
+    canvas.width = W; canvas.height = H;
+    let src = canvas;
+    try {
+      scene.render(poseAt(frameRef.current));
+      if (scene.backendName === 'webgpu') {
+        const c = document.createElement('canvas');
+        c.width = W; c.height = H;
+        c.getContext('2d').drawImage(canvas, 0, 0);
+        src = c;
+      }
+      const a = document.createElement('a');
+      a.href = src.toDataURL('image/png');
+      a.download = `mccs_frame_${Math.round(frameRef.current)}.png`;
+      a.click();
+    } finally {
+      canvas.width = keep[0]; canvas.height = keep[1];
+      engine.sizeRef.current?.();
+    }
+  }, [engine, poseAt]);
+
+  /* ── 模态变换 ── */
+  const beginModal = useCallback((kind) => {
+    const base = { pos: [...engine.charRef.current.pos], yaw: evalShot(shotRef.current, frameRef.current).yaw };
+    const m = { kind, start: null, base, hint: '' };
+    m.hint = kind === 'grab'
+      ? '移动：左右 = X，上下 = Z（屏幕平面）· 左键确认 · 右键 / Esc 取消'
+      : '旋转：左右拖动改朝向 · 左键确认 · 右键 / Esc 取消';
+    modalRef.current = m;
+    setModal({ kind, hint: m.hint });
+  }, [engine]);
+
+  const endModal = useCallback((commit) => {
+    const m = modalRef.current;
+    modalRef.current = null;
+    setModal(null);
+    if (!m) return;
+    if (!commit) {
+      engine.setCharPos(m.base.pos);
+      return;
+    }
+    if (m.kind === 'rotate') {
+      const yaw = evalShot(shotRef.current, frameRef.current).yaw;
+      setShot((s) => setKey(s, 'yaw', frameRef.current, clamp(yaw, -3.2, 3.2)));
+      offs.current.absYaw = null;
+      offs.current.yawAdd = 0;
+    }
+    setTimeout(syncLive, 0);
+  }, [engine, syncLive]);
 
   useEffect(() => {
-    window.__cam = (az, el, dist) => { camRef.current.az = az; camRef.current.el = el; camRef.current.dist = dist; };
-    window.__char = (x, y, z, yaw) => { charRef.current.pos = [x, y, z]; charRef.current.yaw = yaw; };
-    window.__charState = () => ({ ...charRef.current, cam: { ...camRef.current } });
-    window.__world = () => ({ stats, scene: sceneRef.current });
-    window.__fog = (a, b) => { if (sceneRef.current) sceneRef.current.fog = [a, b]; };
-    window.__sec = (v) => { secRef.current = v; setSeconds(v); };
+    if (!modal) return;
+    const move = (e) => {
+      const m = modalRef.current;
+      if (!m) return;
+      if (!m.start) m.start = { x: e.clientX, y: e.clientY };
+      const dx = e.clientX - m.start.x;
+      const dy = e.clientY - m.start.y;
+      if (m.kind === 'grab') {
+        const o = offs.current;
+        const s = evalShot(shotRef.current, frameRef.current);
+        const az = o.absAz ?? s.az + o.az;
+        const k = 0.0016 * Math.max(2, s.dist);
+        const wx = Math.cos(az) * dx - Math.sin(az) * dy;
+        const wz = -Math.sin(az) * dx - Math.cos(az) * dy;
+        engine.setCharPos([m.base.pos[0] + wx * k, m.base.pos[1], m.base.pos[2] + wz * k]);
+      } else {
+        const yaw = m.base.yaw + dx * 0.012;
+        offs.current.absYaw = yaw;
+        offs.current.yawAdd = 0;
+        syncLive();
+      }
+    };
+    const down = (e) => {
+      if (e.button === 0) endModal(true);
+      else if (e.button === 2) endModal(false);
+    };
+    const key = (e) => {
+      if (e.key === 'Escape') endModal(false);
+      if (e.key === 'Enter') endModal(true);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerdown', down, true);
+    window.addEventListener('keydown', key);
+    return () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerdown', down, true);
+      window.removeEventListener('keydown', key);
+    };
+  }, [modal, endModal, engine, syncLive]);
+
+  /* ── 操作表 ── */
+  const ops = useMemo(() => [
+    { id: 'file.reload', label: '重新载入世界', menu: '文件', key: 'Shift+R', run: () => engine.load() },
+    { id: 'file.wider', label: '载入得更远（半径 +1）', menu: '文件', run: () => { engine.setRadius(Math.min(6, engine.radius + 1)); setTimeout(() => engine.load(), 30); } },
+    { id: 'file.pack', label: '导出动画（MP4）', menu: '文件', key: 'Ctrl+F12', run: exportMp4 },
+    { id: 'file.still', label: '导出当前帧（PNG）', menu: '文件', key: 'F12', run: exportPng },
+
+    { id: 'edit.prefs', label: '首选项（渲染后端）', menu: '编辑', run: () => patchUi({ propsTab: 'render' }) },
+    { id: 'sel.all', label: '全选', menu: '选择', key: 'A', run: () => patchUi({ selection: 'character' }) },
+    { id: 'sel.none', label: '取消选择', menu: '选择', key: 'Alt+A', run: () => patchUi({ selection: 'none' }) },
+    { id: 'sel.char', label: '选中角色', menu: '选择', run: () => patchUi({ selection: 'character' }) },
+    { id: 'sel.world', label: '选中世界', menu: '选择', run: () => patchUi({ selection: 'world' }) },
+
+    { id: 'add.skin', label: '角色 · 换个皮肤…', menu: '添加', run: () => patchUi({ propsTab: 'object' }) },
+    { id: 'add.cam', label: '相机 · 切到相机视角', menu: '添加', key: 'Numpad 0', run: () => { offs.current.absAz = null; offs.current.absEl = null; offs.current.zoom = 1; syncLive(); } },
+    { id: 'add.key', label: '动画 · 在当前帧插帧', menu: '添加', key: 'I', run: keyAll },
+
+    { id: 'view.frame', label: '框选全部', menu: '视图', key: 'Home', run: () => { offs.current = { ...offs.current, az: 0, el: 0, zoom: 1, pan: [0, 0], absAz: null, absEl: null, absDist: null }; syncLive(); } },
+    { id: 'view.cam', label: '相机视图', menu: '视图', key: 'Numpad 0', run: () => { offs.current.absAz = null; offs.current.absEl = null; offs.current.zoom = 1; patchUi({}); syncLive(); } },
+    { id: 'view.front', label: '前视图', menu: '视图', key: 'Numpad 1', run: () => { offs.current.absAz = 0; offs.current.absEl = 0.02; syncLive(); } },
+    { id: 'view.right', label: '右视图', menu: '视图', key: 'Numpad 3', run: () => { offs.current.absAz = Math.PI / 2; offs.current.absEl = 0.02; syncLive(); } },
+    { id: 'view.top', label: '顶视图', menu: '视图', key: 'Numpad 7', run: () => { offs.current.absAz = 0; offs.current.absEl = 1.2; syncLive(); } },
+    { id: 'view.sidebar', label: '侧栏（N）', menu: '视图', key: 'N', run: () => patchUi({ sidebar: !ui.sidebar }) },
+    { id: 'view.toolbar', label: '工具栏（T）', menu: '视图', key: 'T', run: () => patchUi({ toolbar: !ui.toolbar }) },
+    { id: 'view.max', label: '最大化区域', menu: '视图', key: 'Ctrl+Space', run: () => setUi((u) => ({ ...u, maxId: u.maxId ? null : (findArea(u.tree, 'view3d')?.id || u.maxId) })) },
+
+    { id: 'render.anim', label: '渲染动画', menu: '渲染', key: 'Ctrl+F12', run: exportMp4 },
+    { id: 'render.still', label: '渲染当前帧', menu: '渲染', key: 'F12', run: exportPng },
+    { id: 'render.backend', label: '切换后端（自动）', menu: '渲染', run: () => engine.setPrefer('auto') },
+
+    { id: 'anim.play', label: '播放 / 暂停', menu: '动画', key: 'Space', run: () => setPlayingSafe(!playingRef.current) },
+    { id: 'anim.key', label: '插入关键帧', menu: '动画', key: 'I', run: keyAll },
+    { id: 'anim.unkey', label: '删除当前帧关键帧', menu: '动画', key: 'Alt+I', run: unkeyAll },
+    { id: 'anim.start', label: '跳到起始帧', menu: '动画', key: 'Shift+←', run: () => setFrame(shotRef.current.range[0]) },
+    { id: 'anim.end', label: '跳到结束帧', menu: '动画', key: 'Shift+→', run: () => setFrame(shotRef.current.range[1]) },
+
+    { id: 'help.github', label: '打开仓库', menu: '帮助', run: () => window.open('https://github.com/StarsailsClover/MCCamStudio', '_blank') },
+    { id: 'help.search', label: '搜索操作', menu: '帮助', key: 'F3', run: () => setSearchOpen(true) },
+  ], [engine, exportMp4, exportPng, keyAll, unkeyAll, patchUi, setFrame, setPlayingSafe, syncLive, ui.sidebar, ui.toolbar]);
+
+  const runOp = useCallback((id) => {
+    const op = ops.find((o) => o.id === id);
+    if (op) op.run();
+  }, [ops]);
+
+  const openContext = useCallback((x, y, target) => {
+    const items = target === 'view3d'
+      ? [
+        { id: 'view.frame', label: '框选全部', key: 'Home' },
+        { id: 'view.cam', label: '相机视图', key: 'Numpad 0' },
+        { sep: true },
+        { id: 'anim.key', label: '在第 ' + Math.round(frameRef.current) + ' 帧插入关键帧', key: 'I' },
+        { id: 'file.still', label: '导出当前帧', key: 'F12' },
+        { sep: true },
+        { id: 'file.pack', label: '渲染动画', key: 'Ctrl+F12' },
+      ]
+      : [{ id: 'help.search', label: '搜索操作', key: 'F3' }];
+    setMenu({ x, y, items });
+  }, []);
+
+  /* ── 快捷键 ── */
+  useEffect(() => {
+    const onKey = (e) => {
+      const tag = e.target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (modalRef.current && e.key !== 'Escape') return;
+      const k = e.key;
+      if (k === 'F3') { e.preventDefault(); setSearchOpen(true); return; }
+      if (k === ' ') { e.preventDefault(); setPlayingSafe(!playingRef.current); return; }
+      if (k === 'ArrowLeft') { setFrame(frameRef.current - (e.shiftKey ? 10 : 1)); return; }
+      if (k === 'ArrowRight') { setFrame(frameRef.current + (e.shiftKey ? 10 : 1)); return; }
+      if (k === 'g' || k === 'G') { e.preventDefault(); beginModal('grab'); return; }
+      if (k === 'r' || k === 'R') { e.preventDefault(); beginModal('rotate'); return; }
+      if (k === 'i' || k === 'I') {
+        if (e.altKey) unkeyAll(); else keyAll();
+        return;
+      }
+      if (k === 'n' || k === 'N') { patchUi({ sidebar: !uiRef.current.sidebar }); return; }
+      if (k === 't' || k === 'T') { patchUi({ toolbar: !uiRef.current.toolbar }); return; }
+      if (k === 'Tab') { e.preventDefault(); patchUi({ mode: uiRef.current.mode === '物体模式' ? '姿态模式' : '物体模式' }); return; }
+      if (k === 'Home') { runOp('view.frame'); return; }
+      if (k === 'F12') { e.preventDefault(); if (e.ctrlKey || e.metaKey) exportMp4(); else exportPng(); return; }
+      if (k === 'a' || k === 'A') { patchUi({ selection: e.altKey ? 'none' : 'character' }); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [beginModal, exportMp4, exportPng, keyAll, unkeyAll, patchUi, runOp, setFrame, setPlayingSafe]);
+
+  /* Ctrl+Space 最大化 */
+  useEffect(() => {
+    const h = (e) => {
+      if (e.code === 'Space' && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        setUi((u) => ({ ...u, maxId: u.maxId ? null : findArea(u.tree, 'view3d')?.id }));
+      }
+    };
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  }, []);
+
+  /* ── 调试钩子：无头取片脚本还在用 ── */
+  useEffect(() => {
+    window.__cam = (az, el, dist) => { offs.current.absAz = az; offs.current.absEl = el; offs.current.absDist = dist; syncLive(); };
+    window.__char = (x, y, z, yaw) => { engine.setCharPos([x, y, z]); offs.current.absYaw = yaw; syncLive(); };
+    window.__charState = () => ({ pos: engine.charRef.current.pos, yaw: offs.current.absYaw ?? evalShot(shotRef.current, frameRef.current).yaw, cam: { az: offs.current.absAz, el: offs.current.absEl, dist: offs.current.absDist } });
+    window.__world = () => ({ stats: engine.stats, scene: engine.sceneRef.current });
+    window.__fog = (a, b) => { if (engine.sceneRef.current) engine.sceneRef.current.fog = [a, b]; };
+    window.__sec = (v) => setShot((s) => ({ ...s, range: [0, Math.round(v * FPS)] }));
+    window.__frame = (f) => setFrame(f);
     window.__export = () => exportMp4();
-    window.__backend = () => ({ name: sceneRef.current?.backendName, info: backendInfo, caps, prefer });
-    window.__probe = () => probe();
-    /* 无头取片：把 mp4 以 base64 交回，绕过浏览器下载目录 */
     window.__exportB64 = async () => {
       const r = await renderMp4();
       if (!r) return null;
@@ -202,133 +487,59 @@ export default function App() {
       let s = '';
       const CH = 0x8000;
       for (let i = 0; i < buf.length; i += CH) s += String.fromCharCode(...buf.subarray(i, i + CH));
-      return { b64: btoa(s), size: buf.length, ms: r.ms, backend: sceneRef.current?.backendName };
+      return { b64: btoa(s), size: buf.length, ms: r.ms, backend: engine.sceneRef.current?.backendName };
     };
-  }, [stats, backendInfo, caps, prefer]); // eslint-disable-line
+    window.__backend = () => ({ name: engine.sceneRef.current?.backendName, info: engine.backendInfo, caps: engine.caps, prefer: engine.prefer });
+    window.__probe = () => Promise.resolve(engine.caps);
+  }, [engine, exportMp4, renderMp4, setFrame, syncLive]);
 
-  const cam = camRef.current;
+  useEffect(() => { syncLive(); }, [shot, frame, syncLive]);
+
+  /* ── 区域操作 ── */
+  const areaCtx = {
+    maxId: ui.maxId,
+    onResize: (id, delta) => setUi((u) => ({ ...u, tree: resizeSplit(u.tree, id, delta) })),
+    /* 新开的区域默认不是 3D 视口：一块画布只能挂一个视口，想加面板就加面板 */
+    onSplit: (id, dir) => setUi((u) => {
+      const node = findArea(u.tree, id);
+      const kind = node?.kind === 'view3d' || node?.kind === 'timeline' ? 'properties' : 'view3d';
+      return { ...u, tree: splitArea(u.tree, id, dir, kind) };
+    }),
+    onJoin: (id) => setUi((u) => ({ ...u, tree: joinArea(u.tree, id) })),
+    onMax: (id) => setUi((u) => ({ ...u, maxId: u.maxId === id ? null : id })),
+    setKind: (id, kind) => setUi((u) => {
+      if (kind === 'view3d' && countKind(u.tree, 'view3d') > 0 && findArea(u.tree, id)?.kind !== 'view3d') {
+        engine.setStatus('一块画布只能挂一个 3D 视口');
+        return u;
+      }
+      return { ...u, tree: setKind(u.tree, id, kind) };
+    }),
+  };
+
+  const ctx = {
+    engine, shot, setShot, frame, setFrame, playing, setPlaying: setPlayingSafe,
+    ui, patchUi, live, view, ops, runOp, openContext,
+    /* 视口点选要的是「此刻」的姿态，跟渲染循环同一份计算 */
+    poseNow: () => poseRef.current(performance.now()),
+    selection: ui.selection, setSelection: (id) => patchUi({ selection: id }),
+    toggleHidden: (id) => patchUi({ hidden: { ...ui.hidden, [id]: !ui.hidden[id] } }),
+    setKeyAt, keyAll, unkeyAll, moveKeyTo: (ch, from, to) => setShot((s) => moveKey(s, ch, from, to)),
+    setWorkspace, openSearch: () => setSearchOpen(true),
+    modal, exporting, progress, lastExport, exportMp4,
+    ...areaCtx,
+  };
+
+  const editors = { view3d: Viewport, outliner: Outliner, properties: Properties, timeline: Timeline };
 
   return (
     <div className="app">
-      <aside className="panel">
-        <header>
-          <h1>MCCamStudio</h1>
-          <p className="sub">{backendInfo?.label || '…'} · 真实存档 · v26.1</p>
-        </header>
-
-        <section>
-          <h2>渲染后端</h2>
-          <div className="row">
-            <select value={prefer} onChange={(e) => { setPrefer(e.target.value); rememberBackend(e.target.value); }}>
-              <option value="auto">自动（WebGPU 优先）</option>
-              <option value="webgpu">WebGPU</option>
-              <option value="webgl2">WebGL2</option>
-            </select>
-            <span className="mono">{fps ? fps.toFixed(0) + ' fps' : ''}</span>
-          </div>
-          <p className="mono dim">{backendInfo?.renderer || '检测中…'}</p>
-          <details>
-            <summary>能力探测</summary>
-            <pre className="mono caps">{JSON.stringify(caps, null, 1)}</pre>
-          </details>
-        </section>
-
-        <section>
-          <h2>世界</h2>
-          <label>半径 {radius}
-            <input type="range" min="2" max="6" step="1" value={radius} onChange={(e) => setRadius(+e.target.value)} />
-          </label>
-          <button onClick={() => load()} disabled={busy}>载入 / 重载</button>
-          <p className="status">{status}</p>
-          {busy && progress > 0 && <div className="bar"><i style={{ width: `${progress * 100}%` }} /></div>}
-          {stats && (
-            <p className="mono">
-              {stats.chunks} chunks · {stats.quads.toLocaleString()} quads<br />
-              load {stats.loadMs.toFixed(0)}ms · mesh {stats.meshMs.toFixed(0)}ms<br />
-              vram {stats.mb.toFixed(1)}MB
-            </p>
-          )}
-        </section>
-
-        <section>
-          <h2>角色</h2>
-          <div className="row">
-            <input value={player} onChange={(e) => setPlayer(e.target.value)} placeholder="character / Steve / 网络名" />
-            <button onClick={applySkin}>取皮肤</button>
-          </div>
-          <input type="file" accept="image/png" onChange={upload} />
-          <label>转头幅度 {(head * 100).toFixed(0)}%
-            <input type="range" min="0" max="0.3" step="0.01" value={head} onChange={(e) => { headRef.current = +e.target.value; setHead(+e.target.value); }} />
-          </label>
-        </section>
-
-        <section>
-          <h2>镜头</h2>
-          <label>方位 {cam.az.toFixed(2)}
-            <input type="range" min="-3.14" max="3.14" step="0.01" defaultValue={cam.az} onChange={(e) => { camRef.current.az = +e.target.value; }} />
-          </label>
-          <label>俯仰 {cam.el.toFixed(2)}
-            <input type="range" min="-0.2" max="1.2" step="0.01" defaultValue={cam.el} onChange={(e) => { camRef.current.el = +e.target.value; }} />
-          </label>
-          <label>距离 {cam.dist.toFixed(1)}
-            <input type="range" min="3" max="60" step="0.5" defaultValue={cam.dist} onChange={(e) => { camRef.current.dist = +e.target.value; }} />
-          </label>
-        </section>
-
-        <section>
-          <h2>导出</h2>
-          <label>时长 {seconds}s
-            <input type="range" min="2" max="12" step="1" value={seconds} onChange={(e) => { secRef.current = +e.target.value; setSeconds(+e.target.value); }} />
-          </label>
-          <button onClick={exportMp4} disabled={busy || !stats}>导出 MP4</button>
-        </section>
-      </aside>
-
-      <main>
-        <canvas key={mount} ref={canvasRef} className="view" />
-      </main>
+      <TopBar ctx={ctx} />
+      <div className="workspace">
+        <AreaTree root={ui.tree} ctx={ctx} editors={editors} />
+      </div>
+      <StatusBar ctx={ctx} />
+      <SearchMenu open={searchOpen} onClose={() => setSearchOpen(false)} ops={ops} run={runOp} />
+      <ContextMenu menu={menu} onClose={() => setMenu(null)} run={runOp} />
     </div>
   );
-}
-
-function ease(x) { return x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2; }
-
-function blobToImage(blob) {
-  return new Promise((res, rej) => {
-    const i = new Image();
-    i.onload = () => res(i);
-    i.onerror = rej;
-    i.src = URL.createObjectURL(blob);
-  });
-}
-
-/* 调试用皮肤：每 8×8 一格不同颜色，用来核对 UV 是否落在该落的地方 */
-function debugSkin() {
-  const d = new Uint8Array(64 * 64 * 4);
-  for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
-    const i = (y * 64 + x) * 4;
-    const cx = (x / 8) | 0, cy = (y / 8) | 0;
-    d[i] = (cx * 36) % 256; d[i + 1] = (cy * 48) % 256; d[i + 2] = ((cx + cy) * 24) % 256; d[i + 3] = 255;
-  }
-  return d;
-}
-
-/* 本地皮肤表：仓库自带的角色皮肤与调试图，不用联网 */
-const LOCAL_SKINS = {
-  character: 'skins/character.png',
-  steve: 'skins/default.png',
-  default: 'skins/default.png',
-};
-
-async function loadSkin(name) {
-  if (name && name.toLowerCase() === 'debug') return debugSkin();
-  const key = (name || 'character').toLowerCase();
-  if (LOCAL_SKINS[key]) {
-    const r = await fetch(LOCAL_SKINS[key]);
-    if (!r.ok) throw new Error(`皮肤 ${LOCAL_SKINS[key]} HTTP ${r.status}`);
-    return decodeSkin(await blobToImage(await r.blob()));
-  }
-  const r = await fetch(`https://mc-heads.net/skin/${encodeURIComponent(name)}`);
-  if (!r.ok) throw new Error('皮肤 HTTP ' + r.status);
-  return decodeSkin(await blobToImage(await r.blob()));
 }

@@ -1,0 +1,33 @@
+/* 状态栏：左边是操作提示，右边是场景账本 */
+import React from 'react';
+import { VERSION } from '../app/version.js';
+
+export default function StatusBar({ ctx }) {
+  const { engine, ui, live } = ctx;
+  const st = engine.stats;
+  const hint = ctx.modal
+    ? ctx.modal.hint
+    : ui.mode === '姿态模式'
+      ? '姿态模式：拖拽头部改朝向 · Tab 回到物体模式'
+      : '中键环绕 · Shift+中键平移 · 滚轮缩放 · G/R 变换 · I 关键帧';
+
+  return (
+    <div className="statusbar">
+      <span className="k">{ctx.selection === 'character' ? '角色 · Dissociate' : ctx.selection === 'camera' ? '相机' : '场景'}</span>
+      <span className="sep" />
+      <span>{hint}</span>
+      <span className="sp" />
+      <span>{st ? `${st.chunks} 区块` : '未载入'}</span>
+      <span className="sep" />
+      <span>{st ? `${st.quads.toLocaleString()} 面` : '—'}</span>
+      <span className="sep" />
+      <span>{st ? `${st.mb.toFixed(1)} MB` : '—'}</span>
+      <span className="sep" />
+      <span>方位 {live.az.toFixed(2)} · 俯仰 {live.el.toFixed(2)} · 距离 {live.dist.toFixed(1)}</span>
+      <span className="sep" />
+      <span>{engine.fps ? `${engine.fps.toFixed(0)} fps` : '— fps'}</span>
+      <span className="sep" />
+      <span>MCCamStudio {VERSION}</span>
+    </div>
+  );
+}

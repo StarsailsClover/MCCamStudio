@@ -3,6 +3,9 @@
 一个跑在浏览器里的 **Minecraft 世界 / 动画工作台**：读入真实存档，把带皮肤的角色放进世界，摆好机位，
 直接导出 H.264。运行时不依赖服务端、ffmpeg 或 Java。
 
+外壳是一版 Blender 4.x 的「观感复刻」：区域可拆可合、每块区域自带菜单头、F3 操作搜索、数字字段拖着调值、
+G/R 模态变换、带可拖关键帧的摄影表。
+
 世界不是搭出来的模型，而是原版生成的真实 Anvil region 包：直接从 `.mca` 字节里解出来、在主线程上建网格，
 再由同一个场景绘制，地形和角色共用一份深度缓冲——默认走 **WebGPU**，WebGL2 兜底。
 
@@ -17,7 +20,7 @@ npm run build          # 静态产物在 dist/
 无头取图用的调试钩子：`window.__cam(az, el, dist)`、`window.__char(x, y, z, yaw)`、`window.__fog(near, far)`、
 `window.__world()`、`window.__sec(s)`、`window.__exportB64()`。
 
-## 目前能跑通的部分（v26.1.0-alpha.2）
+## 目前能跑通的部分（v26.1.0-alpha.6）
 
 - **真存档 → 真几何**：解析 region 头表、zlib 区块、NBT 树，section 生成六面剔除网格 + 逐角 AO，一个区块一个 VAO。
   半径 4（随仓库附带的世界）：**65 区块 / 180,621 面 / 41.3 MB 显存**，载入 **1.9 s**，建网格 **4.3 s**（SwiftShader，无 GPU）。
@@ -34,9 +37,42 @@ npm run build          # 静态产物在 dist/
 
 ![草地](docs/assets/frame-meadow.png)
 
+## 编辑器外壳：借的是 Blender 的语法，不是它的代码
+
+Blender 是 GPL，这里没有它的一行源码；借的是那套「版式语言」——让人一眼认出这是编辑器的那些约定：
+
+- **区域是一棵二叉树**：叶子是一个编辑器，`split(dir, a, b)` 是节点，一个孩子钉死像素、另一个吃掉剩余
+  （`src/state/layout.js`）。拖动 5px 分割条改比例，区域菜单里拆分 / 合并，双击区域头（或 Ctrl+Space）
+  最大化。最大化只改现有 DOM 的样式，画布不会被重新挂载，世界也不会重建。
+- **每块区域一条 26px 的头**：左边是编辑器类型切换，右边是区域菜单，中间放这块编辑器真正需要的东西。
+- **F3 操作搜索**：菜单和搜索共用同一张操作表，输入即过滤，↑↓ 选、Enter 执行、Esc 退出。
+- **数字字段拖着调值、单击输入**——Blender 用户的第一肌肉记忆。
+- **G / R 是模态变换**：在屏幕平面里挪角色、转朝向，左键确认、右键 / Esc 取消，提示写在状态栏。
+- **时间线 / 摄影表**：帧尺、每个通道一条泳道（方位 / 俯仰 / 距离 / 朝向）、可拖的菱形关键帧、播放头，
+  空白处按住横拖即擦洗。空格播放，←→ 步帧，I 打帧，Alt+I 删帧。
+- **图标统一用 Lucide**（`lucide-react`，13–15 px，1.7 描边），整套控件的笔触是一个来源。
+- **配色是一条四级明度阶梯**：顶栏 `#191919` < 区域头 `#222` < 编辑器体 `#2d2d2d` < 控件 `#383838`，
+  1px 硬边、几乎零圆角、选中用 `#4772b3`。具体灰阶是照着 Blender 4.x 目测的，但真正让它「像 Blender」
+  的是这条阶梯，而不是某个具体色值。
+
+## 标志
+
+`src/brand/mark.js` 是 **NDBlockConnect** 组织头像的数学复刻，不是描摹：21 个轮廓顶点恰好是十二条直线的
+两两交点——六条竖线（x = −124.5 / −90.5 / −29 / 0 / 36 / 124.5）加一族 ±5/8 等轴测斜线——所以路径是
+**由参数算出来的**，任意尺寸都不失真。`node scripts/brand-check.mjs` 会把它光栅化到 460px、解码参考 PNG
+逐像素比对，报 **IoU 0.9795**（面积 30,681 px² 对 30,820，−0.45 %），剩下的差异只有 1px 抗锯齿边。
+标志同时用作 favicon（`public/brand/mccs-mark.svg`）、顶栏 17px 图标，参考图存在
+`docs/assets/brand/ndbc-460.png`。
+
 ## 模块
 
 ```
+src/App.jsx           编辑器编排：引擎 + 镜头 + UI 状态 + 操作表 + 快捷键
+src/app/useEngine.js  画布、后端选择、世界载入、渲染循环（UI 每帧喂一次姿态）
+src/state/layout.js   区域二叉树：拆分 / 合并 / 调比例 / 工作区
+src/state/shot.js     四条关键帧通道 + smoothstep 求值
+src/ui/*.jsx          区域树、视口、大纲、属性、时间线、顶栏、搜索…
+src/brand/mark.js     NDBlockConnect 标志（由直线求交重建）
 src/world/nbt.js      NBT 读取（TAG_*，大端）
 src/world/region.js   .mca 头表 + 区块解压 → NBT → 每个 section 的 palette/ids
 src/world/blocks.js   图集 + blocks.json → 材质表、着色规则、透明/十字集合
@@ -99,6 +135,11 @@ npm run mc:ref -- <实例> ref/x.png   # 用 mdl（MCDebugLauncher）抓真机�
   整帧蒙上白雾。
 - **WebGPU 画布不保证在同一任务里可读**：编码前先 blit 到 2D canvas，否则编到的是上一帧。
 - **一张 canvas 只能绑一种上下文**：`getContext('webgpu')` 失败后这张图就不能再要 WebGL2，只能换一张新 canvas 重挂。
+- **二维平移数组用 `[2]` 取第三维，把整台相机算成了 NaN**：`pan[2]` 是 `undefined`，眼位变 NaN，天空照画（它只要基向量），
+  地形却整个消失。屏幕平面的平移现在在求姿态时、拿到 `az`/`el` 之后再落到世界轴上。
+- **最大化区域不能重挂 canvas**：把子树拆掉重建会换掉 DOM 节点，等于换 GL 上下文 + 整个世界重载。改成给不在路径上的
+  分栏加 `display:none`，节点和场景都不动。
+- **一张画布只能有一个 3D 视口**：引擎只持有一个上下文，所以区域类型菜单会把第二个「3D 视口」置灰，而不是给你一块黑屏。
 - **`desynchronized: true` 会让 `VideoFrame(canvas)` 上下颠倒**：低延迟 WebGL2 画布被按自下而上的行序读回，
   导出的 MP4 是倒的、码率还只有正常的三分之一。已去掉这个选项。
 

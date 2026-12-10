@@ -16,7 +16,7 @@ commands; only the browser differs.
 - `?gpu=auto|webgpu|webgl2` on the URL, persisted in `localStorage['mccam.backend']`.
 - `auto` tries WebGPU first, then WebGL2. A WebGPU init failure cannot fall back on the same canvas
   (one canvas = one context type), so the app remounts a fresh `<canvas>` for the fallback.
-- The side panel shows the live backend, the adapter string and a capability probe (adapter
+- Properties › Render and the status bar show the live backend, the adapter string and a capability probe (adapter
   features/limits for WebGPU, unmasked renderer/limits/extensions for WebGL2).
 - `window.__backend()` returns `{ name, info, caps, prefer }` for headless checks.
 - Some environments hand out an adapter and a device that is lost on the first submit (headless Linux

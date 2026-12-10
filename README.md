@@ -3,6 +3,9 @@
 A Minecraft **world / animation studio that runs in the browser**. Load a real save, put a skinned
 character in it, frame a shot, export H.264 — no server, no ffmpeg, no Java at runtime.
 
+The shell is a Blender 4.x impression: splittable areas, per-area headers, F3 operator search, drag-to-scrub
+number fields, G/R modal transforms, a dope sheet with draggable keyframes.
+
 The world is not a mock-up: it is a vanilla-generated Anvil region package, read straight out of the
 `.mca` byte arrays, meshed on the main thread and drawn by a single scene that shares one depth buffer
 between terrain and character — on **WebGPU**, with WebGL2 as the fallback.
@@ -18,7 +21,7 @@ npm run build          # static bundle in dist/
 Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x, y, z, yaw)`,
 `window.__fog(near, far)`, `window.__world()`, `window.__sec(s)`, `window.__exportB64()`.
 
-## What works today (v26.1.0-alpha.2)
+## What works today (v26.1.0-alpha.6)
 
 - **Real save → real geometry.** Region files are parsed (header table, zlib chunk, NBT), sections become a
   6-face-culled mesh with per-corner AO, one VAO per chunk. Radius 4 on the bundled save:
@@ -40,9 +43,47 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
 
 ![Meadow](docs/assets/frame-meadow.png)
 
+## The editor shell: Blender's grammar, not its code
+
+Blender is GPL; none of its source is here. What is borrowed is the *layout language* — the conventions that
+make an editor feel like an editor:
+
+- **Areas are a binary tree.** Each editor is a leaf, `split(dir, a, b)` a node, one child pinned in pixels
+  and the other taking the remainder (`src/state/layout.js`). Split, join and drag the 5 px seam to resize;
+  double-click a header (or Ctrl+Space) to maximize. Maximizing only flips styles on the existing DOM, so the
+  canvas is never remounted and the world is not rebuilt.
+- **One header per area**, 26 px: editor-type switcher on the left, area menu on the right, everything the
+  editor needs in between.
+- **F3 opens operator search** over the same op table the menus are built from — type to filter, ↑↓ / Enter / Esc.
+- **Number fields drag to change, click to type.** The one interaction every Blender user tries first.
+- **G / R are modal transforms**: move the character in the screen plane, rotate its yaw; LMB confirms,
+  RMB or Esc cancels, with the hint in the status bar.
+- **Timeline / dope sheet**: frame ruler, one lane per channel (azimuth, elevation, distance, yaw), draggable
+  diamonds, a playhead, scrub anywhere. Space plays, ←→ steps, I keys the frame, Alt+I removes the key.
+- **Icons are Lucide** (`lucide-react`, 13–15 px, 1.7 stroke) so the chrome has a single drawing hand.
+- **Palette is a 4-step ladder** — topbar `#191919` < area header `#222` < editor body `#2d2d2d` < widget
+  `#383838`, 1 px hard edges, near-zero radii, `#4772b3` for selection. The exact greys are eyeballed; the
+  *ladder* is what makes it read as Blender.
+
+## The mark
+
+`src/brand/mark.js` is a mathematical reconstruction of the **NDBlockConnect** avatar, not a trace. Its 21
+outline vertices turned out to be the pairwise intersections of twelve lines — six verticals
+(x = −124.5, −90.5, −29, 0, 36, 124.5) and a family of ±5/8 diagonals — so the path is *emitted from
+parameters* and scales to any size. `node scripts/brand-check.mjs` rasterises the result at 460 px, decodes
+the reference PNG and reports **IoU 0.9795** (area 30,681 px² vs 30,820, −0.45 %); the only disagreement
+left is the 1 px antialiasing rim. The mark ships as the favicon (`public/brand/mccs-mark.svg`), as the
+17 px topbar logo, and as `docs/assets/brand/ndbc-460.png` for comparison.
+
 ## Architecture
 
 ```
+src/App.jsx           editor orchestrator: engine + shot + UI state + op table + shortcuts
+src/app/useEngine.js  canvas, backend choice, world load, render loop (pose fed per frame)
+src/state/layout.js   area binary tree: split / join / resize / workspaces
+src/state/shot.js     four keyframe channels + smoothstep evaluation
+src/ui/*.jsx          AreaTree, Viewport, Outliner, Properties, Timeline, TopBar, SearchMenu …
+src/brand/mark.js     NDBlockConnect mark, reconstructed from line intersections
 src/world/nbt.js      NBT reader (TAG_*, big-endian)
 src/world/region.js   .mca header + chunk inflate → NBT tree → palette/ids per section
 src/world/blocks.js   atlas + blocks.json → material table, tint rules, transparent/cross sets
@@ -115,6 +156,14 @@ See [`docs/DEV.md`](docs/DEV.md) for the full workflow, the mdl command surface 
   `VideoFrame`, otherwise it encodes the previous frame.
 - **One canvas, one context type.** A failed `getContext('webgpu')` poisons the canvas; the app remounts a
   fresh `<canvas>` to fall back to WebGL2.
+- **A 2-component pan buffer indexed with `[2]` silently NaN'd the camera.** `pan[2]` is `undefined`, the
+  eye position became NaN, the sky still drew (it only needs the basis) and the terrain vanished. The
+  screen-space pan is now resolved to world axes inside the pose function, where `az`/`el` are known.
+- **Maximizing an area must not remount the canvas.** Tearing the subtree down swaps the DOM node, which
+  means a new GL context and a full world reload. Hiding the off-path panes with `display:none` keeps the
+  same node and the same scene.
+- **One canvas, one 3D viewport.** The engine owns a single context, so the area-type menu greys out a second
+  `3D 视口` instead of handing you a dead black rectangle.
 - **`desynchronized: true` flips `VideoFrame(canvas)`.** The low-latency WebGL2 canvas was read back
   bottom-up: the MP4 exported upside down at a third of the expected bitrate. Removed.
 
