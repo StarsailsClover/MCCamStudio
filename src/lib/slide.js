@@ -27,8 +27,8 @@ export function poseAt(p, t) {
   const sw = Math.sin(t * 1.75 * Math.PI / 2);            // 双臂循环（约 3.6s 一圈）
   const sw2 = Math.sin(t * 1.75 * Math.PI / 2 - 0.9);
   return {
-    roll: (p.roll * Math.PI / 180) + 0.075 + breath * 0.5 + trem * 0.8,
-    pitch: (p.pitch * Math.PI / 180) - 0.165 + breath * 0.7 + trem * 0.55,
+    roll: (p.roll * Math.PI / 180) - 0.105 + breath * 0.5 + trem * 0.8,
+    pitch: (p.pitch * Math.PI / 180) - 0.265 + breath * 0.7 + trem * 0.55,
     yaw: p.yaw * Math.PI / 180,
     arms: {
       r: pivotRot([-6, 24, 0], sw * 0.048, sw * 0.030),
