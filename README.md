@@ -357,7 +357,7 @@ node scripts/sync.mjs push "feat(world): ..."   # commit + rebase pull + push
 node scripts/sync.mjs pull                      # hard reset to origin/v26.1, npm install if the lockfile moved
 node scripts/sync.mjs status
 
-npm test               # 20 groups: 12 node (1.4 s) + 8 gpu (176 s)
+npm test               # 24 groups: 13 node (1.5 s) + 11 gpu (~270 s)
 npm run test:node      # pure logic only, no browser
 npm run test:gpu       # real Chromium under SWIFTSHADER=1
 

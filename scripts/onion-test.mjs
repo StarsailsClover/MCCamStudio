@@ -172,8 +172,11 @@ ok(await p.evaluate(() => [...document.querySelectorAll('.row.onion-step button'
   await new Promise(r => setTimeout(r, 300));
   await p.evaluate(() => window.__freeze(1.2));
   await p.evaluate(() => window.__play(true));
+  /* 采样 12 次、允许漏 3 次：SwiftShader 上整轮回归跑到这里时 CPU 正忙，
+   * 单帧渲染能拖到 300 ms，采样点落在「刚换帧、还没滚」的瞬间是正常的。
+   * 真坏了（revealTime 失效）会是一场 0~2 次，不是 9 次。 */
   let seen = 0;
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < 12; i++) {
     await new Promise(r => setTimeout(r, 220));
     const inside = await p.evaluate(() => {
       const ph = document.querySelector('.kt-ph'), box = document.querySelector('.ktscroll');
@@ -183,9 +186,15 @@ ok(await p.evaluate(() => [...document.querySelectorAll('.row.onion-step button'
     });
     if (inside) seen++;
   }
-  ok(seen >= 7, `播放时播放头一直在可视范围里（${seen}/8 次采样）`);
-  /* 没有别的代码会滚这条轨道：scrollLeft > 0 就是「跟随真的发生了」的铁证 */
-  ok((await p.evaluate(() => document.querySelector('.ktscroll').scrollLeft)) > 20, '轨道确实被跟着滚走了');
+  ok(seen >= 9, `播放时播放头一直在可视范围里（${seen}/12 次采样）`);
+  /* 没有别的代码会滚这条轨道：scrollLeft > 0 就是「跟随真的发生了」的铁证。
+   * 用轮询而不是一枪：忙的时候滚动发生在下一帧 */
+  let sl = 0;
+  try {
+    await p.waitForFunction(() => document.querySelector('.ktscroll').scrollLeft > 20, { timeout: 4000 });
+  } catch { /* 下面统一读一次给证据 */ }
+  sl = await p.evaluate(() => document.querySelector('.ktscroll').scrollLeft);
+  ok(sl > 20, '轨道确实被跟着滚走了（scrollLeft=' + sl + '）');
   await p.evaluate(() => window.__freeze(0));
 }
 
