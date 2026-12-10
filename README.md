@@ -44,6 +44,11 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   delta so the timing between them survives, and the clamp at 0/duration is applied to the group rather
   than to each keyframe — otherwise hitting an edge would pile them onto the same instant and destroy the
   rhythm you were moving.
+  Every edit is **undoable** (Ctrl+Z / Ctrl+Shift+Z, 120 steps): the editor only ever produces new immutable
+  tracks, so history stores the previous *reference* instead of a reverse operation per channel. Consecutive
+  changes carrying the same key (`drag`, `ch:rarm.rx`, `face:blinkL` …) collapse into one step, so a
+  60-event drag undoes in one press; the key is cleared on `pointerup`, which is what keeps two separate
+  slider drags two steps.
   **BVH import** (`src/lib/bvh.js`) parses a mocap take and retargets six joints onto the six bones,
   so a Blender or CMU capture becomes an ordinary track you can then edit; forearms and shins in the
   source are turned into the bend channel instead of being thrown away.

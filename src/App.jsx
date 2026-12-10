@@ -16,6 +16,7 @@ import {
   insertKey, moveKey, moveKeys, removeKeys, setMeta, toFile, fromFile,
 } from './lib/editor.js';
 import { parseBVH, retarget } from './lib/bvh.js';
+import { createHistory, record, endGesture, undo, redo, canUndo, canRedo } from './lib/history.js';
 import { blinkAt } from './lib/blink.js';
 import { gazeAt } from './lib/gaze.js';
 
@@ -66,6 +67,10 @@ export default function App() {
    * 下面的属性面板、单帧滑杆都只认它，批量操作认整个组。 */
   const [selExtra, setSelExtra] = useState([]);
   const selAll = [selKey, ...selExtra].filter((i, n, a) => a.indexOf(i) === n);
+  /* 撤销栈放 ref（渲染循环不该为它重跑），另用一个空 state 当「脏标记」
+   * 逼按钮刷新 —— 值本身没人读，只靠 setState 触发重渲染 */
+  const histRef = useRef(createHistory());
+  const [, setHistN] = useState(0);
   /* 导出机位：默认沿用成片运镜（绕圈拉近），勾上就用预览机位原样不动 */
   const [pinCam, setPinCam] = useState(false);
   const pinCamRef = useRef(false);
@@ -94,7 +99,8 @@ export default function App() {
   /* 渲染循环每帧都要问「现在跑哪条轨道」，所以走 ref 而不是 state */
   const activeTrack = () => (actionRef.current === 'custom' ? customRef.current : ACTION_BY_ID[actionRef.current]) || null;
 
-  const applyCustom = (next) => {
+  /* 真正把轨道换上去（不记历史） */
+  const setTrack = (next) => {
     customRef.current = next;
     setCustom(next);
     actionRef.current = next ? 'custom' : 'idle';
@@ -106,6 +112,31 @@ export default function App() {
     }
   };
 
+  /* 编辑入口：所有会改轨道的操作都从这里过，所以历史只用在这一个地方记。
+   * histKey 相同的连续改动会合并成一步撤销（拖动、滑杆）。 */
+  const applyCustom = (next, histKey) => {
+    if (next !== customRef.current) record(histRef.current, customRef.current, histKey);
+    setTrack(next);
+    setHistN((n) => n + 1);
+  };
+
+  const doUndo = () => {
+    const r = undo(histRef.current, customRef.current);
+    if (!r) { setStatus('没有可撤销的操作了'); return; }
+    setTrack(r.track);
+    setSelExtra([]);
+    setSelKey((k) => Math.max(0, Math.min(k, (r.track?.keys.length ?? 1) - 1)));
+    setHistN((n) => n + 1);
+  };
+
+  const doRedo = () => {
+    const r = redo(histRef.current, customRef.current);
+    if (!r) { setStatus('没有可重做的操作了'); return; }
+    setTrack(r.track);
+    setSelExtra([]);
+    setSelKey((k) => Math.max(0, Math.min(k, (r.track?.keys.length ?? 1) - 1)));
+    setHistN((n) => n + 1);
+  };
   /* 视频 → 关键点 → 轨道。模型按需从 CDN 拉，第一次会慢几秒 */
   const onVideo = async (e) => {
     const f = e.target.files && e.target.files[0];
@@ -138,6 +169,36 @@ export default function App() {
   useEffect(() => {
     durRef.current = (action === 'custom' ? custom?.duration : ACTION_BY_ID[action]?.duration) ?? Math.max(1, seconds);
   }, [action, custom, seconds]);
+
+  /* 手势边界：任何一次指针抬起都算「这一步用完了」。
+   * 没有它，先拖一下滑杆、隔一会儿再拖同一个滑杆，会被合并成一步撤销。 */
+  useEffect(() => {
+    const end = () => endGesture(histRef.current);
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+    return () => {
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+    };
+  }, []);
+
+  /* Ctrl/Cmd+Z 撤销，Ctrl+Shift+Z 或 Ctrl+Y 重做。
+   * 焦点在文本框里时不抢 —— 那里该由浏览器自己做文本撤销。 */
+  useEffect(() => {
+    const onKey = (e) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const tag = (e.target?.tagName || '').toLowerCase();
+      const typing = tag === 'textarea'
+        || (tag === 'input' && !['range', 'checkbox', 'radio', 'file', 'button'].includes((e.target.type || '').toLowerCase()));
+      if (typing) return;
+      const k = e.key.toLowerCase();
+      /* 先判 Shift+Z 再判 Z：反过来的话 Shift+Z 会被当成撤销，两个栈一起退 */
+      if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); doRedo(); }
+      else if (k === 'z') { e.preventDefault(); doUndo(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
 
   /* 换动作 = 回到第 0 帧；导出时长自动对齐到一个完整循环，
    * 不然「挥手 4 s」只录到 2 s 就断在半空 */
@@ -196,7 +257,7 @@ export default function App() {
     const dt = ktTimeAt(e.clientX) - d.t0;
     if (!dt) return;
     const r = moveKeys(d.base, d.group, dt, d.primary);
-    applyCustom(r.track);
+    applyCustom(r.track, 'drag');
     if (r.indices.length) {
       setSelKey(r.index);
       setSelExtra(r.indices.filter((i) => i !== r.index));
@@ -213,7 +274,7 @@ export default function App() {
 
   /* 编辑器动作全部走不到不可变更新：每次都拿 customRef 当前值算新对象，
    * 再 applyCustom 换引用，渲染循环下一帧就读到新轨道 */
-  const editCh = (bone, axis, v) => applyCustom(setChannel(customRef.current, selKey, bone, axis, v));
+  const editCh = (bone, axis, v) => applyCustom(setChannel(customRef.current, selKey, bone, axis, v), `ch:${bone}.${axis}`);
 
   const addKeyHere = () => {
     const r = insertKey(customRef.current, playhead);
@@ -374,7 +435,19 @@ export default function App() {
         if (disposed) { scene.dispose(); return; }
         sceneRef.current = scene;
         setBackendInfo(scene.info());
-        window.__mccam = { scene, info: scene.info(), video: { trackVideo, loadEngine, mediaPipeInfer, poseFromLandmarks, sampleVideo, canSeek, seekOnce, probeDuration } };
+        window.__mccam = {
+          scene, info: scene.info(),
+          video: { trackVideo, loadEngine, mediaPipeInfer, poseFromLandmarks, sampleVideo, canSeek, seekOnce, probeDuration },
+          /* 撤销栈的只读窗口：无头测试要能看清「现在第几步、能不能退」，
+           * 而不是靠数 UI 上的按钮状态去猜 */
+          hist: {
+            len: () => histRef.current.stack.length,
+            redoLen: () => histRef.current.redo.length,
+            key: () => histRef.current.key,
+            undo: doUndo,
+            redo: doRedo,
+          },
+        };
         /* 皮肤跟世界解耦：地形要等用户点「载入 / 重载」才拉（7.7 MB 的 .mca），
          * 但角色应该一打开就站在那儿——否则首屏只有一片天空，看着像坏了。 */
         try {
@@ -767,6 +840,11 @@ export default function App() {
                     {selAll.length > 1 ? `删 ${selAll.length} 帧` : '删帧'}
                   </button>
                 </div>
+                <div className="row">
+                  <button disabled={!canUndo(histRef.current)} onClick={doUndo} title="Ctrl+Z">撤销</button>
+                  <button disabled={!canRedo(histRef.current)} onClick={doRedo} title="Ctrl+Shift+Z">重做</button>
+                  <span className="mono">{histRef.current.stack.length} 步</span>
+                </div>
                 {selAll.length > 1 && (
                   <p className="mono">已选 {selAll.length} 帧 · 拖任一帧整组平移（相对间距不变）</p>
                 )}
@@ -774,11 +852,11 @@ export default function App() {
                   <>
                     <label>第 {selKey + 1} 帧 · {custom.keys[selKey].t.toFixed(2)}s
                       <input type="range" min="0" max={custom.duration} step="0.01" value={custom.keys[selKey].t}
-                        onChange={(e) => { const r = moveKey(customRef.current, selKey, +e.target.value); applyCustom(r.track); setSelKey(r.index); }} />
+                        onChange={(e) => { const r = moveKey(customRef.current, selKey, +e.target.value); applyCustom(r.track, 't'); setSelKey(r.index); }} />
                     </label>
                     <label>时长 {custom.duration.toFixed(1)}s
                       <input type="range" min="0.5" max="12" step="0.1" value={custom.duration}
-                        onChange={(e) => applyCustom(setMeta(customRef.current, { duration: +e.target.value }))} />
+                        onChange={(e) => applyCustom(setMeta(customRef.current, { duration: +e.target.value }), 'dur')} />
                     </label>
                     {EDIT_BONES.map((b) => (
                       <details key={b} open={b === 'head' || b === 'rarm'}>
@@ -805,7 +883,7 @@ export default function App() {
                           <label key={c.id}>{c.name} {v.toFixed(2)}
                             <input type="range" min={c.min} max={c.max} step={c.step} value={v}
                               data-ch={`face.${c.id}`}
-                              onChange={(e) => applyCustom(setFace(customRef.current, selKey, c.id, +e.target.value))} />
+                              onChange={(e) => applyCustom(setFace(customRef.current, selKey, c.id, +e.target.value), `face:${c.id}`)} />
                           </label>
                         );
                       })}

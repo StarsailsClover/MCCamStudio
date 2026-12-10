@@ -184,6 +184,42 @@ await new Promise((r) => setTimeout(r, 200));
 ok('点未选中帧后选择重置成单帧', await page.evaluate(() =>
   document.querySelectorAll('.keytrack .kt-key.on, .keytrack .kt-key.on2').length === 1));
 
+/* ── 撤销：一次整组拖动 = 一步 ────────────────────────────────────────
+ * 拖动过程中 applyCustom 被调了几十次，如果每次都入栈，Ctrl+Z 一次只退一个
+ * 像素。这里断言的是「一次撤销退回拖动前」。 */
+const beforeUndo = await page.evaluate(() => window.__track().keys.map((k) => k.t));
+console.log('  stack before undo', JSON.stringify(await page.evaluate(() => ({
+  len: window.__mccam.hist.len(), redo: window.__mccam.hist.redoLen(), key: window.__mccam.hist.key(),
+}))));
+await page.keyboard.down('Control');
+await page.keyboard.press('z');
+await page.keyboard.up('Control');
+await new Promise((r) => setTimeout(r, 250));
+const afterUndo = await page.evaluate(() => window.__track().keys.map((k) => k.t));
+ok('Ctrl+Z 一次退掉整组拖动', JSON.stringify(afterUndo) === JSON.stringify(pre),
+  `undo=${JSON.stringify(afterUndo.map((v) => +v.toFixed(2)))} pre=${JSON.stringify(pre.map((v) => +v.toFixed(2)))}`);
+
+await page.keyboard.down('Control');
+await page.keyboard.down('Shift');
+await page.keyboard.press('z');
+await page.keyboard.up('Shift');
+await page.keyboard.up('Control');
+await new Promise((r) => setTimeout(r, 250));
+const afterRedo = await page.evaluate(() => window.__track().keys.map((k) => k.t));
+ok('Ctrl+Shift+Z 重做回到拖动后', JSON.stringify(afterRedo) === JSON.stringify(multi),
+  JSON.stringify(afterRedo.map((v) => +v.toFixed(2))));
+
+/* 撤销按钮也走同一条路（顺手验 UI 接线） */
+await page.evaluate(() => {
+  const b = [...document.querySelectorAll('.editor button')].find((x) => x.textContent === '撤销');
+  if (b) b.click();
+});
+await new Promise((r) => setTimeout(r, 250));
+const afterBtn = await page.evaluate(() => window.__track().keys.map((k) => k.t));
+ok('点「撤销」按钮同样生效', JSON.stringify(afterBtn) === JSON.stringify(pre));
+ok('按钮上标了可撤销的步数', await page.evaluate(() =>
+  [...document.querySelectorAll('.editor .mono')].some((n) => /^\d+\s*步$/.test(n.textContent.trim()))));
+
 await page.screenshot({ path: process.argv[2] ? path.join(process.argv[2], 'timeline-drag.png') : 'out/timeline-drag.png' });
 await browser.close();
 server.close();
