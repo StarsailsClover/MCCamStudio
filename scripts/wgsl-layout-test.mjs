@@ -54,7 +54,11 @@ ok('struct 每个字段都被 WGSL 用到', unused.length === 0, JSON.stringify(
 const bv = fields.find((f) => f.name === 'bendv');
 const by = fields.find((f) => f.name === 'bendy');
 ok('bendv / bendy 都是 vec4f', bv && by && bv.size === 16 && by.size === 16);
-ok('bendv 紧跟在最后一个 vec4 之后', bv && by && bv.off + 16 === by.off && total === by.off + 16);
+/* 尾部三个 vec4 是固定序列：bendv → bendy → ghost（洋葱皮的染色）。
+ * 这段顺序被两个后端和 writeUniform 的下标硬编码，错一位就是错色/错折角 */
+const gh = fields.find((f) => f.name === 'ghost');
+ok('bendv 紧跟在衣服之后、bendy 紧跟 bendv', bv && by && bv.off + 16 === by.off);
+ok('ghost 紧跟 bendy 并收在 UBO 末尾', gh && by.off + 16 === gh.off && total === gh.off + 16);
 
 console.log(`\n${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

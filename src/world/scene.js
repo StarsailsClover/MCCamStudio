@@ -180,7 +180,7 @@ export class WorldScene {
    * 仍接受旧的 headPitch / headYaw 两参数，内部合成一份只有头的 pose。
    * face：{ gaze, blinkL, blinkR }；给了就先烘一帧表情贴图再上传，否则用静态皮肤。
    */
-  render({ eye, target, fov = 0.9, charPos = [0.5, 64, 0.5], charYaw = Math.PI, pose = null, headPitch, headYaw, face = null, t = 0 }) {
+  render({ eye, target, fov = 0.9, charPos = [0.5, 64, 0.5], charYaw = Math.PI, pose = null, headPitch, headYaw, face = null, ghosts: ghostIn = null, t = 0 }) {
     const W = this.canvas.width, H = this.canvas.height;
     /* 时刻必须由这一帧的 t 算出，不能写回 this.hour：预览循环和导出循环是两根时钟，
      * 共用一个字段会互相覆盖，成片就会卡在某一时刻（踩过一次）。 */
@@ -291,10 +291,28 @@ export class WorldScene {
       };
     }) : null;
 
+    /* 洋葱皮：前后各一帧的姿态，只画身体不画脸。
+     * 骨矩阵每张各占一块缓冲 —— 后端一帧内要连着画，共用一块会被后画的覆盖。 */
+    let ghostList = null;
+    if (ghostIn && ghostIn.length) {
+      if (!this.ghostBufs) this.ghostBufs = [];
+      ghostList = ghostIn.map((g, i) => {
+        const buf = this.ghostBufs[i] || (this.ghostBufs[i] = new Float32Array(BONE_COUNT * 16));
+        buildBoneMatrices(g.pose, buf);
+        const gp = g.pose || {};
+        return {
+          bones: buf,
+          bend: [gp.rarm?.bend || 0, gp.larm?.bend || 0, gp.rleg?.bend || 0, gp.lleg?.bend || 0],
+          tint: g.tint || [1, 1, 1],
+        };
+      });
+    }
+
     this.backend.render({
       W, H, vp, eye, fog: this.fog, atm,
       sky: { right, up, fwd: f, tan: Math.tan(fov / 2), aspect },
       chunks: visible, water, shadow, studio, model, bones, bend, charLight, t, clouds: this.clouds, eyes,
+      ghosts: ghostList,
       mobs,
       /* 太阳落下去就把这一项平滑退掉，免得月亮位置还在给方块打方向光 */
       sunShade: this.sunShade * atm.sunUp,

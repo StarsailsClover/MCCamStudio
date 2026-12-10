@@ -3,6 +3,7 @@
  */
 //    GitHub@StarsailsClover
 import { BONE_COUNT, BONE_INDEX, BEND_POINT } from '../../lib/charGeom.js';
+import { ONION_ALPHA } from '../../lib/onion.js';
 
 const VS_TERRAIN = `#version 300 es
 in vec3 aPos; in vec2 aUV; in float aShade; in float aAlpha; in vec3 aTint; in float aLight;
@@ -83,7 +84,7 @@ void main(){
 const FS_CHAR = `#version 300 es
 precision highp float;
 uniform sampler2D uTex; uniform vec3 uEye; uniform vec2 uFog; uniform vec2 uCharL; uniform vec3 uFogCol;
-uniform vec3 uSunDir; uniform float uSunShade;
+uniform vec3 uSunDir; uniform float uSunShade; uniform vec4 uGhost;
 in vec2 vUV; in float vShade; in float vOverlay; in vec3 vW;
 out vec4 o;
 void main(){
@@ -99,7 +100,11 @@ void main(){
   if (dot(n, uEye - vW) < 0.0) n = -n;
   float side = n.x * uSunDir.x + n.z * uSunDir.z;
   float sunK = mix(1.0, 1.0 + 0.18 * side, uSunShade);
-  o = vec4(mix(c.rgb * vShade * lum * warm * sunK, uFogCol, fog * 0.9), a);
+  vec3 col = mix(c.rgb * vShade * lum * warm * sunK, uFogCol, fog * 0.9);
+  /* 洋葱皮：uGhost.a 既是透明度倍率也是「这是不是叠影」的开关（本体恒为 1）。
+     透明度直接写进颜色的 alpha，两个后端就能走同一套混合，不用再管混合常量 */
+  if (uGhost.a < 0.999) col = mix(col, uGhost.rgb * (0.38 + 0.50 * vShade), 0.90);
+  o = vec4(col, a * uGhost.a);
 }`;
 
 /* 眼屏：独立几何、顶点色 + 法线，不采样皮肤。
@@ -668,9 +673,31 @@ export class Gl2Backend {
       gl.uniformMatrix4fv(this.u(p, 'uBones[0]'), false, s.bones);
       if (s.bend) gl.uniform4fv(this.u(p, 'uBend'), s.bend);
       gl.uniform2f(this.u(p, 'uBendY'), BEND_POINT.arm, BEND_POINT.leg);
+      gl.uniform4f(this.u(p, 'uGhost'), 0, 0, 0, 1);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, this.skinTex);
       gl.uniform1i(this.u(p, 'uTex'), 0);
+
+      /* 洋葱皮必须先于本体：叠影不写深度，本体随后整块盖上去，
+       * 只剩「本体没占到的地方」露出来 —— 这才是洋葱皮该有的样子。
+       * 放在本体之后的话，两张几乎重合的剪影会在躯干上糊一层紫色。 */
+      if (s.ghosts && s.ghosts.length) {
+        gl.depthMask(false);
+        for (const g of s.ghosts) {
+          gl.uniformMatrix4fv(this.u(p, 'uBones[0]'), false, g.bones);
+          gl.uniform4f(this.u(p, 'uBend'), g.bend[0], g.bend[1], g.bend[2], g.bend[3]);
+          gl.uniform4f(this.u(p, 'uGhost'), g.tint[0], g.tint[1], g.tint[2], ONION_ALPHA);
+          gl.bindVertexArray(this.charVao);
+          gl.drawArrays(gl.TRIANGLES, 0, this.charCount);
+        }
+        gl.bindVertexArray(null);
+        gl.depthMask(true);
+        /* 复位：本体这一帧还要用同一套 uniform 接着画 */
+        gl.uniform4f(this.u(p, 'uGhost'), 0, 0, 0, 1);
+        gl.uniformMatrix4fv(this.u(p, 'uBones[0]'), false, s.bones);
+        gl.uniform4f(this.u(p, 'uBend'), s.bend?.[0] || 0, s.bend?.[1] || 0, s.bend?.[2] || 0, s.bend?.[3] || 0);
+      }
+
       gl.bindVertexArray(this.charVao);
       gl.drawArrays(gl.TRIANGLES, 0, this.charCount);
       gl.bindVertexArray(null);
@@ -681,6 +708,7 @@ export class Gl2Backend {
         gl.bindTexture(gl.TEXTURE_2D, this.mobTex);
         /* 角色的弯折角是上一轮留下的，生物不能继承：清零，免得整条手臂被折一次 */
         gl.uniform4f(this.u(p, 'uBend'), 0, 0, 0, 0);
+        gl.uniform4f(this.u(p, 'uGhost'), 0, 0, 0, 1);
         for (const m of s.mobs) {
           const g = this.mobVao.get(m.kind);
           if (!g) continue;

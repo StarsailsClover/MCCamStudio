@@ -1,0 +1,185 @@
+/* 洋葱皮：
+ * 1) ghostTimes 的边界（片头/片尾/中间）
+ * 2) 浏览器里真的多画了两张 —— 用截图哈希比对，不靠肉眼
+ */
+import { ghostTimes, ONION_STEP, ONION_TINTS } from '../src/lib/onion.js';
+import puppeteer from 'puppeteer-core';
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import zlib from 'node:zlib';
+
+let pass = 0, fail = 0;
+const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ ' + m); } };
+const eq = (a, b, m) => ok(Math.abs(a - b) < 1e-9, `${m}（${a} vs ${b}）`);
+
+console.log('ghostTimes');
+{
+  const g = ghostTimes(1.0, 4);
+  ok(g.length === 2, '轨道中间给两张');
+  eq(g[0].t, 1.0 - ONION_STEP, '前一张在 t-step');
+  eq(g[1].t, 1.0 + ONION_STEP, '后一张在 t+step');
+  ok(g[0].side === 'prev' && g[1].side === 'next', 'side 标对');
+  ok(g[0].tint === ONION_TINTS.prev && g[1].tint === ONION_TINTS.next, '前后用不同染色');
+}
+{
+  const g = ghostTimes(0, 4);
+  ok(g.length === 1 && g[0].side === 'next', '片头只画「后一帧」');
+  eq(g[0].t, ONION_STEP, '片头后一张就是 step');
+}
+{
+  const g = ghostTimes(4, 4);
+  ok(g.length === 1 && g[0].side === 'prev', '片尾只画「前一帧」');
+}
+{
+  ok(ghostTimes(0, 0.02).length === 0, '轨道比一步还短时一张都不画');
+  ok(ghostTimes(2, 4, 0).length === 0, 'step=0 不画（否则和自己重合）');
+  const g = ghostTimes(2, 4, 0.5);
+  eq(g[0].t, 1.5, 'step 可换');
+}
+
+/* 极简 PNG 解码：只认 8 位 RGB/RGBA、非隔行 —— puppeteer 截的就是这种。
+ * 有了它，测试就能直接看「叠影是冷色还是暖色」，不用靠人眼。 */
+function readPng(buf) {
+  let o = 8, w = 0, h = 0, ct = 0, idat = [];
+  while (o < buf.length) {
+    const len = buf.readUInt32BE(o);
+    const type = buf.toString('ascii', o + 4, o + 8);
+    const data = buf.subarray(o + 8, o + 8 + len);
+    if (type === 'IHDR') { w = data.readUInt32BE(0); h = data.readUInt32BE(4); ct = data[9]; }
+    else if (type === 'IDAT') idat.push(data);
+    else if (type === 'IEND') break;
+    o += 12 + len;
+  }
+  const bpp = ct === 6 ? 4 : 3;
+  const raw = zlib.inflateSync(Buffer.concat(idat));
+  const stride = w * bpp;
+  const out = Buffer.alloc(h * stride);
+  for (let y = 0; y < h; y++) {
+    const f = raw[y * (stride + 1)];
+    const src = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
+    const cur = out.subarray(y * stride, (y + 1) * stride);
+    const up = y ? out.subarray((y - 1) * stride, y * stride) : Buffer.alloc(stride);
+    for (let i = 0; i < stride; i++) {
+      const a = i >= bpp ? cur[i - bpp] : 0;
+      const b = up[i];
+      const c = i >= bpp ? up[i - bpp] : 0;
+      let v = src[i];
+      if (f === 1) v += a; else if (f === 2) v += b; else if (f === 3) v += (a + b) >> 1;
+      else if (f === 4) { const p = a + b - c; const pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c);
+        v += pa <= pb && pa <= pc ? a : pb <= pc ? b : c; }
+      cur[i] = v & 255;
+    }
+  }
+  return { w, h, bpp, data: out };
+}
+
+/* ── 浏览器：截图哈希 ── */
+const root = 'dist';
+const MIME = { '.js': 'text/javascript', '.html': 'text/html', '.css': 'text/css', '.task': 'application/octet-stream', '.wasm': 'application/wasm', '.png': 'image/png' };
+const srv = http.createServer((q, r) => {
+  let f = path.join(root, decodeURIComponent(q.url.split('?')[0]));
+  if (f.endsWith('/')) f += 'index.html';
+  fs.readFile(f, (e, d) => {
+    if (e) { r.writeHead(404); r.end(); return; }
+    r.writeHead(200, { 'content-type': MIME[path.extname(f)] || 'application/octet-stream' });
+    r.end(d);
+  });
+}).listen(4192);
+
+const b = await puppeteer.launch({
+  executablePath: '/usr/local/bin/chromium',
+  args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+});
+const p = await b.newPage();
+await p.setViewport({ width: 900, height: 640 });
+await p.goto('http://127.0.0.1:4192/?raf=timer', { waitUntil: 'domcontentloaded' });
+await p.waitForFunction(() => window.__mccam?.scene, { timeout: 60000 });
+await p.waitForFunction(() => (document.querySelector('.status')?.textContent || '').includes('就绪'), { timeout: 60000 });
+
+/* 只截画布：连面板一起截的话，勾选框本身的变化就会被当成「画面变了」 */
+const canvasBox = await p.evaluate(() => {
+  const c = document.querySelector('canvas').getBoundingClientRect();
+  return { x: Math.round(c.x), y: Math.round(c.y), width: Math.round(c.width), height: Math.round(c.height) };
+});
+const shot = async () => crypto.createHash('sha1')
+  .update(await p.screenshot({ clip: canvasBox })).digest('hex');
+
+/* 造一条可编辑轨道：选挥手 → 复制（复制会把时钟归零，所以暂停要放在后面） */
+await p.evaluate(() => window.__action('wave'));
+await new Promise(r => setTimeout(r, 400));
+await p.evaluate(() => [...document.querySelectorAll('.editor button')].find(x => /^复制「/.test(x.textContent.trim()))?.click());
+await new Promise(r => setTimeout(r, 600));
+ok(await p.evaluate(() => !!window.__track()), '轨道建好了');
+
+/* 暂停 + 钉在轨道中段：洋葱皮只在暂停时画 */
+await p.evaluate(() => window.__freeze(2.0));
+await new Promise(r => setTimeout(r, 250));
+
+ok(await p.evaluate(() => !!document.querySelector('label.onion input[type=checkbox]')), '面板上有洋葱皮勾选框');
+ok((await p.evaluate(() => window.__mccam.onion.ghosts().length)) === 0, '默认关闭时不画叠影');
+
+const gs = await p.evaluate(() => window.__mccam.onion.ghosts());
+ok(gs.length === 0, '关着的时候 ghosts() 无论如何都是空');
+
+const off1 = await shot();
+await p.evaluate(() => document.querySelector('label.onion input[type=checkbox]').click());
+await new Promise(r => setTimeout(r, 350));
+const onGhosts = await p.evaluate(() => window.__mccam.onion.ghosts());
+ok(onGhosts.length === 2, '打开后有前后两张');
+const clk = await p.evaluate(() => window.__clock());
+eq(onGhosts[0].t, clk.t - ONION_STEP, '前一张就在播放头前一步');
+eq(onGhosts[1].t, clk.t + ONION_STEP, '后一张就在播放头后一步');
+const on1 = await shot();
+ok(on1 !== off1, '画面确实变了（截图哈希不同）');
+
+/* 关掉必须回到一模一样的一帧 */
+await p.evaluate(() => document.querySelector('label.onion input[type=checkbox]').click());
+await new Promise(r => setTimeout(r, 350));
+const off2 = await shot();
+ok(off2 === off1, '关掉之后和打开之前逐字节相同（没有残留状态）');
+
+/* 播放中不画 */
+await p.evaluate(() => document.querySelector('label.onion input[type=checkbox]').click());
+ok(await p.evaluate(() => window.__mccam.onion.on()), '勾选框状态同步给渲染循环');
+await p.evaluate(() => window.__play(true));
+await new Promise(r => setTimeout(r, 400));
+ok((await p.evaluate(() => window.__mccam.onion.ghosts())).length === 0, '播放中不画叠影');
+await p.evaluate(() => window.__freeze(1.0));
+await new Promise(r => setTimeout(r, 300));
+ok((await p.evaluate(() => window.__mccam.onion.ghosts())).length === 2, '再暂停又回来两张');
+
+/* ── 冷暖色语义：换一个位移大的动作（跳跃），叠影必须一眼看出方向 ── */
+await p.reload({ waitUntil: 'domcontentloaded' });
+await p.waitForFunction(() => window.__mccam?.scene, { timeout: 60000 });
+await p.waitForFunction(() => (document.querySelector('.status')?.textContent || '').includes('就绪'), { timeout: 60000 });
+await p.evaluate(() => window.__action('jump'));
+await new Promise(r => setTimeout(r, 400));
+await p.evaluate(() => [...document.querySelectorAll('.editor button')].find(x => /^复制「/.test(x.textContent.trim()))?.click());
+await new Promise(r => setTimeout(r, 500));
+await p.evaluate(() => window.__freeze(0.9));
+await new Promise(r => setTimeout(r, 300));
+const jOff = await p.screenshot({ clip: canvasBox, encoding: 'binary' });
+await p.evaluate(() => document.querySelector('label.onion input[type=checkbox]').click());
+await new Promise(r => setTimeout(r, 500));
+const jOn = await p.screenshot({ clip: canvasBox, encoding: 'binary' });
+{
+  const A = readPng(Buffer.from(jOff)), B = readPng(Buffer.from(jOn));
+  let cool = 0, warm = 0, moved = 0;
+  for (let i = 0; i < A.data.length; i += A.bpp) {
+    const dr = B.data[i] - A.data[i], dg = B.data[i + 1] - A.data[i + 1], db = B.data[i + 2] - A.data[i + 2];
+    if (Math.abs(dr) + Math.abs(dg) + Math.abs(db) < 12) continue;
+    moved++;
+    if (db > dr + 20) cool++;
+    else if (dr > db + 20) warm++;
+  }
+  ok(moved > 1500, `跳跃这一帧叠影覆盖够大（${moved} 像素）`);
+  ok(cool > 200, `过去那一帧是冷色（${cool} 像素偏蓝）`);
+  ok(warm > 200, `将来那一帧是暖色（${warm} 像素偏红）`);
+}
+
+await b.close();
+srv.close();
+console.log(`\nonion-test: ${pass} pass / ${fail} fail`);
+process.exit(fail ? 1 : 0);

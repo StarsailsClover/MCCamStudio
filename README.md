@@ -82,6 +82,14 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   says so. Zoom is what makes 50 frames editable at all. Ruler density comes from real pixels per
   second rather than from the duration, and labels are left-aligned to their tick, because a centred
   label gets sliced into "50s" the moment it scrolls past the edge.
+- **Onion skin.** The frame before and the frame after are drawn as flat ghosts — cool for the past,
+  warm for the future — so you can see at a glance whether a pose connects to the next one. Two
+  decisions matter here. First, the ghosts are drawn **before** the body and never write depth: the
+  opaque body then covers them, leaving only the parts that actually moved. Drawing them afterwards
+  (the obvious implementation) blends two nearly identical silhouettes and washes the whole torso in
+  purple, which is the purple haze you get from every naive onion skin. Second, the step is a real
+  timeline step, not a fixed 0.1 s of wall clock, so ghosts do not depend on frame rate. Ghosts are
+  suppressed while playing — during playback the two neighbours blur together into noise.
 - **Limb bend (elbow / knee).** The rig is six bones, so a limb is one rigid box — but MC limbs fold
   halfway down, the way Mine-imator's *Bending* does. Each arm and leg carries a `bend` angle; the
   vertex shader folds everything below `BEND_POINT` around that height before the bone matrix is
@@ -185,12 +193,13 @@ src/world/mesher.js   chunk → interleaved buffer (10 floats: pos3 uv2 shade al
 src/world/world.js    chunk map, block lookup, height query, spawn picking
 src/world/scene.js    camera, matrices, frustum culling, contact shadow (backend-agnostic)
 src/world/sky.js      hour → sun arc, horizon/zenith table, dayL, cloud tint
-src/world/backends/webgpu.js  WGSL pipelines, 4× MSAA, 720-byte UBO (6 bone matrices + sky state + limb bend)
+src/world/backends/webgpu.js  WGSL pipelines, 4× MSAA, 736-byte UBO (6 bone matrices + sky state + limb bend + ghost tint)
 src/world/backends/gl2.js     GLSL ES 3.0 pipelines (fallback)
 src/world/backends/index.js   probe + auto selection (`?gpu=`)
 src/lib/charGeom.js   skin pixels → 8-float character mesh (pos3 uv2 shade bone overlay)
 src/lib/pose.js       6 rigid bone joints: pivots, one-level inheritance, idle motion
 src/lib/timeline.js   keyframe evaluation: per-channel tracks, per-key easing (smooth/linear/in/out/hold), loop closure
+src/lib/onion.js      onion skin: which two frames to ghost (t ± step) and in what colour
 src/lib/actions.js    four built-in action presets written as delta tracks
 src/lib/mat4.js       4×4 matrices (perspective / view / rigid pivot transform)
 src/lib/encode.js     canvas → VideoFrame → VideoEncoder → mp4-muxer

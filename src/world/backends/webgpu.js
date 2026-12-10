@@ -3,14 +3,15 @@
  */
 //    GitHub@StarsailsClover
 import { BONE_COUNT, BONE_INDEX, BEND_POINT } from '../../lib/charGeom.js';
+import { ONION_ALPHA } from '../../lib/onion.js';
 
 const SAMPLES = 4;
 /* 布局（字节）：vp 0 · model 64 · bones 128（6×64）· eye 512 · fogp 528 ·
  * cam 544 · rightv 560 · upv 576 · fwdv 592 · sunv 608 · charl 624 ·
  * skyh 640（地平线 rgb + dayL）· skyz 656（天顶 rgb + 保留）· skyc 672（云色 rgb + 保留）·
- * bendv 688（四肢折角）· bendy 704（臂/腿折点）→ 720
+ * bendv 688（四肢折角）· bendy 704（臂/腿折点）· ghost 720（叠影色 + 透明倍率）→ 736
  */
-const UBO_BYTES = 720;
+const UBO_BYTES = 736;
 
 const U_STRUCT = `
 struct U {
@@ -30,6 +31,7 @@ struct U {
   skyc: vec4f,
   bendv: vec4f,
   bendy: vec4f,
+  ghost: vec4f,
 };
 @group(0) @binding(0) var<uniform> u: U;
 `;
@@ -168,7 +170,12 @@ struct VOut {
   if (dot(n, u.eye.xyz - i.w) < 0.0) { n = -n; }
   let side = n.x * u.sunv.x + n.z * u.sunv.z;
   let sunK = mix(1.0, 1.0 + 0.18 * side, u.skyc.w);
-  return vec4f(mix(c.rgb * i.shade * lum * warm * sunK, u.skyh.xyz, fog * 0.9), a);
+  var col = mix(c.rgb * i.shade * lum * warm * sunK, u.skyh.xyz, fog * 0.9);
+  /* 洋葱皮：u.ghost.a 既是透明倍率也是「这是不是叠影」的开关（本体恒为 1） */
+  if (u.ghost.a < 0.999) {
+    col = mix(col, u.ghost.rgb * (0.38 + 0.50 * i.shade), 0.90);
+  }
+  return vec4f(col, a * u.ghost.a);
 }
 `;
 
@@ -380,7 +387,7 @@ export class WebGpuBackend {
       }],
     }, { depth: true, blend: true });
 
-    this.pipeChar = await this.pipeline(WGSL_CHAR, {
+    const CHAR_VERTEX = {
       buffers: [{
         arrayStride: 32,
         attributes: [
@@ -391,7 +398,12 @@ export class WebGpuBackend {
           { shaderLocation: 4, offset: 28, format: 'float32' },
         ],
       }],
-    }, { depth: true, blend: true });
+    };
+    this.pipeChar = await this.pipeline(WGSL_CHAR, CHAR_VERTEX, { depth: true, blend: true });
+
+    /* 洋葱皮：和角色同一条 WGSL，只是不写深度。顶点布局必须复用 pipeChar 的，
+       否则同一份 VBO 喂不进去。 */
+    this.pipeGhost = await this.pipeline(WGSL_CHAR, CHAR_VERTEX, { depth: true, blend: true, overlay: true });
 
     this.pipeEye = await this.pipeline(WGSL_EYE, {
       buffers: [{
@@ -463,9 +475,12 @@ export class WebGpuBackend {
       primitive: { topology: 'triangle-list', cullMode: 'none' },
       depthStencil: opts.sky
         ? { ...DEPTH, depthWriteEnabled: false, depthCompare: 'always' }
-        : opts.bias
-          ? { ...DEPTH, depthWriteEnabled: false, depthBias: -2, depthBiasSlopeScale: -4 }
-          : DEPTH,
+        /* 叠影：深度照样测（被本体挡住），但不写，免得两张叠影互相遮 */
+        : opts.overlay
+          ? { ...DEPTH, depthWriteEnabled: false }
+          : opts.bias
+            ? { ...DEPTH, depthWriteEnabled: false, depthBias: -2, depthBiasSlopeScale: -4 }
+            : DEPTH,
       multisample: { count: SAMPLES },
     });
   }
@@ -595,6 +610,57 @@ export class WebGpuBackend {
         { binding: 2, resource: this.sampler },
       ],
     });
+    /* 换皮肤就重建叠影槽：它们绑的是这张贴图的视图 */
+    for (const s of this.ghostSlots || []) s.ubo.destroy();
+    this.ghostSlots = this.ghostSlotsFor(tex);
+  }
+
+  /* 洋葱皮槽：主 UBO 一帧只写一次，而叠影的骨矩阵每张都不同，
+   * 所以和生物一样按槽位分开（同一帧反复写同一个 buffer 到 submit 只剩最后一次）。
+   * 绑定的是 skin 贴图 —— 叠影穿的就是这张皮。 */
+  ghostSlotsFor(tex) {
+    const device = this.device;
+    const out = [];
+    for (let i = 0; i < 2; i++) {
+      const buf = device.createBuffer({ size: UBO_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+      out.push({
+        ubo: buf,
+        data: new Float32Array(UBO_BYTES / 4),
+        bg: device.createBindGroup({
+          layout: this.pipeGhost.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: { buffer: buf } },
+            { binding: 1, resource: tex.createView() },
+            { binding: 2, resource: this.sampler },
+          ],
+        }),
+      });
+    }
+    return out;
+  }
+
+  /* 叠影的 UBO：公共量 + 自己的 model/bones/bend + 染色 */
+  writeGhostUniform(slot, g, common) {
+    const u = slot.data;
+    u.set(common.vp, 0);
+    u.set(g.model, 16);
+    u.set(g.bones, 32);
+    u[128] = common.eye[0]; u[129] = common.eye[1]; u[130] = common.eye[2]; u[131] = 0;
+    u[132] = common.fog[0]; u[133] = common.fog[1]; u[134] = 0; u[135] = 0;
+    u[136] = common.sky.tan; u[137] = common.sky.aspect; u[138] = common.t || 0; u[139] = 0;
+    u[140] = common.sky.right[0]; u[141] = common.sky.right[1]; u[142] = common.sky.right[2]; u[143] = 0;
+    u[144] = common.sky.up[0]; u[145] = common.sky.up[1]; u[146] = common.sky.up[2]; u[147] = 0;
+    u[148] = common.sky.fwd[0]; u[149] = common.sky.fwd[1]; u[150] = common.sky.fwd[2]; u[151] = 0;
+    const atm = common.atm;
+    u[152] = atm.sun[0]; u[153] = atm.sun[1]; u[154] = atm.sun[2]; u[155] = 0;
+    u[156] = common.charLight?.[0] ?? 1; u[157] = common.charLight?.[1] ?? 0; u[158] = 0; u[159] = 0;
+    u[160] = atm.horizon[0]; u[161] = atm.horizon[1]; u[162] = atm.horizon[2]; u[163] = atm.dayL;
+    u[164] = atm.zenith[0]; u[165] = atm.zenith[1]; u[166] = atm.zenith[2]; u[167] = atm.dayL;
+    u[168] = atm.cloud[0]; u[169] = atm.cloud[1]; u[170] = atm.cloud[2]; u[171] = common.sunShade || 0;
+    u[172] = g.bend[0]; u[173] = g.bend[1]; u[174] = g.bend[2]; u[175] = g.bend[3];
+    u[176] = BEND_POINT.arm; u[177] = BEND_POINT.leg; u[178] = 0; u[179] = 0;
+    u[180] = g.tint[0]; u[181] = g.tint[1]; u[182] = g.tint[2]; u[183] = ONION_ALPHA;
+    this.device.queue.writeBuffer(slot.ubo, 0, u);
   }
 
   /* 生物图集 + 每只生物一个 UBO 槽。
@@ -719,6 +785,7 @@ export class WebGpuBackend {
     u[168] = atm.cloud[0]; u[169] = atm.cloud[1]; u[170] = atm.cloud[2]; u[171] = common.sunShade || 0;
     u[172] = 0; u[173] = 0; u[174] = 0; u[175] = 0;
     u[176] = BEND_POINT.arm; u[177] = BEND_POINT.leg; u[178] = 0; u[179] = 0;
+    u[180] = 0; u[181] = 0; u[182] = 0; u[183] = 1;
     this.device.queue.writeBuffer(slot.ubo, 0, u);
   }
 
@@ -743,6 +810,7 @@ export class WebGpuBackend {
     const bd = s.bend || [0, 0, 0, 0];
     u[172] = bd[0]; u[173] = bd[1]; u[174] = bd[2]; u[175] = bd[3];
     u[176] = BEND_POINT.arm; u[177] = BEND_POINT.leg; u[178] = 0; u[179] = 0;
+    u[180] = 0; u[181] = 0; u[182] = 0; u[183] = 1;
     this.device.queue.writeBuffer(this.ubo, 0, u);
   }
 
@@ -825,6 +893,25 @@ export class WebGpuBackend {
     }
 
     if (this.charBuf && this.bgChar) {
+    /* 洋葱皮：画在本体之前，走 pipeGhost（不写深度）。本体随后整块盖上去，
+     * 只剩「本体没占到的地方」露出来。放本体之后的话，两张几乎重合的剪影
+     * 会在躯干上糊一层紫色。前后两张各占一个槽位，画完立刻 draw，互不覆盖。 */
+    if (s.ghosts && s.ghosts.length && this.charBuf && this.ghostSlots) {
+      const common = {
+        vp: s.vp, eye: s.eye, fog: s.fog, sky: s.sky, atm: s.atm, t: s.t,
+        sunShade: s.sunShade, charLight: s.charLight,
+      };
+      pass.setPipeline(this.pipeGhost);
+      pass.setVertexBuffer(0, this.charBuf);
+      const n = Math.min(s.ghosts.length, this.ghostSlots.length);
+      for (let i = 0; i < n; i++) {
+        const slot = this.ghostSlots[i];
+        this.writeGhostUniform(slot, { ...s.ghosts[i], model: s.model }, common);
+        pass.setBindGroup(0, slot.bg);
+        pass.draw(this.charCount);
+      }
+    }
+
       pass.setPipeline(this.pipeChar);
       pass.setBindGroup(0, this.bgChar);
       pass.setVertexBuffer(0, this.charBuf);

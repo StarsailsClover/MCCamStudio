@@ -21,6 +21,7 @@ import { parseBVH, retarget } from './lib/bvh.js';
 import { createHistory, record, endGesture, undo, redo, canUndo, canRedo } from './lib/history.js';
 import { blinkAt } from './lib/blink.js';
 import { gazeAt } from './lib/gaze.js';
+import { ghostTimes } from './lib/onion.js';
 
 const W = 1280, H = 960;
 const DEFAULT_REGIONS = ['r.0.0', 'r.0.-1', 'r.-1.0'];
@@ -97,6 +98,10 @@ export default function App() {
   /* 轨道缩放：1 = 整条轨道正好铺满面板。视频追踪一次能出 50 帧，9 px 宽的帧块
    * 在 287 px 里平均只隔 5.7 px，物理上叠在一起 —— 放大是唯一解。 */
   const [zoom, setZoom] = useState(1);
+  /* 洋葱皮：把前后各一帧的姿态以半透明叠影画出来，判断动作接不接得上用。
+   * ref 给渲染循环读（每帧都要），state 只负责让勾选框重画 */
+  const [onion, setOnion] = useState(false);
+  const onionRef = useRef(false);
   const ktsRef = useRef(null);
   const ktInnerRef = useRef(null);
   const [ktW, setKTW] = useState(0);
@@ -527,6 +532,16 @@ export default function App() {
           video: { trackVideo, loadEngine, mediaPipeInfer, poseFromLandmarks, sampleVideo, canSeek, seekOnce, probeDuration },
           /* 撤销栈的只读窗口：无头测试要能看清「现在第几步、能不能退」，
            * 而不是靠数 UI 上的按钮状态去猜 */
+          /* 洋葱皮：无头测试要能确认「开了之后到底画了几张、画在哪两个时刻」 */
+          onion: {
+            on: () => onionRef.current,
+            ghosts: () => {
+              const tr = customRef.current;
+              const t = clockRef.current.t;
+              if (!onionRef.current || clockRef.current.playing || !tr) return [];
+              return ghostTimes(t, tr.duration).map((g) => ({ t: g.t, side: g.side, tint: g.tint }));
+            },
+          },
           hist: {
             len: () => histRef.current.stack.length,
             redoLen: () => histRef.current.redo.length,
@@ -585,7 +600,12 @@ export default function App() {
           const eye = [look[0] + Math.sin(az) * Math.cos(el) * dist, look[1] + Math.sin(el) * dist, look[2] + Math.cos(az) * Math.cos(el) * dist];
           try {
             const { pose, face } = buildPose(t);
-            scene.render({ eye, target: look, charPos: pos, charYaw: yaw, pose, face, t });
+            /* 洋葱皮只在暂停时出现：播放中前后帧本来就一闪而过，叠影只会糊成一片 */
+            const track = customRef.current;
+            const ghosts = onionRef.current && !clk.playing && track
+              ? ghostTimes(t, track.duration).map((g) => ({ pose: buildPose(g.t).pose, tint: g.tint }))
+              : null;
+            scene.render({ eye, target: look, charPos: pos, charYaw: yaw, pose, face, ghosts, t });
           } catch (err) {
             /* 设备在运行中丢失（驱动崩溃 / SwiftShader 掉线）：换 canvas 退 WebGL2 */
             console.error('[render]', err);
@@ -972,6 +992,14 @@ export default function App() {
                     </button>
                   ))}
                 </div>
+                <label className="check onion">
+                  <input type="checkbox" checked={onion}
+                    onChange={(e) => { onionRef.current = e.target.checked; setOnion(e.target.checked); }} />
+                  {' '}洋葱皮
+                  <span className="mono dim">
+                    {onion ? '前 1 帧冷色 · 后 1 帧暖色（播放时自动隐藏）' : '叠出前后各一帧，看动作接不接得上'}
+                  </span>
+                </label>
                 <div className="row">
                   <button onClick={addKeyHere}>在 {playhead.toFixed(2)}s 插帧</button>
                   <button disabled={custom.keys.length <= selAll.length}
