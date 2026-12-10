@@ -7,7 +7,17 @@ import { Muxer, ArrayBufferTarget } from 'mp4-muxer';
 export async function encodeCanvas(canvas, { draw, seconds = 8, fps = 30, bitrate = 6e6, onProgress, blit = false }) {
   const W = canvas.width, H = canvas.height;
   const frames = Math.round(seconds * fps);
-  const codec = W * H > 921600 ? 'avc1.640028' : 'avc1.42001f';
+  /* 先按分辨率挑一个主流 profile，再用 isConfigSupported 兜底：
+     某些 Chromium 构建只有 High 没有 Baseline（反过来也有），硬写会直接 configure 失败 */
+  const want = W * H > 921600 ? ['avc1.640028', 'avc1.42001f'] : ['avc1.42001f', 'avc1.640028'];
+  let codec = want[0];
+  for (const c of want) {
+    try {
+      const ok = (await VideoEncoder.isConfigSupported({ codec: c, width: W, height: H, bitrate, framerate: fps })).supported;
+      if (ok) { codec = c; break; }
+    } catch { /* 不支持就试下一个 */ }
+  }
+  if (!('VideoEncoder' in globalThis)) throw new Error('这个浏览器没有 WebCodecs，无法页内导出');
   const target = new ArrayBufferTarget();
   const muxer = new Muxer({ target, video: { codec: 'avc', width: W, height: H, frameRate: fps }, fastStart: 'in-memory' });
 
