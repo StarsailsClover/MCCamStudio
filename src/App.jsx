@@ -479,6 +479,11 @@ export default function App() {
     window.__frameNow = () => frameRef.current;
     window.__setFrame = (f) => setFrame(f);
     window.__setShot = (s) => setShot(s);
+    /* 当前这一帧真正喂给渲染器的姿态，端到端校验用（渲染循环与读数走同一条路径） */
+    window.__pose = () => poseRef.current(performance.now());
+    /* 同一帧「按曲线算出来应该是什么姿态」，和 __pose() 一比就知道渲染有没有跑偏 */
+    window.__evalShot = (f) => evalShot(shotRef.current, f);
+    window.__expectPose = (f) => camPose(evalShot(shotRef.current, f), { pan: [0, 0], az: 0, el: 0, zoom: 1, yawAdd: 0 }, engine.charRef.current.pos);
     /* 固定时间：头部摆动是 sin(t)，不冻住的话两次截图永远差一点点 */
     window.__freeze = (t) => { frozen.current = t; };
     /* 出片比对时把 HUD 关掉：fps 数字两边必然不同，不该算进画面差异 */

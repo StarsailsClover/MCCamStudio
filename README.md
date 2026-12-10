@@ -21,7 +21,7 @@ npm run build          # static bundle in dist/
 Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x, y, z, yaw)`,
 `window.__fog(near, far)`, `window.__world()`, `window.__sec(s)`, `window.__exportB64()`.
 
-## What works today (v26.1.0-alpha.20)
+## What works today (v26.1.0-alpha.21)
 
 - **Real save → real geometry.** Region files are parsed (header table, zlib chunk, NBT), sections become a
   6-face-culled mesh with per-corner AO, one VAO per chunk. Radius 4 on the bundled save:
@@ -282,6 +282,11 @@ See [`docs/DEV.md`](docs/DEV.md) for the full workflow, the mdl command surface 
   `3D 视口` instead of handing you a dead black rectangle.
 - **`desynchronized: true` flips `VideoFrame(canvas)`.** The low-latency WebGL2 canvas was read back
   bottom-up: the MP4 exported upside down at a third of the expected bitrate. Removed.
+
+## Checks
+
+- `npm run ui:audit` — 按 `docs/UI.zh-CN.md` 的尺寸表量真实 DOM，偏差即退出码 1
+- `npm run anim:check` — 0–180 帧运镜端到端校验：曲线姿态 vs 渲染姿态、逐帧遮幅对照图（见 `docs/ANIM-CHECK.zh-CN.md`）
 
 ## Notes
 
