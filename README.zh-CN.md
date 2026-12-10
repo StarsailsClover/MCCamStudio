@@ -17,7 +17,7 @@ npm run build          # 静态产物在 dist/
 无头取图用的调试钩子：`window.__cam(az, el, dist)`、`window.__char(x, y, z, yaw)`、`window.__fog(near, far)`、
 `window.__world()`、`window.__sec(s)`、`window.__exportB64()`。
 
-## 目前能跑通的部分（v26.1.0-alpha.2）
+## 目前能跑通的部分（v26.1.0-alpha.5）
 
 - **真存档 → 真几何**：解析 region 头表、zlib 区块、NBT 树，section 生成六面剔除网格 + 逐角 AO，一个区块一个 VAO。
   半径 4（随仓库附带的世界）：**65 区块 / 180,621 面 / 41.3 MB 显存**，载入 **1.9 s**，建网格 **4.3 s**（SwiftShader，无 GPU）。
@@ -48,7 +48,33 @@ src/world/backends/gl2.js     GLSL ES 3.0 管线（兜底）
 src/world/backends/index.js   能力探测 + 自动选择（`?gpu=`）
 src/lib/charGeom.js   皮肤像素 → 8 float 角色网格（pos3 uv2 shade part overlay）
 src/lib/encode.js     画布 → VideoFrame → VideoEncoder → mp4-muxer
+
+src/item/grid.js      TexelCube 网格（基色 + 逐面 over）、RLE + base64
+src/item/voxelize.js  原版贴图 / 方块面表 → 体素；灰度染色、overlay 合成、内部填充
+src/item/mesh.js      TC 网格 → pos3 col3 shade 顶点（六面剔除 + 可选 AO）
+src/item/render.js    WebGL2 双 program（透视 / 正交）、图标平光、屏幕射线
+src/item/pick.js      AABB + Amanatides-Woo 体素拾取
+src/item/pack.js      资源包导出：面内贪心矩形合并 + zip（store）
 ```
+
+## ItemStudio：Texel Cube 道具工作台
+
+`item.html` 是一个和世界并列的页面：把任意原版道具 / 方块体素化成 **Texel Cube**（1 texel = 1 个
+1/16 格的立方体），在浏览器里换色、加厚、削薄、放置、删除，再从三路导出。
+
+原版本来就是这么建模的：`ItemModelGenerator` 的板厚 `MIN_Z 7.5 / MAX_Z 8.5` 正好 1 texel，正反两面贴
+sprite，侧面按 run 合并、邻居透明才长。所以苹果是 16×16×1 的体素壳（114 个 TC / 282 面），
+草方块是 16³ 的壳（4,096 个 TC / 1,536 面）。
+
+![ItemStudio](docs/assets/item-studio.png)
+
+- **逐 texel 保真**：256×256 图标和原版 `textures/item/apple.png` 逐 texel 比，114 个不透明 texel 全部 0 误差。
+- **MCCS Only 物品**：以任意原版道具为底，或从空白 16×16 / 16³ 新建；导出 `.mccsitem` 工程、
+  图标 PNG，或**纯资源包**——`pack_format 104` + `items/<name>.json` + `model.json` + 逐朝向烘焙图，
+  进原版只需要 `/give @s minecraft:paper[minecraft:item_model="mccs:<name>"]`，不装 mod。
+- 导出的 `model.json` 会被脚本重新栅格化回正面再和原版贴图对拍，苹果同样是 0 误差——几何和 UV 自洽。
+
+细节、数据模型、覆盖范围与已知限制见 [docs/ITEMSTUDIO.zh-CN.md](docs/ITEMSTUDIO.zh-CN.md)。
 
 ## 渲染后端：WebGPU 优先，WebGL2 兜底
 

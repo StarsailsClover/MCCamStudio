@@ -60,7 +60,36 @@ src/world/backends/gl2.js     GLSL ES 3.0 pipelines (fallback)
 src/world/backends/index.js   probe + auto selection (`?gpu=`)
 src/lib/charGeom.js   skin pixels → 8-float character mesh (pos3 uv2 shade part overlay)
 src/lib/encode.js     canvas → VideoFrame → VideoEncoder → mp4-muxer
+
+src/item/grid.js      TexelCube grid (base colour + per-face over), RLE + base64
+src/item/voxelize.js  vanilla sprite / block face table → voxels; tint, overlay compositing, interior fill
+src/item/mesh.js      TC grid → pos3 col3 shade vertices (6-face culling, optional AO)
+src/item/render.js    two WebGL2 programs (perspective / ortho), flat icon light, screen ray
+src/item/pick.js      AABB + Amanatides-Woo voxel picking
+src/item/pack.js      resource-pack export: 2D greedy rect merge + stored zip
 ```
+
+## ItemStudio: a Texel Cube workbench
+
+`item.html` is a second page: any vanilla item or block is voxelised into **Texel Cubes**
+(1 texel = one 1/16-block cube), edited in the browser — recolour, thicken, thin, place, delete — and
+exported three ways.
+
+That is how vanilla models them already: `ItemModelGenerator` keeps the plate at `MIN_Z 7.5 / MAX_Z 8.5`,
+exactly one texel, puts the sprite on both faces and merges side runs where the neighbour is transparent.
+An apple is a 16×16×1 voxel shell (114 TCs / 282 quads), grass is a 16³ shell (4,096 TCs / 1,536 quads).
+
+![ItemStudio](docs/assets/item-studio.png)
+
+- **Texel-exact**: the 256×256 icon matches `textures/item/apple.png` per texel — all 114 opaque texels at
+  0 error.
+- **MCCS Only items**: start from any vanilla item or a blank 16×16 / 16³ plate; export a `.mccsitem`
+  project, an icon, or a **pure resource pack** (`pack_format 104` + `items/<name>.json` + model + baked
+  per-facing textures). In game: `/give @s minecraft:paper[minecraft:item_model="mccs:<name>"]`, no mod.
+- The exported `model.json` is re-rasterised back to a front view and diffed against the source sprite in CI
+  — 0 error for the apple, so geometry and UVs are self-consistent.
+
+Details, data model, coverage and limits: [docs/ITEMSTUDIO.md](docs/ITEMSTUDIO.md).
 
 ## Renderers: WebGPU first, WebGL2 fallback
 

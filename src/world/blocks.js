@@ -33,7 +33,7 @@ const ALL_TINT = [
   [/water/, [0.25, 0.46, 0.89]],
 ];
 const GRASS = [0.57, 0.74, 0.35];
-function tintOf(name) {
+export function tintOf(name) {
   if (TOP_TINT.test(name)) return { top: GRASS };
   for (const [re, c] of ALL_TINT) if (re.test(name)) return { all: c };
   return null;
