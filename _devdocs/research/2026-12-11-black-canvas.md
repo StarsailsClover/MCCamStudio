@@ -101,3 +101,11 @@ const h = raw == null ? NaN : Number(raw);
 
 两个 bug 是叠加的：默认午夜让人以为渲染坏了，而窗口一失焦 rAF 又被停掉，
 `readPixels` 全零、`getError()` 干净，于是往 shader 和 UBO 上查了半天。
+
+## `?raf=timer`
+
+兜底逻辑本身需要一个不依赖「碰巧失焦」的入口，所以加了 `?raf=timer`：完全不排 rAF，
+只用 16 ms 定时器推帧。云端 SwiftShader 下实测 **59 fps**、天空正常；本地真机 WebGPU
+也可以直接用它确认「非 rAF 提交时后端到底能不能呈现」，不用等窗口失焦。
+
+`raf-fallback.mjs` 里有两条断言守着它（画布有内容 + 帧率在推进），现在整套 8 pass。

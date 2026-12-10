@@ -100,6 +100,20 @@ const px = await page.evaluate(() => {
 ok('中心像素有颜色（非透明）', px[3] > 0 || px[0] + px[1] + px[2] > 0, JSON.stringify(px));
 
 await page.screenshot({ path: process.argv[2] ? path.join(process.argv[2], 'raf-fallback.png') : 'out/raf-fallback.png' });
+
+/* ?raf=timer：完全不碰 rAF，只有定时器。用来在真机上确认后端（尤其 WebGPU）
+ * 在非 rAF 提交时也能把帧呈现出来。 */
+const p2 = await browser.newPage();
+await p2.setViewport({ width: 1360, height: 900, deviceScaleFactor: 1 });
+await p2.goto(`http://127.0.0.1:${server.address().port}/?gpu=webgl2&raf=timer`, { waitUntil: 'load' });
+await p2.waitForFunction('window.__mccam && window.__mccam.scene', { timeout: 300000 });
+await p2.waitForFunction("document.querySelector('.status')?.textContent?.includes('就绪')", { timeout: 300000 });
+await new Promise((r) => setTimeout(r, 2000));
+const timerSnap = await p2.evaluate(() => document.querySelector('canvas').toDataURL().length);
+ok('?raf=timer 下画布仍有内容', timerSnap > 5000, 'len=' + timerSnap);
+const timerFps = await p2.evaluate(() => Number(document.body.innerText.match(/([\d.]+)\s*fps/)?.[1] || 0));
+ok('?raf=timer 下帧率在推进', timerFps > 1, 'fps=' + timerFps);
+await p2.screenshot({ path: process.argv[2] ? path.join(process.argv[2], 'raf-timer.png') : 'out/raf-timer.png' });
 await browser.close();
 server.close();
 console.log(`\nraf-fallback: ${pass} pass / ${fail} fail`);

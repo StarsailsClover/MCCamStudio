@@ -278,13 +278,15 @@ export default function App() {
         let frames = 0, last = performance.now(), prev = last, headTick = 0, ticking = false;
         /* rAF 调度 + 兜底：Chrome 在窗口失焦 / 远程桌面 / 省电模式下会把 rAF 完全停掉
          * （不是降到 1 fps，是 0）。此时页面状态一切正常、就绪，但画布永远停在黑屏。
-         * 所以每次只挂一对「rAF + 250 ms 定时器」，谁先到谁推一帧；ticking 防重入。 */
+         * 所以每次只挂一对「rAF + 250 ms 定时器」，谁先到谁推一帧；ticking 防重入。
+         * ?raf=timer 直接走纯定时器（60 fps），用来在没有 rAF 的机器上验后端能不能出图。 */
+        const timerOnly = new URLSearchParams(location.search).get('raf') === 'timer';
         const arm = () => {
           if (disposed) return;
           cancelAnimationFrame(raf);
           clearTimeout(timer);
-          raf = requestAnimationFrame(tick);
-          timer = setTimeout(tick, 250);
+          if (!timerOnly) raf = requestAnimationFrame(tick);
+          timer = setTimeout(tick, timerOnly ? 16 : 250);
         };
         const tick = () => {
           if (disposed || ticking) return;
