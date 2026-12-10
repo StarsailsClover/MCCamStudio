@@ -160,6 +160,7 @@ export default function Viewport({ node, ctx }) {
               <MenuItem checked={ui.overlay.center} label="中心点" onClick={() => patchUi({ overlay: { ...ui.overlay, center: !ui.overlay.center } })} />
               <MenuSep />
               <MenuItem checked={ui.overlay.path !== false} label="相机路径" onClick={() => patchUi({ overlay: { ...ui.overlay, path: ui.overlay.path === false } })} />
+              <MenuItem checked={ui.overlay.pathCone !== false} label="视野扇区" onClick={() => patchUi({ overlay: { ...ui.overlay, pathCone: ui.overlay.pathCone === false } })} />
             </>
           )}
         </Popover>
@@ -180,7 +181,7 @@ export default function Viewport({ node, ctx }) {
       >
         <canvas key={engine.mountKey} ref={engine.canvasRef} />
 
-        <CamPath ctx={ctx} show={ui.overlay.path !== false} />
+        <CamPath ctx={ctx} show={ui.overlay.path !== false} cone={ui.overlay.pathCone !== false} />
 
         {ui.overlay.stats ? (
           <div className="vp-hud vp-stats">

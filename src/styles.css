@@ -442,3 +442,4 @@ input[type="range"]:hover::-webkit-slider-thumb { background: #e6e6e6; }
 .vp-path-tag {
   position: absolute; left: 6px; top: 3px; font-size: 9.5px; color: #7f8b98; letter-spacing: .06em;
 }
+.vp-path-tag.warn { color: #e0b25f; }

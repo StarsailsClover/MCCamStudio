@@ -47,7 +47,7 @@ export default function App() {
     autoKey: false,
     selection: 'character',
     hidden: {},
-    overlay: { stats: true, axes: true, third: false, safe: false, center: false, frame: true, path: true },
+    overlay: { stats: true, axes: true, third: false, safe: false, center: false, frame: true, path: true, pathCone: true },
     /* ItemStudio：当前物品、图标尺寸、背景、预览/图标机位 */
     item: { name: 'grass_block', size: 128, bg: 'checker', mode: 'preview', pixelated: true },
     itemPanel: true,
@@ -474,6 +474,8 @@ export default function App() {
     window.__ws = (w) => setWorkspace(w);
     window.__shot = () => shotRef.current;
     window.__frameNow = () => frameRef.current;
+    window.__setFrame = (f) => setFrame(f);
+    window.__setShot = (s) => setShot(s);
     /* 固定时间：头部摆动是 sin(t)，不冻住的话两次截图永远差一点点 */
     window.__freeze = (t) => { frozen.current = t; };
     /* 出片比对时把 HUD 关掉：fps 数字两边必然不同，不该算进画面差异 */

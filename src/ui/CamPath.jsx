@@ -10,10 +10,11 @@ import { camPose } from '../lib/camPath.js';
 
 const SIZE = 142;
 
-export default function CamPath({ ctx, show }) {
+export default function CamPath({ ctx, show, cone = true }) {
   const ref = useRef(null);
   const cvRef = useRef(null);
   const [size] = useState(SIZE);
+  const [out, setOut] = useState(false);
 
   useEffect(() => {
     if (!show) return;
@@ -55,9 +56,16 @@ export default function CamPath({ ctx, show }) {
     g.moveTo(size / 2, 10); g.lineTo(size / 2, size - 10);
     g.stroke();
 
+    /* 焦距 → 视场角（传感器竖半高 13.5mm，与 App 的 fovFromLens 一致） */
+    const lens = ctx.ui?.lens || 28;
+    const vfov = 2 * Math.atan(13.5 / lens);
+    const cvEl = ctx.engine?.canvasRef?.current;
+    const aspect = cvEl && cvEl.height ? cvEl.width / cvEl.height : 4 / 3;
+    const hfov = 2 * Math.atan(Math.tan(vfov / 2) * aspect);
+
     /* 轨迹 */
-    g.strokeStyle = 'rgba(127,168,232,0.9)';
-    g.lineWidth = 1.5;
+    g.strokeStyle = 'rgba(127,168,232,1)';
+    g.lineWidth = 1.7;
     g.beginPath();
     samples.forEach((s, i) => {
       const x = sx(s.eye[0]), y = sy(s.eye[2]);
@@ -105,13 +113,47 @@ export default function CamPath({ ctx, show }) {
     g.fillStyle = '#e0b25f';
     g.beginPath(); g.arc(ex, ey, 3.4, 0, Math.PI * 2); g.fill();
     g.strokeStyle = '#141414'; g.lineWidth = 1; g.stroke();
-  }, [ctx.shot, ctx.frame, ctx.engine.pose.pos, show, size]);
+
+    /* 当前帧的视野扇区：只画这一张，撒一堆会把轨迹糊掉 */
+    if (cone) {
+      const dx = now.look[0] - now.eye[0], dz = now.look[2] - now.eye[2];
+      const len = Math.hypot(dx, dz) || 1;
+      const base = Math.atan2(dz, dx);
+      /* 扇区按屏幕尺寸给，别按世界距离——按距离铺开会把角色整个盖住 */
+      const r = 34;
+      g.save();
+      g.beginPath(); g.arc(size / 2, size / 2, size / 2 - 14, 0, Math.PI * 2); g.clip();
+      g.fillStyle = 'rgba(127,168,232,0.16)';
+      g.beginPath();
+      g.moveTo(ex, ey);
+      g.arc(ex, ey, r, base - hfov / 2, base + hfov / 2);
+      g.closePath(); g.fill();
+      g.strokeStyle = 'rgba(127,168,232,0.55)';
+      g.lineWidth = 1;
+      g.beginPath();
+      g.arc(ex, ey, r, base - hfov / 2, base + hfov / 2);
+      g.stroke();
+      g.restore();
+      g.strokeStyle = 'rgba(224,178,95,0.42)';
+      g.lineWidth = 1;
+      for (const sgn of [-1, 1]) {
+        g.beginPath();
+        g.moveTo(ex, ey);
+        g.lineTo(ex + r * Math.cos(base + (sgn * hfov) / 2), ey + r * Math.sin(base + (sgn * hfov) / 2));
+        g.stroke();
+      }
+    }
+
+    /* 机位离地过低：az/el/dist 永远对准角色，所以「出画」不会发生；
+       真正会翻车的是机位压到地表以下，撞进地形里。机位低于角色脚底就是钻进地里了（el 可以为负）。 */
+    setOut(now.eye[1] - pos[1] < 0.15);
+  }, [ctx.shot, ctx.frame, ctx.engine.pose.pos, show, size, cone, ctx.ui?.lens]);
 
   if (!show) return null;
   return (
     <div className="vp-path" ref={ref} title="相机路径（俯视）· 白菱形=关键帧，橙点=当前帧">
       <canvas ref={cvRef} style={{ width: size, height: size }} />
-      <span className="vp-path-tag">路径</span>
+      <span className={'vp-path-tag' + (out ? ' warn' : '')}>{out ? '路径 · 入地' : '路径'}</span>
     </div>
   );
 }
