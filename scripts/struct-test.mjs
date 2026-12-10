@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import zlib from 'node:zlib';
 import { execSync } from 'node:child_process';
 import { parseNBT } from '../src/world/nbt.js';
-import { makePalette } from '../src/world/blocks.js';
+import { makePalette } from '../src/assets/blocks.js';
 import { buildStructMesh } from '../src/struct/mesh.js';
 
 const JAR = process.argv[2] || '/home/user/Doubao/chats/38459484614393602/mcworld/dl/client.jar';
@@ -46,6 +46,20 @@ for (const id of SAMPLES) {
   ok(expect && sx === expect.size[0] && sy === expect.size[1] && sz === expect.size[2], `${id} 尺寸 ${sx}×${sy}×${sz}`);
   ok(m.cells > 0 && m.quads > m.cells, `${id} ${m.cells} 方块 → ${m.quads} 面`);
   ok((d.blocks || []).length === sx * sy * sz || (d.blocks || []).length > 0, `${id} NBT 条目 ${(d.blocks || []).length}`);
+}
+
+/* ── 树生成器：同种子确定性 / 干叶数量 / 能出网格 ── */
+{
+  const { growTree, SPECIES } = await import('../src/struct/tree.js');
+  for (const name of Object.keys(SPECIES)) {
+    const a = growTree({ species: name, seed: 20261211 });
+    const b = growTree({ species: name, seed: 20261211 });
+    const same = Buffer.compare(Buffer.from(a.blocks.buffer), Buffer.from(b.blocks.buffer)) === 0;
+    const m = buildStructMesh(a, palette, { ao: true });
+    ok(same, `${name}: 同种子字节级一致`);
+    ok(a.meta.trunk >= 2 && a.meta.leaves >= 10, `${name}: 干 ${a.meta.trunk} / 叶 ${a.meta.leaves}`);
+    ok(m.quads > 0 && m.missing.length === 0, `${name}: ${a.size.join('×')} → ${m.quads} 面`);
+  }
 }
 
 /* ── 全量覆盖率 ── */
