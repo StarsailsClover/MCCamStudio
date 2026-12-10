@@ -10,7 +10,7 @@ import { buildCharGeometry, BONE_COUNT, BONE_INDEX } from '../lib/charGeom.js';
 import { makeCloudTexture } from './clouds.js';
 import { applyProps } from './props.js';
 import { skyAt } from './sky.js';
-import { buildMobGeometry, mobBones, mobAnimPose, MOBS_SAMPLE } from './mobs.js';
+import { buildMobGeometry, mobBones, mobAnimPose, MOBS_SAMPLE, mobClipPose, clipLength } from './mobs.js';
 import { mat } from '../lib/mat4.js';
 import { buildBoneMatrices, poseFromHead } from '../lib/pose.js';
 import { createFaceRig, paintFace } from '../lib/face.js';
@@ -148,6 +148,14 @@ export class WorldScene {
 
   clearMobs() { this.mobs.length = 0; }
 
+  /* 给第 i 只生物挂一个动作片段：'attack' | 'hurt' | 'death'，传 null 取消 */
+  setClip(i, name, at, phase = null) {
+    const m = this.mobs[i];
+    if (!m) return null;
+    m.clip = name ? { name, at: at ?? this.time, phase } : null;
+    return i;
+  }
+
   /* 调试用：把某种生物的几何重新算一遍，方便在页面里核对（不打进 GPU） */
   mobGeomOf(kind) { return buildMobGeometry(kind, this.mobMeta); }
 
@@ -282,10 +290,22 @@ export class WorldScene {
       const ms = Math.floor(mp / 16), mb = mp - ms * 16;
       /* 走路循环叠在用户给的姿态上；没有 anim 就只用静止姿态 */
       const ap = mobAnimPose(m.kind, m.anim, t);
-      const pose = ap ? { ...ap, ...m.pose } : m.pose;
+      let pose = ap ? { ...ap, ...m.pose } : m.pose;
+      /* 动作片段叠在走路上：片段有的骨覆盖，没有的骨继续走 */
+      let tip = 0;
+      if (m.clip) {
+        /* phase 有值就按「片段进度 0..1」定格，截图/比对时不怕时钟漂 */
+        const ct = m.clip.phase != null
+          ? m.clip.phase * clipLength(m.clip.name)
+          : t - m.clip.at;
+        const cp = mobClipPose(m.clip.name, ct);
+        if (cp) { pose = { ...pose, ...cp.pose }; tip = cp.tip; }
+      }
       return {
         kind: m.kind,
-        model: mat.trs([m.x, m.y, m.z], m.yaw, 1),
+        model: tip
+          ? mat.mul(mat.trs([m.x, m.y, m.z], m.yaw, 1), mat.pivotTrs([0, 0, 0], tip))
+          : mat.trs([m.x, m.y, m.z], m.yaw, 1),
         bones: mobBones(m.kind, pose),
         light: [lightFactor(ms) * atm.skyK, lightFactor(mb)],
       };

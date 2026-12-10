@@ -216,3 +216,74 @@ export function MOBS_SAMPLE(mobs, t, world) {
     return { ...m, x, y, z, yaw };
   });
 }
+
+/* ── 世界侧动作片段 ────────────────────────────────────────────────
+ * 骨骼名直接用 mobBones 的键（head/body/rarm/larm/rleg/lleg），
+ * 角度仍是「相对静止姿态的增量」，所以僵尸的攻击是「从平举再往上一抡」。
+ * tip 是整只生物绕脚下原点的 X 轴倾倒角（度），死亡用它躺下。
+ */
+export const WORLD_CLIPS = {
+  /* 僵尸的手本来就烘成前伸，抬臂反而像投降：攻击做成「整个人往前一顶」，
+     手臂只补一点点前推，头跟着低下去。 */
+  attack: {
+    length: 0.55, loop: false,
+    bones: {
+      body: [[0, 0, 0, 0], [0.16, -9, 0, 0], [0.34, 4, 0, 0], [0.55, 0, 0, 0]],
+      head: [[0, 0, 0, 0], [0.16, -6, 0, 0], [0.34, 3, 0, 0], [0.55, 0, 0, 0]],
+      rarm: [[0, 0, 0, 0], [0.16, 6, 0, 0], [0.55, 0, 0, 0]],
+      larm: [[0, 0, 0, 0], [0.16, 6, 0, 0], [0.55, 0, 0, 0]],
+    },
+  },
+  hurt: {
+    length: 0.4, loop: false,
+    bones: {
+      body: [[0, 0, 0, 0], [0.08, 14, 0, 0], [0.4, 0, 0, 0]],
+      head: [[0, 0, 0, 0], [0.08, 18, 0, 0], [0.4, 0, 0, 0]],
+      rarm: [[0, 0, 0, 0], [0.08, -22, 0, 0], [0.4, 0, 0, 0]],
+      larm: [[0, 0, 0, 0], [0.08, -22, 0, 0], [0.4, 0, 0, 0]],
+    },
+  },
+  death: {
+    length: 0.9, loop: false,
+    tip: [[0, 0], [0.12, -6], [0.35, 12], [0.9, 88]],
+    bones: {
+      head: [[0, 0, 0, 0], [0.35, -10, 0, 0], [0.9, -16, 0, 0]],
+      rarm: [[0, 0, 0, 0], [0.35, -35, 0, 0], [0.9, -20, 0, 0]],
+      larm: [[0, 0, 0, 0], [0.35, -35, 0, 0], [0.9, -20, 0, 0]],
+      rleg: [[0, 0, 0, 0], [0.35, 10, 0, 0], [0.9, 4, 0, 0]],
+      lleg: [[0, 0, 0, 0], [0.35, 10, 0, 0], [0.9, 4, 0, 0]],
+    },
+  },
+};
+
+/* 不循环的轨道要「停住」，不能像 walk 那样按末帧取模 */
+function sampleHold(track, time) {
+  if (!track || !track.length) return [0, 0, 0];
+  if (time <= track[0][0]) return track[0].slice(1);
+  for (let i = 1; i < track.length; i++) {
+    const row = track[i];
+    if (time <= row[0]) {
+      const prev = track[i - 1];
+      const k = (time - prev[0]) / (row[0] - prev[0] || 1);
+      return row.slice(1).map((v, j) => prev[j + 1] + (v - prev[j + 1]) * k);
+    }
+  }
+  return track[track.length - 1].slice(1);
+}
+
+/* 片段时长（秒），给「按相位定格」用 */
+export function clipLength(name) {
+  return WORLD_CLIPS[name]?.length || 0;
+}
+
+/* 某个时刻的片段姿态：{ pose: {bone: [rx,ry,rz]}, tip: 弧度 } */
+export function mobClipPose(name, time) {
+  const c = WORLD_CLIPS[name];
+  if (!c) return null;
+  const len = c.length || 1;
+  const tt = c.loop === false ? Math.min(len, Math.max(0, time)) : ((time % len) + len) % len;
+  const pose = {};
+  for (const [bone, track] of Object.entries(c.bones || {})) pose[bone] = sampleHold(track, tt);
+  const tip = c.tip ? sampleHold(c.tip, tt)[0] * D : 0;
+  return { pose, tip };
+}

@@ -311,5 +311,24 @@ so corners turn without storing any per-mob state. `snap: true` (the default) pu
 highest solid block of its column, which is what lets a path walk up stairs. Legs stay in step with
 distance because the cycle is driven by `walk = speed`: 4.2 rad per block, one stride per 1.5 blocks.
 
-Still open: attack/hurt/death clips (`src/entity/anim.js` is not wired in yet) and shadow strength —
-0.52 alpha is honest but faint on grass.
+## Three one-shot clips: attack, hurt, death
+
+A walk loops; a clip does not. A track in `WORLD_CLIPS` is `[[t, degrees], …]` on a bone name
+(`head/body/rarm/larm/rleg/lleg`), and the angle is an offset from the rest pose. `sampleHold` pins the
+last key instead of wrapping like the gait does, so a dead mob does not get back up.
+
+`attack` (0.55 s) is a body lunge: `body` 0 → −9° → 4° → 0, head dipping with it, arms adding 6°. The
+first version raised the arm by −55° and looked like surrender — a zombie's arms are already baked
+pointing forward, so raising them reads as a salute.
+
+`hurt` (0.4 s) is the mirror image: `body` +14°, `head` +18°, both arms −22°.
+
+`death` (0.9 s) adds a `tip` track (`[[0,0],[0.12,−6],[0.35,12],[0.9,88]]`, radians). It never touches
+the UBO; it multiplies the model matrix: `model = trs(pos, yaw) · pivotRot([0,0,0], tip)`. The pivot is
+the origin at the feet, so the body really falls over its own feet instead of leaning in place.
+
+`scene.setClip(i, name, at, phase)` takes `at` for a start time on the scene clock (`t − at` becomes the
+local time), or `phase` (0..1) to pin one exact moment — that is what makes a still verifiable, since the
+same phase always renders the same frame. `__clip(i, name, at, phase)` is the debug entry point.
+
+Still open: shadow strength — 0.52 alpha is honest but faint on grass.

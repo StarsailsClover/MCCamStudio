@@ -964,6 +964,8 @@ export default function App() {
         motion: { path: points, speed, loop: opts.loop !== false, snap: opts.snap !== false, start },
       }) ?? 0;
     };
+    /* 动作片段：__clip(0, 'death') 让第 0 只生物躺下；传 null 取消 */
+    window.__clip = (i, name, at, phase = null) => sceneRef.current?.setClip(i, name, at, phase) ?? null;
     window.__clearMobs = () => { sceneRef.current?.clearMobs(); return 0; };
     window.__mobs = () => sceneRef.current?.mobs ?? [];
     window.__mobBones = (kind, pose = {}) => Array.from(mobBones?.(kind, pose) || []);
