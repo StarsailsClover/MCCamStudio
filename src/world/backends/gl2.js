@@ -255,7 +255,8 @@ export class Gl2Backend {
     gl.bindVertexArray(this.shVao);
     this.shBuf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, this.shBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(6 * 5), gl.DYNAMIC_DRAW);
+    this.shCap = 6 * 5;
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(this.shCap), gl.DYNAMIC_DRAW);
     {
       const lp = gl.getAttribLocation(this.progSh, 'aPos');
       const lu = gl.getAttribLocation(this.progSh, 'aUv');
@@ -634,12 +635,18 @@ export class Gl2Backend {
       gl.useProgram(p);
       gl.uniformMatrix4fv(this.u(p, 'uVP'), false, vp);
       gl.bindBuffer(gl.ARRAY_BUFFER, this.shBuf);
-      gl.bufferSubData(gl.ARRAY_BUFFER, 0, s.shadow);
+      /* 角色 + 每只生物各一块，顶点数不固定：容量不够就整块重传 */
+      if (s.shadow.length > this.shCap) {
+        this.shCap = s.shadow.length;
+        gl.bufferData(gl.ARRAY_BUFFER, s.shadow, gl.DYNAMIC_DRAW);
+      } else {
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, s.shadow);
+      }
       gl.enable(gl.POLYGON_OFFSET_FILL);
       gl.polygonOffset(-2, -4);
       gl.depthMask(false);
       gl.bindVertexArray(this.shVao);
-      gl.drawArrays(gl.TRIANGLES, 0, 6);
+      gl.drawArrays(gl.TRIANGLES, 0, s.shadow.length / 5);
       gl.bindVertexArray(null);
       gl.depthMask(true);
       gl.disable(gl.POLYGON_OFFSET_FILL);

@@ -434,7 +434,8 @@ export class WebGpuBackend {
       layout: this.pipeShadow.getBindGroupLayout(0),
       entries: [{ binding: 0, resource: { buffer: this.ubo } }],
     });
-    this.shadowBuf = device.createBuffer({ size: 6 * 20, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+    this.shadowCap = 6 * 20;
+    this.shadowBuf = device.createBuffer({ size: this.shadowCap, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
     /* 摄影棚：顶点数随角色位置变，缓冲按需扩容 */
     this.bgStudio = device.createBindGroup({
       layout: this.pipeStudio.getBindGroupLayout(0),
@@ -810,11 +811,17 @@ export class WebGpuBackend {
     }
 
     if (s.shadow) {
+      const need = s.shadow.byteLength;
+      if (need > this.shadowCap) {
+        this.shadowCap = Math.max(need, this.shadowCap * 2);
+        this.shadowBuf.destroy();
+        this.shadowBuf = this.device.createBuffer({ size: this.shadowCap, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+      }
       this.device.queue.writeBuffer(this.shadowBuf, 0, s.shadow);
       pass.setPipeline(this.pipeShadow);
       pass.setBindGroup(0, this.bgShadow);
       pass.setVertexBuffer(0, this.shadowBuf);
-      pass.draw(6);
+      pass.draw(s.shadow.length / 5);
     }
 
     if (this.charBuf && this.bgChar) {

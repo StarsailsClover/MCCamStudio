@@ -10,7 +10,7 @@ import { buildCharGeometry, BONE_COUNT, BONE_INDEX } from '../lib/charGeom.js';
 import { makeCloudTexture } from './clouds.js';
 import { applyProps } from './props.js';
 import { skyAt } from './sky.js';
-import { buildMobGeometry, mobBones } from './mobs.js';
+import { buildMobGeometry, mobBones, mobAnimPose } from './mobs.js';
 import { mat } from '../lib/mat4.js';
 import { buildBoneMatrices, poseFromHead } from '../lib/pose.js';
 import { createFaceRig, paintFace } from '../lib/face.js';
@@ -138,12 +138,15 @@ export class WorldScene {
     this.mobs.push({
       kind: m.kind || 'zombie',
       x: m.x, y: m.y, z: m.z,
-      yaw: m.yaw || 0, pose: m.pose || {},
+      yaw: m.yaw || 0, pose: m.pose || {}, anim: m.anim || null,
     });
     return this.mobs.length;
   }
 
   clearMobs() { this.mobs.length = 0; }
+
+  /* 调试用：把某种生物的几何重新算一遍，方便在页面里核对（不打进 GPU） */
+  mobGeomOf(kind) { return buildMobGeometry(kind, this.mobMeta); }
 
   setSkin(pixels) {
     const bytes = new Uint8Array(pixels.buffer || pixels);
@@ -272,10 +275,13 @@ export class WorldScene {
       const mx = Math.floor(m.x), my = Math.floor(m.y), mz = Math.floor(m.z);
       const mp = this.world ? this.world.lightPacked(mx, my + 1, mz) : 15 * 16;
       const ms = Math.floor(mp / 16), mb = mp - ms * 16;
+      /* 走路循环叠在用户给的姿态上；没有 anim 就只用静止姿态 */
+      const ap = mobAnimPose(m.kind, m.anim, t);
+      const pose = ap ? { ...ap, ...m.pose } : m.pose;
       return {
         kind: m.kind,
         model: mat.trs([m.x, m.y, m.z], m.yaw, 1),
-        bones: mobBones(m.kind, m.pose),
+        bones: mobBones(m.kind, pose),
         light: [lightFactor(ms) * atm.skyK, lightFactor(mb)],
       };
     }) : null;
@@ -301,25 +307,38 @@ export class WorldScene {
     return this.studioData;
   }
 
-  /* 每帧重建的阴影四边形：四角各自贴地 */
+  /* 每帧重建的接地阴影：角色一块大圆斑，每只生物一块小的。
+   * 一个四边形 6 顶点 × 5 float，四角各自贴地；台阶落差超过半格就压平，免得阴影顺着悬崖垂下去。 */
   shadowData(charPos) {
-    const R = 0.85;
-    const [cx, cy, cz] = charPos;
+    const count = 1 + this.mobs.length;
+    const need = count * 30;
+    if (!this.lastShadow || this.lastShadow.length < need) this.lastShadow = new Float32Array(need * 2);
+    const data = this.lastShadow;
+    this.writeShadow(data, 0, charPos[0], charPos[1], charPos[2], 0.85);
+    this.mobs.forEach((m, i) => {
+      this.writeShadow(data, (i + 1) * 30, m.x, m.y, m.z, m.kind === 'skeleton' ? 0.42 : 0.55);
+    });
+    return data.subarray(0, need);
+  }
+
+  writeShadow(data, off, cx, cy, cz, R) {
     const base = cy + 0.02;
-    /* 四角各自贴地，但台阶落差超过半格就压平，免得阴影顺着悬崖垂下去 */
     const gy = (x, z) => {
       const y = this.world ? this.world.topSolid(Math.floor(x), Math.floor(z)) : null;
       if (y == null) return base;
       const h = y + 1 + 0.02;
       return Math.abs(h - base) > 0.55 ? base : h;
     };
-    const corners = [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]].map(([u, v]) => {
+    const corners = [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]];
+    for (let i = 0; i < 6; i++) {
+      const [u, v] = corners[i];
       const x = cx + u * R, z = cz + v * R;
-      return [x, gy(x, z), z, u, v];
-    });
-    const data = this.lastShadow;
-    corners.forEach((c, i) => data.set(c, i * 5));
-    return data;
+      data[off + i * 5] = x;
+      data[off + i * 5 + 1] = gy(x, z);
+      data[off + i * 5 + 2] = z;
+      data[off + i * 5 + 3] = u;
+      data[off + i * 5 + 4] = v;
+    }
   }
 
   /* AABB 视锥剔除：把 8 个角投到裁剪空间，全部在同一侧外就丢 */

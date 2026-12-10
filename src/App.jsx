@@ -703,7 +703,7 @@ export default function App() {
     window.__charState = () => ({ ...charRef.current, cam: { ...camRef.current } });
     window.__world = () => ({ stats, scene: sceneRef.current });
     /* 生物调参：__mob('zombie', x, y, z, yaw, pose?) 往世界里放一只，返回当前数量 */
-    window.__mob = (kind, x, y, z, yaw = 0, pose = {}) => sceneRef.current?.addMob({ kind, x, y, z, yaw, pose }) ?? 0;
+    window.__mob = (kind, x, y, z, yaw = 0, pose = {}, anim = null) => sceneRef.current?.addMob({ kind, x, y, z, yaw, pose, anim }) ?? 0;
     window.__clearMobs = () => { sceneRef.current?.clearMobs(); return 0; };
     window.__mobs = () => sceneRef.current?.mobs ?? [];
     window.__mobBones = (kind, pose = {}) => Array.from(mobBones?.(kind, pose) || []);

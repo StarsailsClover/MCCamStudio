@@ -277,5 +277,27 @@ and the same 32-byte stride — no new program, no new attribute set.
 - **Facing.** `yaw = 0` puts the model's front at −z, i.e. away from a camera that sits at +z; a mob that
   should look at the lens needs `yaw = π`. `__mob(kind, x, y, z, yaw, pose)` returns the new count.
 
-Not done yet: creeper-style non-humanoid rigs, walk/attack clips (`src/entity/anim.js` is not wired in),
-and mob shadows — the blob quad is still character-only.
+## One shadow per body, one gait per rig
+
+The blob shadow used to be a single 30-float quad uploaded once at startup. It is now a small pool:
+`shadowData()` writes the character at offset 0 and every mob after it, so a scene with three zombies
+draws four quads from one buffer. Both backends grow the buffer (GL2 `bufferData` past `shCap`, WebGPU
+`destroy` + recreate) and draw `shadow.length / 5` vertices, which keeps the character-only case free.
+
+`mobAnimPose(kind, anim, t)` adds a walk cycle on top of whatever pose the caller passed. `anim` is
+`{ walk: blocks per second, phase }`; the function returns **delta** angles in degrees, so a mob that
+already has its arms baked forward only needs the small residual swing. Zombies and skeletons swing legs
+±34° and arms ±18°, husks and drowned reuse the zombie branch.
+
+The creeper is the first rig that is not a humanoid, and it fits the existing six-bone UBO: `head`,
+`body` and four legs mapped onto `rarm / larm / rleg / lleg`. Bone indices carry no meaning — what has
+to line up is the **pivot**, so `MOB_KINDS.creeper.pivot` overrides the humanoid table and each leg is
+bound to the bone whose pivot sits on that leg. Diagonal legs share a phase, as in vanilla: front-left
+travels with back-right. The UBO stays at 720 B, no offset moves.
+
+`scene.mobGeomOf(kind)` rebuilds a rig without touching the GPU, which is how the four-leg pivots were
+checked against the model before trusting a screenshot.
+
+Still open: walking translation (mobs cycle their legs in place), attack/hurt/death clips
+(`src/entity/anim.js` is not wired in yet), and shadow strength — 0.52 alpha is honest but faint on
+grass.

@@ -20,13 +20,37 @@ export const MOB_KINDS = {
   husk: { rig: 'zombie', arms: -90 },
   drowned: { rig: 'zombie', arms: -90 },
   skeleton: { rig: 'skeleton', arms: -5 },
+  /* 苦力怕：四条腿各有自己的枢轴，正好借用 rarm/larm/rleg/lleg 四个骨槽
+   * （骨索引本来就没有语义，只要枢轴对得上）。 */
+  creeper: {
+    rig: 'creeper', arms: 0, fourLegs: true,
+    pivot: {
+      head: [0, 6, 0], body: [0, 6, 0],
+      rarm: [-2, 18, 4], larm: [2, 18, 4], rleg: [-2, 18, -4], lleg: [2, 18, -4],
+    },
+  },
 };
+
+/* 苦力怕的骨架：头 8³、身 8×12×4、四条 4×6×4 的腿。
+ * 贴图是 64×32 的老材质，UV 照旧按 64 归一。 */
+export const CREEPER_PARTS = [
+  { name: 'head', tex: [0, 0], box: [-4, -8, -4, 8, 8, 8], pose: [0, 6, 0], parent: null },
+  { name: 'body', tex: [16, 16], box: [-4, 0, -2, 8, 12, 4], pose: [0, 6, 0], parent: null },
+  { name: 'leg_fl', tex: [0, 16], box: [-2, 0, -2, 4, 6, 4], pose: [-2, 18, -4], parent: null },
+  { name: 'leg_fr', tex: [0, 16], box: [-2, 0, -2, 4, 6, 4], pose: [2, 18, -4], parent: null },
+  { name: 'leg_bl', tex: [0, 16], box: [-2, 0, -2, 4, 6, 4], pose: [-2, 18, 4], parent: null },
+  { name: 'leg_br', tex: [0, 16], box: [-2, 0, -2, 4, 6, 4], pose: [2, 18, 4], parent: null },
+];
 
 const BONE_OF = {
   head: BONE_INDEX.head, hat: BONE_INDEX.head,
   body: BONE_INDEX.body,
   right_arm: BONE_INDEX.rarm, left_arm: BONE_INDEX.larm,
   right_leg: BONE_INDEX.rleg, left_leg: BONE_INDEX.lleg,
+  /* 苦力怕：键必须绑到「枢轴就在这条腿上」的那根骨（骨索引无语义，枢轴才是语义）。
+     前左 / 后右一对，前右 / 后左一对——原版就是对角的腿一起摆。 */
+  leg_fl: BONE_INDEX.rleg, leg_br: BONE_INDEX.larm,
+  leg_fr: BONE_INDEX.lleg, leg_bl: BONE_INDEX.rarm,
 };
 
 /* 面朝向 → 明暗：和角色几何用同一组常数（顶 1、底 0.5、前后 0.8、左右 0.62） */
@@ -38,7 +62,7 @@ export function buildMobGeometry(kind, meta) {
   if (!spec) throw new Error(`未知生物：${kind}`);
   const cell = meta?.kinds?.[kind]?.cell || [0, 0];
   const AW = meta?.width || 64, AH = meta?.height || 64, CELL = meta?.cell || 64;
-  const rig = buildRig(rigFor(spec.rig));
+  const rig = buildRig(spec.rig === 'creeper' ? CREEPER_PARTS : rigFor(spec.rig));
   /* 手臂的静止角（僵尸平举）直接烘进角点：绕肩枢轴转一次，骨矩阵里就不再带这个角。
    * 这样手臂的朝向完全由这里的 CPU 数学决定，不再依赖骨矩阵在 GPU 上的解释。 */
   const armA = spec.arms * Math.PI / 180;
@@ -100,8 +124,38 @@ export function mobBones(kind, pose = {}) {
   const out = new Float32Array(6 * 16);
   for (const [name, idx] of Object.entries(BONE_INDEX)) {
     const [rx, ry, rz] = ang[name] || [0, 0, 0];
-    const A = mat.pivotTrs(PIVOT[name] || [0, 0, 0], rx * D, ry * D, rz * D);
+    const pv = (spec.pivot && spec.pivot[name]) || PIVOT[name] || [0, 0, 0];
+    const A = mat.pivotTrs(pv, rx * D, ry * D, rz * D);
     out.set(mat.mul(mat.mul(LIFT, P), A), idx * 16);
   }
   return out;
+}
+
+/* 走路循环：只动腿（髋部前后摆），僵尸那种前伸手臂不摆，骷髅垂手才跟着摆一点。
+ * anim = { walk: 每秒走多少格, phase: 起始相位 }；角度仍是「相对静止姿态的增量」。 */
+export function mobAnimPose(kind, anim, t) {
+  if (!anim || !anim.walk) return null;
+  const p = (anim.phase || 0) + t * anim.walk * 4.2;
+  const s = Math.sin(p), c = Math.cos(p);
+  const swing = 34;
+  const pose = {
+    rleg: [s * swing, 0, 0],
+    lleg: [-s * swing, 0, 0],
+    body: [0, 0, s * 1.6],
+    head: [c * 1.8, 0, 0],
+  };
+  if (kind === 'creeper') {
+    /* 四腿：对角同相。rleg=前左、larm=后右；lleg=前右、rarm=后左 */
+    pose.rleg = [s * 40, 0, 0];
+    pose.larm = [s * 40, 0, 0];
+    pose.lleg = [-s * 40, 0, 0];
+    pose.rarm = [-s * 40, 0, 0];
+  } else if (kind === 'skeleton') {
+    pose.rarm = [-s * 18, 0, 0];
+    pose.larm = [s * 18, 0, 0];
+  } else {
+    pose.rarm = [c * 2.4, 0, 0];
+    pose.larm = [c * 2.4, 0, 0];
+  }
+  return pose;
 }

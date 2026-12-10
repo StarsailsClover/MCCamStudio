@@ -21,6 +21,7 @@ export const KINDS = {
   skeleton: 'assets/minecraft/textures/entity/skeleton/skeleton.png',
   husk: 'assets/minecraft/textures/entity/zombie/husk.png',
   drowned: 'assets/minecraft/textures/entity/zombie/drowned.png',
+  creeper: 'assets/minecraft/textures/entity/creeper/creeper.png',
 };
 
 const CELL = 64;
