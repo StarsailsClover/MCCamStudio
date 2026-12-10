@@ -40,8 +40,9 @@ function rotAxis(axis, a) {
   return [c, s, 0, -s, c, 0, 0, 0, 1];
 }
 
-/* R = Rz(c)·Ry(b)·Rx(a)（和 mat4.js 的 pivotTrs 同一约定）→ (a, b, c) */
-function eulerFromM3(m) {
+/* R = Rz(c)·Ry(b)·Rx(a)（和 mat4.js 的 pivotTrs 同一约定）→ (a, b, c)
+ * 视频动作追踪（poseTrack.js）也用这一份，两边的欧拉约定必须完全一致。 */
+export function eulerFromM3(m) {
   /* 列主序：m[row][col] = m[col*3 + row]。
    * m21/m22 是第 3 行的第 2/3 列 → m[5]/m[8]，不是 m[6]/m[7]。 */
   const m00 = m[0], m10 = m[1], m20 = m[2];

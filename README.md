@@ -53,6 +53,14 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   skin is `public/skins/character.png` (the *Dissociate* character from TNPmeme); `Steve` maps to the
   synthetic test skin and `debug` to a colour grid, `?hide=minecraft:cornflower` (or `?hide=cross`) drops
   geometry for debugging.
+- **Video mocap.** Pick a video, get an editable track: BlazePose (MediaPipe Pose Landmarker) runs frame
+  by frame in the browser, the 33 keypoints are turned into six bone rotations plus two bend angles
+  (`src/lib/poseTrack.js` — a pure function, unit-tested against synthetic keypoints), and the result is an
+  ordinary `mccam-track/1` track you can retime and edit like any other. The model ships in
+  `public/models/` (5.7 MB) because `storage.googleapis.com` is unreachable from the mainland; the WASM
+  runtime is loaded on demand from unpkg with jsdelivr as a fallback, so the 20 MB runtime never touches
+  the bundle. GPU delegate falls back to CPU, CDN falls back to the second CDN. Vertical lift is **not**
+  recovered — BlazePose puts the origin at the hips, so absolute up/down simply is not in the data.
 - **Studio floor.** Before a world is loaded the character stands on a studio floor instead of floating in
   sky: a 240-block ground plane with a 1-block grid out to 16 and a coarse 8-block grid beyond that, the
   two axes drawn in the accent blue. The plane's alpha fades to zero between 34 and 112 blocks, so the

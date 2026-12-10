@@ -8,6 +8,8 @@ import { encodeCanvas } from './lib/encode.js';
 import { idlePose } from './lib/pose.js';
 import { applyTrack } from './lib/timeline.js';
 import { ACTION_BY_ID, ACTION_OPTIONS } from './lib/actions.js';
+import { trackVideo, loadEngine, mediaPipeInfer } from './lib/videoTrack.js';
+import { poseFromLandmarks } from './lib/poseTrack.js';
 import {
   EDIT_BONES, EDIT_AXES, BEND_BONES, FACE_CHANNELS, cloneTrack, setChannel, setFace,
   insertKey, removeKey, moveKey, setMeta, toFile, fromFile,
@@ -62,6 +64,10 @@ export default function App() {
   /* 导出机位：默认沿用成片运镜（绕圈拉近），勾上就用预览机位原样不动 */
   const [pinCam, setPinCam] = useState(false);
   const pinCamRef = useRef(false);
+  /* 视频动作追踪：忙碌时的提示文案 / 失败信息 */
+  const [vidBusy, setVidBusy] = useState(null);
+  const [vidErr, setVidErr] = useState('');
+  const vidRef = useRef(null);
   const [playing, setPlaying] = useState(true);
   const [playhead, setPlayhead] = useState(0);
   const headRef = useRef(0.08);
@@ -90,6 +96,29 @@ export default function App() {
       durRef.current = next.duration;
       secRef.current = next.duration;
       setSeconds(next.duration);
+    }
+  };
+
+  /* 视频 → 关键点 → 轨道。模型按需从 CDN 拉，第一次会慢几秒 */
+  const onVideo = async (e) => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    setVidErr('');
+    setVidBusy('准备…');
+    try {
+      const { track, report } = await trackVideo(f, {
+        maxSeconds: 20,
+        onStatus: (s2) => setVidBusy(s2),
+        onProgress: (r) => setVidBusy(`推理 ${Math.round(r * 100)}%`),
+      });
+      if (!track) throw new Error((report && report.error) || '没生成轨道');
+      applyCustom(track);
+      setVidBusy(`完成 · ${track.keys.length} 帧`);
+      setTimeout(() => setVidBusy(null), 2200);
+    } catch (err) {
+      setVidBusy(null);
+      setVidErr(String((err && err.message) || err).slice(0, 100));
     }
   };
 
@@ -318,7 +347,7 @@ export default function App() {
         if (disposed) { scene.dispose(); return; }
         sceneRef.current = scene;
         setBackendInfo(scene.info());
-        window.__mccam = { scene, info: scene.info() };
+        window.__mccam = { scene, info: scene.info(), video: { trackVideo, loadEngine, mediaPipeInfer, poseFromLandmarks } };
         /* 皮肤跟世界解耦：地形要等用户点「载入 / 重载」才拉（7.7 MB 的 .mca），
          * 但角色应该一打开就站在那儿——否则首屏只有一片天空，看着像坏了。 */
         try {
@@ -602,6 +631,13 @@ export default function App() {
               {custom && <option value="custom">自定义 · {custom.name}</option>}
             </select>
           </label>
+          <div className="row">
+            <button onClick={() => vidRef.current && vidRef.current.click()} disabled={!!vidBusy}>
+              {vidBusy || '视频动作追踪'}
+            </button>
+            <input ref={vidRef} type="file" accept="video/*" style={{ display: 'none' }} onChange={onVideo} />
+          </div>
+          {vidErr && <p className="err">{vidErr}</p>}
         </section>
 
         <section>
