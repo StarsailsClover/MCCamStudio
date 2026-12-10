@@ -42,6 +42,7 @@ export default function ItemStudio() {
   const iconRef = useRef(null);
   const nameRef = useRef('new_item');
   const colorRef = useRef('#8a8f98');
+  const itemIdRef = useRef(null);
   const drawRef = useRef(null);
 
   /* ── 目录 ── */
@@ -139,6 +140,7 @@ export default function ItemStudio() {
     }
     if (!g) {
       setStatus(`${id}：${KIND_LABEL[rec.k] || rec.k} 暂不支持`);
+      itemIdRef.current = id;
       setItemId(id);
       gridRef.current = null;
       rendererRef.current?.setMesh(new Float32Array(0));
@@ -147,6 +149,7 @@ export default function ItemStudio() {
       return null;
     }
     undoRef.current = [];
+    itemIdRef.current = id;
     setItemId(id);
     setLayer(g.d - 1);
     setStatus(`${id} · ${KIND_LABEL[rec.k] || rec.k} · ${g.w}×${g.h}×${g.d}${note}`);
@@ -317,7 +320,7 @@ export default function ItemStudio() {
     const url = cv.toDataURL('image/png');
     if (download) {
       const a = document.createElement('a');
-      a.href = url; a.download = (itemId || 'item').replace(':', '_') + '.png';
+      a.href = url; a.download = (itemIdRef.current || 'item').replace(':', '_') + '.png';
       a.click();
     }
     return url;
@@ -326,11 +329,12 @@ export default function ItemStudio() {
   const exportJson = () => {
     const g = gridRef.current;
     if (!g) return null;
-    const rec = catalog.items[itemId] || {};
+    const id = itemIdRef.current || 'mccs:item';
+    const rec = catalog.items[id] || {};
     const doc = {
       format: 'mccs-item/1',
-      id: itemId.replace('minecraft:', 'mccs:'),
-      base: { kind: rec.b ? 'vanilla_block' : 'vanilla_item', id: itemId },
+      id: id.replace('minecraft:', 'mccs:'),
+      base: { kind: rec.b ? 'vanilla_block' : 'vanilla_item', id },
       grid: { w: g.w, h: g.h, d: g.d },
       ...g.toJSON(),
       display: catalog.displays[rec.d] || {},
@@ -340,7 +344,7 @@ export default function ItemStudio() {
     const blob = new Blob([JSON.stringify(doc)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = (itemId || 'item').replace(':', '_') + '.mccsitem.json';
+    a.download = (id || 'item').replace(':', '_') + '.mccsitem.json';
     a.click();
     return doc;
   };
@@ -349,6 +353,7 @@ export default function ItemStudio() {
   const createBlank = (w = 16, h = 16, d = 1) => {
     const g = new Grid(w, h, d);
     undoRef.current = [];
+    itemIdRef.current = 'mccs:new_item';
     setItemId('mccs:new_item');
     setLayer(0);
     setStatus(`空白物品 · ${w}×${h}×${d}（从左栏选一个原版做底，或直接开始画）`);
@@ -362,7 +367,8 @@ export default function ItemStudio() {
     if (doc.format !== 'mccs-item/1') throw new Error('不是 .mccsitem 文件');
     const g = Grid.fromJSON(doc);
     undoRef.current = [];
-    setItemId(doc.base?.id || 'mccs:imported');
+    itemIdRef.current = doc.base?.id || 'mccs:imported';
+    setItemId(itemIdRef.current);
     setName((doc.id || 'imported').replace(/^mccs:/, ''));
     setLayer(g.d - 1);
     setStatus(`已导入 ${doc.id || file.name} · ${g.w}×${g.h}×${g.d}`);
@@ -373,11 +379,13 @@ export default function ItemStudio() {
   const exportPack = async (download = true) => {
     const g = gridRef.current;
     if (!g) return null;
-    const rec = catalog?.items?.[itemId] || {};
+    const rec = catalog?.items?.[itemIdRef.current] || {};
     const meta = {
       id: nameRef.current || 'new_item',
-      base: rec.b || itemId,
-      display: catalog?.displays?.[rec.d] || undefined,
+      base: rec.b || itemIdRef.current,
+      /* 空白 / 导入的物品没有原版 display，退回 generated 那套（和 paper 一致），
+         否则模型在 GUI 里会按 16 格原尺寸怼满屏幕 */
+      display: catalog?.displays?.[rec.d] || catalog?.displays?.[catalog?.items?.['minecraft:paper']?.d],
       guiLight: rec.g || 'front',
       version: catalog?.version || '26.4',
       packFormat: 104,

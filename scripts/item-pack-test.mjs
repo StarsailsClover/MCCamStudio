@@ -47,20 +47,21 @@ await pg.goto(`http://127.0.0.1:${port}/item.html`, { waitUntil: 'load' });
 await pg.waitForFunction('window.__item && window.__catalog', { timeout: 20000 });
 
 const BLANK = process.env.BLANK === '1';
-const res = await pg.evaluate(async (id, blank) => {
+const PACK_NAME = process.env.NAME || 'pack_test';
+const res = await pg.evaluate(async (id, blank, PACK_NAME) => {
   const g = blank ? window.__item.blank(16, 16, 1) : await window.__item.load(id);
   if (blank) {
     window.__item.color('#3fa7ff');
     for (let i = 4; i < 12; i++) window.__item.paint(i, i, 0);
     window.__item.color('#ffd23f');
     for (let i = 4; i < 12; i++) window.__item.paint(i, 15 - i, 0);
-    window.__item.name('blank_test');
+    window.__item.name(PACK_NAME);
   }
   if (!g) return { err: 'load 失败' };
-  window.__item.name('pack_test');
+  window.__item.name(PACK_NAME);
   const p = await window.__item.pack();
   return { name: p.name, zip: p.zip, elements: p.elements, model: p.model, grid: `${g.w}x${g.h}x${g.d}`, texels: g.count() };
-}, ITEM, BLANK);
+}, ITEM, BLANK, PACK_NAME);
 
 if (res.err) { console.log('FAIL:', res.err); await browser.close(); srv.close(); process.exit(1); }
 const buf = Buffer.from(res.zip, 'base64');
