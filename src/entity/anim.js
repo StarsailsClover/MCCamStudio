@@ -25,3 +25,22 @@ export function poseAt(anim, time) {
   for (const [part, track] of Object.entries(anim.parts || {})) out[part] = sampleTrack(track, time);
   return out;
 }
+
+/* 动作过渡：两个姿态按 k 混合（k=0 全 A，1 全 B），用于片段硬切时抹掉跳变 */
+export function blendPose(a, b, k) {
+  const out = {};
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  for (const key of keys) {
+    const A = a[key] || [0, 0, 0];
+    const B = b[key] || [0, 0, 0];
+    out[key] = A.map((v, i) => v + (B[i] - v) * k);
+  }
+  return out;
+}
+
+/* 片段切换：fade 秒内从 fromPose 过渡到 clip 的当前帧 */
+export function crossFade(fromPose, clip, time, fade, elapsed) {
+  const p = poseAt(clip, time);
+  if (fade <= 0 || elapsed >= fade) return p;
+  return blendPose(fromPose, p, elapsed / fade);
+}
