@@ -260,6 +260,7 @@ function boxFaces(from, to, tex, skip = []) {
  * 贴图在 textures/entity/* 下，读图路径和方块贴图一致，只是名字不同。 */
 const SKULL_TEX = (n) => {
   if (/skeleton/.test(n)) return [/skeleton/.test(n) && /wither/.test(n) ? 'entity/skeleton/wither_skeleton' : 'entity/skeleton/skeleton', 32];
+  if (/piglin/.test(n)) return ['entity/piglin/piglin', 64];
   if (/zombie/.test(n)) return ['entity/zombie/zombie', 64];
   if (/creeper/.test(n)) return ['entity/creeper/creeper', 32];
   if (/dragon/.test(n)) return ['entity/enderdragon/dragon', 256];
@@ -273,9 +274,13 @@ function skullFaces(tex, texH) {
 const CHEST_TEX = (n) => (/copper/.test(n) ? 'block/oxidized_copper' : /ender/.test(n) ? 'block/obsidian' : 'block/oak_planks');
 function synthBlock(name) {
   /* 流体：blockstate 里没有 elements，原版靠流体渲染器；全方块近似 */
-  if (/:(skeleton|wither_skeleton|zombie|creeper|dragon|player)_(wall_)?skull$|:(skeleton|wither_skeleton|zombie|creeper|dragon|player)_(wall_)?head$/.test(name)) {
+  if (/:(skeleton|wither_skeleton|zombie|creeper|dragon|player|piglin)_(wall_)?skull$|:(skeleton|wither_skeleton|zombie|creeper|dragon|player|piglin)_(wall_)?head$/.test(name)) {
     const [t, h] = SKULL_TEX(name);
     return { faces: skullFaces(t, h), synth: 1 };
+  }
+  if (/:conduit$/.test(name)) {
+    /* 潮涌核心：3x3x3 的壳 + 中间的眼睛，这里按 8 夫的立方近似 */
+    return { faces: boxFaces([4, 4, 4], [12, 12, 12], 'entity/conduit/base'), synth: 1 };
   }
   if (/(^|:)shulker_box$|_shulker_box$/.test(name)) {
     const short = name.replace(/^.*:/, '');

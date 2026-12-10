@@ -20,7 +20,7 @@ const missing = special.filter(([id]) => !(bl[id] && bl[id].faces)).map(([id]) =
 console.log(`  目录 ${all.length} · 可编辑 ${editable.length} · special ${special.length}（有几何 ${resolved.length}）`);
 ok(all.length >= 1680, `道具总数 ${all.length} 不低于 1680`);
 ok(editable.length >= 1500, `可编辑道具 ${editable.length} 不低于 1500`);
-ok(resolved.length >= 48, `可打开的 special ${resolved.length} 不低于 48（头颅/潜影盒那批）`);
+ok(resolved.length >= 51, `可打开的 special ${resolved.length} 不低于 51（全部）`);
 ok(missing.length === special.length - resolved.length, `未解析清单 ${missing.length} 条自洽`);
 if (missing.length) console.log('  仍未解析:', missing.join(', '));
 
