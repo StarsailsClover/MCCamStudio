@@ -21,7 +21,7 @@ npm run build          # static bundle in dist/
 Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x, y, z, yaw)`,
 `window.__fog(near, far)`, `window.__world()`, `window.__sec(s)`, `window.__exportB64()`.
 
-## What works today (v26.1.0-alpha.13)
+## What works today (v26.1.0-alpha.14)
 
 - **Real save → real geometry.** Region files are parsed (header table, zlib chunk, NBT), sections become a
   6-face-culled mesh with per-corner AO, one VAO per chunk. Radius 4 on the bundled save:
@@ -151,6 +151,10 @@ shows up in the other immediately.
   vertically it is free. Unset handles default to a third of the segment, close to smooth but bendable. Evaluation
   solves "frame → parameter t" by bisection (there is no closed form); the curve is sampled every 2 px, so the
   error is invisible.
+- **Auto-clamped tangents**: with the toggle on, each key's handles come from the slope between its neighbours, and
+  local extrema flatten to horizontal — otherwise peaks and troughs overshoot before turning back. Dragging one
+  handle mirrors the other side along the same slope, so acceleration stays continuous across every key. The
+  `自动切线` chip switches back to hard handles for comparison, and a side you dragged by hand always wins.
 - **F frames the selection, Home frames everything**: `F` pulls the time axis onto the selected keys with 15 %
   headroom, `Home` takes it back to all keys — the same muscle memory as Blender's Frame Selected / Frame All.
 - **The ruler thins itself out**: at least 34 px per label, spacing picked from 10 / 15 / 30 / 60 / 120, so

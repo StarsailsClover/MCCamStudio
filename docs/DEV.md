@@ -80,6 +80,8 @@ After touching `src/ui/Graph.jsx`, run these four — each one has bitten us:
 7. Switch to `Bezier` → the selected key grows white control points → drag one → the mid-curve height changes and
    `__shot().keys.az[0].hr` carries `df/dv`.
 8. `F` tightens `range` onto the selection with headroom, `Home` takes it back to all keys.
+10. Three keys, switch to Bezier with auto-clamped on, drag the middle key's right handle: the left handle must
+    share the slope (`hl.dv ≈ (hr.dv / hr.df) * hl.df`).
 9. Switch to `结构` and wait for `window.__struct.ready`: `__struct.stats().missing` must be empty and `blocks` > 0;
    `__struct.load('watchtower')` then updates `size`.
 

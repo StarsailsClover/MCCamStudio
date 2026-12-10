@@ -10,7 +10,7 @@
  */
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AreaHeader } from './AreaTree.jsx';
-import { CHANNELS, evalTrack, handlesOf } from '../state/shot.js';
+import { CHANNELS, evalTrack, handlesOf, autoHandle } from '../state/shot.js';
 
 const PAD = { l: 40, r: 22, t: 10, b: 20 };
 
@@ -117,7 +117,7 @@ export default function Graph({ node, ctx }) {
     let d = '';
     for (let px = 0; px <= plotW; px += step) {
       const f = start + (px / plotW) * span;
-      const v = evalTrack(shot.keys[ch], f, shot.easings?.[ch]);
+      const v = evalTrack(shot.keys[ch], f, shot.easings?.[ch], shot.autoClamp !== false);
       const y = PAD.t + (1 - (v - c.min) / (c.max - c.min)) * plotH;
       d += `${px === 0 ? 'M' : 'L'}${(PAD.l + px).toFixed(1)},${y.toFixed(1)}`;
     }
@@ -169,6 +169,12 @@ export default function Graph({ node, ctx }) {
         : Math.max(-d.gap, Math.min(0, d.baseF + dfF));
       const dv = d.baseV + dvF;
       ctx.setHandle(d.ch, d.f, d.side, df, dv);
+      /* 前向联动：对侧把手按同一斜率摆好，键两侧的切线连续 */
+      if (shot.autoClamp !== false && df !== 0) {
+        const m = dv / df;
+        const otherDf = d.side === 'out' ? -d.gapIn : d.gapOut;
+        if (otherDf) ctx.setHandle(d.ch, d.f, d.side === 'out' ? 'in' : 'out', otherDf / 3, (m * otherDf) / 3);
+      }
       d.last = { df, dv };
       return;
     }
@@ -234,7 +240,7 @@ export default function Graph({ node, ctx }) {
   for (let f = start; f <= end; f += 30) fTicks.push(f);
 
   const fmt = (v) => (meta.digits === 0 ? v.toFixed(0) : v.toFixed(meta.digits));
-  const readout = hot || { ch: active, f: frame, v: evalTrack(shot.keys[active], frame) };
+  const readout = hot || { ch: active, f: frame, v: evalTrack(shot.keys[active], frame, shot.easings?.[active], shot.autoClamp !== false) };
 
   /* 只显示当前帧附近的读数会闪，所以固定读当前帧 + 悬停覆盖 */
   return (
@@ -280,6 +286,15 @@ export default function Graph({ node, ctx }) {
             {label}
           </button>
         ))}
+        <span className="divider" />
+        <button
+          className={`ch-chip ${shot.autoClamp !== false ? 'act' : ''}`}
+          title="自动切线：拖一侧把手时，对侧按切线联动（局部极值处压平，避免过冲）"
+          onClick={() => ctx.setAutoClamp(!(shot.autoClamp !== false))}
+          style={{ padding: '0 5px' }}
+        >
+          自动切线
+        </button>
       </AreaHeader>
 
       <div
@@ -384,8 +399,14 @@ export default function Graph({ node, ctx }) {
                 const a = list[i - 1], b = list[i + 1];
                 const gapIn = a ? k.f - a.f : 30;
                 const gapOut = b ? b.f - k.f : 30;
+                const auto = shot.autoClamp !== false;
                 const pairA = a ? handlesOf(a, k) : null;
                 const pairB = handlesOf(k, b || { f: k.f + gapOut, v: k.v });
+                /* 自动切线时，没拖过的那一侧画的是真值而不是 1/3 默认值 */
+                if (auto) {
+                  if (a && !k.hl) pairA.b = { x: k.f + autoHandle(list, i, 'in').df, y: k.v + autoHandle(list, i, 'in').dv };
+                  if (b && !k.hr) pairB.a = { x: k.f + autoHandle(list, i, 'out').df, y: k.v + autoHandle(list, i, 'out').dv };
+                }
                 const hp = {
                   in: pairA ? pairA.b : { x: k.f - gapIn / 3, y: k.v },
                   out: pairB.a,
@@ -413,6 +434,7 @@ export default function Graph({ node, ctx }) {
                           drag.current = {
                             mode: 'handle', ch: active, f: k.f, side, x0: lx, y0: ly,
                             gap: isOut ? gapOut : gapIn,
+                            gapIn, gapOut,
                             baseF: rel?.df ?? baseX, baseV: rel?.dv ?? 0,
                           };
                         }}

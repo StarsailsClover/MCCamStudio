@@ -548,6 +548,7 @@ export default function App() {
     setRange: (a, b) => setShot((s) => ({ ...s, range: [Math.round(a), Math.round(b)] })),
     setEase: (ch, mode) => setShot((s) => ({ ...s, easings: { ...(s.easings || {}), [ch]: mode } })),
     setHandle: (ch, f, side, df, dv) => setShot((s) => setHandle(s, ch, f, side, df, dv)),
+    setAutoClamp: (on) => setShot((s) => ({ ...s, autoClamp: on })),
     setWorkspace, openSearch: () => setSearchOpen(true),
     modal, exporting, progress, lastExport, exportMp4,
     ...areaCtx,

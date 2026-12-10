@@ -19,6 +19,7 @@ export function initialShot() {
   return {
     range: [0, 180],
     easings: { az: 'smooth', el: 'smooth', dist: 'smooth', yaw: 'smooth' },
+    autoClamp: true,   /* 贝塞尔的自动切线：拖一侧把手，另一侧按切线跟着走 */
     keys: {
       az: [{ f: 0, v: 0.55 }, { f: 180, v: 1.75 }],
       el: [{ f: 0, v: 0.32 }, { f: 180, v: 0.16 }],
@@ -41,11 +42,28 @@ const cubic = (p0, p1, p2, p3, t) => {
 
 /* 贝塞尔段：控制点 = 端点的把手（没设就用段长的 1/3，等价于一条平直的缓动）。
  * 帧 → 参数 t 没有解析解，二分 24 次足够（曲线每 2px 采一个点，误差看不出来）。 */
-function bezierAt(a, b, f) {
+/* 自动切线（Blender 的 auto-clamped）：斜率取前后邻键的差商；
+ * 本键是局部极值时压成水平，否则曲线会在峰谷处冲出去再折回来。
+ * 只给「没手动拖过」的那一侧用，拖过的把手永远优先。 */
+export function autoHandle(keys, i, side) {
+  const k = keys[i], prev = keys[i - 1], next = keys[i + 1];
+  const gapIn = prev ? k.f - prev.f : 0;
+  const gapOut = next ? next.f - k.f : 0;
+  let slope = 0;
+  if (prev && next) slope = (next.v - prev.v) / (next.f - prev.f);
+  else if (next) slope = (next.v - k.v) / (next.f - k.f);
+  else if (prev) slope = (k.v - prev.v) / (k.f - prev.f);
+  const extreme = prev && next && (k.v - prev.v) * (next.v - k.v) <= 0;
+  const m = extreme ? 0 : slope;
+  const df = side === 'out' ? (gapOut || 10) / 3 : -(gapIn || 10) / 3;
+  return { df, dv: m * df };
+}
+
+function bezierAt(a, b, f, ha, hb) {
   const x0 = a.f, y0 = a.v, x3 = b.f, y3 = b.v;
   const gap = x3 - x0;
-  const hr = a.hr || { df: gap / 3, dv: 0 };
-  const hl = b.hl || { df: -gap / 3, dv: 0 };
+  const hr = ha || { df: gap / 3, dv: 0 };
+  const hl = hb || { df: -gap / 3, dv: 0 };
   const x1 = x0 + hr.df, y1 = y0 + hr.dv;
   const x2 = x3 + hl.df, y2 = y3 + hl.dv;
   let lo = 0, hi = 1, t = 0.5;
@@ -56,7 +74,7 @@ function bezierAt(a, b, f) {
   return cubic(y0, y1, y2, y3, t);
 }
 
-export function evalTrack(keys, f, mode = 'smooth') {
+export function evalTrack(keys, f, mode = 'smooth', auto = false) {
   if (!keys.length) return 0;
   if (f <= keys[0].f) return keys[0].v;
   const last = keys[keys.length - 1];
@@ -64,7 +82,11 @@ export function evalTrack(keys, f, mode = 'smooth') {
   for (let i = 0; i < keys.length - 1; i++) {
     const a = keys[i], b = keys[i + 1];
     if (f >= a.f && f <= b.f) {
-      if (mode === 'bezier') return bezierAt(a, b, f);
+      if (mode === 'bezier') {
+        const ha = a.hr || (auto ? autoHandle(keys, i, 'out') : null);
+        const hb = b.hl || (auto ? autoHandle(keys, i + 1, 'in') : null);
+        return bezierAt(a, b, f, ha, hb);
+      }
       const t = b.f === a.f ? 0 : (f - a.f) / (b.f - a.f);
       return a.v + (b.v - a.v) * (EASE[mode] || EASE.smooth)(t);
     }
@@ -74,7 +96,7 @@ export function evalTrack(keys, f, mode = 'smooth') {
 
 export function evalShot(shot, f) {
   const out = {};
-  for (const c of CHANNELS) out[c.id] = evalTrack(shot.keys[c.id], f, shot.easings?.[c.id]);
+  for (const c of CHANNELS) out[c.id] = evalTrack(shot.keys[c.id], f, shot.easings?.[c.id], shot.autoClamp !== false);
   return out;
 }
 

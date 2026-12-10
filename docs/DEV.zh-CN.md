@@ -73,6 +73,8 @@ SWIFTSHADER=1 node scripts/ui-audit.mjs --workspace=结构
 6. 选中若干键 → `Ctrl+C` → 点空白把播放头挪到别处 → `Ctrl+V` → 新键落在播放头起算的位置，相对间距不变。
 7. 切「贝塞尔」→ 选中键出现白点 → 拖白点 → 曲线中段高度变化，`__shot().keys.az[0].hr` 有 `df/dv`。
 8. `F` 把 `range` 收到选中键（带余量），`Home` 收回全部键。
+10. 三个键、切贝塞尔、开「自动切线」，拖中间键的右把手：左把手的 `dv/df` 应与右把手同号同斜率
+    （`hl.dv ≈ (hr.dv / hr.df) * hl.df`）。
 9. 切到「结构」，等 `window.__struct.ready`：`__struct.stats().missing` 应为空数组，`blocks` > 0；
    换样本 `__struct.load('watchtower')` 后 `size` 跟着变。
 
