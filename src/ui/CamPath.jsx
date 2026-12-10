@@ -18,6 +18,8 @@ export default function CamPath({ ctx, show, cone = true }) {
   /* 屏幕 ↔ 世界 的换算参数，画的时候存下来，指针事件直接用 */
   const mapRef = useRef(null);
   const dragRef = useRef(false);
+  const commitRef = useRef(false);
+  const [pv, setPv] = useState(false);
 
   useEffect(() => {
     if (!show) return;
@@ -109,11 +111,18 @@ export default function CamPath({ ctx, show, cone = true }) {
     g.beginPath(); g.arc(size / 2, size / 2, 3, 0, Math.PI * 2); g.fill();
 
     /* 当前帧：机位点 + 朝向短线 */
-    const now = at(ctx.frame);
+    const anim = at(ctx.frame);
+    const live = ctx.live || { az: shot.keys.az?.[0]?.v ?? 0, el: 0.3, dist: 10 };
+    const now = camPose({ az: live.az, el: live.el, dist: live.dist }, { pan: [0, 0], az: 0, el: 0, zoom: 1, yawAdd: 0 }, pos);
     const ex = sx(now.eye[0]), ey = sy(now.eye[2]);
     const lx = sx(now.look[0]), ly = sy(now.look[2]);
     g.strokeStyle = 'rgba(224,178,95,0.8)';
     g.beginPath(); g.moveTo(ex, ey); g.lineTo(lx, ly); g.stroke();
+    if (pv || Math.hypot(anim.eye[0] - now.eye[0], anim.eye[2] - now.eye[2]) > 0.01) {
+      g.strokeStyle = 'rgba(200,200,200,0.55)';
+      g.lineWidth = 1;
+      g.beginPath(); g.arc(sx(anim.eye[0]), sy(anim.eye[2]), 3.2, 0, Math.PI * 2); g.stroke();
+    }
     g.fillStyle = '#e0b25f';
     g.beginPath(); g.arc(ex, ey, 3.4, 0, Math.PI * 2); g.fill();
     g.strokeStyle = '#141414'; g.lineWidth = 1; g.stroke();
@@ -151,7 +160,7 @@ export default function CamPath({ ctx, show, cone = true }) {
     /* 机位离地过低：az/el/dist 永远对准角色，所以「出画」不会发生；
        真正会翻车的是机位压到地表以下，撞进地形里。机位低于角色脚底就是钻进地里了（el 可以为负）。 */
     setOut(now.eye[1] - pos[1] < 0.15);
-  }, [ctx.shot, ctx.frame, ctx.engine.pose.pos, show, size, cone, ctx.ui?.lens]);
+  }, [ctx.shot, ctx.frame, ctx.engine.pose.pos, show, size, cone, ctx.ui?.lens, ctx.live, pv]);
 
   /* 点/拖小地图 = 把机位挪到那个方向：反解出方位与距离，写成当前帧的键
      只动 az 和 dist，俯仰保持原值，这样拖出来的是绕角色的圆弧，不会莫名其妙改高度 */
@@ -167,14 +176,39 @@ export default function CamPath({ ctx, show, cone = true }) {
     if (d > lim) { mx = (mx / d) * lim; my = (my / d) * lim; }
     const wx = m.cx + mx / m.k;
     const wz = m.cz + my / m.k;
-    const dist = Math.hypot(wx - m.cx, wz - m.cz) / Math.max(0.2, Math.cos(m.el));
-    ctx.setKeyAtFrame('az', ctx.frame, Math.atan2(wx - m.cx, wz - m.cz));
-    ctx.setKeyAtFrame('dist', ctx.frame, Math.max(1.2, Math.min(80, dist)));
+    const dist = Math.max(1.2, Math.min(80, Math.hypot(wx - m.cx, wz - m.cz) / Math.max(0.2, Math.cos(m.el))));
+    const az = Math.atan2(wx - m.cx, wz - m.cz);
+    if (commitRef.current) {
+      ctx.setKeyAtFrame('az', ctx.frame, az);
+      ctx.setKeyAtFrame('dist', ctx.frame, dist);
+      ctx.clearCamPreview?.();
+      setPv(false);
+    } else {
+      ctx.previewCam?.({ az, dist });
+      setPv(true);
+    }
   };
+
+  /* 换帧就退出预览：预览是「这一帧的临时机位」，跟着播放头跑会让人以为键被改了 */
+  const pvFrame = useRef(ctx.frame);
+  useEffect(() => {
+    if (!pv) { pvFrame.current = ctx.frame; return; }
+    if (pvFrame.current !== ctx.frame) { ctx.clearCamPreview?.(); setPv(false); }
+    pvFrame.current = ctx.frame;
+  }, [ctx.frame, pv, ctx]);
+
+  useEffect(() => {
+    if (!pv) return undefined;
+    const onKey = (e) => {
+      if (e.key === 'Escape') { ctx.clearCamPreview?.(); setPv(false); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [pv, ctx]);
 
   if (!show) return null;
   return (
-    <div className="vp-path" ref={ref} title="相机路径（俯视）· 白菱形=关键帧，橙点=当前帧；点/拖可直接摆机位">
+    <div className="vp-path" ref={ref} title="相机路径（俯视）· 白菱形=关键帧，橙点=当前机位，灰圈=动画机位；拖动是预览，按住 Alt 拖动才落键，Esc 退出预览">
       <canvas
         ref={cvRef}
         style={{ width: size, height: size }}
@@ -182,6 +216,7 @@ export default function CamPath({ ctx, show, cone = true }) {
           e.stopPropagation();
           e.currentTarget.setPointerCapture(e.pointerId);
           dragRef.current = true;
+          commitRef.current = !!(e.altKey || e.shiftKey);
           if (ctx.playing) ctx.setPlaying(false);
           place(e);
         }}
@@ -189,7 +224,9 @@ export default function CamPath({ ctx, show, cone = true }) {
         onPointerUp={(e) => { dragRef.current = false; e.currentTarget.releasePointerCapture?.(e.pointerId); }}
         onPointerCancel={() => { dragRef.current = false; }}
       />
-      <span className={'vp-path-tag' + (out ? ' warn' : '')}>{out ? '路径 · 入地' : '路径'}</span>
+      <span className={'vp-path-tag' + (out || pv ? ' warn' : '')}>
+        {out ? '路径 · 入地' : pv ? '预览 · Alt 落键' : '路径'}
+      </span>
     </div>
   );
 }

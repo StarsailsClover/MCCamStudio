@@ -533,6 +533,18 @@ export default function App() {
     setEase: (ch, mode) => setShot((s) => ({ ...s, easings: { ...(s.easings || {}), [ch]: mode } })),
     setHandle: (ch, f, side, df, dv) => setShot((s) => setHandle(s, ch, f, side, df, dv)),
     setAutoClamp: (on) => setShot((s) => ({ ...s, autoClamp: on })),
+    /* 相机预览：只改视图偏移，不落键；小地图拖动时用 */
+    previewCam: ({ az, dist }) => {
+      const o = offs.current;
+      if (az != null) o.absAz = az;
+      if (dist != null) o.absDist = dist;
+      syncLive();
+    },
+    clearCamPreview: () => {
+      const o = offs.current;
+      o.absAz = null; o.absDist = null;
+      syncLive();
+    },
     setWorkspace, openSearch: () => setSearchOpen(true),
     modal, exporting, progress, lastExport, exportMp4,
     ...areaCtx,
