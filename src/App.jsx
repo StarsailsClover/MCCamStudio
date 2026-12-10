@@ -109,6 +109,7 @@ export default function App() {
   const zoomRef = useRef(1);
   const ktsRef = useRef(null);
   const ktInnerRef = useRef(null);
+  const kfListRef = useRef(null);
   const [ktW, setKTW] = useState(0);
   /* 关键帧剪贴板：只存相对偏移的纯数据（见 editor.copyRange），所以换轨道、
    * 导入别的动作都还能贴。放 ref 是给键盘处理用，state 是给按钮文案用。 */
@@ -307,6 +308,17 @@ export default function App() {
     setKTW(el.offsetWidth);
     return () => ro.disconnect();
   }, [!!custom, zoom]); // eslint-disable-line
+
+  /* 选中的帧要自己滚进帧列表的可见区：50 帧时列表只有一行的宽度 */
+  useEffect(() => {
+    const el = kfListRef.current;
+    if (!el) return;
+    const b = el.children[selKey];
+    if (!b) return;
+    const lo = b.offsetLeft, hi = lo + b.offsetWidth;
+    if (lo < el.scrollLeft) el.scrollLeft = Math.max(0, lo - 6);
+    else if (hi > el.scrollLeft + el.clientWidth) el.scrollLeft = hi - el.clientWidth + 6;
+  }, [selKey, custom]);
 
   /* 缩放倍数同时写进 ref：渲染循环里的播放跟随要用它，闭包读 state 会永远读到 1 */
   useEffect(() => { zoomRef.current = zoom; }, [zoom]);
@@ -988,7 +1000,7 @@ export default function App() {
                     </div>
                   </div>
                 </div>
-                <div className="kf-list">
+                <div className="kf-list" ref={kfListRef}>
                   {custom.keys.map((k, i) => (
                     <button key={i} className={'kf' + (i === selKey ? ' on' : selExtra.includes(i) ? ' on2' : '')}
                       onClick={(e) => {

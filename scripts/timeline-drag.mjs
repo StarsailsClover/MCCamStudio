@@ -493,6 +493,32 @@ ok('缩回来仍是铺满（没有留下空白）', Math.abs(z2.sw - z2.cw) <= 2
 ok('缩小按钮在 ×1 时禁用', await page.evaluate(() =>
   [...document.querySelectorAll('.row.ktz button')].find((b) => b.textContent === '缩小').disabled));
 
+/* 帧列表：视频追踪一次出 50 帧，换行会把面板撑成七八行 —— 必须单行横滚 */
+{
+  const listCss = await page.evaluate(() => {
+    const el = document.querySelector('.kf-list');
+    const st = getComputedStyle(el);
+    return { wrap: st.flexWrap, ox: st.overflowX };
+  });
+  ok('帧列表是单行（flex-wrap: nowrap）', listCss.wrap === 'nowrap', listCss.wrap);
+  ok('帧列表可以横向滚动', listCss.ox === 'auto' || listCss.ox === 'scroll', listCss.ox);
+
+  /* 点最后一个帧按钮，它必须完整落在列表的可视区里（自动滚过去） */
+  const last = await page.evaluate(() => {
+    const btns = [...document.querySelectorAll('.kf')];
+    btns[btns.length - 1].click();
+    return btns.length;
+  });
+  await new Promise((r) => setTimeout(r, 350));
+  const contained = await page.evaluate((n) => {
+    const el = document.querySelector('.kf-list');
+    const b = document.querySelectorAll('.kf')[n - 1].getBoundingClientRect();
+    const l = el.getBoundingClientRect();
+    return b.left >= l.left - 1 && b.right <= l.right + 1;
+  }, last);
+  ok('点最后一个帧，它自动滚进可视区', contained);
+}
+
 /* 顺带钉住一个真 bug：rAF 回写播放头时无条件对 duration 取模，
  * 于是「拖到最右端」会被写成 0，看起来像弹回开头。只有播放中才该取模。 */
 const durNow = (await readClock()).dur;

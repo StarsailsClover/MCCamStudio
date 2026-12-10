@@ -87,7 +87,15 @@ button:disabled { opacity: .45; cursor: default; }
   position: absolute; top: -3px; bottom: -3px; width: 1px; margin-left: -0.5px;
   background: var(--accent); opacity: .65; pointer-events: none;
 }
-.editor .kf-list { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }.editor .kf { padding: 3px 6px; font-size: 11px; font-family: ui-monospace, Menlo, monospace; }
+.editor .kf-list {
+  display: flex; flex-wrap: nowrap; gap: 4px; margin: 6px 0;
+  overflow-x: auto; scrollbar-width: thin; padding-bottom: 2px;
+}
+/* 视频追踪一次出 50 帧：换行会把面板撑成七八行，改成单行横滚，
+   和上面的轨道同一种手感 */
+.editor .kf-list::-webkit-scrollbar { height: 5px; }
+.editor .kf-list::-webkit-scrollbar-thumb { background: #3a4457; border-radius: 3px; }
+.editor .kf { flex: 0 0 auto; }.editor .kf { padding: 3px 6px; font-size: 11px; font-family: ui-monospace, Menlo, monospace; }
 .editor .kf.on { border-color: var(--accent); color: #cfe0ff; background: #1b2537; }
 .editor .kf.on2 { border-color: #4a6ea8; color: #a9c0e0; background: #161d29; }
 /* 区间缩放那排：四个等宽小按钮 + 一个标签，320px 的面板刚好放得下 */
