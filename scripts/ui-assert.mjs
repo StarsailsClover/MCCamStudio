@@ -82,7 +82,7 @@ for (const c of CASES) {
   console.log(`  · ${c.ws} 就绪 ${((Date.now() - t0) / 1000).toFixed(1)}s`);
   await new Promise((r) => setTimeout(r, 700));
 
-  const res = await page.evaluate((need) => {
+  const res = await page.evaluate(async (need) => {
     const one = (s) => document.querySelector(s);
     const h = (s) => { const e = one(s); return e ? Math.round(e.getBoundingClientRect().height) : -1; };
     const w = (s) => { const e = one(s); return e ? Math.round(e.getBoundingClientRect().width) : -1; };
@@ -98,17 +98,23 @@ for (const c of CASES) {
         return n;
       } catch { return -1; }
     };
-    /* WebGL 画布直接 readPixels，软件渲染也能读到内容 */
-    const glPixels = () => {
+    /* 画布像素：不直接 readPixels。WebGL 默认不保留绘制缓冲，合成之后读到的是空的；
+       WebGPU 更是没有 readPixels。createImageBitmap 拿的是「屏幕上那一帧」，两种后端都适用。 */
+    const glPixels = async () => {
       const cv = one('.vp canvas');
-      if (!cv) return -1;
-      const gl = cv.getContext('webgl2') || cv.getContext('webgl');
-      if (!gl) return -1;
-      const px = new Uint8Array(4 * 32 * 32);
-      gl.readPixels(0, 0, 32, 32, gl.RGBA, gl.UNSIGNED_BYTE, px);
-      let n = 0;
-      for (let i = 3; i < px.length; i += 4) if (px[i] > 8) n++;
-      return n;
+      if (!cv || !cv.width) return -1;
+      try {
+        const bmp = await createImageBitmap(cv);
+        const c = document.createElement('canvas');
+        c.width = 64; c.height = 64;
+        const g = c.getContext('2d');
+        g.drawImage(bmp, 0, 0, 64, 64);
+        bmp.close?.();
+        const d = g.getImageData(0, 0, 64, 64).data;
+        let n = 0;
+        for (let i = 3; i < d.length; i += 4) if (d[i] > 8) n++;
+        return n;
+      } catch { return -1; }
     };
     return {
       missing: need.filter((s) => !one(s)),
@@ -128,7 +134,7 @@ for (const c of CASES) {
       structCanvasH: h('.struct-stage canvas'),
       structStats: window.__struct && window.__struct.stats ? window.__struct.stats() : null,
       frameCount: document.querySelectorAll('.vp-frame').length,
-      glPixels: glPixels(),
+      glPixels: await glPixels(),
     };
   }, c.need);
 

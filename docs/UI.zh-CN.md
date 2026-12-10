@@ -44,7 +44,8 @@
 | `select.sel` | 20 | 原生下拉，统一用同一个箭头 |
 | `.ch-chip` | 20 | 通道 / 模式切换，`act` 表示当前 |
 | `.seg` / `.seg-item` | 20 | 二选一以上的分段开关 |
-| 列表行（大纲 / 结构样本） | 22 | 左名右读数 |
+| 列表行（大纲） | 20 | 左名右读数 |
+| 结构样本行 | 46 | 36px 缩略图 + 名字 / 尺寸 |
 | 浮动侧栏 | 240 | `--w-side`，视口与物品共用同一宽度 |
 
 间距只用 4 的倍数：`2 / 4 / 6 / 8 / 12 / 16`。面板内边距 6，区块间距 8。
@@ -135,7 +136,7 @@
   `.panel-body .row` 与 `.item-panel .row` 的最小高度都是 20。
 - 侧栏统一 `--w-side: 240px`（视口导航栏与物品侧栏）。
 - 属性面板的字段已经走 `Panel` + `.row`，没有再手写面板头。
-- `npm run ui:audit` 的规则里加了 `.panel-hd` 23、`.panel-body .row` 20、`.props .tab` 26、
+- `npm run ui:audit` 的规则里加了 `.panel-hd` 23、`.panel-body .row` 20、`.props .tab` 26、`.struct-item` 46、
   `.ol-row` 20、`.struct-item` 46（带缩略图后变高），现在全绿。
 
 ## 10. 冒烟断言（`npm run ui:assert`）
@@ -211,7 +212,7 @@ SWIFTSHADER=1 node scripts/ui-shot.mjs out/perf-pop.png 1440 900 --workspace=动
 
 ### F3 搜索：分组、最近、高亮
 
-空查询不再截前 12 条，而是「最近 5 条」+ 按菜单分组的整张表（当前 44 项），滚轮/↑↓走全部。
+空查询不再截前 12 条，而是「最近 5 条」+ 按菜单分组的整张表（当前 40+ 项），滚轮/↑↓走全部。
 打分顺序：标题开头命中 > 标题中间 > 英文 id > 菜单名；命中片段用 `<mark>` 标出来。
 最近使用只在**真的执行**时写 `localStorage['mccs.recentOps']`，打开又关掉不污染记录。
 
@@ -238,7 +239,7 @@ SWIFTSHADER=1 node scripts/ui-shot.mjs out/perf-pop.png 1440 900 --workspace=动
 ## 12. 一条命令全过
 
 ```bash
-npm run check   # ui:audit → ui:assert → anim:center → export-check(2s)
+npm run check   # vite build → ui:audit → ui:assert → anim:center → export-check(2s)
 ```
 
 尺寸、结构、运镜、成片四层，任一不合格非零退出。软件渲染下约 3 分钟；只改样式时跑前两条就够。

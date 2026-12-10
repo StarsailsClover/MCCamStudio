@@ -169,6 +169,9 @@ SWIFTSHADER=1 node scripts/ui-shot.mjs out/anim.png 1440 900 --workspace=动画
   1,268 方块 / 512×528 图集，玻璃板、墙上的火把、楼梯变体才是对的。世界的方块数不变（180,621 面），
   只是原先缺的那批现在画得出来了。
 
+分支现状：统一外壳在 `ui/workbench`，世界 / 独立工作室页在 `v26.1`；两边怎么合、代价多大，
+见 [`docs/MERGE-PLAN.zh-CN.md`](docs/MERGE-PLAN.zh-CN.md)。
+
 界面本身按 [`docs/UI.zh-CN.md`](docs/UI.zh-CN.md) 的规范来：一条 26px 区域头（左标题 / 中控件 / 右读数），
 身体是「轨道 + 画布」，控件全用 `.btn` / `.sel` / `NumberField` / `IconButton`。
 规范不是写在文档里就完了——`npm run ui:audit` 会挨个工作区量一遍区域头控件高度、图标尺寸和圆角，

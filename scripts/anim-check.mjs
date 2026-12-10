@@ -24,6 +24,8 @@ const W = Number(args[1] || 1440);
 const H = Number(args[2] || 900);
 const FRAMES = flag('frames', '0,45,90,135,180').split(',').map(Number);
 const CENTER = process.argv.includes('--center');
+/* 质心测量要固定角色动画时间，否则同一帧两次截图的胳膊位置不同，测出来会飘 */
+const FREEZE = Number((process.argv.find((a) => a.startsWith('--freeze=')) || '').split('=')[1] || 2);
 const root = path.resolve('dist');
 const MIME = {
   '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json',
@@ -55,6 +57,9 @@ await page.goto(`http://127.0.0.1:${srv.address().port}/`, { waitUntil: 'load' }
 await page.waitForFunction('window.__ws && window.__world().stats', { timeout: 180000 });
 await page.evaluate(() => window.__ws('动画'));
 await new Promise((r) => setTimeout(r, 1200));
+/* 整轮都钉在同一个时刻：角色动画和天空/光照都吃真实时钟。
+   不钉住，帧与帧之间天色会变，质心差分把整幅画都算进去。 */
+await page.evaluate((t) => window.__freeze?.(t), FREEZE);
 
 /* 相机遮幅在页面里的位置，截图按这个框裁，才算「真正出片的那块」 */
 const ap = await page.evaluate(() => {
@@ -86,13 +91,24 @@ for (const f of FRAMES) {
   if (CENTER) {
     await page.evaluate(() => {
       const s = window.__shot();
-      window.__setShot({ ...s, keys: { ...s.keys, yaw: [{ f: 0, v: 3.6 }, { f: 180, v: 3.6 }] } });
+      const cur = window.__evalShot(window.__frameNow()).yaw;
+      /* 对照朝向要和当前朝向差得够远；末帧本来就在 3.6，再用 3.6 差分就是空的 */
+      const alt = cur > 0 ? cur - 2.6 : cur + 2.6;
+      window.__origYaw = s.keys.yaw;      // 存原轨道，还原时不能再去读已经被改过的 state
+      window.__setShot({ ...s, keys: { ...s.keys, yaw: [{ f: 0, v: alt }, { f: 180, v: alt }] } });
     });
     await new Promise((r) => setTimeout(r, 520));
     await page.screenshot({ path: `out/.cen-${f}.png`, clip: { x: ap.x, y: ap.y, width: ap.w, height: ap.h } });
-    await page.evaluate(() => { const s = window.__shot(); window.__setShot(s); });
+    /* 还原用先前存下的原轨道，并且换一个新对象：把 state 里同一个引用塞回去，
+       React 会 bail out，朝向停在对照值，后面每帧的「原图」和「对照图」就成了同一张。 */
+    await page.evaluate(() => {
+      const s = window.__shot();
+      window.__setShot({ ...s, keys: { ...s.keys, yaw: window.__origYaw } });
+      delete window.__origYaw;
+    });
   }
 }
+await page.evaluate(() => window.__freeze?.(null));
 await browser.close();
 srv.close();
 

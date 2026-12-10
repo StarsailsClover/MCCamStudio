@@ -5,7 +5,7 @@
 
 | | `ui/workbench`（本分支） | `origin/v26.1`（远端） |
 | --- | --- | --- |
-| HEAD | `7a4d51d` · alpha.34 | `6a334ac` · alpha.68 |
+| 预演时的 HEAD | `7a4d51d` · alpha.34（后续 `3187e49` 只补了本文与结构十字修） | `6a334ac` · alpha.68 |
 | 基点数 | 32 个提交 | 96 个提交 |
 | 形态 | 一个统一外壳，五个工作区 | 世界页 + 三个独立工作室页（`item.html` / `struct.html` / `entity.html`） |
 | 目录 | `src/ui` 16 个、`src/state` 2 个、`src/app` 2 个、`src/brand` 2 个 | `src/item` 9 个、`src/entity` 8 个、`src/lib` 11 个、`src/world/{sky,clouds,light,props}.js` |

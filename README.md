@@ -299,11 +299,13 @@ See [`docs/DEV.md`](docs/DEV.md) for the full workflow, the mdl command surface 
 ## Checks
 
 - `npm run ui:assert` — 9 个区域的冒烟断言：五个工作区 + 性能 / 操作表 / 物品选择器 / 结构样本条
-- `npm run check` — ui:audit → ui:assert → anim:center → export-check，任一不合格退出码 1
+- `npm run check` — 先 `vite build`，再 ui:audit → ui:assert → anim:center → export-check，任一不合格退出码 1
 - `npm run ui:audit` — 按 `docs/UI.zh-CN.md` 的尺寸表量真实 DOM，偏差即退出码 1
 - `npm run anim:check` — 0–180 帧运镜端到端校验：曲线姿态 vs 渲染姿态、逐帧遮幅对照图
 - `npm run anim:center` — 每帧差分测角色质心，偏离画面中心 >8px 即失败
-- `node scripts/export-check.mjs` — 页内导出成片后用 ffprobe 验编码/帧数/时长，并抽帧对静帧算 RMSE
+- `npm run export:check` — 页内导出成片后用 ffprobe 验编码/帧数/时长，并抽帧对静帧算 RMSE
+- `npm run perf:check` — 播放 4 秒，比对时间轴推进率与渲染帧时间分位
+- `npm run struct:sheet` — 六个结构样本 → `out/struct-sheet.png`（1152×820）
 
 ## Notes
 
@@ -312,6 +314,7 @@ See [`docs/DEV.md`](docs/DEV.md) for the full workflow, the mdl command surface 
   your own if you redistribute.
 - Character and terrain share one context, so terrain occludes the character correctly. Terrain does not
   cast shadows (no shadow map yet) — only the character has a contact blob.
-- Versioning: `v{YY}.{Major}-Alpha {N}`, one branch per major.
+- Versioning: `v{YY}.{Major}-Alpha {N}`. The unified editor lives on `ui/workbench`; the world / studio
+  pages live on `v26.1`. The rehearsal for merging them is in [`docs/MERGE-PLAN.zh-CN.md`](docs/MERGE-PLAN.zh-CN.md).
 
 MIT. The `GitHub@StarsailsClover` watermark marks the origin of the source files.
