@@ -88,6 +88,13 @@ sampleTrack([[0,0,0,0],[0.5,-30,0,0],[1,0,0,0]], 0.25)  // → [-15, 0, 0]
 Legs split on frame 2, cross on 3, swap on 4 — the phase and left/right anti-phase both read correctly.
 A fourth argument picks the clip: `walk | run | wave | idle` (wave lifts the arm to -160°).
 
+## Browser entry `entity.html`
+
+The fourth Vite entry: run `npm run dev` and open `/entity.html`; pick a clip from the dropdown and drag
+the time slider. Drop the texture at `public/entity/zombie.png` (unzip it from `client.jar`;
+`public/entity/*.png` is gitignored, it never enters the repo). This pass is a 2D-canvas approximation
+(front faces only, depth sorted); moving to WebGL2 keeps the same geometry and sampling code.
+
 ## Scope: MCCS only
 
 Entity assets (skeleton, textures, animation) are produced and previewed **inside MCCS only**; no Aprism

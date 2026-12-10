@@ -86,6 +86,12 @@ sampleTrack([[0,0,0,0],[0.5,-30,0,0],[1,0,0,0]], 0.25)  // → [-15, 0, 0]
 腿在第二帧分开、第三帧交叉、第四帧换步——相位对，左右反相也对。
 第四个参数可换片段：`walk | run | wave | idle`（挥手到 -160°，抬臂过头）。
 
+## 浏览器入口 `entity.html`
+
+第四个 Vite 入口：`npm run dev` 后开 `/entity.html`，下拉选片段、拖时间条看姿势。
+贴图放 `public/entity/zombie.png`（从 `client.jar` 解，`public/entity/*.png` 已进 `.gitignore`，不进仓库）。
+这一版是 2D canvas 近似（只画朝前的面 + 深度排序）；换成 WebGL2 时几何和插值都不用改。
+
 ## 边界：只做 MCCS
 
 实体资产（骨骼 / 贴图 / 动画）**只在 MCCS 内产出与预览**，不同步做 Aprism mod 侧的导出。

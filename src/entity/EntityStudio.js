@@ -1,0 +1,55 @@
+/* EntityStudio · 最小可用版：一张贴图 + 骨架 + 片段，拖动时间看姿势
+ * 贴图放在 public/entity/zombie.png（从 client.jar 解出来，不进仓库）
+ */
+//    GitHub@StarsailsClover
+import { HUMANOID } from './parts.js';
+import { buildRig, RIG_ROOT } from './rig.js';
+import { poseAt } from './anim.js';
+import { CLIPS } from './clips.js';
+
+const cv = document.getElementById('cv');
+const ctx = cv.getContext('2d');
+const sel = document.getElementById('clip');
+const slider = document.getElementById('time');
+const hud = document.getElementById('hud');
+const S = 150;
+
+let tex = null, cur = CLIPS.walk;
+
+for (const k of Object.keys(CLIPS)) {
+  const o = document.createElement('option');
+  o.value = k; o.textContent = k;
+  sel.appendChild(o);
+}
+
+function draw(time) {
+  ctx.fillStyle = '#12151c';
+  ctx.fillRect(0, 0, cv.width, cv.height);
+  const s = RIG_ROOT.scale, [, ty] = RIG_ROOT.translate;
+  const pose = poseAt(cur, time);
+  const faces = buildRig(HUMANOID, pose).filter((f) => f.dir === 'north')
+    .sort((a, b) => b.corners[0][2] - a.corners[0][2]);
+  const px = (c) => (c[0] * s + 0.5) * S + cv.width / 2;
+  const py = (c) => cv.height - 40 - (ty - c[1] * s) * S;
+
+  for (const f of faces) {
+    const xs = f.corners.map(px), ys = f.corners.map(py);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+    const [u0, v0, u1, v1] = f.uv;
+    if (!tex) { ctx.fillStyle = '#556'; ctx.fillRect(x0, y0, x1 - x0, y1 - y0); continue; }
+    const col = document.createElement('canvas');
+    col.width = Math.max(1, Math.round(x1 - x0)); col.height = Math.max(1, Math.round(y1 - y0));
+    col.getContext('2d').drawImage(tex, u0, v0, u1 - u0, v1 - v0, 0, 0, col.width, col.height);
+    ctx.drawImage(col, x0, y0);
+  }
+  hud.textContent = `${cur.length}s · t=${time.toFixed(2)} · ${faces.length} 面`;
+}
+
+const img = new Image();
+img.onload = () => { tex = img; draw(0); };
+img.onerror = () => { hud.textContent = '缺 public/entity/zombie.png'; draw(0); };
+img.src = '/entity/zombie.png';
+draw(0);
+
+sel.onchange = () => { cur = CLIPS[sel.value]; slider.max = cur.length; slider.value = 0; draw(0); };
+slider.oninput = () => draw(+slider.value);
