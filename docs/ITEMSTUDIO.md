@@ -89,6 +89,15 @@ In game: `/give @s minecraft:paper[minecraft:item_model="mccs:<name>"]`. Paper i
 `item_model` component (`DataComponents.ITEM_MODEL`, an `Identifier`) points at
 `assets/mccs/items/<name>.json`. MCCS Only items are a **pure resource pack** — no mod.
 
+## Library and whole-pack export
+
+![Library](assets/item-library.png)
+
+"Save to library" stores `{name, base, doc, thumb, ts}` in `localStorage`, with a 64×64 thumbnail rendered on
+the spot; click a cell to reopen it, × to drop it. Once a few are in, "整包 .zip" packs them together — one
+`pack.mcmeta`, per-item `items/` + `models/item/` + baked per-facing textures, and a `README.txt` listing the
+`/give` line for each. The library caps at 24 items; grids are RLE so a 16×16×1 item is 0.2–0.6 KB.
+
 ## Coverage
 
 837 block / 656 generated / 44 handheld items are editable (cross models read-only). 51 `special` items

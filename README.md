@@ -97,6 +97,8 @@ An apple is a 16×16×1 voxel shell (114 TCs / 282 quads), grass is a 16³ shell
 - **MCCS Only items**: start from any vanilla item or a blank 16×16 / 16³ plate; export a `.mccsitem`
   project, an icon, or a **pure resource pack** (`pack_format 104` + `items/<name>.json` + model + baked
   per-facing textures). In game: `/give @s minecraft:paper[minecraft:item_model="mccs:<name>"]`, no mod.
+- **Library**: items are kept in `localStorage` with a 64×64 thumbnail; "whole pack" zips them together with
+  a README listing every `/give` line.
 - The exported `model.json` is re-rasterised back to a front view and diffed against the source sprite in CI
   — 0 error for the apple, so geometry and UVs are self-consistent.
 

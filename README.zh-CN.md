@@ -76,6 +76,7 @@ sprite，侧面按 run 合并、邻居透明才长。所以苹果是 16×16×1 �
 - **MCCS Only 物品**：以任意原版道具为底，或从空白 16×16 / 16³ 新建；导出 `.mccsitem` 工程、
   图标 PNG，或**纯资源包**——`pack_format 104` + `items/<name>.json` + `model.json` + 逐朝向烘焙图，
   进原版只需要 `/give @s minecraft:paper[minecraft:item_model="mccs:<name>"]`，不装 mod。
+- **作品库**：单件存进 `localStorage`（带 64×64 缩略图），攒几件一键打成整包，README 里直接给 `/give` 命令。
 - 导出的 `model.json` 会被脚本重新栅格化回正面再和原版贴图对拍，苹果同样是 0 误差——几何和 UV 自洽。
 
 细节、数据模型、覆盖范围与已知限制见 [docs/ITEMSTUDIO.zh-CN.md](docs/ITEMSTUDIO.zh-CN.md)。

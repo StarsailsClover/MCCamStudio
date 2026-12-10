@@ -112,3 +112,17 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .is .filebtn input { display: none; }
 .is button.primary { border-color: #3d73c4; background: #1d2a3d; color: #cfe0ff; }
 .is .is-right label.dim { display: block; margin-top: 6px; }
+
+/* 作品库：缩略图格子 */
+.is .lib { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
+.is .lib .cell {
+  position: relative; display: flex; flex-direction: column; align-items: center;
+  gap: 4px; padding: 6px 4px 4px; border: 1px solid #2a3038; border-radius: 6px;
+  background: #14181f; cursor: pointer; color: #cfd6e2;
+}
+.is .lib .cell.on { border-color: #3d73c4; }
+.is .lib .cell img { width: 48px; height: 48px; image-rendering: pixelated; background: #0d1014; border-radius: 4px; }
+.is .lib .cell .ph { width: 48px; height: 48px; border-radius: 4px; background: #0d1014; }
+.is .lib .cell b { font-size: 10px; font-weight: 500; max-width: 72px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.is .lib .cell i { position: absolute; top: 2px; right: 4px; font-style: normal; font-size: 12px; color: #7d8796; }
+.is .lib .cell i:hover { color: #ff6b81; }

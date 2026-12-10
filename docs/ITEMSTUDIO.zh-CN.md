@@ -151,6 +151,16 @@ README.txt                               安装与 /give 命令
 `paper` 只是载体，`item_model` 组件（`DataComponents.ITEM_MODEL`，类型 `Identifier`）指向
 `assets/mccs/items/<name>.json`。所以 MCCS Only 物品是**纯资源包**，不需要 mod。
 
+## 作品库与整包导出
+
+![作品库](assets/item-library.png)
+
+单件物品做完可以「存入库」：`localStorage` 里存 `{name, base, doc, thumb, ts}`，缩略图是当场渲的 64×64
+图标。点缩略图换着改，× 删掉。库里攒了几件之后「整包 .zip」把它们打成一个资源包——
+`pack.mcmeta` 一份、每件各自 `items/` + `models/item/` + 逐朝向贴图，`README.txt` 里列出每件的 `/give` 命令。
+
+库上限 24 件（`localStorage` 配额），网格本体走 RLE，一件 16×16×1 大约 0.2–0.6 KB。
+
 ## 覆盖范围
 
 | 类别 | 数量 | 状态 |

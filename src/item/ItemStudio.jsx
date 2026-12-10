@@ -10,7 +10,7 @@ import { voxelizeItem, voxelizeBlock } from './voxelize.js';
 import { buildMesh } from './mesh.js';
 import { ItemRenderer } from './render.js';
 import { pick } from './pick.js';
-import { buildPack } from './pack.js';
+import { buildPack, safeName } from './pack.js';
 import { tintOf } from '../world/blocks.js';
 
 const ROW = 30;
@@ -47,6 +47,9 @@ export default function ItemStudio() {
 
   const saveTimer = useRef(null);
   const DRAFT = 'mccs.item.draft';
+  const LIB = 'mccs.item.library.v1';
+  const [library, setLibrary] = useState([]);
+  const libRef = useRef([]);
 
   /* ── 目录 ── */
   useEffect(() => {
@@ -95,6 +98,20 @@ export default function ItemStudio() {
     fit();
     return () => { ro.disconnect(); rendererRef.current = null; };
   }, []);
+
+  useEffect(() => {
+    try {
+      const arr = JSON.parse(localStorage.getItem(LIB) || '[]');
+      if (Array.isArray(arr)) { libRef.current = arr; setLibrary(arr); }
+    } catch { /* 坏了就当空库 */ }
+  }, []);
+
+  const persistLib = (arr) => {
+    libRef.current = arr;
+    setLibrary(arr);
+    try { localStorage.setItem(LIB, JSON.stringify(arr)); }
+    catch (e) { setStatus('作品库存不下（localStorage 满）：' + e.message); }
+  };
 
   /* 草稿：网格一变就防抖存本地，刷新回来还在 */
   useEffect(() => {
@@ -492,6 +509,73 @@ export default function ItemStudio() {
     return out;
   };
 
+  /* ── 作品库 ── */
+  const saveToLibrary = () => {
+    const g = gridRef.current;
+    if (!g) return null;
+    const nm = safeName(nameRef.current || 'item');
+    const thumb = exportPng(64, false);
+    const rec = {
+      name: nm,
+      base: catalog?.items?.[itemIdRef.current]?.b || itemIdRef.current || 'blank',
+      ts: Date.now(),
+      doc: g.toJSON(),
+      thumb,
+    };
+    const arr = libRef.current.filter((x) => x.name !== nm);
+    arr.unshift(rec);
+    persistLib(arr.slice(0, 24));
+    setStatus(`已存入作品库：mccs:${nm}（共 ${Math.min(arr.length, 24)} 件）`);
+    return rec;
+  };
+
+  const openFromLibrary = (rec) => {
+    try {
+      const g = Grid.fromJSON(rec.doc);
+      undoRef.current = [];
+      itemIdRef.current = rec.base?.startsWith?.('minecraft:') ? rec.base : 'mccs:' + rec.name;
+      nameRef.current = rec.name;
+      setItemId(itemIdRef.current);
+      setName(rec.name);
+      setLayer(g.d - 1);
+      rebuild(g);
+      setStatus(`从作品库打开：mccs:${rec.name} · ${g.w}×${g.h}×${g.d}`);
+    } catch (e) {
+      setStatus('作品打不开：' + e.message);
+    }
+  };
+
+  const removeFromLibrary = (nm) => {
+    persistLib(libRef.current.filter((x) => x.name !== nm));
+    setStatus(`已从库中删除 mccs:${nm}`);
+  };
+
+  const exportAll = async (download = true) => {
+    const lib = libRef.current;
+    if (!lib.length) { setStatus('作品库是空的'); return null; }
+    const items = lib.map((rec) => ({
+      grid: Grid.fromJSON(rec.doc),
+      meta: {
+        id: rec.name,
+        base: rec.base,
+        display: catalog?.displays?.[catalog?.items?.[rec.base]?.d] || catalog?.displays?.[catalog?.items?.['minecraft:paper']?.d],
+        guiLight: catalog?.items?.[rec.base]?.g || 'front',
+        version: catalog?.version || '26.4',
+        packFormat: 104,
+      },
+    }));
+    const out = await buildPack(items, {});
+    setStatus(`整包已生成：${out.items.length} 件 · ${(out.zip.length / 1024).toFixed(1)} KB`);
+    if (download) {
+      const blob = new Blob([out.zip], { type: 'application/zip' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'mccs-pack.zip';
+      a.click();
+    }
+    return out;
+  };
+
   /* ── 无头调试钩子（和 world 的 __cam / __exportB64 一套） ── */
   useEffect(() => {
     window.__item = {
@@ -522,6 +606,17 @@ export default function ItemStudio() {
       },
       icon: (size) => exportPng(size, false),
       blank: (w, h, d) => createBlank(w, h, d),
+      saveLib: () => saveToLibrary(),
+      lib: () => libRef.current,
+      openLib: (nm) => openFromLibrary(libRef.current.find((x) => x.name === nm)),
+      delLib: (nm) => removeFromLibrary(nm),
+      exportAll: async () => {
+        const out = await exportAll(false);
+        if (!out) return null;
+        let s = '';
+        for (let i = 0; i < out.zip.length; i += 0x8000) s += String.fromCharCode(...out.zip.subarray(i, i + 0x8000));
+        return { zip: btoa(s), count: out.items.length, names: out.items.map((b) => b.name) };
+      },
       name: (v) => { nameRef.current = v; setName(v); },
       pack: async () => {
         const out = await exportPack(false);
@@ -667,6 +762,28 @@ export default function ItemStudio() {
           </div>
           <p className="dim">{stats ? `${stats.texels} 个 TC / ${stats.quads} 面 · 草稿自动存本地` : '—'}</p>
         </section>
+        <section>
+          <h2>作品库</h2>
+          <div className="row2">
+            <button onClick={saveToLibrary} disabled={!stats}>存入库</button>
+            <button onClick={() => exportAll()} disabled={!library.length}>整包 .zip</button>
+          </div>
+          <div className="lib">
+            {library.map((rec) => (
+              <button key={rec.name} className={'cell' + (rec.name === safeName(name) ? ' on' : '')} onClick={() => openFromLibrary(rec)} title={`mccs:${rec.name}`}>
+                {rec.thumb ? <img src={rec.thumb} alt="" /> : <span className="ph" />}
+                <b>{rec.name}</b>
+                <i
+                  role="button"
+                  tabIndex={-1}
+                  onClick={(e) => { e.stopPropagation(); removeFromLibrary(rec.name); }}
+                >×</i>
+              </button>
+            ))}
+            {!library.length && <p className="dim">还没有作品。画完点「存入库」，可以攒一包再整包导出。</p>}
+          </div>
+        </section>
+
         <section>
           <h2>层片 z={layer}</h2>
           <canvas

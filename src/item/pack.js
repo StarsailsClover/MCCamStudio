@@ -265,51 +265,58 @@ export function zipStore(entries) {
   return out;
 }
 
-/* ── 整包 ── */
-export async function buildPack(g, meta) {
-  const {
-    id, base, display, guiLight, version = '26.4', packFormat = 104,
-  } = meta;
-  const name = safeName(id);
-  const texName = name;
-  const { model, files } = buildModelData(g, {
-    name, textureName: texName, display, guiLight,
-  });
+/* ── 整包：一个 zip 里放若干件 MCCS Only 物品 ── */
+export async function buildPack(input, opts = {}) {
+  /* 兼容单件调用：buildPack(grid, meta) */
+  const items = Array.isArray(input) ? input : [{ grid: input, meta: opts }];
+  const packName = items[0]?.meta?.id || 'mccs';
+  const version = items[0]?.meta?.version || '26.4';
+  const packFormat = items[0]?.meta?.packFormat || 104;
   const enc = new TextEncoder();
   const entries = [];
+  const built = [];
 
-  entries.push({
+  for (const it of items) {
+    const meta = it.meta || {};
+    const name = safeName(meta.id || 'item');
+    if (!it.grid) continue;
+    const { model, files } = buildModelData(it.grid, {
+      name, textureName: name, display: meta.display, guiLight: meta.guiLight,
+    });
+    entries.push({
+      path: `assets/mccs/items/${name}.json`,
+      data: enc.encode(JSON.stringify({ model: { type: 'minecraft:model', model: `mccs:item/${name}` } }, null, 2)),
+    });
+    entries.push({
+      path: `assets/mccs/models/item/${name}.json`,
+      data: enc.encode(JSON.stringify(model, null, 1)),
+    });
+    for (const f of files) entries.push({ path: f.path, data: await canvasPng(f.rgba, f.width, f.height) });
+    built.push({ name, model, files, meta, grid: it.grid });
+  }
+
+  entries.unshift({
     path: 'pack.mcmeta',
     data: enc.encode(JSON.stringify({
-      pack: { pack_format: packFormat, description: `MCCS ItemStudio · ${name} · MC ${version}` },
+      pack: { pack_format: packFormat, description: `MCCS ItemStudio · ${built.length} 件 · MC ${version}` },
     }, null, 2)),
   });
-  entries.push({
-    path: `assets/mccs/items/${name}.json`,
-    data: enc.encode(JSON.stringify({ model: { type: 'minecraft:model', model: `mccs:item/${name}` } }, null, 2)),
-  });
-  entries.push({
-    path: `assets/mccs/models/item/${name}.json`,
-    data: enc.encode(JSON.stringify(model, null, 1)),
-  });
-  for (const f of files) {
-    entries.push({ path: f.path, data: await canvasPng(f.rgba, f.width, f.height) });
+
+  const lines = [
+    `MCCS ItemStudio 导出的物品包（${built.length} 件）`,
+    '',
+    '安装：把本 zip 放进 .minecraft/resourcepacks/，在「资源包」里启用。',
+    '',
+    '取得物品（原版 26.4 的 item_model 组件，载体任意）：',
+  ];
+  for (const b of built) {
+    lines.push(`  /give @s minecraft:paper[minecraft:item_model="mccs:${b.name}"]`);
+    lines.push(`      ${b.meta.base || 'blank'} · ${b.grid.w}×${b.grid.h}×${b.grid.d} · ${b.grid.count()} 个 texel cube`);
   }
-  entries.push({
-    path: 'README.txt',
-    data: enc.encode([
-      `MCCS ItemStudio 导出的物品：mccs:${name}`,
-      '',
-      '安装：把本 zip 放进 .minecraft/resourcepacks/，在「资源包」里启用。',
-      '',
-      '取得物品（原版 26.4 的 item_model 组件，载体任意）：',
-      `  /give @s minecraft:paper[minecraft:item_model="mccs:${name}"]`,
-      '',
-      `基础：${base || 'blank'} · 网格 ${g.w}×${g.h}×${g.d} · ${g.count()} 个 texel cube`,
-      '由 MCCamStudio / ItemStudio 生成 · GitHub@StarsailsClover',
-    ].join('\n')),
-  });
-  return { zip: zipStore(entries), model, files, entries, name };
+  lines.push('', '由 MCCamStudio / ItemStudio 生成 · GitHub@StarsailsClover');
+  entries.push({ path: 'README.txt', data: enc.encode(lines.join('\n')) });
+
+  return { zip: zipStore(entries), entries, items: built, name: safeName(packName), model: built[0]?.model, files: built[0]?.files };
 }
 
 export function safeName(id) {
