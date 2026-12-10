@@ -278,6 +278,24 @@ struct VOut { @builtin(position) clip: vec4f, @location(0) uv: vec2f };
 }
 `;
 
+const WGSL_STUDIO = `
+${U_STRUCT}
+struct VIn { @location(0) pos: vec3f, @location(1) col: vec4f };
+struct VOut { @builtin(position) clip: vec4f, @location(0) col: vec4f };
+
+@vertex fn vs(v: VIn) -> VOut {
+  var o: VOut;
+  o.clip = u.vp * vec4f(v.pos, 1.0);
+  o.col = v.col;
+  return o;
+}
+
+@fragment fn fs(i: VOut) -> @location(0) vec4f {
+  if (i.col.a < 0.004) { discard; }
+  return i.col;
+}
+`;
+
 const BLEND = {
   color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' },
   alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
@@ -385,6 +403,16 @@ export class WebGpuBackend {
       }],
     }, { depth: true, blend: true, bias: true });
 
+    this.pipeStudio = await this.pipeline(WGSL_STUDIO, {
+      buffers: [{
+        arrayStride: 28,
+        attributes: [
+          { shaderLocation: 0, offset: 0, format: 'float32x3' },
+          { shaderLocation: 1, offset: 12, format: 'float32x4' },
+        ],
+      }],
+    }, { depth: true, blend: true });
+
     this.bgSky = device.createBindGroup({
       layout: this.pipeSky.getBindGroupLayout(0),
       entries: [{ binding: 0, resource: { buffer: this.ubo } }],
@@ -394,6 +422,13 @@ export class WebGpuBackend {
       entries: [{ binding: 0, resource: { buffer: this.ubo } }],
     });
     this.shadowBuf = device.createBuffer({ size: 6 * 20, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+    /* 摄影棚：顶点数随角色位置变，缓冲按需扩容 */
+    this.bgStudio = device.createBindGroup({
+      layout: this.pipeStudio.getBindGroupLayout(0),
+      entries: [{ binding: 0, resource: { buffer: this.ubo } }],
+    });
+    this.studioBuf = device.createBuffer({ size: 4096, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+    this.studioCap = 4096;
     this.syncSize();
     this.ok = true;
     return this;
@@ -678,6 +713,20 @@ export class WebGpuBackend {
         pass.setVertexBuffer(0, c.buf);
         pass.draw(c.n);
       }
+    }
+
+    if (s.studio && s.studio.length) {
+      const need = s.studio.byteLength;
+      if (need > this.studioCap) {
+        this.studioCap = Math.max(need, this.studioCap * 2);
+        this.studioBuf.destroy();
+        this.studioBuf = this.device.createBuffer({ size: this.studioCap, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+      }
+      this.device.queue.writeBuffer(this.studioBuf, 0, s.studio);
+      pass.setPipeline(this.pipeStudio);
+      pass.setBindGroup(0, this.bgStudio);
+      pass.setVertexBuffer(0, this.studioBuf);
+      pass.draw(s.studio.length / 7);
     }
 
     if (s.shadow) {

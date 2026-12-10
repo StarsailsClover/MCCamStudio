@@ -1,0 +1,96 @@
+/* studio-floor —— 不载入世界时，角色脚下该有一块摄影棚地面
+ *
+ * 之前首屏是「角色悬在一片天空里」，能用但看着像半成品。
+ * 这条同时守两件事：地面真的画出来了、地面和天空有明确分界（地平线）。
+ */
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import puppeteer from 'puppeteer-core';
+
+const root = path.resolve('dist');
+const server = http.createServer((q, r) => {
+  const u = decodeURIComponent(q.url.split('?')[0]);
+  const p = path.join(root, u === '/' ? '/index.html' : u);
+  fs.readFile(p, (e, b) => {
+    if (e) { r.writeHead(404); r.end(); return; }
+    const ct = u.endsWith('.js') ? 'text/javascript' : u.endsWith('.css') ? 'text/css' : u.endsWith('.png') ? 'image/png' : 'text/html';
+    r.writeHead(200, { 'content-type': ct });
+    r.end(b);
+  });
+});
+await new Promise((r) => server.listen(0, '127.0.0.1', r));
+
+let pass = 0, fail = 0;
+const ok = (n, c, extra = '') => { if (c) { pass++; console.log('  ✓', n); } else { fail++; console.log('  ✗', n, extra); } };
+
+const browser = await puppeteer.launch({
+  executablePath: '/usr/local/bin/chromium',
+  headless: true,
+  protocolTimeout: 900000,
+  args: ['--no-sandbox', '--disable-dev-shm-usage', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+});
+const page = await browser.newPage();
+await page.setViewport({ width: 1360, height: 900, deviceScaleFactor: 1 });
+page.on('pageerror', (e) => console.log('PAGEERR', e.message.slice(0, 160)));
+await page.goto(`http://127.0.0.1:${server.address().port}/?gpu=webgl2`, { waitUntil: 'load' });
+await page.waitForFunction("document.querySelector('.status')?.textContent?.includes('就绪')", { timeout: 300000 });
+await new Promise((r) => setTimeout(r, 1200));
+
+const st = await page.evaluate(() => document.querySelector('.status').textContent);
+ok('没有世界（等用户点载入）', st.includes('点「载入'), st);
+
+const geo = await page.evaluate(() => {
+  const d = window.__mccam?.scene?.studioData;
+  if (!d) return null;
+  let tris = d.length / 18;            /* 3 顶点 × 6 float */
+  return { floats: d.length, tris: +tris.toFixed(0) };
+});
+ok("摄影棚几何已生成", geo && geo.tris > 150, JSON.stringify(geo));
+
+const px = await page.evaluate(() => {
+  const c = document.querySelector('canvas');
+  const gl = c.getContext('webgl2');
+  const w = c.width, h = c.height;
+  /* 上下各取一条横带。readPixels 原点在左下，所以 y=0 是画面底部。 */
+  const band = (y0, bh) => {
+    const buf = new Uint8Array(w * bh * 4);
+    gl.readPixels(0, y0, w, bh, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+    const n = w * bh;
+    let sr = 0, sg = 0, sb = 0, s2 = 0, sv = 0;
+    for (let i = 0; i < n; i++) {
+      const r = buf[i * 4], g = buf[i * 4 + 1], b = buf[i * 4 + 2];
+      sr += r; sg += g; sb += b;
+      const v = (r + g + b) / 3;
+      sv += v; s2 += v * v;
+    }
+    const v = sv / n;
+    return {
+      r: +(sr / n).toFixed(1), g: +(sg / n).toFixed(1), b: +(sb / n).toFixed(1),
+      lum: +v.toFixed(1),
+      sd: +Math.sqrt(Math.max(0, s2 / n - v * v)).toFixed(2),
+    };
+  };
+  /* 地平线在哪：从底部往上扫，找亮度第一次超过 100 的行 */
+  const colBuf = new Uint8Array(w * h * 4);
+  gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, colBuf);
+  let horizon = -1;
+  for (let y = 0; y < h; y++) {
+    let s = 0;
+    for (let x = 0; x < w; x += 8) s += (colBuf[(y * w + x) * 4] + colBuf[(y * w + x) * 4 + 1] + colBuf[(y * w + x) * 4 + 2]) / 3;
+    const lum = s / (w / 8);
+    if (lum > 100) { horizon = y; break; }
+  }
+  return { bottom: band(0, Math.floor(h * 0.18)), top: band(h - Math.floor(h * 0.18), Math.floor(h * 0.18)), horizon, h };
+});
+ok('下半画面是暗的地面', px.bottom.lum < 90 && px.bottom.r < 80, JSON.stringify(px.bottom));
+ok('地面偏冷灰（不是纯黑/纯灰）', px.bottom.b > px.bottom.r + 2, JSON.stringify(px.bottom));
+ok('地面有网格纹理（不是一整块死色）', px.bottom.sd > 0.8, 'sd=' + px.bottom.sd);
+ok('天空明显比地面亮', px.top.lum - px.bottom.lum > 40, `top=${px.top.lum} bottom=${px.bottom.lum}`);
+ok('地面至少占下半屏一半', px.horizon > px.h * 0.5, `horizon=${px.horizon}/${px.h}`);
+
+await page.screenshot({ path: process.argv[2] ? path.join(process.argv[2], 'studio.png') : 'out/studio.png' });
+await browser.close();
+server.close();
+console.log(`\nstudio-floor: ${pass} pass / ${fail} fail`);
+process.exit(fail ? 1 : 0);

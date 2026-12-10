@@ -14,6 +14,7 @@ import { mat } from '../lib/mat4.js';
 import { buildBoneMatrices, poseFromHead } from '../lib/pose.js';
 import { createFaceRig, paintFace } from '../lib/face.js';
 import { buildEyePair, irisOffset } from '../lib/eyePair.js';
+import { buildStudio } from '../lib/studio.js';
 import { createBackend } from './backends/index.js';
 
 /* ── 矩阵 ──
@@ -174,7 +175,9 @@ export class WorldScene {
     const water = [];
     for (const c of this.water) if (this.inView(c.box, vp)) water.push(c);
 
-    const shadow = this.world ? this.shadowData(charPos) : null;
+    const shadow = this.shadowData(charPos);
+    /* 没有世界时给一块摄影棚地面，角色才有个可以站的地方 */
+    const studio = this.world ? null : this.studioFor(charPos);
     /* 角色也吃环境光：站在洞口/洞里会跟着暗，别变成自发光 */
     /* 角色脚下 +1 格各取一次：天光与方块光分开，火把下要暖、洞里要暗 */
     const pk = this.world ? this.world.lightPacked(charPos[0], charPos[1] + 1, charPos[2]) : 15 * 16;
@@ -238,19 +241,29 @@ export class WorldScene {
     this.backend.render({
       W, H, vp, eye, fog: this.fog, atm,
       sky: { right, up, fwd: f, tan: Math.tan(fov / 2), aspect },
-      chunks: visible, water, shadow, model, bones, bend, charLight, t, clouds: this.clouds, eyes,
+      chunks: visible, water, shadow, studio, model, bones, bend, charLight, t, clouds: this.clouds, eyes,
     });
     this.time = t;
   }
 
+  /* 摄影棚几何只在角色挪位时重算：498 个顶点，每帧重建纯属浪费 */
+  studioFor(pos) {
+    const key = `${pos[0].toFixed(2)}|${pos[1].toFixed(2)}|${pos[2].toFixed(2)}`;
+    if (key !== this.studioKey) {
+      this.studioKey = key;
+      this.studioData = buildStudio(pos[0], pos[2], pos[1]);
+    }
+    return this.studioData;
+  }
+
   /* 每帧重建的阴影四边形：四角各自贴地 */
   shadowData(charPos) {
-    const R = 0.68;
+    const R = 0.85;
     const [cx, cy, cz] = charPos;
     const base = cy + 0.02;
     /* 四角各自贴地，但台阶落差超过半格就压平，免得阴影顺着悬崖垂下去 */
     const gy = (x, z) => {
-      const y = this.world.topSolid(Math.floor(x), Math.floor(z));
+      const y = this.world ? this.world.topSolid(Math.floor(x), Math.floor(z)) : null;
       if (y == null) return base;
       const h = y + 1 + 0.02;
       return Math.abs(h - base) > 0.55 ? base : h;

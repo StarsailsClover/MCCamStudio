@@ -174,6 +174,16 @@ void main(){
   o = vec4(0.03, 0.04, 0.06, a);
 }`;
 
+const VS_STUDIO = `#version 300 es
+in vec3 aPos; in vec4 aCol; uniform mat4 uVP;
+out vec4 vCol;
+void main(){ vCol=aCol; gl_Position=uVP*vec4(aPos,1.0); }`;
+
+const FS_STUDIO = `#version 300 es
+precision highp float;
+in vec4 vCol; out vec4 o;
+void main(){ if (vCol.a < 0.004) discard; o = vCol; }`;
+
 export class Gl2Backend {
   name = 'webgl2';
 
@@ -195,6 +205,8 @@ export class Gl2Backend {
     this.progCloud = this.program(VS_SKY, FS_CLOUD);
     this.progE = this.program(VS_EYE, FS_EYE);
     this.progSh = this.program(VS_SHADOW, FS_SHADOW);
+    /* 摄影棚地面：只有位置和颜色，不参与光照、不采纹理 */
+    this.progSt = this.program(VS_STUDIO, FS_STUDIO);
     this.loc = new WeakMap();
 
     /* 全屏三角形 */
@@ -236,6 +248,22 @@ export class Gl2Backend {
       gl.vertexAttribPointer(lp, 3, gl.FLOAT, false, 20, 0);
       gl.enableVertexAttribArray(lu);
       gl.vertexAttribPointer(lu, 2, gl.FLOAT, false, 20, 12);
+    }
+    gl.bindVertexArray(null);
+
+    /* 摄影棚：顶点数随角色位置变，缓冲按需扩容 */
+    this.stVao = gl.createVertexArray();
+    gl.bindVertexArray(this.stVao);
+    this.stBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.stBuf);
+    this.stCap = 0;
+    {
+      const lp = gl.getAttribLocation(this.progSt, 'aPos');
+      const lc = gl.getAttribLocation(this.progSt, 'aCol');
+      gl.enableVertexAttribArray(lp);
+      gl.vertexAttribPointer(lp, 3, gl.FLOAT, false, 28, 0);
+      gl.enableVertexAttribArray(lc);
+      gl.vertexAttribPointer(lc, 4, gl.FLOAT, false, 28, 12);
     }
     gl.bindVertexArray(null);
 
@@ -526,6 +554,23 @@ export class Gl2Backend {
       }
       gl.bindVertexArray(null);
       gl.depthMask(true);
+    }
+
+    /* 摄影棚地面（只在没有真地形时出现）：先画地板和网格，角色才站在上面 */
+    if (s.studio && s.studio.length) {
+      const p = this.progSt;
+      gl.useProgram(p);
+      gl.uniformMatrix4fv(this.u(p, 'uVP'), false, vp);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.stBuf);
+      if (s.studio.length > this.stCap) {
+        this.stCap = s.studio.length;
+        gl.bufferData(gl.ARRAY_BUFFER, s.studio, gl.DYNAMIC_DRAW);
+      } else {
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, s.studio);
+      }
+      gl.bindVertexArray(this.stVao);
+      gl.drawArrays(gl.TRIANGLES, 0, s.studio.length / 7);
+      gl.bindVertexArray(null);
     }
 
     /* 接地阴影：贴着地面走的软圆斑 */

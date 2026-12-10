@@ -24,7 +24,7 @@ export default function App() {
   const sceneRef = useRef(null);
   /* 相机初值就是「载入世界之后」那一套：现在首屏不自动拉地形，
    * 但角色已经站在那儿了，初值再给个远景会显得它很远很小 */
-  const camRef = useRef({ az: 0.75, el: 0.14, dist: 5.6 });
+  const camRef = useRef({ az: 0.75, el: 0.20, dist: 5.6 });
   const charRef = useRef({ pos: [0.5, 64, 0.5], yaw: 0.45 });
   const secRef = useRef(6);
   /* 无头取片用 __cam/__char 钉住的机位： reload 不许把它按回默认机位 */

@@ -53,6 +53,13 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   skin is `public/skins/character.png` (the *Dissociate* character from TNPmeme); `Steve` maps to the
   synthetic test skin and `debug` to a colour grid, `?hide=minecraft:cornflower` (or `?hide=cross`) drops
   geometry for debugging.
+- **Studio floor.** Before a world is loaded the character stands on a studio floor instead of floating in
+  sky: a 240-block ground plane with a 1-block grid out to 16 and a coarse 8-block grid beyond that, the
+  two axes drawn in the accent blue. The plane's alpha fades to zero between 34 and 112 blocks, so the
+  horizon dissolves into the sky rather than ending in a hard edge. Drawn by its own `pos3 + col4`
+  pipeline (`src/lib/studio.js` + `draw` in both backends) — deliberately the cheapest shader in the
+  project, since axes, bounding boxes and IK targets will all reuse it. The grounding shadow is now built
+  even without a world, which is what stops the character from looking pasted on.
 - **Baked light.** A per-world light grid: skylight from the heightmap, flooded six-ways with 1/block decay
   (2 in water and leaves), plus block light seeded from torches, lanterns, glowstone, lava, campfires.
   Every face reads the light of the cell it faces, so caves, overhangs and underwater all fall off; the
