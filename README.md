@@ -20,7 +20,7 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
 `window.__exportB64()`. `?time=18.2` pins the clock of day.
 `node scripts/capture.mjs out/x.mp4 4 out/x.png --cam=1.55,0.72,30` pins the camera for a headless take.
 
-## What works today (v26.1.0-alpha.52)
+## What works today (v26.1.0-alpha.59)
 
 - **Real save → real geometry.** Region files are parsed (header table, zlib chunk, NBT), sections become a
   6-face-culled mesh with per-corner AO, one VAO per chunk. Radius 4 on the bundled save:
@@ -89,7 +89,8 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   their uniforms — no shader constant survives. `dayL` also scales the **sky** light channel only
   (`skyK = 0.22 + 0.78 · dayL`), so a torch keeps its reach at midnight and the meadow goes moon-blue;
   fog and clear colour follow the horizon, and the sun disc fades out below the horizon. Drag the 时刻
-  slider (or `?time=`) across 24 h without reloading the world.
+  slider (or `?time=`) across 24 h without reloading the world; `?day=2` (or the 日夜循环 checkbox) sweeps
+  the clock at 2 h/s, driven by the same shot clock the camera uses so the exported clip is repeatable.
 - **Props.** `src/world/props.js` writes a handful of blocks into the loaded save *before* the light bake:
   one small oak (log trunk + two-layer canopy) and four torches (three around the spawn, one on the cave
   floor). They exist so the lighting has something to prove — canopy shadow on grass, warm pool around a

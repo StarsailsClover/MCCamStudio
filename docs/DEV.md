@@ -192,6 +192,12 @@ the only place that knows what a given hour looks like:
 Cost: three more `vec4` slots in the UBO (640 → 688 bytes) and one `uniform` set per pass; there is no
 per-frame CPU work beyond the table lookup.
 
+**Day cycle.** `?day=<hours per second>` advances the clock from `hourBase` along the *shot* clock
+(`hour = hourBase + (t - dayT0) · rate`), the same `t` the camera and the pose use. The preview loop and
+`encodeCanvas` both hand in a clock that starts at 0, so the exported clip sweeps the same arc the
+preview showed — pinning it to `performance.now()` would have made the take unrepeatable. The checkbox
+just sets the rate to 1.5 h/s (16 s per day).
+
 ## Gotchas found while porting
 
 - **Uniform cache must be per program.** Keying `getUniformLocation` by name alone made every program

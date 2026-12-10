@@ -39,6 +39,11 @@ export class WorldScene {
     const q = new URLSearchParams(location.search);
     const h = Number(q.get('time') ?? q.get('hour'));
     this.hour = Number.isFinite(h) ? Math.max(0, Math.min(24, h)) : 9.5;
+    /* 日夜循环：?day=<每小时多少秒> 或者 UI 勾选。hourBase 钉住起点，
+     * 时间用相机同一根时钟推进，导出的成片和预览走的是同一条曲线。 */
+    this.dayRate = Number(q.get('day') || 0) || 0;
+    this.hourBase = this.hour;
+    this.dayT0 = null;
     this.fog = [60, 150];
     this.lastShadow = new Float32Array(30);
   }
@@ -144,6 +149,10 @@ export class WorldScene {
    */
   render({ eye, target, fov = 0.9, charPos = [0.5, 64, 0.5], charYaw = Math.PI, pose = null, headPitch, headYaw, face = null, t = 0 }) {
     const W = this.canvas.width, H = this.canvas.height;
+    if (this.dayRate) {
+      if (this.dayT0 == null) this.dayT0 = t;
+      this.hour = (this.hourBase + (t - this.dayT0) * this.dayRate) % 24;
+    }
     const aspect = W / H;
     const proj = mat.perspective(fov, aspect, 0.08, 600);
     const view = mat.lookAt(eye, target, [0, 1, 0]);

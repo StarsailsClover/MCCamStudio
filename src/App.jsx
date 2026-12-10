@@ -42,6 +42,7 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
   const [head, setHead] = useState(0.08);
+  const [dayCycle, setDayCycle] = useState(false);
   const [hour, setHour] = useState(() => {
     const q = new URLSearchParams(location.search);
     const h = Number(q.get('time') ?? q.get('hour'));
@@ -213,7 +214,14 @@ export default function App() {
     const v = Math.max(0, Math.min(24, h));
     hourRef.current = v;
     setHour(v);
-    if (sceneRef.current) sceneRef.current.hour = v;
+    const sc = sceneRef.current;
+    if (sc) { sc.hour = v; sc.hourBase = v; sc.dayT0 = null; }
+  };
+  /* 日夜循环：1.5 小时 / 秒，一整天 16 秒走完 */
+  const setCycle = (on) => {
+    setDayCycle(on);
+    const sc = sceneRef.current;
+    if (sc) { sc.dayRate = on ? 1.5 : 0; sc.hourBase = sc.hour; sc.dayT0 = null; }
   };
 
   /* 载入世界（scene 已经就绪时） */
@@ -392,6 +400,7 @@ export default function App() {
     window.__probe = () => probe();
     /* 时刻调试：传小时数，返回当前值 */
     window.__time = (h) => { if (h != null) setTimeOfDay(h); return sceneRef.current?.hour; };
+    window.__day = (rate) => { if (rate != null) setCycle(rate > 0); return sceneRef.current?.dayRate; };
     /* 姿态调试：改 idle 幅度 / 读当前参数，无头取图时用得上 */
     window.__idle = (o) => { Object.assign(idleRef.current, o); return { ...idleRef.current }; };
     window.__poseNow = () => buildPose(clockRef.current.t).pose;
@@ -468,6 +477,10 @@ export default function App() {
           </label>
           <label>时刻 {hour.toFixed(1)} 时
             <input type="range" min="0" max="24" step="0.1" value={hour} onChange={(e) => setTimeOfDay(+e.target.value)} />
+          </label>
+          <label className="check">
+            <input type="checkbox" checked={dayCycle} onChange={(e) => setCycle(e.target.checked)} />
+            {' '}日夜循环
           </label>
           <button onClick={() => load()} disabled={busy}>载入 / 重载</button>
           <p className="status">{status}</p>
