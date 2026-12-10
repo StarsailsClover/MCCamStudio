@@ -245,6 +245,12 @@ See [`docs/DEV.md`](docs/DEV.md) for the full workflow, the mdl command surface 
   fresh `<canvas>` to fall back to WebGL2.
 - **`desynchronized: true` flips `VideoFrame(canvas)`.** The low-latency WebGL2 canvas was read back
   bottom-up: the MP4 exported upside down at a third of the expected bitrate. Removed.
+- **A throttled `requestAnimationFrame` is 0 fps, not 1.** Lose window focus (or sit on a remote desktop,
+  or let the OS enter a power-saving state) and Chrome stops calling rAF entirely. The page still reports
+  `就绪 · 65 区块`, every draw call is valid, and the canvas is never painted — it stays transparent black
+  forever. `readPixels` returns `[0,0,0,0]` and there is no GL error to blame. The loop now arms a pair of
+  rAF + 250 ms `setTimeout` per frame and lets whichever fires first push the frame, so a dead rAF degrades
+  to a ~4 fps timer loop. `scripts/raf-fallback.mjs` stubs rAF out and asserts the pixels still follow.
 
 ## Notes
 

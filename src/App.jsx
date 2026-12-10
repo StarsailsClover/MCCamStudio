@@ -261,7 +261,7 @@ export default function App() {
     const canvas = canvasRef.current;
     if (!canvas) return;
     canvas.width = W; canvas.height = H;
-    let scene = null, raf = 0, disposed = false;
+    let scene = null, raf = 0, timer = 0, disposed = false;
     sceneRef.current = null;
 
     (async () => {
@@ -272,8 +272,20 @@ export default function App() {
         setBackendInfo(scene.info());
         window.__mccam = { scene, info: scene.info() };
 
-        let frames = 0, last = performance.now(), prev = last, headTick = 0;
-        const loop = () => {
+        let frames = 0, last = performance.now(), prev = last, headTick = 0, ticking = false;
+        /* rAF 调度 + 兜底：Chrome 在窗口失焦 / 远程桌面 / 省电模式下会把 rAF 完全停掉
+         * （不是降到 1 fps，是 0）。此时页面状态一切正常、就绪，但画布永远停在黑屏。
+         * 所以每次只挂一对「rAF + 250 ms 定时器」，谁先到谁推一帧；ticking 防重入。 */
+        const arm = () => {
+          if (disposed) return;
+          cancelAnimationFrame(raf);
+          clearTimeout(timer);
+          raf = requestAnimationFrame(tick);
+          timer = setTimeout(tick, 250);
+        };
+        const tick = () => {
+          if (disposed || ticking) return;
+          ticking = true;
           const { az, el, dist } = camRef.current;
           const { pos, yaw } = charRef.current;
           const clk = clockRef.current;
@@ -298,6 +310,7 @@ export default function App() {
             } else {
               setStatus('渲染中断：' + err.message);
             }
+            ticking = false;
             return;
           }
           frames++;
@@ -309,9 +322,10 @@ export default function App() {
             const d = durRef.current;
             setPlayhead(d > 0 ? clk.t % d : clk.t);
           }
-          raf = requestAnimationFrame(loop);
+          ticking = false;
+          arm();
         };
-        raf = requestAnimationFrame(loop);
+        arm();
         /* 不自动拉 region：7.7MB 的 .mca 只在真正要看世界时才值得下载 */
         setStatus('就绪 · 点「载入 / 重载」拉取世界');
       } catch (e) {
@@ -329,6 +343,7 @@ export default function App() {
     return () => {
       disposed = true;
       cancelAnimationFrame(raf);
+      clearTimeout(timer);
       scene?.dispose();
     };
   }, [prefer, mount, load]);
