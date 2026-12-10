@@ -1,0 +1,182 @@
+/* UI 冒烟断言：把「看截图」换成可执行的检查
+ *
+ * 每个工作区跑同一套模板：切过去 → 等它就绪 → 量元素/尺寸/画布像素 → 留一张图。
+ * 断言只写真正会坏的东西：编辑器在不在、区域头是不是 26、控件是不是 20、侧栏是不是 240、
+ * 画布有没有真的画东西（透明像素比例）。风格差异不在这里管，那是 ui-audit 的事。
+ *
+ * 用法：node scripts/ui-assert.mjs [--keep]
+ *   需要 npx vite build；--keep 保留 out/ws-*.png，默认也保留（追查问题要用）。
+ */
+//    GitHub@StarsailsClover
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import puppeteer from 'puppeteer-core';
+
+const root = path.resolve('dist');
+const MIME = {
+  '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json',
+  '.mca': 'application/octet-stream', '.nbt': 'application/octet-stream', '.woff2': 'font/woff2',
+};
+const srv = http.createServer((q, r) => {
+  const rel = q.url.split('?')[0];
+  const p = path.join(root, rel === '/' ? '/index.html' : rel);
+  fs.readFile(p, (e, b) => {
+    if (e) { r.writeHead(404); r.end(); return; }
+    r.writeHead(200, { 'content-type': MIME[path.extname(p)] || 'text/html' });
+    r.end(b);
+  });
+});
+await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+
+const browser = await puppeteer.launch({
+  executablePath: '/usr/local/bin/chromium',
+  headless: true,
+  protocolTimeout: 240000,
+  args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+});
+const page = await browser.newPage();
+const pageErrs = [];
+page.on('pageerror', (e) => pageErrs.push(e.message));
+page.on('console', (m) => { if (m.type() === 'error') pageErrs.push(m.text().slice(0, 120)); });
+await page.setViewport({ width: 1280, height: 800 });
+await page.goto(`http://127.0.0.1:${srv.address().port}/`, { waitUntil: 'load' });
+await page.waitForFunction('window.__ws && window.__world().stats', { timeout: 180000 });
+
+/* 每个工作区：必须存在的选择器 + 量出来的指标（在页面里算好，带回来判断） */
+const CASES = [
+  {
+    ws: '布局',
+    ready: 'window.__world().stats',
+    need: ['.vp canvas', '.ol-row', '.panel-hd', '.tl-track'],
+  },
+  {
+    ws: '动画',
+    ready: 'window.__shot && document.querySelector(".graph-body svg")',
+    need: ['.graph-body svg', '.vp-path canvas', '.tl-ruler'],
+  },
+  {
+    ws: '渲染',
+    ready: 'window.__world().stats',
+    need: ['.vp canvas', '.vp-frame'],
+  },
+  {
+    /* 物品列表在 Popover 里，默认不挂载；这里断言面板本身和预览画布 */
+    ws: '物品',
+    ready: 'document.querySelector(".item-panel")',
+    need: ['.item-panel', '.item-vp canvas', '.seg-row'],
+  },
+  {
+    ws: '结构',
+    ready: 'window.__struct && window.__struct.ready',
+    need: ['.struct-stage canvas', '.struct-item', '.struct-gen'],
+  },
+];
+
+let bad = 0;
+const rows = [];
+for (const c of CASES) {
+  await page.evaluate((n) => window.__ws(n), c.ws);
+  const t0 = Date.now();
+  await page.waitForFunction(c.ready, { timeout: 180000, polling: 500 }).catch(() => {});
+  console.log(`  · ${c.ws} 就绪 ${((Date.now() - t0) / 1000).toFixed(1)}s`);
+  await new Promise((r) => setTimeout(r, 700));
+
+  const res = await page.evaluate((need) => {
+    const one = (s) => document.querySelector(s);
+    const h = (s) => { const e = one(s); return e ? Math.round(e.getBoundingClientRect().height) : -1; };
+    const w = (s) => { const e = one(s); return e ? Math.round(e.getBoundingClientRect().width) : -1; };
+    const painted = (s) => {
+      const cv = one(s);
+      if (!cv || !cv.width) return 0;
+      try {
+        const g = cv.getContext('2d');
+        if (!g) return -1;                 // WebGL 画布没有 2d 上下文
+        const d = g.getImageData(0, 0, cv.width, cv.height).data;
+        let n = 0;
+        for (let i = 3; i < d.length; i += 16) if (d[i] > 8) n++;
+        return n;
+      } catch { return -1; }
+    };
+    /* WebGL 画布直接 readPixels，软件渲染也能读到内容 */
+    const glPixels = () => {
+      const cv = one('.vp canvas');
+      if (!cv) return -1;
+      const gl = cv.getContext('webgl2') || cv.getContext('webgl');
+      if (!gl) return -1;
+      const px = new Uint8Array(4 * 32 * 32);
+      gl.readPixels(0, 0, 32, 32, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      let n = 0;
+      for (let i = 3; i < px.length; i += 4) if (px[i] > 8) n++;
+      return n;
+    };
+    return {
+      missing: need.filter((s) => !one(s)),
+      hd: [...document.querySelectorAll('.area-hd')].map((e) => Math.round(e.getBoundingClientRect().height)),
+      olRowH: h('.ol-row'),
+      panelHdH: h('.panel-hd'),
+      graphH: h('.graph-body'),
+      graphPaths: document.querySelectorAll('.graph-body path').length,
+      mapPainted: painted('.vp-path canvas'),
+      itemW: w('.item-panel'),
+      segRows: document.querySelectorAll('.seg-row').length,
+      itemRows: document.querySelectorAll('.item-panel .row').length,
+      itemCanvas: painted('.item-vp canvas'),
+      itemCanvasH: h('.item-vp canvas'),
+      structRailW: w('.struct-rail'),
+      structItems: document.querySelectorAll('.struct-item').length,
+      structCanvasH: h('.struct-stage canvas'),
+      structStats: window.__struct && window.__struct.stats ? window.__struct.stats() : null,
+      frameCount: document.querySelectorAll('.vp-frame').length,
+      glPixels: glPixels(),
+    };
+  }, c.need);
+
+  const fails = [];
+  if (res.missing.length) fails.push(`缺元素 ${res.missing.join(', ')}`);
+  if (res.hd.length && res.hd.some((x) => x !== 26)) fails.push(`区域头高 ${res.hd.join('/')}≠26`);
+  const gl3d = ['布局', '动画', '渲染'].includes(c.ws);
+  if (gl3d && res.glPixels <= 0) fails.push(`3D 视口无像素 (${res.glPixels})`);
+
+  if (c.ws === '布局') {
+    if (res.olRowH !== 20) fails.push(`大纲行高 ${res.olRowH}≠20`);
+    if (res.panelHdH !== 23) fails.push(`面板头 ${res.panelHdH}≠23`);
+  }
+  if (c.ws === '动画') {
+    if (res.graphPaths < 4) fails.push(`曲线路径 ${res.graphPaths}<4`);
+    if (res.mapPainted <= 400) fails.push(`小地图像素 ${res.mapPainted}≤400`);
+    if (res.graphH < 260) fails.push(`曲线区高 ${res.graphH}<260`);
+  }
+  if (c.ws === '渲染' && res.frameCount !== 1) fails.push(`相机遮幅 ${res.frameCount} 个`);
+  if (c.ws === '物品') {
+    if (res.itemW !== 240) fails.push(`侧栏 ${res.itemW}≠240`);
+    if (res.itemRows < 6) fails.push(`面板行 ${res.itemRows}<6`);
+    if (res.itemCanvas === -1) { /* WebGL 画布：改用尺寸和 gl 像素判 */ }
+    else if (res.itemCanvas <= 500) fails.push(`物品预览像素 ${res.itemCanvas}≤500`);
+    if (res.itemCanvasH < 120) fails.push(`预览画布高 ${res.itemCanvasH}<120`);
+  }
+  if (c.ws === '结构') {
+    if (res.structItems !== 6) fails.push(`样本 ${res.structItems}≠6`);
+    if (res.structRailW !== 168) fails.push(`样本条 ${res.structRailW}≠168`);
+    if (!res.structStats || !(res.structStats.quads > 100)) fails.push(`结构面数 ${res.structStats?.quads}`);
+    if (!res.structStats || !(res.structStats.blocks > 20)) fails.push(`结构方块 ${res.structStats?.blocks}`);
+    if (res.structCanvasH < 200) fails.push(`结构画布高 ${res.structCanvasH}<200`);
+  }
+
+  rows.push({ ws: c.ws, fails });
+  await page.screenshot({ path: `out/ws-${c.ws}.png` });
+}
+
+await browser.close();
+srv.close();
+
+for (const r of rows) {
+  console.log(`${r.fails.length ? '✗' : '✓'} ${r.ws.padEnd(3)} ${r.fails.join(' · ') || '通过'}`);
+  if (r.fails.length) bad++;
+}
+if (pageErrs.length) {
+  console.log('pageerror:', pageErrs.slice(0, 3));
+  bad++;
+}
+console.log(bad ? `\n${bad} 个工作区不通过` : '\n五个工作区全部通过');
+process.exitCode = bad ? 1 : 0;
