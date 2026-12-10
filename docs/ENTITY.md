@@ -32,6 +32,23 @@ Layout (texels, origin top-left):
 - total area equals the box surface `2(wh + wd + hd)`;
 - translating the box keeps the relative layout; mirror flips u only.
 
+## Humanoid rig constants (read from `client.jar`)
+
+`javap -p -c net/minecraft/client/model/HumanoidModel.class` — the `createMesh` body is the whole truth;
+`src/entity/parts.js` copies it verbatim (1/16 units, y grows downwards):
+
+| part | texOffs | box (x,y,z,w,h,d) | pose |
+| --- | --- | --- | --- |
+| head | (0,0) | (-4,-8,-4, 8,8,8) | (0,0,0) |
+| hat | (32,0) | (-4,-8,-4, 8,8,8) | (0,0,0), grow 0.5 |
+| body | (16,16) | (-4,0,-2, 8,12,4) | (0,0,0) |
+| right_arm | (40,16) | (-3,-2,-2, 4,12,4) | (-5,2,0) |
+| left_arm | (40,16) | (-1,-2,-2, 4,12,4) | (5,2,0) |
+| right_leg | (0,16) | (-2,0,-2, 4,12,4) | (-1.9,12,0) |
+| left_leg | (0,16) | (-2,0,-2, 4,12,4) | (1.9,12,0) |
+
+`npm run entity:parts` checks every row, including the hat and the mirrored left limbs.
+
 ## Evidence
 
 `npm run entity:shot -- <zombie.png> out/entity-uv.png` paints the six rects onto the texture (one colour

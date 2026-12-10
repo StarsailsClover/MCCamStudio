@@ -32,6 +32,23 @@ boxUV({ u: 16, v: 16, w: 8, h: 12, d: 4 })
 - 面积和 = 盒子表面积 `2(wh + wd + hd)`；
 - 平移后相对布局不变；mirror 只翻 u。
 
+## 人形骨架常量（从 `client.jar` 读）
+
+`javap -p -c net/minecraft/client/model/HumanoidModel.class` 里的 `createMesh` 就是全部真相，
+`src/entity/parts.js` 原样搬过来（单位 1/16 方块，y 向下）：
+
+| part | texOffs | box (x,y,z,w,h,d) | pose |
+| --- | --- | --- | --- |
+| head | (0,0) | (-4,-8,-4, 8,8,8) | (0,0,0) |
+| hat | (32,0) | (-4,-8,-4, 8,8,8) | (0,0,0)，grow 0.5 |
+| body | (16,16) | (-4,0,-2, 8,12,4) | (0,0,0) |
+| right_arm | (40,16) | (-3,-2,-2, 4,12,4) | (-5,2,0) |
+| left_arm | (40,16) | (-1,-2,-2, 4,12,4) | (5,2,0) |
+| right_leg | (0,16) | (-2,0,-2, 4,12,4) | (-1.9,12,0) |
+| left_leg | (0,16) | (-2,0,-2, 4,12,4) | (1.9,12,0) |
+
+`npm run entity:parts` 把这张表和期望值逐项比对（含 hat 与左右镜像的偏移）。
+
 ## 对照证据
 
 `npm run entity:shot -- <zombie.png> out/entity-uv.png` 把六面矩形画在贴图上（不同颜色 = 不同朝向）。
