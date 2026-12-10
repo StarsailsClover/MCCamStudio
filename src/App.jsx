@@ -22,6 +22,10 @@ export default function App() {
   const secRef = useRef(6);
   /* 无头取片用 __cam/__char 钉住的机位： reload 不许把它按回默认机位 */
   const pinRef = useRef({ cam: false, char: false });
+  /* 预览时钟：暂停时姿势定格，拖动播放头能停在任意一帧。
+   * 导出不走它 —— renderMp4 自己从 0 推进，和预览互不干扰。 */
+  const clockRef = useRef({ t: 0, playing: true });
+  const durRef = useRef(4);
   const radiusRef = useRef(4);
   const playerRef = useRef('character');
 
@@ -34,6 +38,12 @@ export default function App() {
   const [progress, setProgress] = useState(0);
   const [head, setHead] = useState(0.08);
   const [faceOn, setFaceOn] = useState(true);
+  const [action, setAction] = useState('idle');
+  /* 导出机位：默认沿用成片运镜（绕圈拉近），勾上就用预览机位原样不动 */
+  const [pinCam, setPinCam] = useState(false);
+  const pinCamRef = useRef(false);
+  const [playing, setPlaying] = useState(true);
+  const [playhead, setPlayhead] = useState(0);
   const headRef = useRef(0.08);
   /* idle 动画参数：滑杆只改头部幅度（弧度 → 度），其余沿用参考片量出来的默认值 */
   const DEG = 180 / Math.PI;
@@ -46,14 +56,34 @@ export default function App() {
   const lookYRef = useRef(1.05);
   /* 当前动作轨道；'idle' 表示不编排 */
   const actionRef = useRef('idle');
-  /* 无头验证用：把时间钉在某个点，方便逐帧对比动作 */
-  const freezeRef = useRef(null);
-  const [action, setAction] = useState('idle');
+
+  /* 时间轴时长：选了动作就跟动作走，否则跟导出时长 */
+  useEffect(() => {
+    durRef.current = ACTION_BY_ID[action]?.duration ?? Math.max(1, seconds);
+  }, [action, seconds]);
+
+  /* 换动作 = 回到第 0 帧；导出时长自动对齐到一个完整循环，
+   * 不然「挥手 4 s」只录到 2 s 就断在半空 */
+  const pickAction = (id) => {
+    actionRef.current = id;
+    setAction(id);
+    clockRef.current.t = 0;
+    setPlayhead(0);
+    const d = ACTION_BY_ID[id]?.duration;
+    /* durRef 也当场写：useEffect 要等下一帧才跑，range 的 max 会闪一下旧值 */
+    if (d) { durRef.current = d; secRef.current = d; setSeconds(d); }
+  };
+
+  const scrub = (v) => {
+    const c = clockRef.current;
+    c.t = v; c.playing = false;
+    setPlaying(false);
+    setPlayhead(v);
+  };
 
   /* 把眼部状态并进 pose：视线偏移顺带推一点头，MC 角色没有眼球骨骼，
    * 头部跟动是唯一能被看见的「视线」信号。 */
-  const buildPose = (t0) => {
-    const t = freezeRef.current == null ? t0 : freezeRef.current;
+  const buildPose = (t) => {
     const idle = idlePose(t, idleRef.current);
     const g = gazeForceRef.current || gazeAt(t);
     const b = blinkForceRef.current || blinkAt(t);
@@ -128,12 +158,17 @@ export default function App() {
         setBackendInfo(scene.info());
         window.__mccam = { scene, info: scene.info() };
 
-        const t0 = performance.now();
-        let frames = 0, last = t0;
+        let frames = 0, last = performance.now(), prev = last, headTick = 0;
         const loop = () => {
           const { az, el, dist } = camRef.current;
           const { pos, yaw } = charRef.current;
-          const t = (performance.now() - t0) / 1000;
+          const clk = clockRef.current;
+          const now0 = performance.now();
+          /* 单帧最多推进 0.5 s：切标签页回来别让角色瞬移一大段。
+           * 别压低到 0.1 —— 软件渲染只有 4~6 fps，会被这个上限拖慢成慢动作。 */
+          if (clk.playing) clk.t += Math.min(0.5, (now0 - prev) / 1000);
+          prev = now0;
+          const t = clk.t;
           const look = [pos[0], pos[1] + lookYRef.current, pos[2]];
           const eye = [look[0] + Math.sin(az) * Math.cos(el) * dist, look[1] + Math.sin(el) * dist, look[2] + Math.cos(az) * Math.cos(el) * dist];
           try {
@@ -154,6 +189,12 @@ export default function App() {
           frames++;
           const now = performance.now();
           if (now - last > 500) { setFps((frames * 1000) / (now - last)); frames = 0; last = now; }
+          /* 播放头每 100 ms 回写一次：60 fps 逐帧 setState 会把整个面板重渲染 */
+          if (now - headTick > 100) {
+            headTick = now;
+            const d = durRef.current;
+            setPlayhead(d > 0 ? clk.t % d : clk.t);
+          }
           raf = requestAnimationFrame(loop);
         };
         raf = requestAnimationFrame(loop);
@@ -200,14 +241,16 @@ export default function App() {
     const look = [pos[0], pos[1] + lookYRef.current, pos[2]];
     try {
       const secs = secRef.current;
+      /* 机位在开录前取一次：录到一半拖滑杆不该让成片里的镜头跳 */
+      const fixed = pinCamRef.current ? { ...camRef.current } : null;
       const { blob, ms } = await encodeCanvas(scene.canvas, {
         seconds: secs, fps: 30, bitrate: 9e6, blit: scene.backendName === 'webgpu',
         onProgress: (p) => setProgress(p),
         draw: (t) => {
           const k = secs > 0 ? t / secs : 0;
-          const az = 0.55 + (1.75 - 0.55) * ease(k);
-          const dist = 11.5 - 4.7 * ease(k);
-          const el = 0.32 - 0.16 * ease(k);
+          const az = fixed ? fixed.az : 0.55 + (1.75 - 0.55) * ease(k);
+          const dist = fixed ? fixed.dist : 11.5 - 4.7 * ease(k);
+          const el = fixed ? fixed.el : 0.32 - 0.16 * ease(k);
           const eye = [look[0] + Math.sin(az) * Math.cos(el) * dist, look[1] + Math.sin(el) * dist, look[2] + Math.cos(az) * Math.cos(el) * dist];
           const { pose, face } = buildPose(t + 0.35);   /* 成片起手错开一点，别一开机就眨 */
           scene.render({
@@ -244,23 +287,30 @@ export default function App() {
     window.__fog = (a, b) => { if (sceneRef.current) sceneRef.current.fog = [a, b]; };
     window.__sec = (v) => { secRef.current = v; setSeconds(v); };
     window.__export = () => exportMp4();
+    window.__pinCam = (v) => { pinCamRef.current = !!v; setPinCam(!!v); return pinCamRef.current; };
     window.__backend = () => ({ name: sceneRef.current?.backendName, info: backendInfo, caps, prefer });
     window.__probe = () => probe();
     /* 姿态调试：改 idle 幅度 / 读当前参数，无头取图时用得上 */
     window.__idle = (o) => { Object.assign(idleRef.current, o); return { ...idleRef.current }; };
-    window.__poseNow = () => buildPose(performance.now() / 1000).pose;
+    window.__poseNow = () => buildPose(clockRef.current.t).pose;
     /* 表情调试：开关注释、读当前 gaze / blink */
     window.__face = (on) => { faceRef.current.on = !!on; setFaceOn(!!on); return { ...faceRef.current }; };
-    window.__faceNow = () => buildPose(performance.now() / 1000).face;
+    window.__faceNow = () => buildPose(clockRef.current.t).face;
     /* L/R 传 null 解除强制；传数值就锁死在那个闭合量上，方便截睁眼/闭眼对比 */
     window.__blink = (L, R) => {
       blinkForceRef.current = L == null ? null : { L, R: R ?? L };
       return blinkForceRef.current;
     };
     window.__lookY = (v) => { lookYRef.current = v; return v; };
-    window.__action = (id) => { actionRef.current = id || 'idle'; setAction(actionRef.current); return actionRef.current; };
+    window.__action = (id) => { pickAction(id || 'idle'); return actionRef.current; };
     /* __freeze(秒) 钉住时间；传 null 放开 */
-    window.__freeze = (v) => { freezeRef.current = v == null ? null : v; return freezeRef.current; };
+    window.__freeze = (v) => {
+      const c = clockRef.current;
+      if (v == null) { c.playing = true; setPlaying(true); } else { c.t = v; c.playing = false; setPlaying(false); setPlayhead(durRef.current > 0 ? v % durRef.current : v); }
+      return { t: c.t, playing: c.playing };
+    };
+    window.__clock = () => ({ ...clockRef.current, dur: durRef.current });
+    window.__play = (p) => { clockRef.current.playing = !!p; setPlaying(!!p); return clockRef.current.playing; };
     /* 视线调试：传 {x,y} 锁死 texel 位移（只给无头验证用），传 null 交回自动扫视 */
     window.__gaze = (g) => {
       gazeForceRef.current = g == null ? null : { x: g.x || 0, y: g.y || 0, ...(g.L ? { L: g.L } : {}), ...(g.R ? { R: g.R } : {}) };
@@ -339,10 +389,35 @@ export default function App() {
             {' '}眨眼 / 眼动
           </label>
           <label>动作
-            <select value={action} onChange={(e) => { actionRef.current = e.target.value; setAction(e.target.value); }}>
+            <select value={action} onChange={(e) => pickAction(e.target.value)}>
               {ACTION_OPTIONS.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
             </select>
           </label>
+        </section>
+
+        <section>
+          <h2>时间轴</h2>
+          <div className="row">
+            <button onClick={() => { clockRef.current.playing = !playing; setPlaying(!playing); }}>
+              {playing ? '暂停' : '播放'}
+            </button>
+            <button onClick={() => { clockRef.current.t = 0; setPlayhead(0); }}>回到开头</button>
+            <span className="mono">{playhead.toFixed(2)} / {durRef.current.toFixed(2)}s</span>
+          </div>
+          <div className="scrub">
+            <input type="range" min="0" max={durRef.current} step="0.01"
+              value={Math.min(playhead, durRef.current)}
+              onChange={(e) => scrub(+e.target.value)} />
+            <div className="ticks">
+              {(ACTION_BY_ID[action]?.keys || []).map((k, i) => (
+                <i key={i} style={{ left: `${(k.t / durRef.current) * 100}%` }} />
+              ))}
+            </div>
+          </div>
+          <p className="mono dim">
+            导出 {seconds}s · 关键帧 {(ACTION_BY_ID[action]?.keys || []).length}
+            {ACTION_BY_ID[action]?.loop ? ' · 循环' : ''}
+          </p>
         </section>
 
         <section>
@@ -362,6 +437,10 @@ export default function App() {
           <h2>导出</h2>
           <label>时长 {seconds}s
             <input type="range" min="2" max="12" step="1" value={seconds} onChange={(e) => { secRef.current = +e.target.value; setSeconds(+e.target.value); }} />
+          </label>
+          <label className="check">
+            <input type="checkbox" checked={pinCam} onChange={(e) => { pinCamRef.current = e.target.checked; setPinCam(e.target.checked); }} />
+            {' '}用当前机位录（不自动运镜）
           </label>
           <button onClick={exportMp4} disabled={busy || !stats}>导出 MP4</button>
         </section>

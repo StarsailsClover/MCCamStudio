@@ -35,7 +35,8 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   rigid-bone model Bedrock geometry uses. `idlePose(t)` layers breathing-scale motion on top, and an
   optional **action track** (`src/lib/actions.js`) writes only the delta against the rest pose, so the
   character keeps breathing through a wave or a bow; four presets (wave / nod / look / bow) are picked
-  from a dropdown. The default
+  from a dropdown, and a **timeline panel** gives a scrub head, play/pause and the keyframe ticks —
+  the preview clock is decoupled from wall time, so a pose can be held and inspected. The default
   skin is `public/skins/character.png` (the *Dissociate* character from TNPmeme); `Steve` maps to the
   synthetic test skin and `debug` to a colour grid, `?hide=minecraft:cornflower` (or `?hide=cross`) drops
   geometry for debugging.
