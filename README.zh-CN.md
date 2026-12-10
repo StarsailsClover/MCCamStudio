@@ -96,6 +96,23 @@ sprite，侧面按 run 合并、邻居透明才长。所以苹果是 16×16×1 �
 
 细节、数据模型、覆盖范围与已知限制见 [docs/ITEMSTUDIO.zh-CN.md](docs/ITEMSTUDIO.zh-CN.md)。
 
+## StructureStudio：原版结构，直接从 jar 里读
+
+`struct.html` 把 `client.jar` 里的结构 NBT 直接读进浏览器——26.4 里 **1,511 个 `.nbt` 模板**
+（village 483 / abandoned_camp 297 / trial_chambers 191 / bastion 167 …），不用任何转换步骤：
+`src/world/nbt.js` 解 NBT，`src/struct/mesh.js` 用世界那套 10 float 顶点做网格。
+
+![StructureStudio](docs/assets/struct-watchtower.png)
+
+- **调色板覆盖率 94.9%**（1,511 个结构、18,189 / 19,173 条），对不上烘焙表的方块画成洋红占位并在顶栏点名，
+  不静默丢。
+- **属性驱动几何**：`facing` 按 blockstate 的 y 规则（east 0 / south 1 / west 2 / north 3），原木 `axis` 转 90°，
+  水和岩浆走纯色流体分支。
+- **S0 限制**：楼梯只画 straight（坡屋顶四角会缺口），栅栏按整块画，箱子/旗帜是占位；
+  S1 补 `inner`/`outer` 阶梯模型、刷子与树生成器。
+
+验收数字与细节见 [docs/STRUCTURE.zh-CN.md](docs/STRUCTURE.zh-CN.md)。
+
 ## 渲染后端：WebGPU 优先，WebGL2 兜底
 
 两个后端吃的是**同一份**交错顶点缓冲、同一份场景代码，只换绘制层（`src/world/backends/`）。侧栏显示当前后端、

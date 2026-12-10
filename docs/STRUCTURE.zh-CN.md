@@ -1,0 +1,49 @@
+# StructureStudio · 原版结构预览
+
+和世界场景、ItemStudio 并列的第三个页面（`struct.html`）：把原版 `client.jar` 里的结构 NBT
+读进浏览器，按方块网格渲出来。S0 只做「读 + 渲」，编辑（刷子、选区、树生成器）在 S1。
+
+```
+npm run build && npm run preview     # 打开 /struct.html
+node scripts/struct-shot.mjs plains_house out/house.png --ui=1
+node scripts/struct-test.mjs         # 纯 node 验收，不需要浏览器
+```
+
+## 为什么结构能直接吃原版
+
+结构不是代码，是数据：`data/minecraft/structure/**/*.nbt`，26.4 里 **1,511 个 `.nbt`**
+（village 483 / abandoned_camp 297 / trial_chambers 191 / bastion 167 …）。格式就是三样东西：
+
+```json
+{ "size": [x, y, z],
+  "palette": [ { "id": "minecraft:oak_log", "properties": { "axis": "y" } } ],
+  "blocks":  [ { "pos": [x, y, z], "state": 0 } ] }
+```
+
+`state` 是调色板下标，空气也占一条。26.4 用的是 `id` / `properties`，1.20 之前是 `Name` / `Properties`，
+两种都认。仓库自己的 `src/world/nbt.js` 已经能解，浏览器里只多一步 `DecompressionStream('gzip')`。
+
+## 链路
+
+1. `nbtStruct.js`：gzip → NBT → `{size, palette, blocks: Uint16Array}`（0 = 空气，i+1 = palette[i]）；
+2. `mesh.js`：方块网格 → 顶点。顶点 10 float：`pos3 uv2 shade alpha tint3`，和世界那套一致；
+   六面剔除、逐角 AO、十字植被两张对角面、水/岩浆走纯色流体分支；
+3. `variant.js`：属性 → 旋转。`facing` 按 blockstate 的 y 规则（east 0 / south 1 / west 2 / north 3），
+   原木 `axis` 绕 Z/X 转 90°；
+4. `render.js`：WebGL2，图集采样 + 线框包围盒 + 轨道相机。
+
+## 覆盖率（`npm run struct:test`）
+
+- 5 个样本尺寸与 NBT 条目全部对上；
+- 全量 1,511 个结构，调色板对 `public/world/blocks.json` 的覆盖率 **94.9%（18,189 / 19,173）**；
+- 未覆盖 top：`wall_torch 359` / `chest 310` / `water 123` / `lava 55` / `oxidized_copper_chest 49` / `banner 34`。
+  水和岩浆在渲染时单独处理，不依赖 blocks.json；其余是「实体渲染器方块」（箱子、旗帜、床）。
+
+没烘出来的方块**不静默丢**：画成洋红占位方块，顶栏统计里点名。
+
+## S0 限制
+
+- 楼梯只画 straight：`inner/outer` 拐角需要另外烘 `oak_stairs_inner` / `_outer` 两个模型，坡屋顶四角会缺口；
+- 栅栏/墙：烘焙产物按整块存，连接形状没还原；
+- 门的上半 / 铰链、活板门开合未处理；
+- 箱子、旗帜、床：洋红占位（原版走 BlockEntityRenderer）。

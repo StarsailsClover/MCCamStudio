@@ -12,8 +12,8 @@
 
 ## 结论摘要
 
-1. **结构可以先做，而且能直接吃原版**：jar 里有 **1,710 个 `.nbt` 结构**（village 542 / abandoned_camp 337 /
-   bastion 219 / trial_chambers 215 …），仓库自己的 `src/world/nbt.js` 已经能解析（实测 7×7×7 的房子 343 个方块、
+1. **结构可以先做，而且能直接吃原版**：jar 里有 **1,511 个 `.nbt` 结构**（village 483 / abandoned_camp 297 /
+   trial_chambers 191 / bastion 167 …），仓库自己的 `src/world/nbt.js` 已经能解析（实测 7×7×7 的房子 343 个方块、
    24 条调色板）。渲染直接复用世界那套 mesher + 材质表。
 2. **实体没有现成模型**：`assets/` 里 **没有任何 entity model JSON**，模型是 284 个 `net.minecraft.client.model.*`
    class。可用的只有 **872 张实体贴图**。所以实体资产只能「按贴图自己搭骨骼」，原版生物无法完整复刻。
@@ -61,8 +61,8 @@
 
 | 项 | 数字 | 来源 |
 |---|---|---|
-| 结构 NBT | **1,710 个** | `data/minecraft/structure/**` |
-| 分布 | village 542 / abandoned_camp 337 / bastion 219 / trial_chambers 215 / trail_ruins 89 / mansion 74 / ancient_city 65 … | 同上 |
+| 结构 NBT | **1,511 个 `.nbt`**（zip 条目 1,710，含 199 个目录） | `data/minecraft/structure/**` |
+| 分布 | village 483 / abandoned_camp 297 / trial_chambers 191 / bastion 167 / trail_ruins 84 / mansion 73 / ancient_city 58 … | 同上 |
 | feature / placed_feature / template_pool | 263 / 300 / 306 | `data/minecraft/worldgen/` |
 | 实测解析 | `plains_small_house_1.nbt` → 7×7×7、343 方块、24 调色板；`campsite_bamboo_jungle_1` → 10×10×10、123 方块、15 调色板 | 本仓 `src/world/nbt.js` |
 
@@ -101,7 +101,7 @@ foliage 有 blob / spruce / pine / acacia / jungle / dark_oak / random_spread / 
 }
 ```
 
-- `blocks` 用和 `grid.js` 同一套 RLE + base64（一个字节存不下 1,710 种方块，所以是 **Uint16**，RLE 按 u16 走）。
+- `blocks` 用和 `grid.js` 同一套 RLE + base64（一个字节存不下上千种方块，所以是 **Uint16**，RLE 按 u16 走）。
 - 方块状态用字符串（`minecraft:oak_log[axis=y]`）而不是数字 id，跨版本可读；渲染时再映射到材质表。
 - `blocks.json` 里没有的方块（1,187 里没有的）→ 画成洋红占位，并在编辑器里列出来，不静默丢。
 
@@ -248,7 +248,7 @@ S0–S1 一周内能出东西；E 线难点全在 E0（盒 UV）。
 1. **盒 UV 规则**：错一格就全身错位。对策：先写黄金对照测试，再写编辑器。
 2. **原版动画不可导入**：没有任何 JSON/数据文件，只能自己做库。不要把「复刻原版动作」写进验收。
 3. **结构版本差异**：NBT 带 `DataVersion`，26.4 内部统一；跨版本要转换表，v1 明确只支持 26.4。
-4. **大结构性能**：village 542 个片段、单个最大 100³ 量级；按 16³ 分块 + 视锥剔除，复用世界的做法。
+4. **大结构性能**：village 483 个片段、单个最大 100³ 量级；按 16³ 分块 + 视锥剔除，复用世界的做法。
 5. **方块实体丢失**：箱子内容、告示牌文字在 `nbt` 字段，v1 丢，要在 UI 里明确提示。
 6. **实体「能不能进原版」的预期管理**：资源包做不到，必须 Aprism/Mod；这一点要写进 README，别让人以为能像道具一样纯资源包。
 
@@ -280,3 +280,32 @@ S0–S1 一周内能出东西；E 线难点全在 E0（盒 UV）。
 | `src/item/render.js` | 相机 / 正交透视 / 射线拾取 |
 | `src/item/ItemStudio.jsx` | 三栏布局、层片面板、工具状态机，结构编辑器可以直接照搬 |
 | `src/lib/encode.js` | 动画导出视频 |
+
+---
+
+## 11. S0 落地记录（2026-12-11）
+
+S0「NBT → BlockGrid → 场景渲染」已经跑通，代码在 `src/struct/`：
+
+| 文件 | 职责 |
+|---|---|
+| `nbtStruct.js` | gzip + NBT → `{size, palette, blocks}`；26.4 的 `{id, properties}` 与旧 `{Name, Properties}` 都认 |
+| `mesh.js` | 方块网格 → 10 float 顶点（pos/uv/shade/alpha/tint）；六面剔除 + 逐角 AO + 十字植被 + 水/岩浆 + 洋红占位 |
+| `variant.js` | 方块属性 → 几何旋转：`facing`（east 0 / south 1 / west 2 / north 3，按 blockstate 的 y 规则）、原木 `axis` |
+| `render.js` | WebGL2：图集采样 + 线框包围盒，轨道相机 |
+| `StructStudio.jsx` | 样本下拉 + 统计（方块/面/耗时/缺失方块） |
+
+验收脚本 `scripts/struct-test.mjs`（纯 node）的实际输出：
+
+- 5 个样本尺寸与 NBT 条目数全部对上（7³/10³/5×7×5/13×4×13/15×21×15）；
+- 瞭望塔 1,155 方块 → 2,780 面（含 8 面旗帜占位、1 个箱子占位）；
+- **1,511 个原版结构全量扫过**，调色板覆盖率 **94.9%（18,189 / 19,173）**；
+- 未覆盖的 top：`wall_torch ×359`、`chest ×310`、`water ×123`、`lava ×55`、`oxidized_copper_chest ×49`、`brown_wall_banner ×34`
+  —— 水/岩浆在渲染时走流体分支，不依赖 blocks.json；剩下的基本全是「实体渲染器方块」。
+
+S0 明确没做的（S1 待办，按视觉影响排序）：
+
+1. **楼梯的 inner/outer 拐角**：现在一律按 straight 画，坡屋顶四角会缺口；
+2. **栅栏/墙的连接**：烘焙产物是整块，连接形状没还原；
+3. **门的上半与铰链**、活板门开合；
+4. **箱子/旗帜/床**：占位洋红（原版是实体渲染器，得单独做方块实体层）。

@@ -129,6 +129,24 @@ An apple is a 16×16×1 voxel shell (114 TCs / 282 quads), grass is a 16³ shell
 
 Details, data model, coverage and limits: [docs/ITEMSTUDIO.md](docs/ITEMSTUDIO.md).
 
+## StructureStudio: vanilla structures, straight from the jar
+
+`struct.html` reads the structure NBT files that ship inside `client.jar` — **1,511 `.nbt` templates**
+in 26.4 (village 483 / abandoned_camp 297 / trial_chambers 191 / bastion 167 …) — and renders them as
+block grids. No conversion step: `src/world/nbt.js` parses the NBT, `src/struct/mesh.js` meshes it with
+the same 10-float layout the world renderer uses.
+
+![StructureStudio](docs/assets/struct-watchtower.png)
+
+- **Palette coverage 94.9%** (18,189 / 19,173 entries over all 1,511 structures) against the baked block
+  table; whatever is missing renders as a magenta placeholder and is named in the header — never dropped.
+- **State-driven geometry**: `facing` follows the blockstate y rule (east 0 / south 1 / west 2 / north 3),
+  log `axis` rotates 90°, water and lava go through a solid-colour fluid branch.
+- **S0 limits**: stairs draw `straight` only (roof corners gap), fences bake as full blocks, chests / banners
+  are placeholders. S1 adds the `inner` / `outer` stair models, brushes and the tree generator.
+
+Details and acceptance numbers: [docs/STRUCTURE.md](docs/STRUCTURE.md).
+
 ## Renderers: WebGPU first, WebGL2 fallback
 
 Both backends consume the *same* interleaved buffers and the same scene code — only the draw layer is

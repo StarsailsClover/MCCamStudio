@@ -5,8 +5,8 @@ export default defineConfig({
   plugins: [react()],
   build: {
     rollupOptions: {
-      /* 两个入口：世界（index.html）与道具（item.html） */
-      input: { main: 'index.html', item: 'item.html' },
+      /* 三个入口：世界（index.html）、道具（item.html）、结构（struct.html） */
+      input: { main: 'index.html', item: 'item.html', struct: 'struct.html' },
     },
   },
 });
