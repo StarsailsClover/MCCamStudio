@@ -19,7 +19,7 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
 `window.__fog(near, far)`, `window.__world()`, `window.__sec(s)`, `window.__exportB64()`.
 `node scripts/capture.mjs out/x.mp4 4 out/x.png --cam=1.55,0.72,30` pins the camera for a headless take.
 
-## What works today (v26.1.0-alpha.6)
+## What works today (v26.1.0-alpha.7)
 
 - **Real save → real geometry.** Region files are parsed (header table, zlib chunk, NBT), sections become a
   6-face-culled mesh with per-corner AO, one VAO per chunk. Radius 4 on the bundled save:
@@ -52,6 +52,12 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   it does not hang off a cliff.
 - **Sky + fog.** Full-screen gradient rebuilt from the camera basis (horizon → zenith + sun glow); fog is
   tied to the load radius so the world edge never shows up as a cut plane.
+- **Clouds.** The vanilla cloud deck at **y = 192**, drawn as a ray/plane intersection in the fragment stage
+  rather than as geometry: every pixel casts its view ray, hits the plane, and samples a tileable 128×128
+  block-noise texture (one repeat = 1536 blocks, 12 blocks per texel, NEAREST + REPEAT). Because there is no
+  mesh, the deck can never be clipped by the camera's 600-block far plane, it never pops, and it costs two
+  draw-call-free triangles. Drift is a UV offset (`0.0016/s`), distance fades into the sky between 620 and
+  1500 blocks, `?clouds=off` A/Bs it.
 - **In-page H.264.** `encodeCanvas` → WebCodecs + `mp4-muxer`. 1280×960 @ 30 fps, 10 s clip = **11.1 MB**,
   ~190 s of encode on SwiftShader (~17 fps). The encoder, not the renderer, is the bottleneck.
 

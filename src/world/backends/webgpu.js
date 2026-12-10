@@ -112,6 +112,38 @@ struct VOut {
 }
 `;
 
+const WGSL_CLOUD = `
+${U_STRUCT}
+struct VOut {
+  @builtin(position) clip: vec4f,
+  @location(0) ndc: vec2f,
+};
+@group(0) @binding(1) var cloudTex: texture_2d<f32>;
+@group(0) @binding(2) var cloudSmp: sampler;
+
+@vertex fn vs(@builtin(vertex_index) i: u32) -> VOut {
+  var pts = array<vec2f, 3>(vec2f(-1.0, -1.0), vec2f(3.0, -1.0), vec2f(-1.0, 3.0));
+  var o: VOut;
+  o.clip = vec4f(pts[i], 0.9999, 1.0);
+  o.ndc = pts[i];
+  return o;
+}
+
+@fragment fn fs(i: VOut) -> @location(0) vec4f {
+  let d = normalize(u.rightv.xyz * (i.ndc.x * u.cam.x * u.cam.y) + u.upv.xyz * (i.ndc.y * u.cam.x) + u.fwdv.xyz);
+  if (d.y < 0.02) { discard; }
+  let t = (192.0 - u.eye.y) / d.y;
+  if (t <= 0.0) { discard; }
+  let wxz = u.eye.xz + d.xz * t;
+  let c = textureSample(cloudTex, cloudSmp, wxz / 1536.0 + vec2f(u.cam.z * 0.0016, 0.0));
+  if (c.a < 0.5) { discard; }
+  let dist = length(d.xz) * t;
+  let fade = 1.0 - smoothstep(620.0, 1500.0, dist);
+  if (fade <= 0.004) { discard; }
+  return vec4f(0.97, 0.975, 1.0, fade * 0.9);
+}
+`;
+
 const WGSL_SKY = `
 ${U_STRUCT}
 struct VOut {
@@ -241,6 +273,7 @@ export class WebGpuBackend {
     }, { depth: true, blend: true });
 
     this.pipeSky = await this.pipeline(WGSL_SKY, null, { depth: true, blend: false, sky: true });
+    this.pipeCloud = await this.pipeline(WGSL_CLOUD, null, { depth: true, blend: true, sky: true });
     this.pipeShadow = await this.pipeline(WGSL_SHADOW, {
       buffers: [{
         arrayStride: 20,
@@ -352,6 +385,31 @@ export class WebGpuBackend {
     });
   }
 
+  /* 云贴图：单独一张 REPEAT 纹理，跟图集分开，免得重复采样被 clamp 到边 */
+  setClouds({ data, size }) {
+    const device = this.device;
+    const tex = device.createTexture({
+      size: [size, size],
+      format: 'rgba8unorm',
+      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+    });
+    device.queue.writeTexture({ texture: tex }, data, { bytesPerRow: size * 4, rowsPerImage: size }, [size, size]);
+    const smp = device.createSampler({
+      magFilter: 'nearest', minFilter: 'nearest',
+      addressModeU: 'repeat', addressModeV: 'repeat',
+    });
+    this.cloudTex?.destroy();
+    this.cloudTex = tex;
+    this.bgCloud = device.createBindGroup({
+      layout: this.pipeCloud.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: { buffer: this.ubo } },
+        { binding: 1, resource: tex.createView() },
+        { binding: 2, resource: smp },
+      ],
+    });
+  }
+
   uploadChunk(data) {
     const buf = this.device.createBuffer({
       size: data.byteLength,
@@ -441,6 +499,12 @@ export class WebGpuBackend {
     pass.setBindGroup(0, this.bgSky);
     pass.setPipeline(this.pipeSky);
     pass.draw(3);
+
+    if (this.bgCloud && s.clouds !== false) {
+      pass.setPipeline(this.pipeCloud);
+      pass.setBindGroup(0, this.bgCloud);
+      pass.draw(3);
+    }
 
     if (this.bgTerrain && s.chunks.length) {
       pass.setPipeline(this.pipeTerrain);

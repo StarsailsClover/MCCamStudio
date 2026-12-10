@@ -7,6 +7,7 @@ import { loadWorld } from './world.js';
 import { meshChunk } from './mesher.js';
 import { buildLight, lightFactor } from './light.js';
 import { buildCharGeometry } from '../lib/charGeom.js';
+import { makeCloudTexture } from './clouds.js';
 import { createBackend } from './backends/index.js';
 
 /* ── 矩阵 ── */
@@ -56,6 +57,7 @@ export class WorldScene {
     this.canvas = canvas;
     this.backend = backend;
     this.backendName = backend.name;
+    this.clouds = new URLSearchParams(location.search).get('clouds') !== 'off';
     this.chunks = [];
     this.water = [];
     this.quads = 0;
@@ -108,6 +110,7 @@ export class WorldScene {
     this.meshMs = performance.now() - t1;
     this.loadMs = loadMs;
     this.backend.setAtlas(assets.atlas);
+    if (this.clouds !== false) this.backend.setClouds(this.cloudTex || (this.cloudTex = makeCloudTexture()));
     /* 视距边缘要藏进雾里，否则会看到世界的「切面」 */
     const far = radius * 16;
     this.fog = [far * 0.30, far * 0.88];
@@ -172,7 +175,7 @@ export class WorldScene {
     this.backend.render({
       W, H, vp, eye, fog: this.fog,
       sky: { right, up, fwd: f, tan: Math.tan(fov / 2), aspect },
-      chunks: visible, water, shadow, model, head, charLight, t,
+      chunks: visible, water, shadow, model, head, charLight, t, clouds: this.clouds,
     });
     this.time = t;
   }

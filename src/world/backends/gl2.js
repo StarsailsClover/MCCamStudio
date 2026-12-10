@@ -71,6 +71,28 @@ void main(){
   o = vec4(col, 1.0);
 }`;
 
+/* 云层：视线打到 y=192 平面求交，平铺一张块状噪声；不在几何里，所以永远切不到远平面 */
+const FS_CLOUD = `#version 300 es
+precision highp float;
+in vec2 vNdc;
+uniform vec3 uRight, uUp, uFwd, uEye;
+uniform float uTan, uAspect, uT;
+uniform sampler2D uClouds;
+out vec4 o;
+void main(){
+  vec3 d = normalize(uRight * (vNdc.x * uTan * uAspect) + uUp * (vNdc.y * uTan) + uFwd);
+  if (d.y < 0.02) discard;
+  float t = (192.0 - uEye.y) / d.y;
+  if (t <= 0.0) discard;
+  vec2 wxz = uEye.xz + d.xz * t;
+  vec4 c = texture(uClouds, wxz / 1536.0 + vec2(uT * 0.0016, 0.0));
+  if (c.a < 0.5) discard;
+  float dist = length(d.xz) * t;
+  float fade = 1.0 - smoothstep(620.0, 1500.0, dist);
+  if (fade <= 0.004) discard;
+  o = vec4(vec3(0.97, 0.975, 1.0), fade * 0.9);
+}`;
+
 const VS_SHADOW = `#version 300 es
 in vec3 aPos; in vec2 aUv; uniform mat4 uVP;
 out vec2 vUv;
@@ -104,6 +126,7 @@ export class Gl2Backend {
     this.progT = this.program(VS_TERRAIN, FS_TERRAIN);
     this.progC = this.program(VS_CHAR, FS_CHAR);
     this.progSky = this.program(VS_SKY, FS_SKY);
+    this.progCloud = this.program(VS_SKY, FS_CLOUD);
     this.progSh = this.program(VS_SHADOW, FS_SHADOW);
     this.loc = new WeakMap();
 
@@ -115,6 +138,19 @@ export class Gl2Backend {
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
     {
       const l = gl.getAttribLocation(this.progSky, 'aPos');
+      gl.enableVertexAttribArray(l);
+      gl.vertexAttribPointer(l, 2, gl.FLOAT, false, 0, 0);
+    }
+    gl.bindVertexArray(null);
+
+    /* 云层复用全屏三角形，但按 progCloud 自己的 attribute location 建 VAO */
+    this.cloudVao = gl.createVertexArray();
+    gl.bindVertexArray(this.cloudVao);
+    const cloudBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, cloudBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    {
+      const l = gl.getAttribLocation(this.progCloud, 'aPos');
       gl.enableVertexAttribArray(l);
       gl.vertexAttribPointer(l, 2, gl.FLOAT, false, 0, 0);
     }
@@ -196,6 +232,21 @@ export class Gl2Backend {
     const gl = this.gl;
     if (this.tex) gl.deleteTexture(this.tex);
     this.tex = this.texture(img);
+  }
+
+  /* 云贴图：REPEAT，最近邻，保持原版那种块状边 */
+  setClouds({ data, size }) {
+    const gl = this.gl;
+    if (this.cloudTex) gl.deleteTexture(this.cloudTex);
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, size, size, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+    this.cloudTex = t;
   }
 
   texture(img) {
@@ -298,6 +349,29 @@ export class Gl2Backend {
       gl.uniform1f(this.u(p, 'uTan'), sky.tan);
       gl.uniform1f(this.u(p, 'uAspect'), sky.aspect);
       gl.bindVertexArray(this.skyVao);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.bindVertexArray(null);
+      gl.enable(gl.DEPTH_TEST);
+      gl.depthMask(true);
+    }
+
+    /* 云层：紧贴天空之后、地形之前，深度永远让位给地面 */
+    if (this.cloudTex && s.clouds !== false) {
+      const p = this.progCloud;
+      gl.useProgram(p);
+      gl.depthMask(false);
+      gl.disable(gl.DEPTH_TEST);
+      gl.uniform3fv(this.u(p, 'uRight'), sky.right);
+      gl.uniform3fv(this.u(p, 'uUp'), sky.up);
+      gl.uniform3fv(this.u(p, 'uFwd'), sky.fwd);
+      gl.uniform3fv(this.u(p, 'uEye'), eye);
+      gl.uniform1f(this.u(p, 'uTan'), sky.tan);
+      gl.uniform1f(this.u(p, 'uAspect'), sky.aspect);
+      gl.uniform1f(this.u(p, 'uT'), s.t || 0);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.cloudTex);
+      gl.uniform1i(this.u(p, 'uClouds'), 0);
+      gl.bindVertexArray(this.cloudVao);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       gl.bindVertexArray(null);
       gl.enable(gl.DEPTH_TEST);

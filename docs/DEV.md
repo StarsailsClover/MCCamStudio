@@ -119,6 +119,27 @@ empty pits with floating seagrass. `mesher.js` now builds water itself, as a sep
 
 Bundled save at radius 4: 29 chunks carry water, 5,343 quads, +1.2 MB of vertex data.
 
+## Clouds are a plane, not geometry
+
+The cloud deck lives at **y = 192** and is drawn as a full-screen pass immediately after the sky, before the
+terrain, with depth writes off and depth compare `always`:
+
+- each fragment reconstructs its view ray from the same basis the sky uses (`right/up/fwd` + `tan`, `aspect`),
+  then intersects the plane: `t = (192 - eye.y) / d.y`; a ray with `d.y < 0.02` is dropped, which is what
+  produces the cloud horizon line without any fog masking;
+- the hit point is converted into cloud texture space: `wxz / 1536 + (t * 0.0016, 0)` — one texture repeat is
+  1536 blocks, so one 128-px texel is **12 blocks**, the same order as a vanilla cloud cell. The texture is
+  NEAREST + REPEAT so the edges stay stepped like the original;
+- alpha is `fade * 0.9` with `fade = 1 - smoothstep(620, 1500, dist)`, colour `(0.97, 0.975, 1.0)` — the far
+  deck dissolves into the sky instead of ending on a rim;
+- the texture is generated once in `src/world/clouds.js`: three tileable value-noise octaves (6/12/24 cells)
+  over a 128×128 grid, alpha `255` above a 0.52 threshold, `0` below. No vanilla asset is needed, so the deck
+  is ours to license.
+
+Why not boxes: a real 4-block-thick cloud layer would need tens of thousands of boxes out to the fade radius,
+and the camera sits 120 blocks below it — the parallax you would gain is invisible, the draw cost is not.
+Cost measured on SwiftShader: the meadow shot drops from ~5 fps to ~4 fps at 1280×960.
+
 ## Gotchas found while porting
 
 - **Uniform cache must be per program.** Keying `getUniformLocation` by name alone made every program
