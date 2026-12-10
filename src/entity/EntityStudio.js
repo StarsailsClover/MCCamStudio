@@ -2,7 +2,7 @@
  * 贴图放在 public/entity/zombie.png（从 client.jar 解出来，不进仓库）
  */
 //    GitHub@StarsailsClover
-import { HUMANOID } from './parts.js';
+import { rigFor } from './parts.js';
 import { buildRig, RIG_ROOT } from './rig.js';
 import { poseAt } from './anim.js';
 import { CLIPS } from './clips.js';
@@ -36,7 +36,7 @@ function draw(time) {
   ctx.fillRect(0, 0, cv.width, cv.height);
   const s = RIG_ROOT.scale, [, ty] = RIG_ROOT.translate;
   const pose = poseAt(cur, time);
-  const faces = buildRig(HUMANOID, pose).filter((f) => f.dir === 'north')
+  const faces = buildRig(rigFor(mobSel.value === 'skeleton' ? 'skeleton' : 'zombie'), pose).filter((f) => f.dir === 'north')
     .sort((a, b) => b.corners[0][2] - a.corners[0][2]);
   const px = (c) => (c[0] * s + 0.5) * S + cv.width / 2;
   const py = (c) => cv.height - 40 - (ty - c[1] * s) * S;
@@ -57,7 +57,14 @@ function draw(time) {
 const img = new Image();
 img.onload = () => { tex = img; draw(0); };
 img.onerror = () => { hud.textContent = '缺 public/entity/zombie.png'; draw(0); };
-img.src = '/entity/zombie.png';
+function loadTex(kind) {
+  const i = new Image();
+  i.onload = () => { tex = i; draw(0); };
+  i.onerror = () => { tex = null; hud.textContent = `缺 public/entity/${kind}.png`; draw(0); };
+  i.src = `/entity/${kind}.png`;
+}
+loadTex('zombie');
+mobSel.onchange = () => loadTex(mobSel.value === 'skeleton' ? 'skeleton' : 'zombie');
 draw(0);
 
 sel.onchange = () => { cur = CLIPS[sel.value]; slider.max = cur.length; slider.value = 0; draw(0); };
