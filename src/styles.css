@@ -27,6 +27,11 @@ button:disabled { opacity: .45; cursor: default; }
 .row input { flex: 1; }
 .status { color: var(--dim); font-size: 12px; margin: 8px 0 0; word-break: break-all; }
 .mono { font-family: ui-monospace, Menlo, monospace; font-size: 11px; color: var(--dim); }
+.mono.dim { color: #6b7280; }
+select { background: #11141a; border: 1px solid var(--line); color: var(--ink); padding: 6px 8px; border-radius: 6px; font: inherit; flex: 1; }
+details { margin: 6px 0 0; }
+summary { cursor: pointer; font-size: 11px; color: var(--dim); }
+pre.caps { max-height: 180px; overflow: auto; background: #11141a; border: 1px solid var(--line); border-radius: 6px; padding: 8px; font-size: 10px; line-height: 1.35; white-space: pre-wrap; word-break: break-all; }
 .bar { height: 3px; background: #22262e; border-radius: 2px; overflow: hidden; margin-top: 6px; }
 .bar i { display: block; height: 100%; background: var(--accent); }
 main { display: flex; align-items: center; justify-content: center; padding: 16px; }

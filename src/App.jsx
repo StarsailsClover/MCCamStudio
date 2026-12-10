@@ -2,6 +2,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 //    GitHub@StarsailsClover
 import { WorldScene } from './world/scene.js';
+import { probe, wantedBackend, rememberBackend } from './world/backends/index.js';
 import { decodeSkin } from './lib/skin.js';
 import { encodeCanvas } from './lib/encode.js';
 
@@ -14,66 +15,109 @@ export default function App() {
   const camRef = useRef({ az: 0.62, el: 0.24, dist: 13 });
   const charRef = useRef({ pos: [0.5, 64, 0.5], yaw: Math.PI * 0.85 });
   const secRef = useRef(6);
+  const radiusRef = useRef(4);
+  const playerRef = useRef('Steve');
 
   const [stats, setStats] = useState(null);
   const [status, setStatus] = useState('未载入');
-  const [radius, setRadius] = useState(4);
-  const [player, setPlayer] = useState('Steve');
+  const [radius, setRadiusState] = useState(4);
+  const [player, setPlayerState] = useState('Steve');
   const [seconds, setSeconds] = useState(6);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
   const [head, setHead] = useState(0.08);
+  const headRef = useRef(0.08);
+  const [fps, setFps] = useState(0);
+  const [caps, setCaps] = useState(null);
+  const [backendInfo, setBackendInfo] = useState(null);
+  const [prefer, setPrefer] = useState(wantedBackend());
+  const [mount, setMount] = useState(0);
 
-  /* 预览循环 */
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    canvas.width = W; canvas.height = H;
-    const scene = new WorldScene(canvas);
-    sceneRef.current = scene;
-    let raf = 0;
-    const t0 = performance.now();
-    const loop = () => {
-      const { az, el, dist } = camRef.current;
-      const { pos, yaw } = charRef.current;
-      const t = (performance.now() - t0) / 1000;
-      const look = [pos[0], pos[1] + 1.05, pos[2]];
-      const eye = [look[0] + Math.sin(az) * Math.cos(el) * dist, look[1] + Math.sin(el) * dist, look[2] + Math.cos(az) * Math.cos(el) * dist];
-      scene.render({ eye, target: look, charPos: pos, charYaw: yaw, headPitch: Math.sin(t * 0.9) * head, headYaw: Math.sin(t * 0.5) * head * 0.6, t });
-      raf = requestAnimationFrame(loop);
-    };
-    raf = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(raf);
-  }, [head]);
+  const setRadius = (v) => { radiusRef.current = v; setRadiusState(v); };
+  const setPlayer = (v) => { playerRef.current = v; setPlayerState(v); };
 
-  const load = useCallback(async () => {
-    const scene = sceneRef.current;
-    if (!scene || busy) return;
+  useEffect(() => { probe().then(setCaps).catch(() => {}); }, []);
+
+  /* 载入世界（scene 已经就绪时） */
+  const load = useCallback(async (sceneArg) => {
+    const scene = sceneArg || sceneRef.current;
+    if (!scene) return;
     setBusy(true); setProgress(0); setStatus('载入资源…');
     try {
       const s = await scene.load({
-        radius,
+        radius: radiusRef.current,
         regions: DEFAULT_REGIONS,
         onProgress: (p, msg) => { setProgress(p); setStatus(msg); },
       });
-      const skin = await loadSkin(player);
+      const skin = await loadSkin(playerRef.current);
       scene.setSkin(skin);
       const sp = scene.world.findSpawn() || { x: 0, z: 0, y: scene.world.topSolid(0, 0) ?? 64 };
       charRef.current.pos = [sp.x + 0.5, sp.y + 1, sp.z + 0.5];
       camRef.current.az = 1.05; camRef.current.el = 0.22; camRef.current.dist = 7;
       setStats(s);
-      setStatus(`就绪 · ${s.chunks} 区块 / ${s.quads.toLocaleString()} 面`);
+      setStatus(`就绪 · ${s.backend} · ${s.chunks} 区块 / ${s.quads.toLocaleString()} 面`);
     } catch (e) {
       setStatus('失败：' + e.message);
     } finally {
       setBusy(false); setProgress(0);
     }
-  }, [busy, radius, player]);
+  }, []);
 
-  useEffect(() => { load(); /* 首次自动载入 */ }, []); // eslint-disable-line
+  /* 预览循环：先建后端，再自动载入一次 */
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    canvas.width = W; canvas.height = H;
+    let scene = null, raf = 0, disposed = false;
+    sceneRef.current = null;
+
+    (async () => {
+      try {
+        scene = await WorldScene.create(canvas, { prefer });
+        if (disposed) { scene.dispose(); return; }
+        sceneRef.current = scene;
+        setBackendInfo(scene.info());
+        window.__mccam = { scene, info: scene.info() };
+
+        const t0 = performance.now();
+        let frames = 0, last = t0;
+        const loop = () => {
+          const { az, el, dist } = camRef.current;
+          const { pos, yaw } = charRef.current;
+          const t = (performance.now() - t0) / 1000;
+          const look = [pos[0], pos[1] + 1.05, pos[2]];
+          const eye = [look[0] + Math.sin(az) * Math.cos(el) * dist, look[1] + Math.sin(el) * dist, look[2] + Math.cos(az) * Math.cos(el) * dist];
+          scene.render({ eye, target: look, charPos: pos, charYaw: yaw, headPitch: Math.sin(t * 0.9) * headRef.current, headYaw: Math.sin(t * 0.5) * headRef.current * 0.6, t });
+          frames++;
+          const now = performance.now();
+          if (now - last > 500) { setFps((frames * 1000) / (now - last)); frames = 0; last = now; }
+          raf = requestAnimationFrame(loop);
+        };
+        raf = requestAnimationFrame(loop);
+        await load(scene);
+      } catch (e) {
+        /* WebGPU 初始化失败会把 canvas 绑死，换一张新 canvas 用 WebGL2 重来 */
+        if (e.poisoned && prefer !== 'webgl2') {
+          setStatus(`WebGPU 不可用，回退 WebGL2：${e.message}`);
+          setPrefer('webgl2');
+          setMount((m) => m + 1);
+        } else {
+          setStatus('渲染初始化失败：' + e.message);
+        }
+      }
+    })();
+
+    return () => {
+      disposed = true;
+      cancelAnimationFrame(raf);
+      scene?.dispose();
+    };
+  }, [prefer, mount, load]);
 
   const applySkin = async () => {
     const scene = sceneRef.current;
-    scene.setSkin(await loadSkin(player));
+    if (!scene) return;
+    scene.setSkin(await loadSkin(playerRef.current));
     setStatus('皮肤已更新');
   };
 
@@ -81,7 +125,7 @@ export default function App() {
     const f = e.target.files?.[0];
     if (!f) return;
     const img = await blobToImage(f);
-    sceneRef.current.setSkin(decodeSkin(img));
+    sceneRef.current?.setSkin(decodeSkin(img));
     setStatus('载入本地皮肤');
   };
 
@@ -94,7 +138,7 @@ export default function App() {
     try {
       const secs = secRef.current;
       const { blob, ms } = await encodeCanvas(scene.canvas, {
-        seconds: secs, fps: 30, bitrate: 9e6,
+        seconds: secs, fps: 30, bitrate: 9e6, blit: scene.backendName === 'webgpu',
         onProgress: (p) => setProgress(p),
         draw: (t) => {
           const k = secs > 0 ? t / secs : 0;
@@ -131,9 +175,11 @@ export default function App() {
     window.__cam = (az, el, dist) => { camRef.current.az = az; camRef.current.el = el; camRef.current.dist = dist; };
     window.__char = (x, y, z, yaw) => { charRef.current.pos = [x, y, z]; charRef.current.yaw = yaw; };
     window.__world = () => ({ stats, scene: sceneRef.current });
-    window.__fog = (a, b) => { sceneRef.current.fog = [a, b]; };
+    window.__fog = (a, b) => { if (sceneRef.current) sceneRef.current.fog = [a, b]; };
     window.__sec = (v) => { secRef.current = v; setSeconds(v); };
     window.__export = () => exportMp4();
+    window.__backend = () => ({ name: sceneRef.current?.backendName, info: backendInfo, caps, prefer });
+    window.__probe = () => probe();
     /* 无头取片：把 mp4 以 base64 交回，绕过浏览器下载目录 */
     window.__exportB64 = async () => {
       const r = await renderMp4();
@@ -142,9 +188,9 @@ export default function App() {
       let s = '';
       const CH = 0x8000;
       for (let i = 0; i < buf.length; i += CH) s += String.fromCharCode(...buf.subarray(i, i + CH));
-      return { b64: btoa(s), size: buf.length, ms: r.ms };
+      return { b64: btoa(s), size: buf.length, ms: r.ms, backend: sceneRef.current?.backendName };
     };
-  }, [stats]);
+  }, [stats, backendInfo, caps, prefer]); // eslint-disable-line
 
   const cam = camRef.current;
 
@@ -153,15 +199,32 @@ export default function App() {
       <aside className="panel">
         <header>
           <h1>MCCamStudio</h1>
-          <p className="sub">WebGL2 · 真实存档 · v26.1</p>
+          <p className="sub">{backendInfo?.label || '…'} · 真实存档 · v26.1</p>
         </header>
+
+        <section>
+          <h2>渲染后端</h2>
+          <div className="row">
+            <select value={prefer} onChange={(e) => { setPrefer(e.target.value); rememberBackend(e.target.value); }}>
+              <option value="auto">自动（WebGPU 优先）</option>
+              <option value="webgpu">WebGPU</option>
+              <option value="webgl2">WebGL2</option>
+            </select>
+            <span className="mono">{fps ? fps.toFixed(0) + ' fps' : ''}</span>
+          </div>
+          <p className="mono dim">{backendInfo?.renderer || '检测中…'}</p>
+          <details>
+            <summary>能力探测</summary>
+            <pre className="mono caps">{JSON.stringify(caps, null, 1)}</pre>
+          </details>
+        </section>
 
         <section>
           <h2>世界</h2>
           <label>半径 {radius}
             <input type="range" min="2" max="6" step="1" value={radius} onChange={(e) => setRadius(+e.target.value)} />
           </label>
-          <button onClick={load} disabled={busy}>载入 / 重载</button>
+          <button onClick={() => load()} disabled={busy}>载入 / 重载</button>
           <p className="status">{status}</p>
           {busy && progress > 0 && <div className="bar"><i style={{ width: `${progress * 100}%` }} /></div>}
           {stats && (
@@ -181,7 +244,7 @@ export default function App() {
           </div>
           <input type="file" accept="image/png" onChange={upload} />
           <label>转头幅度 {(head * 100).toFixed(0)}%
-            <input type="range" min="0" max="0.3" step="0.01" value={head} onChange={(e) => setHead(+e.target.value)} />
+            <input type="range" min="0" max="0.3" step="0.01" value={head} onChange={(e) => { headRef.current = +e.target.value; setHead(+e.target.value); }} />
           </label>
         </section>
 
@@ -208,7 +271,7 @@ export default function App() {
       </aside>
 
       <main>
-        <canvas ref={canvasRef} className="view" />
+        <canvas key={mount} ref={canvasRef} className="view" />
       </main>
     </div>
   );

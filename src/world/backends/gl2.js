@@ -1,0 +1,346 @@
+/* WebGL2 后端：地形 + 角色共用一个上下文与深度缓冲
+ * 地形走图集 + 烘焙 AO；角色复用方块模型几何
+ */
+//    GitHub@StarsailsClover
+import { SKY, ZENITH, SUN } from '../palette.js';
+
+const VS_TERRAIN = `#version 300 es
+in vec3 aPos; in vec2 aUV; in float aShade; in float aAlpha; in vec3 aTint;
+uniform mat4 uVP;
+out vec2 vUV; out float vShade; out float vAlpha; out vec3 vW; out vec3 vTint;
+void main(){ vUV=aUV; vShade=aShade; vAlpha=aAlpha; vW=aPos; vTint=aTint; gl_Position=uVP*vec4(aPos,1.0); }`;
+
+const FS_TERRAIN = `#version 300 es
+precision highp float;
+in vec2 vUV; in float vShade; in float vAlpha; in vec3 vW; in vec3 vTint;
+uniform sampler2D uTex; uniform vec3 uEye; uniform vec2 uFog;
+out vec4 o;
+void main(){
+  vec4 c = texture(uTex, vUV);
+  if (c.a < 0.35) discard;
+  float d = length(vW - uEye);
+  float fog = smoothstep(uFog.x, uFog.y, d);
+  vec3 col = c.rgb * vTint * vShade;
+  col = mix(col, vec3(${SKY.join(',')}), fog * 0.9);
+  o = vec4(col, c.a * vAlpha);
+}`;
+
+const VS_CHAR = `#version 300 es
+in vec3 aPos; in vec2 aUV; in float aShade; in float aPart; in float aOverlay;
+uniform mat4 uVP, uModel, uHead;
+out vec2 vUV; out float vShade; out float vOverlay; out vec3 vW;
+void main(){
+  vec4 p = vec4(aPos,1.0);
+  if (aPart > 0.5) p = uHead * p;
+  p = uModel * p;
+  vW = p.xyz;
+  gl_Position = uVP * p;
+  vUV = aUV; vShade = aShade; vOverlay = aOverlay;
+}`;
+
+const FS_CHAR = `#version 300 es
+precision highp float;
+uniform sampler2D uTex; uniform vec3 uEye; uniform vec2 uFog;
+in vec2 vUV; in float vShade; in float vOverlay; in vec3 vW;
+out vec4 o;
+void main(){
+  vec4 c = texture(uTex, vUV);
+  /* 两层都按 alpha 裁：老皮肤背面可能是空的，别画成黑块 */
+  if (c.a < 0.05) discard;
+  float a = mix(1.0, c.a, vOverlay);
+  float fog = smoothstep(uFog.x, uFog.y, length(vW - uEye));
+  o = vec4(mix(c.rgb * vShade, vec3(${SKY.join(',')}), fog * 0.9), a);
+}`;
+
+const VS_SKY = `#version 300 es
+in vec2 aPos; out vec2 vNdc;
+void main(){ vNdc=aPos; gl_Position=vec4(aPos,0.9999,1.0); }`;
+
+const FS_SKY = `#version 300 es
+precision highp float;
+in vec2 vNdc;
+uniform vec3 uRight, uUp, uFwd, uSun; uniform float uTan, uAspect;
+out vec4 o;
+void main(){
+  vec3 d = normalize(uRight * (vNdc.x * uTan * uAspect) + uUp * (vNdc.y * uTan) + uFwd);
+  float y = clamp(d.y, 0.0, 1.0);
+  vec3 col = mix(vec3(${SKY.join(',')}), vec3(${ZENITH.join(',')}), pow(y, 0.6));
+  float s = max(dot(d, normalize(uSun)), 0.0);
+  col += vec3(1.0, 0.92, 0.72) * (pow(s, 220.0) * 0.9 + pow(s, 14.0) * 0.10);
+  o = vec4(col, 1.0);
+}`;
+
+const VS_SHADOW = `#version 300 es
+in vec3 aPos; in vec2 aUv; uniform mat4 uVP;
+out vec2 vUv;
+void main(){ vUv=aUv; gl_Position=uVP*vec4(aPos,1.0); }`;
+
+const FS_SHADOW = `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 o;
+void main(){
+  float r = length(vUv);
+  float a = (1.0 - smoothstep(0.05, 0.98, r)) * 0.52;
+  if (a < 0.004) discard;
+  o = vec4(0.03, 0.04, 0.06, a);
+}`;
+
+export class Gl2Backend {
+  name = 'webgl2';
+
+  constructor(canvas) {
+    this.canvas = canvas;
+    const gl = canvas.getContext('webgl2', {
+      antialias: true,
+      preserveDrawingBuffer: true,
+      powerPreference: 'high-performance',
+    });
+    if (!gl) throw new Error('WebGL2 unavailable');
+    this.gl = gl;
+    this.samples = gl.getParameter(gl.MAX_SAMPLES);
+    this.timer = gl.getExtension('EXT_disjoint_timer_query_webgl2');
+    this.parallel = !!gl.getExtension('KHR_parallel_shader_compile');
+    this.progT = this.program(VS_TERRAIN, FS_TERRAIN);
+    this.progC = this.program(VS_CHAR, FS_CHAR);
+    this.progSky = this.program(VS_SKY, FS_SKY);
+    this.progSh = this.program(VS_SHADOW, FS_SHADOW);
+    this.loc = new WeakMap();
+
+    /* 全屏三角形 */
+    this.skyVao = gl.createVertexArray();
+    gl.bindVertexArray(this.skyVao);
+    const skyBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, skyBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    {
+      const l = gl.getAttribLocation(this.progSky, 'aPos');
+      gl.enableVertexAttribArray(l);
+      gl.vertexAttribPointer(l, 2, gl.FLOAT, false, 0, 0);
+    }
+    gl.bindVertexArray(null);
+
+    /* 阴影网格：每帧按地形高度重建，贴在地面上而不是悬空 */
+    this.shVao = gl.createVertexArray();
+    gl.bindVertexArray(this.shVao);
+    this.shBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.shBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(6 * 5), gl.DYNAMIC_DRAW);
+    {
+      const lp = gl.getAttribLocation(this.progSh, 'aPos');
+      const lu = gl.getAttribLocation(this.progSh, 'aUv');
+      gl.enableVertexAttribArray(lp);
+      gl.vertexAttribPointer(lp, 3, gl.FLOAT, false, 20, 0);
+      gl.enableVertexAttribArray(lu);
+      gl.vertexAttribPointer(lu, 2, gl.FLOAT, false, 20, 12);
+    }
+    gl.bindVertexArray(null);
+
+    gl.enable(gl.DEPTH_TEST);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.clearColor(SKY[0], SKY[1], SKY[2], 1);
+  }
+
+  program(vsSrc, fsSrc) {
+    const gl = this.gl;
+    const sh = (type, src) => {
+      const s = gl.createShader(type);
+      gl.shaderSource(s, src);
+      gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+      return s;
+    };
+    const p = gl.createProgram();
+    gl.attachShader(p, sh(gl.VERTEX_SHADER, vsSrc));
+    gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fsSrc));
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    return p;
+  }
+
+  /* uniform 位置缓存：按 program 分开存，否则不同 program 的同名 uniform 会互相顶掉 */
+  u(prog, name) {
+    let m = this.loc.get(prog);
+    if (!m) { m = new Map(); this.loc.set(prog, m); }
+    let v = m.get(name);
+    if (v === undefined) { v = this.gl.getUniformLocation(prog, name); m.set(name, v); }
+    return v;
+  }
+
+  info() {
+    const gl = this.gl;
+    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+    const exts = gl.getSupportedExtensions() || [];
+    return {
+      backend: 'webgl2',
+      label: 'WebGL2',
+      renderer: dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER),
+      vendor: dbg ? gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR),
+      version: gl.getParameter(gl.VERSION),
+      limits: {
+        maxTexture: gl.getParameter(gl.MAX_TEXTURE_SIZE),
+        maxSamples: gl.getParameter(gl.MAX_SAMPLES),
+        maxVaryings: gl.getParameter(gl.MAX_VARYING_VECTORS),
+      },
+      features: {
+        timerQuery: !!this.timer,
+        parallelCompile: this.parallel,
+        floatBlend: !!gl.getExtension('EXT_float_blend'),
+      },
+      extensions: exts.length,
+    };
+  }
+
+  setAtlas(img) {
+    const gl = this.gl;
+    if (this.tex) gl.deleteTexture(this.tex);
+    this.tex = this.texture(img);
+  }
+
+  texture(img) {
+    const gl = this.gl;
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return t;
+  }
+
+  uploadChunk(data) {
+    const gl = this.gl;
+    const prog = this.progT;
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    const vbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+    const S = 40;
+    [[gl.getAttribLocation(prog, 'aPos'), 3, 0], [gl.getAttribLocation(prog, 'aUV'), 2, 12],
+      [gl.getAttribLocation(prog, 'aShade'), 1, 20], [gl.getAttribLocation(prog, 'aAlpha'), 1, 24],
+      [gl.getAttribLocation(prog, 'aTint'), 3, 28]]
+      .forEach(([l, sz, off]) => { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, sz, gl.FLOAT, false, S, off); });
+    gl.bindVertexArray(null);
+    return { vao, n: data.length / 10, bytes: data.byteLength };
+  }
+
+  setSkin(bytes) {
+    const gl = this.gl;
+    if (this.skinTex) gl.deleteTexture(this.skinTex);
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 64, 64, 0, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    this.skinTex = tex;
+  }
+
+  setCharGeometry(data) {
+    const gl = this.gl;
+    const prog = this.progC;
+    if (this.charVao) gl.deleteVertexArray(this.charVao);
+    if (this.charVbo) gl.deleteBuffer(this.charVbo);
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    const vbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+    [[gl.getAttribLocation(prog, 'aPos'), 3, 0], [gl.getAttribLocation(prog, 'aUV'), 2, 12],
+      [gl.getAttribLocation(prog, 'aShade'), 1, 20], [gl.getAttribLocation(prog, 'aPart'), 1, 24],
+      [gl.getAttribLocation(prog, 'aOverlay'), 1, 28]]
+      .forEach(([l, sz, off]) => { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, sz, gl.FLOAT, false, 32, off); });
+    gl.bindVertexArray(null);
+    this.charVao = vao;
+    this.charVbo = vbo;
+    this.charCount = data.length / 8;
+  }
+
+  render(s) {
+    const gl = this.gl;
+    const { W, H, vp, eye, fog, sky } = s;
+    gl.viewport(0, 0, W, H);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+    /* 天空：按视线方向做渐变，跟相机朝向一致 */
+    {
+      const p = this.progSky;
+      gl.useProgram(p);
+      gl.depthMask(false);
+      gl.disable(gl.DEPTH_TEST);
+      gl.uniform3fv(this.u(p, 'uRight'), sky.right);
+      gl.uniform3fv(this.u(p, 'uUp'), sky.up);
+      gl.uniform3fv(this.u(p, 'uFwd'), sky.fwd);
+      gl.uniform3fv(this.u(p, 'uSun'), SUN);
+      gl.uniform1f(this.u(p, 'uTan'), sky.tan);
+      gl.uniform1f(this.u(p, 'uAspect'), sky.aspect);
+      gl.bindVertexArray(this.skyVao);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.bindVertexArray(null);
+      gl.enable(gl.DEPTH_TEST);
+      gl.depthMask(true);
+    }
+
+    /* 地形 */
+    if (this.tex && s.chunks.length) {
+      const p = this.progT;
+      gl.useProgram(p);
+      gl.uniformMatrix4fv(this.u(p, 'uVP'), false, vp);
+      gl.uniform3fv(this.u(p, 'uEye'), eye);
+      gl.uniform2fv(this.u(p, 'uFog'), fog);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.tex);
+      gl.uniform1i(this.u(p, 'uTex'), 0);
+      for (const c of s.chunks) {
+        gl.bindVertexArray(c.vao);
+        gl.drawArrays(gl.TRIANGLES, 0, c.n);
+      }
+      gl.bindVertexArray(null);
+    }
+
+    /* 接地阴影：贴着地面走的软圆斑 */
+    if (s.shadow) {
+      const p = this.progSh;
+      gl.useProgram(p);
+      gl.uniformMatrix4fv(this.u(p, 'uVP'), false, vp);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.shBuf);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, s.shadow);
+      gl.enable(gl.POLYGON_OFFSET_FILL);
+      gl.polygonOffset(-2, -4);
+      gl.depthMask(false);
+      gl.bindVertexArray(this.shVao);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+      gl.bindVertexArray(null);
+      gl.depthMask(true);
+      gl.disable(gl.POLYGON_OFFSET_FILL);
+    }
+
+    /* 角色 */
+    if (this.charVao && this.skinTex) {
+      const p = this.progC;
+      gl.useProgram(p);
+      gl.uniformMatrix4fv(this.u(p, 'uVP'), false, vp);
+      gl.uniform3fv(this.u(p, 'uEye'), eye);
+      gl.uniform2fv(this.u(p, 'uFog'), fog);
+      gl.uniformMatrix4fv(this.u(p, 'uModel'), false, s.model);
+      gl.uniformMatrix4fv(this.u(p, 'uHead'), false, s.head);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.skinTex);
+      gl.uniform1i(this.u(p, 'uTex'), 0);
+      gl.bindVertexArray(this.charVao);
+      gl.drawArrays(gl.TRIANGLES, 0, this.charCount);
+      gl.bindVertexArray(null);
+    }
+  }
+
+  dispose() {
+    /* 只放引用：一张 canvas 的 WebGL2 上下文是单例，loseContext 会把共用它的下一个场景一起弄死 */
+    this.gl = null;
+    this.chunks = [];
+  }
+}

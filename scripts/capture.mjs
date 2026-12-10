@@ -1,14 +1,20 @@
 /* 无头取片：起静态服务 → 载入世界 → 用页内编码器导出 MP4
- * 用法：node scripts/capture.mjs out/world.mp4 [seconds] [still.png] */
+ * 用法：node scripts/capture.mjs out/world.mp4 [seconds] [still.png] [--gpu=webgpu|webgl2|auto]
+ * 环境变量：CHROME=<浏览器可执行文件>；SWIFTSHADER=1 强制软件渲染（无 GPU 的机器）
+ */
 //    GitHub@StarsailsClover
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
 
-const OUT = process.argv[2] || 'out/world.mp4';
-const SECONDS = Number(process.argv[3] || 10);
-const STILL = process.argv[4] || null;
+const argv = process.argv.slice(2);
+const gpuArg = argv.find((a) => a.startsWith('--gpu='));
+const GPU = gpuArg ? gpuArg.split('=')[1] : (process.env.GPU || 'auto');
+const rest = argv.filter((a) => !a.startsWith('--'));
+const OUT = rest[0] || 'out/world.mp4';
+const SECONDS = Number(rest[1] || 10);
+const STILL = rest[2] || null;
 
 const MIME = {
   '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css',
@@ -27,26 +33,55 @@ const server = http.createServer((req, res) => {
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 
-const browser = await puppeteer.launch({
-  executablePath: process.env.CHROME || '/usr/local/bin/chromium',
-  protocolTimeout: 900000,
-  headless: true,
-  args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-dev-shm-usage'],
-});
+/* 认一下这台机器上的 Chromium 系浏览器 */
+function findBrowser() {
+  if (process.env.CHROME) return process.env.CHROME;
+  const c = [
+    'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+    'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
+    'C:/Program Files/Google/Chrome/Application/chrome.exe',
+    'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/usr/local/bin/chromium', '/usr/bin/chromium', '/usr/bin/google-chrome',
+  ].find((p) => fs.existsSync(p));
+  if (!c) throw new Error('找不到浏览器，设置 CHROME=<path>');
+  return c;
+}
+const exe = findBrowser();
+
+const args = [
+  '--no-first-run', '--no-default-browser-check', '--mute-audio',
+  '--enable-unsafe-webgpu', '--ignore-gpu-blocklist',
+  '--enable-features=Vulkan,WebGPU',
+];
+if (process.platform !== 'win32') args.push('--no-sandbox', '--disable-dev-shm-usage');
+if (process.env.SWIFTSHADER) args.push('--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader');
+
+const browser = await puppeteer.launch({ executablePath: exe, protocolTimeout: 900000, headless: true, args });
 const page = await browser.newPage();
 await page.setViewport({ width: 1440, height: 960 });
 page.on('pageerror', (e) => console.log('PAGEERR', e.message));
-await page.goto(`http://127.0.0.1:${server.address().port}/`, { waitUntil: 'load' });
-await page.waitForFunction('window.__world && window.__world().stats', { timeout: 120000 });
+page.on('console', (m) => { if (m.type() === 'warning' || m.type() === 'error') console.log('CONSOLE', m.text().slice(0, 300)); });
 
-if (STILL) await page.screenshot({ path: STILL });
+const url = `http://127.0.0.1:${server.address().port}/?gpu=${GPU}`;
+console.log('browser', exe, '->', url);
+await page.goto(url, { waitUntil: 'load' });
+await page.waitForFunction('window.__world && window.__world().stats', { timeout: 180000 });
+
+const back = await page.evaluate(() => window.__backend());
+console.log('backend', back?.name, '|', back?.info?.renderer, '|', back?.info?.version);
+
+if (STILL) {
+  fs.mkdirSync(path.dirname(STILL), { recursive: true });
+  await page.screenshot({ path: STILL });
+}
 
 await page.evaluate((s) => window.__sec(s), SECONDS);
 const res = await page.evaluate(() => window.__exportB64());
 if (!res) throw new Error('export returned null (see page errors)');
 fs.mkdirSync(path.dirname(OUT), { recursive: true });
 fs.writeFileSync(OUT, Buffer.from(res.b64, 'base64'));
-console.log(`${OUT} ${(res.size / 1048576).toFixed(1)}MB encode ${(res.ms / 1000).toFixed(1)}s`);
+console.log(`${OUT} ${(res.size / 1048576).toFixed(1)}MB encode ${(res.ms / 1000).toFixed(1)}s backend=${res.backend}`);
 
 await browser.close();
 server.close();

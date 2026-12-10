@@ -1,0 +1,89 @@
+# Development workflow (desktop + cloud)
+
+MCCamStudio is developed on two machines and synced through GitHub `v26.1`. Both run the same
+commands; only the browser differs.
+
+| | Local | Cloud |
+|---|---|---|
+| OS | Windows 11 (`ZC的STRIKE6`) | Linux |
+| Repo | `D:\Workspace\01-Active\MCCamStudio` | `/home/user/Doubao/chats/38459484614393602/mcskin-studio` |
+| GPU | Intel Iris Xe (Gen-12LP) | none — Chromium + SwiftShader |
+| Browser for capture | Edge / Chrome (`scripts/capture.mjs` auto-detects) | `/usr/local/bin/chromium` |
+| Renderer that actually runs | **WebGPU** (WebGL2 also works, ANGLE/D3D11) | **WebGL2** (no `navigator.gpu` → auto-fallback) |
+
+## Renderer selection
+
+- `?gpu=auto|webgpu|webgl2` on the URL, persisted in `localStorage['mccam.backend']`.
+- `auto` tries WebGPU first, then WebGL2. A WebGPU init failure cannot fall back on the same canvas
+  (one canvas = one context type), so the app remounts a fresh `<canvas>` for the fallback.
+- The side panel shows the live backend, the adapter string and a capability probe (adapter
+  features/limits for WebGPU, unmasked renderer/limits/extensions for WebGL2).
+- `window.__backend()` returns `{ name, info, caps, prefer }` for headless checks.
+
+## Commands
+
+```bash
+npm run dev                 # vite dev server
+npm run build               # dist/
+npm run capture             # headless MP4 + still, auto backend
+npm run capture:gpu         # force WebGPU   → out/world-webgpu.{mp4,png}
+npm run capture:gl          # force WebGL2   → out/world-gl2.{mp4,png}
+node scripts/capture.mjs out/x.mp4 6 out/x.png --gpu=webgpu
+SWIFTSHADER=1 node scripts/capture.mjs out/x.mp4 6   # software rendering (cloud)
+```
+
+`capture.mjs` starts a static server over `dist/`, waits for `window.__world().stats`, prints the
+backend/adapter, exports through the in-page encoder and writes the MP4.
+
+## mdl (MCDebugLauncher) integration
+
+`mdl` 26.6.0-alpha.3 is on PATH on the Windows box. It is the reference-frame source: launch a real
+instance, then screenshot the game window to compare against our renderer.
+
+```bash
+mdl help                                  # command surface
+mdl list                                  # 98 instances on this machine
+mdl launch <instance> --detach --agent --wait-ready
+mdl game status <instance> --format json  # in-world state via Despotes
+mdl game screenshot <instance> -o ref/x.png
+npm run mc:ref -- <instance> ref/x.png    # same thing, one shot
+npm run mc:doctor                         # environment health check
+```
+
+## Syncing between the two machines
+
+`scripts/sync.mjs` keeps GitHub as the single source of truth; it never prints or stores credentials
+(Windows uses the credential manager, the cloud remote already carries its own token).
+
+```bash
+node scripts/sync.mjs push "feat(world): ..."   # commit + rebase pull + push
+node scripts/sync.mjs pull                      # reset --hard origin/v26.1 + npm install if lockfile changed
+node scripts/sync.mjs status                    # what is ahead/behind
+```
+
+Artifacts that must be visible from a phone (stills, short clips) go to `docs/assets/` (committed) and
+are additionally uploaded to the CDN when they are part of a report.
+
+## Measured on this machine (Intel Iris Xe, 1280×960)
+
+| Backend | Preview | 2 s export (60 frames) | Notes |
+|---|---|---|---|
+| WebGPU (D3D12) | ~174 fps | 4.8–5.4 s | 4× MSAA, `bgra8unorm` swapchain |
+| WebGL2 (ANGLE D3D11) | ~7 fps in headless probe* | 2.9 s | `preserveDrawingBuffer` costs; headless compositor throttles rAF |
+
+\* headless `requestAnimationFrame` is throttled when nothing forces frames — the fps readout in a
+headless window is not meaningful. Use a headed window for real numbers.
+
+## Gotchas found while porting
+
+- **Uniform cache must be per program.** Keying `getUniformLocation` by name alone made every program
+  share the first program's locations: terrain and character silently disappeared, only the sky and
+  the shadow quad survived.
+- **UBO offsets must match the WGSL struct byte-for-byte.** Writing `fog.x` into `eye.w` (offset 204
+  instead of 208) produced `smoothstep(56, 0, d)` and a 90 % fog veil over the whole frame.
+- **WebGPU canvas + `VideoFrame`.** The presented frame is not guaranteed inside the same task, so the
+  encoder blits through a 2D canvas first (`encodeCanvas(..., { blit: true })`).
+- **One canvas, one context type.** Failed `getContext('webgpu')` poisons the canvas for WebGL2.
+- **`desynchronized: true` flips `VideoFrame(canvas)`.** A low-latency WebGL2 canvas is read back
+  bottom-up by `VideoFrame`: the exported MP4 came out upside down (and at a third of the bitrate).
+  The context no longer asks for `desynchronized`.

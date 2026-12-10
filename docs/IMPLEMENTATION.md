@@ -12,7 +12,11 @@ Companion to the README. Numbers below were measured on this build (SwiftShader,
 | `src/world/blocks.js` | `atlas.png` + `blocks.json` → material table; `TRANSPARENT`, `CROSS`, `TOP_TINT`, `ALL_TINT` rules |
 | `src/world/mesher.js` | Chunk → interleaved `Float32Array`; 6-face culling, per-corner AO, cross quads, tint per face |
 | `src/world/world.js` | Chunk map, `blockNameAtWorld`, memoised `topSolid`, `findSpawn` scoring |
-| `src/world/scene.js` | WebGL2: sky gradient, terrain program, shadow program, character program, fog, frustum culling |
+| `src/world/scene.js` | Backend-agnostic scene: camera, matrices, sky basis, frustum culling, contact-shadow quad |
+| `src/world/backends/webgpu.js` | WGSL pipelines (terrain/char/sky/shadow), 4× MSAA, 320-byte UBO, dynamic shadow buffer |
+| `src/world/backends/gl2.js` | GLSL ES 3.0 pipelines, per-program uniform cache, `polygonOffset` shadow |
+| `src/world/backends/index.js` | Capability probe, `?gpu=` preference, auto selection with canvas remount on failure |
+| `src/world/palette.js` | Sky / zenith / sun constants shared by both shading languages |
 | `src/lib/charGeom.js` | Skin pixels → character mesh (pos3, uv2, shade, part, overlay), head pivot |
 | `src/lib/skin.js` | Skin decode / padding |
 | `src/lib/encode.js` | `canvas` → `VideoFrame` → `VideoEncoder` → `mp4-muxer` |
@@ -22,15 +26,19 @@ Companion to the README. Numbers below were measured on this build (SwiftShader,
 
 Radius 4 on the bundled save (`public/world/region/*.mca`, 4 files, 7.9 MB):
 
-| Metric | Value |
-|---|---|
-| Chunks loaded | 65 |
-| Quads | 180,621 |
-| Vertex memory | 41.3 MB |
-| Region parse + NBT | 1.3–2.0 s |
-| Mesh + upload | 4.0–4.9 s |
-| Export 10 s @ 1280×960 / 30 fps | 11.1 MB, ~190 s (≈17 fps) |
-| Frame rate, preview | 55–60 fps |
+| Metric | SwiftShader (cloud, WebGL2) | Intel Iris Xe (local, WebGPU) |
+|---|---|---|
+| Chunks loaded | 65 | 65 |
+| Quads | 180,621 | 180,621 |
+| Vertex memory | 41.3 MB | 41.3 MB |
+| Region parse + NBT | 1.3–2.0 s | 0.9–1.1 s |
+| Mesh + upload | 4.0–4.9 s | 3.3–3.6 s |
+| Frame rate, preview | 55–60 fps (small canvas) | ~174 fps @ 1280×960, headless |
+| Export 10 s @ 1280×960 / 30 fps | 11.1 MB, ~190 s (≈17 fps) | — |
+| Export 2 s @ 1280×960 / 30 fps | 38 s (extrapolated from the 10 s run) | 4.8–5.4 s |
+
+The encoder, not the renderer, is the bottleneck on the cloud box; on a real GPU the export is limited by
+the MSAA resolve plus the 2D blit per frame.
 
 Vertex layout, terrain: 10 floats (`pos3 uv2 shade alpha tint3`, stride 40). Character: 8 floats
 (`pos3 uv2 shade part overlay`, stride 32).
@@ -60,6 +68,46 @@ the six vertices now samples `topSolid` under itself, clamped to the centre heig
 
 **6. The world edge showed as a wall.** Fog was `[0.55·far, far]` with `far = radius·16·0.92`; the last
 chunk ring stayed visible. Now `[0.30·far, 0.88·far]` with `far = radius·16`.
+
+**7. Uniform locations were cached across programs.** The WebGL2 refactor cached `getUniformLocation`
+by `name` only; every program then reused the first program's locations, `uVP`/`uModel` went nowhere and
+terrain plus character disappeared while the sky and the shadow quad still drew. The cache is now a
+`WeakMap<program, Map<name, loc>>`.
+
+**8. The WebGPU UBO was misaligned.** `fog.x` was written at float index 51 (`eye.w`, byte 204) instead
+of 52 (byte 208), so the shader read `fog = (56.3, 0)`; `smoothstep` with reversed edges returned ≈0.92
+at ten blocks and the whole frame was veiled in fog colour. Offsets are now documented next to the WGSL
+struct and written as `u[52] = fog[0]; u[53] = fog[1]`.
+
+**9. WebGPU canvas + `VideoFrame` can encode a stale frame.** Presentation is not part of the rendering
+task, so the encoder first blits the canvas into a 2D canvas (`encodeCanvas(..., { blit: true })`).
+
+**10. One canvas, one context type.** A failed `getContext('webgpu')` cannot be undone, so `App` remounts
+a fresh `<canvas>` (React `key`) before retrying with WebGL2. `StrictMode` was removed for the same
+reason: its double-mounted effect fought over the same context.
+
+**11. `desynchronized: true` produced an upside-down MP4.** With a low-latency WebGL2 canvas,
+`VideoFrame(canvas)` reads rows bottom-up, so `world-gl2.mp4` decoded flipped (and at 1.3 MB / 6 s
+instead of 5.2 MB). Dropping the context option restores both orientation and bitrate. WebGPU never hit
+this because its frames go through a 2D blit.
+
+## Backend layer
+
+`WorldScene` owns everything that is not a draw call (camera, `vp`, sky basis, frustum culling, shadow
+vertex generation, model/head matrices) and hands one frame state object to a backend:
+
+```
+{ W, H, vp, eye, fog, sky:{right,up,fwd,tan,aspect}, chunks, shadow, model, head, t }
+```
+
+- WebGPU: 4× MSAA colour + `depth24plus`, resolve to `bgra8unorm`; sky pipeline uses `depthCompare:
+  'always'` and `depthWriteEnabled: false`; the contact shadow uses `depthBias: -2`,
+  `depthBiasSlopeScale: -4`; vertex layouts mirror the GL strides (40 / 32 / 20 bytes) so both backends
+  read the same `Float32Array`s.
+- WebGL2: unchanged geometry path, `polygonOffset(-2, -4)` for the shadow.
+
+Capability probe (`src/world/backends/index.js`) reports the WebGPU adapter vendor/architecture/features
+and the WebGL2 unmasked renderer, limits and extension count; the panel prints it as JSON.
 
 ## Spawn picking
 

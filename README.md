@@ -4,8 +4,8 @@ A Minecraft **world / animation studio that runs in the browser**. Load a real s
 character in it, frame a shot, export H.264 — no server, no ffmpeg, no Java at runtime.
 
 The world is not a mock-up: it is a vanilla-generated Anvil region package, read straight out of the
-`.mca` byte arrays, meshed on the main thread and drawn by **one** WebGL2 context that shares a depth
-buffer between terrain and character.
+`.mca` byte arrays, meshed on the main thread and drawn by a single scene that shares one depth buffer
+between terrain and character — on **WebGPU**, with WebGL2 as the fallback.
 
 ![Studio](docs/assets/ui.png)
 
@@ -18,7 +18,7 @@ npm run build          # static bundle in dist/
 Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x, y, z, yaw)`,
 `window.__fog(near, far)`, `window.__world()`, `window.__sec(s)`, `window.__exportB64()`.
 
-## What works today (v26.1.0-alpha.1)
+## What works today (v26.1.0-alpha.2)
 
 - **Real save → real geometry.** Region files are parsed (header table, zlib chunk, NBT), sections become a
   6-face-culled mesh with per-corner AO, one VAO per chunk. Radius 4 on the bundled save:
@@ -46,10 +46,49 @@ src/world/region.js   .mca header + chunk inflate → NBT tree → palette/ids p
 src/world/blocks.js   atlas + blocks.json → material table, tint rules, transparent/cross sets
 src/world/mesher.js   chunk → interleaved buffer (10 floats: pos3 uv2 shade alpha tint3)
 src/world/world.js    chunk map, block lookup, height query, spawn picking
-src/world/scene.js    WebGL2: sky, terrain, shadow, character, fog, frustum culling
+src/world/scene.js    camera, matrices, frustum culling, contact shadow (backend-agnostic)
+src/world/backends/webgpu.js  WGSL pipelines, 4× MSAA, 320-byte UBO
+src/world/backends/gl2.js     GLSL ES 3.0 pipelines (fallback)
+src/world/backends/index.js   probe + auto selection (`?gpu=`)
 src/lib/charGeom.js   skin pixels → 8-float character mesh (pos3 uv2 shade part overlay)
 src/lib/encode.js     canvas → VideoFrame → VideoEncoder → mp4-muxer
 ```
+
+## Renderers: WebGPU first, WebGL2 fallback
+
+Both backends consume the *same* interleaved buffers and the same scene code — only the draw layer is
+swapped (`src/world/backends/`). The side panel shows the live backend, the adapter string and a
+capability probe; `?gpu=webgpu|webgl2|auto` (persisted in `localStorage`) forces one for debugging.
+
+| | WebGPU | WebGL2 |
+|---|---|---|
+| Pipeline | WGSL, 4× MSAA resolve to the swapchain | GLSL ES 3.0, `antialias: true` |
+| Uniforms | one 320-byte UBO, offsets hand-aligned to the WGSL struct | per-program `uniformMatrix4fv` |
+| Depth | `depth24plus`, `depthBias -2 / slope -4` on the contact shadow | `DEPTH_TEST` + `polygonOffset(-2, -4)` |
+| Export | canvas → 2D blit → `VideoFrame` | canvas → `VideoFrame` |
+| Fallback | if `navigator.gpu` or the adapter is missing | always available |
+
+Measured on an Intel Iris Xe (D3D12), 1280×960, radius 4 (65 chunks / 180,621 quads): **~174 fps preview,
+2 s export in 4.8 s**. The cloud box has no GPU, so it exercises the WebGL2 path under SwiftShader.
+
+![WebGPU backend](docs/assets/backend-webgpu.png)
+
+## Two machines, one branch
+
+Development alternates between a Windows desktop (`D:\Workspace\01-Active\MCCamStudio`) and a headless
+Linux box; GitHub `v26.1` is the source of truth.
+
+```bash
+node scripts/sync.mjs push "feat(world): ..."   # commit + rebase pull + push
+node scripts/sync.mjs pull                      # hard reset to origin/v26.1, npm install if the lockfile moved
+node scripts/sync.mjs status
+
+npm run capture:gpu    # out/world-webgpu.{mp4,png}
+npm run capture:gl     # out/world-gl2.{mp4,png}
+npm run mc:ref -- <instance> ref/x.png   # reference frame through mdl (MCDebugLauncher)
+```
+
+See [`docs/DEV.md`](docs/DEV.md) for the full workflow, the mdl command surface and the porting gotchas.
 
 ## Gotchas that cost real time
 
@@ -66,6 +105,16 @@ src/lib/encode.js     canvas → VideoFrame → VideoEncoder → mp4-muxer
   for the canonical UUID (RGB 0 became opaque black → an all-black character). Ship a local PNG.
 - **World edge reads as a cut plane.** Fog far ≈ load radius, otherwise the last ring of chunks shows as a
   wall against the sky.
+- **Uniform locations must be cached per program.** Keying by name alone made every pipeline reuse the
+  first program's locations: terrain and character vanished, only the sky and the contact shadow survived.
+- **UBO offsets must match the WGSL struct byte-for-byte.** Writing `fog.x` into `eye.w` (204 instead of
+  208) turns fog into `smoothstep(56, 0, d)` and veils the whole frame in white.
+- **A WebGPU canvas is not always readable in the same task.** The encoder blits to a 2D canvas before
+  `VideoFrame`, otherwise it encodes the previous frame.
+- **One canvas, one context type.** A failed `getContext('webgpu')` poisons the canvas; the app remounts a
+  fresh `<canvas>` to fall back to WebGL2.
+- **`desynchronized: true` flips `VideoFrame(canvas)`.** The low-latency WebGL2 canvas was read back
+  bottom-up: the MP4 exported upside down at a third of the expected bitrate. Removed.
 
 ## Notes
 

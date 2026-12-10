@@ -4,7 +4,7 @@
 直接导出 H.264。运行时不依赖服务端、ffmpeg 或 Java。
 
 世界不是搭出来的模型，而是原版生成的真实 Anvil region 包：直接从 `.mca` 字节里解出来、在主线程上建网格，
-再由**同一个** WebGL2 上下文绘制，地形和角色共用一份深度缓冲。
+再由同一个场景绘制，地形和角色共用一份深度缓冲——默认走 **WebGPU**，WebGL2 兜底。
 
 ![工作台](docs/assets/ui.png)
 
@@ -17,7 +17,7 @@ npm run build          # 静态产物在 dist/
 无头取图用的调试钩子：`window.__cam(az, el, dist)`、`window.__char(x, y, z, yaw)`、`window.__fog(near, far)`、
 `window.__world()`、`window.__sec(s)`、`window.__exportB64()`。
 
-## 目前能跑通的部分（v26.1.0-alpha.1）
+## 目前能跑通的部分（v26.1.0-alpha.2）
 
 - **真存档 → 真几何**：解析 region 头表、zlib 区块、NBT 树，section 生成六面剔除网格 + 逐角 AO，一个区块一个 VAO。
   半径 4（随仓库附带的世界）：**65 区块 / 180,621 面 / 41.3 MB 显存**，载入 **1.9 s**，建网格 **4.3 s**（SwiftShader，无 GPU）。
@@ -40,10 +40,45 @@ src/world/region.js   .mca 头表 + 区块解压 → NBT → 每个 section 的 
 src/world/blocks.js   图集 + blocks.json → 材质表、着色规则、透明/十字集合
 src/world/mesher.js   区块 → 交错顶点缓冲（10 float：pos3 uv2 shade alpha tint3）
 src/world/world.js    区块表、方块查询、高度查询、出生点挑选
-src/world/scene.js    WebGL2：天空、地形、阴影、角色、雾、视锥剔除
+src/world/scene.js    相机、矩阵、视锥剔除、接地阴影（与后端无关）
+src/world/backends/webgpu.js  WGSL 管线、4× MSAA、320 字节 UBO
+src/world/backends/gl2.js     GLSL ES 3.0 管线（兜底）
+src/world/backends/index.js   能力探测 + 自动选择（`?gpu=`）
 src/lib/charGeom.js   皮肤像素 → 8 float 角色网格（pos3 uv2 shade part overlay）
 src/lib/encode.js     画布 → VideoFrame → VideoEncoder → mp4-muxer
 ```
+
+## 渲染后端：WebGPU 优先，WebGL2 兜底
+
+两个后端吃的是**同一份**交错顶点缓冲、同一份场景代码，只换绘制层（`src/world/backends/`）。侧栏显示当前后端、
+adapter 字符串和能力探测；`?gpu=webgpu|webgl2|auto`（写进 `localStorage`）可以强制某一条路来排查。
+
+| | WebGPU | WebGL2 |
+|---|---|---|
+| 管线 | WGSL，4× MSAA 解析到交换链 | GLSL ES 3.0，`antialias: true` |
+| uniform | 一个 320 字节 UBO，偏移手工对齐 WGSL 结构 | 逐 program `uniformMatrix4fv` |
+| 深度 | `depth24plus`，接地阴影 `depthBias -2 / slope -4` | `DEPTH_TEST` + `polygonOffset(-2, -4)` |
+| 导出 | 画布 → 2D blit → `VideoFrame` | 画布 → `VideoFrame` |
+| 兜底 | `navigator.gpu` 或 adapter 缺失时退 WebGL2 | 始终可用 |
+
+Intel Iris Xe（D3D12）1280×960、半径 4（65 区块 / 180,621 面）实测：**预览约 174 fps，2 秒导出 4.8 s**。
+云端机器没有 GPU，跑的是 SwiftShader 下的 WebGL2 路径。
+
+## 两台机器，一条分支
+
+开发在 Windows 桌面（`D:\Workspace\01-Active\MCCamStudio`）和无头 Linux 之间来回切，GitHub `v26.1` 是唯一事实源。
+
+```bash
+node scripts/sync.mjs push "feat(world): ..."   # 提交 + rebase 拉 + 推
+node scripts/sync.mjs pull                      # 硬重置到 origin/v26.1，lockfile 变了才 npm install
+node scripts/sync.mjs status
+
+npm run capture:gpu    # out/world-webgpu.{mp4,png}
+npm run capture:gl     # out/world-gl2.{mp4,png}
+npm run mc:ref -- <实例> ref/x.png   # 用 mdl（MCDebugLauncher）抓真机参考帧
+```
+
+完整流程、mdl 命令面和移植踩坑见 [`docs/DEV.zh-CN.md`](docs/DEV.zh-CN.md)。
 
 ## 踩过的坑
 
@@ -56,6 +91,14 @@ src/lib/encode.js     画布 → VideoFrame → VideoEncoder → mp4-muxer
 - **网络皮肤源不可靠**：`mc-heads.net/skin/Steve` 和 `crafatar` 对同一个 UUID 都返回过灰度皮肤（RGB=0 被当成不透明黑，
   角色一片黑）。改成随仓库带一张本地 PNG。
 - **世界边缘会露成切面**：雾的远端要压在载入半径上，否则最外一圈区块就是贴着天空的一堵墙。
+- **uniform 位置要按 program 分开缓存**：只按名字缓存会让所有管线共用第一个 program 的位置，地形和角色直接消失，
+  只剩天空和阴影。
+- **UBO 偏移必须与 WGSL 结构逐字节对齐**：把 `fog.x` 写进 `eye.w`（204 而不是 208）会得到 `smoothstep(56, 0, d)`，
+  整帧蒙上白雾。
+- **WebGPU 画布不保证在同一任务里可读**：编码前先 blit 到 2D canvas，否则编到的是上一帧。
+- **一张 canvas 只能绑一种上下文**：`getContext('webgpu')` 失败后这张图就不能再要 WebGL2，只能换一张新 canvas 重挂。
+- **`desynchronized: true` 会让 `VideoFrame(canvas)` 上下颠倒**：低延迟 WebGL2 画布被按自下而上的行序读回，
+  导出的 MP4 是倒的、码率还只有正常的三分之一。已去掉这个选项。
 
 ## 说明
 

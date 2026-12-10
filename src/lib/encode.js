@@ -1,12 +1,23 @@
-/* 页内 H.264 编码：VideoFrame(canvas) → VideoEncoder → mp4-muxer */
+/* 页内 H.264 编码：VideoFrame(canvas) → VideoEncoder → mp4-muxer
+ * WebGPU 画布的呈现是在任务结束后，VideoFrame 直接吃它可能拿到旧帧，
+ * 所以 WebGPU 后端会先 blit 到一张 2D canvas 再进编码器
+ */
 import { Muxer, ArrayBufferTarget } from 'mp4-muxer';
 
-export async function encodeCanvas(canvas, { draw, seconds = 8, fps = 30, bitrate = 6e6, onProgress }) {
+export async function encodeCanvas(canvas, { draw, seconds = 8, fps = 30, bitrate = 6e6, onProgress, blit = false }) {
   const W = canvas.width, H = canvas.height;
   const frames = Math.round(seconds * fps);
   const codec = W * H > 921600 ? 'avc1.640028' : 'avc1.42001f';
   const target = new ArrayBufferTarget();
   const muxer = new Muxer({ target, video: { codec: 'avc', width: W, height: H, frameRate: fps }, fastStart: 'in-memory' });
+
+  let src = canvas, blitCtx = null;
+  if (blit) {
+    src = document.createElement('canvas');
+    src.width = W; src.height = H;
+    blitCtx = src.getContext('2d', { alpha: false });
+  }
+
   let err = null;
   const enc = new VideoEncoder({
     output: (c, m) => muxer.addVideoChunk(c, m),
@@ -17,7 +28,8 @@ export async function encodeCanvas(canvas, { draw, seconds = 8, fps = 30, bitrat
   const t0 = performance.now();
   for (let i = 0; i < frames; i++) {
     draw(i / fps);
-    const vf = new VideoFrame(canvas, { timestamp: Math.round((i * 1e6) / fps), duration: Math.round(1e6 / fps) });
+    if (blitCtx) blitCtx.drawImage(canvas, 0, 0);
+    const vf = new VideoFrame(src, { timestamp: Math.round((i * 1e6) / fps), duration: Math.round(1e6 / fps) });
     enc.encode(vf, { keyFrame: i % 60 === 0 });
     vf.close();
     if (err) throw err;

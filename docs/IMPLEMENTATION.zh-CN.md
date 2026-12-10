@@ -1,6 +1,6 @@
 # 实现笔记
 
-README 的配套文档。下面所有数字都是在这份构建上实测的（SwiftShader，无 GPU），不是估的。
+README 的配套文档。下面所有数字都是实测的，不是估的：云端那列是 SwiftShader（无 GPU），本地那列是 Intel Iris Xe 上的 WebGPU。
 <!--  GitHub@StarsailsClover -->
 
 ## 模块
@@ -12,7 +12,11 @@ README 的配套文档。下面所有数字都是在这份构建上实测的（S
 | `src/world/blocks.js` | `atlas.png` + `blocks.json` → 材质表；`TRANSPARENT`、`CROSS`、`TOP_TINT`、`ALL_TINT` 规则 |
 | `src/world/mesher.js` | 区块 → 交错 `Float32Array`；六面剔除、逐角 AO、十字面、逐面着色 |
 | `src/world/world.js` | 区块表、`blockNameAtWorld`、带缓存的 `topSolid`、`findSpawn` 打分 |
-| `src/world/scene.js` | WebGL2：天空渐变、地形程序、阴影程序、角色程序、雾、视锥剔除 |
+| `src/world/scene.js` | 与后端无关的场景：相机、矩阵、天空基向量、视锥剔除、接地阴影顶点 |
+| `src/world/backends/webgpu.js` | WGSL 管线（地形/角色/天空/阴影）、4× MSAA、320 字节 UBO、动态阴影缓冲 |
+| `src/world/backends/gl2.js` | GLSL ES 3.0 管线、按 program 缓存的 uniform、`polygonOffset` 阴影 |
+| `src/world/backends/index.js` | 能力探测、`?gpu=` 偏好、失败时换 canvas 重挂再退 WebGL2 |
+| `src/world/palette.js` | 两套着色语言共用的天空/天顶/太阳常量 |
 | `src/lib/charGeom.js` | 皮肤像素 → 角色网格（pos3, uv2, shade, part, overlay），头部枢轴 |
 | `src/lib/skin.js` | 皮肤解码/补边 |
 | `src/lib/encode.js` | `canvas` → `VideoFrame` → `VideoEncoder` → `mp4-muxer` |
@@ -22,15 +26,16 @@ README 的配套文档。下面所有数字都是在这份构建上实测的（S
 
 半径 4，仓库自带存档（`public/world/region/*.mca`，4 个文件共 7.9 MB）：
 
-| 指标 | 数值 |
-|---|---|
-| 区块数 | 65 |
-| 面数 | 180,621 |
-| 顶点显存 | 41.3 MB |
-| region 解析 + NBT | 1.3–2.0 s |
-| 建网格 + 上传 | 4.0–4.9 s |
-| 导出 10 s @ 1280×960 / 30 fps | 11.1 MB，约 190 s（≈17 fps） |
-| 预览帧率 | 55–60 fps |
+| 指标 | SwiftShader（云端，WebGL2） | Intel Iris Xe（本地，WebGPU） |
+|---|---|---|
+| 区块数 | 65 | 65 |
+| 面数 | 180,621 | 180,621 |
+| 顶点显存 | 41.3 MB | 41.3 MB |
+| region 解析 + NBT | 1.3–2.0 s | 0.9–1.1 s |
+| 建网格 + 上传 | 4.0–4.9 s | 3.3–3.6 s |
+| 预览帧率 | 55–60 fps（小画布） | 1280×960 无头约 174 fps |
+| 导出 10 s @ 1280×960 / 30 fps | 11.1 MB，约 190 s（≈17 fps） | — |
+| 导出 2 s @ 1280×960 / 30 fps | 约 38 s（由 10 s 那次折算） | 4.8–5.4 s |
 
 顶点布局：地形 10 float（`pos3 uv2 shade alpha tint3`，stride 40），角色 8 float（`pos3 uv2 shade part overlay`，stride 32）。
 
@@ -55,6 +60,41 @@ README 的配套文档。下面所有数字都是在这份构建上实测的（S
 
 **6. 世界边缘是一堵墙。** 雾原为 `[0.55·far, far]`、`far = radius·16·0.92`，最外一圈区块还看得见。
 现在 `[0.30·far, 0.88·far]`、`far = radius·16`。
+
+**7. uniform 位置跨 program 缓存。** 重构时把 `getUniformLocation` 只按名字缓存，结果所有 program 都拿到第一个
+program 的位置：`uVP`/`uModel` 落空，地形和角色整块不画，只剩天空和阴影还在。现在缓存是
+`WeakMap<program, Map<name, loc>>`。
+
+**8. WebGPU 的 UBO 偏移错了。** `fog.x` 写在 float 下标 51（`eye.w`，字节 204）而不是 52（字节 208），
+着色器读到的 `fog = (56.3, 0)`，`smoothstep` 在反向边界下对十格外的物体返回约 0.92，整帧糊上一层雾色。
+现在偏移直接标注在 WGSL 结构旁边，写入是 `u[52] = fog[0]; u[53] = fog[1]`。
+
+**9. WebGPU 画布喂 `VideoFrame` 可能编到旧帧。** 呈现不属于渲染任务，所以编码前先 blit 到一张 2D canvas
+（`encodeCanvas(..., { blit: true })`）。
+
+**10. 一张 canvas 只能绑一种上下文。** `getContext('webgpu')` 失败无法撤销，`App` 用 React `key` 换一张新
+canvas 再试 WebGL2。`StrictMode` 也一起去掉了：开发期它会把 effect 跑两遍，两个场景会抢同一个上下文。
+
+**11. `desynchronized: true` 导出了倒着的 MP4。** 低延迟 WebGL2 画布被 `VideoFrame(canvas)` 按自下而上的
+行序读回，`world-gl2.mp4` 解出来是上下颠倒的，而且 6 秒只有 1.3 MB（正常 5.2 MB）。去掉这个上下文选项后
+方向和码率都恢复正常。WebGPU 不受影响，因为它先 blit 到 2D canvas。
+
+## 后端层
+
+`WorldScene` 只负责与绘制无关的部分（相机、`vp`、天空基向量、视锥剔除、阴影顶点、模型/头部矩阵），
+每帧打包成一个状态对象交给后端：
+
+```
+{ W, H, vp, eye, fog, sky:{right,up,fwd,tan,aspect}, chunks, shadow, model, head, t }
+```
+
+- WebGPU：4× MSAA 颜色 + `depth24plus`，解析到 `bgra8unorm`；天空管线 `depthCompare: 'always'`、
+  `depthWriteEnabled: false`；接地阴影 `depthBias: -2`、`depthBiasSlopeScale: -4`；顶点布局与 GL 的 stride
+  完全一致（40 / 32 / 20 字节），两个后端读同一份 `Float32Array`。
+- WebGL2：几何路径不变，阴影用 `polygonOffset(-2, -4)`。
+
+能力探测（`src/world/backends/index.js`）会报告 WebGPU adapter 的 vendor/architecture/features 和 WebGL2 的
+unmasked renderer、limits、扩展数；面板里以 JSON 折叠展示。
 
 ## 出生点挑选
 

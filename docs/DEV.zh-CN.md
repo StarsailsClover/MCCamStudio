@@ -1,0 +1,81 @@
+# 端云开发流程
+
+MCCamStudio 在两台机器上开发，用 GitHub 的 `v26.1` 分支同步；命令一样，只有浏览器不同。
+
+| | 本地 | 云端 |
+|---|---|---|
+| 系统 | Windows 11（`ZC的STRIKE6`） | Linux |
+| 工程 | `D:\Workspace\01-Active\MCCamStudio` | `/home/user/Doubao/chats/38459484614393602/mcskin-studio` |
+| GPU | Intel Iris Xe（Gen-12LP） | 无 GPU，Chromium + SwiftShader |
+| 取片浏览器 | Edge / Chrome（`capture.mjs` 自动找） | `/usr/local/bin/chromium` |
+| 实际跑的渲染后端 | **WebGPU**（WebGL2 也通，走 ANGLE/D3D11） | **WebGL2**（没有 `navigator.gpu`，自动回退） |
+
+## 后端选择
+
+- URL 上 `?gpu=auto|webgpu|webgl2`，写进 `localStorage['mccam.backend']`。
+- `auto` 先试 WebGPU，再退 WebGL2。WebGPU 初始化失败没法在同一张 canvas 上换后端（一张 canvas 只能绑一种上下文），
+  所以应用会换一张新的 `<canvas>` 重挂再退。
+- 侧栏显示当前后端、adapter 字符串和能力探测（WebGPU 的 features/limits，WebGL2 的 unmasked renderer/limits/extensions）。
+- 无头检查用 `window.__backend()`，返回 `{ name, info, caps, prefer }`。
+
+## 命令
+
+```bash
+npm run dev                 # vite 开发服务器
+npm run build               # dist/
+npm run capture             # 无头取片：MP4 + 截图，自动选后端
+npm run capture:gpu         # 强制 WebGPU → out/world-webgpu.{mp4,png}
+npm run capture:gl          # 强制 WebGL2 → out/world-gl2.{mp4,png}
+node scripts/capture.mjs out/x.mp4 6 out/x.png --gpu=webgpu
+SWIFTSHADER=1 node scripts/capture.mjs out/x.mp4 6   # 软件渲染（云端）
+```
+
+`capture.mjs` 起一个指向 `dist/` 的静态服务，等 `window.__world().stats`，打印后端与 adapter，
+再用页内编码器导出 MP4。
+
+## mdl（MCDebugLauncher）
+
+Windows 上 `mdl` 26.6.0-alpha.3 在 PATH 里。它的用途是「参考帧」：起一个真机实例，截游戏窗口，跟我们的渲染比对。
+
+```bash
+mdl help                                  # 命令面
+mdl list                                  # 这台机器上 98 个实例
+mdl launch <实例> --detach --agent --wait-ready
+mdl game status <实例> --format json      # 通过 Despotes 读游戏内状态
+mdl game screenshot <实例> -o ref/x.png
+npm run mc:ref -- <实例> ref/x.png        # 同上，一条命令
+npm run mc:doctor                         # 环境体检
+```
+
+## 两端同步
+
+`scripts/sync.mjs` 以 GitHub 为准，不打印也不保存任何密钥（Windows 走凭据管理器，云端的 remote 自带 token）。
+
+```bash
+node scripts/sync.mjs push "feat(world): ..."   # 提交 + rebase 拉 + 推
+node scripts/sync.mjs pull                      # reset --hard origin/v26.1，lockfile 变了才 npm install
+node scripts/sync.mjs status                    # 两边差多少
+```
+
+需要在手机上看的产物（截图、短片段）放 `docs/assets/`（跟着仓库走），作为报告的一部分时再额外传 CDN。
+
+## 这台机器的实测（Intel Iris Xe，1280×960）
+
+| 后端 | 预览 | 2 秒导出（60 帧） | 备注 |
+|---|---|---|---|
+| WebGPU（D3D12） | 约 174 fps | 4.8–5.4 s | 4× MSAA，`bgra8unorm` 交换链 |
+| WebGL2（ANGLE D3D11） | 无头下约 7 fps* | 2.9 s | `preserveDrawingBuffer` 有代价；无头合成器会压 rAF |
+
+\* 无头窗口里没有东西逼帧时 `requestAnimationFrame` 会被节流，fps 读数没有意义，要看真实帧率得开有头窗口。
+
+## 移植时踩到的坑
+
+- **uniform 位置缓存必须按 program 分开。** 只按名字缓存会让所有 program 共用第一个 program 的位置：
+  地形和角色直接不画，只剩天空和阴影。
+- **UBO 偏移必须与 WGSL 结构逐字节对齐。** 把 `fog.x` 写进 `eye.w`（204 而不是 208）会得到
+  `smoothstep(56, 0, d)`，整帧蒙上 90% 的雾。
+- **WebGPU 画布 + `VideoFrame`。** 呈现不一定在同一个任务里完成，编码前先 blit 到 2D canvas
+  （`encodeCanvas(..., { blit: true })`）。
+- **一张 canvas 只能绑一种上下文。** `getContext('webgpu')` 失败后这张图就不能再要 WebGL2 了。
+- **`desynchronized: true` 会让 `VideoFrame(canvas)` 上下颠倒。** 低延迟 WebGL2 画布被 `VideoFrame` 按
+  自下而上的行序读回：导出的 MP4 是倒的，码率还只有正常的三分之一。现在不再要 `desynchronized`。
