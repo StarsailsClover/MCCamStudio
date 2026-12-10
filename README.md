@@ -152,7 +152,7 @@ the same 10-float layout the world renderer uses.
 
 ![StructureStudio](docs/assets/struct-watchtower.png)
 
-- **Palette coverage 94.9%** (18,189 / 19,173 entries over all 1,511 structures) against the baked block
+- **Palette coverage 96.8%** (18,568 / 19,173 entries over all 1,511 structures) against the baked block
   table; whatever is missing renders as a magenta placeholder and is named in the header — never dropped.
 - **State-driven geometry**: `facing` follows the blockstate y rule (east 0 / south 1 / west 2 / north 3),
   log `axis` rotates 90°, water and lava go through a solid-colour fluid branch.

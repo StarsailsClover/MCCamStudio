@@ -72,12 +72,12 @@ MC_ASSETS=… node scripts/bake-assets.mjs /tmp/bake              # or a custom 
 ```
 
 The pack is just `assets/minecraft` inside `client.jar` (unzip it, no game launch needed):
-1,188 blocks over 1,019 atlas tiles.
+1,217 blocks over 1,039 atlas tiles (512×528 atlas).
 
 ## Coverage (`npm run struct:test`)
 
 - Five samples: sizes and NBT entry counts all match;
-- All 1,511 structures: palette coverage against `public/world/blocks.json` is **94.9% (18,189 / 19,173)**;
+- All 1,511 structures: palette coverage against `public/world/blocks.json` is **96.8% (18,568 / 19,173)**;
 - Top misses: `wall_torch 359`, `chest 310`, `water 123`, `lava 55`, `oxidized_copper_chest 49`, `banner 34`.
   Water and lava are handled by the fluid branch; the rest are block-entity renderers (chests, banners, beds).
 

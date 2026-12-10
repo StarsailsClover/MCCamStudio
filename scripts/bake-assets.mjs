@@ -86,13 +86,25 @@ function rotFaceName(name, deg) {
 }
 
 /** 返回 { faces:[{dir, corners:[[x,y,z]...], uv:[u0,v0,u1,v1], tex}] , used:Set } */
+/* 绕 origin 的任意轴旋转（原版 elements[].rotation） */
+function rotAbout(c, origin, axis, angle) {
+  const rad = (angle * Math.PI) / 180, cs = Math.cos(rad), sn = Math.sin(rad);
+  const [ox, oy, oz] = origin;
+  const x = c[0] - ox, y = c[1] - oy, z = c[2] - oz;
+  if (axis === 'x') return [ox + x, oy + y * cs - z * sn, oz + y * sn + z * cs];
+  if (axis === 'y') return [ox + x * cs + z * sn, oy + y, oz - x * sn + z * cs];
+  return [ox + x * cs - y * sn, oy + x * sn + y * cs, oz + z];
+}
+
 /* 模型 → 面列表。ry 是 blockstate 里的 y 旋转，flip 是 x:180（楼梯 top 半砖） */
 function modelFaces(model, ry, flip, used) {
   const faces = [];
   let translucent = false;
   const flipDir = (d) => (d === 'up' ? 'down' : d === 'down' ? 'up' : d);
   for (const el of model.elements) {
-    if (el.rotation) continue;                       // 斜坡/旋转块先跳过
+    /* 元素自带旋转（火把、拉杆、按钮、铁链…）：把角点绕 origin 转过去。
+     * 旋转后的面不再参与邻接剔除，光照方向仍用原朝向来近似。 */
+    const rot = el.rotation;
     const [x0, y0, z0] = el.from, [x1, y1, z1] = el.to;
     for (const [dir, n] of FACES) {
       const f = el.faces && el.faces[dir];
@@ -106,9 +118,10 @@ function modelFaces(model, ry, flip, used) {
       else if (dir === 'south') corners = [[x0, y0, z1], [x0, y1, z1], [x1, y1, z1], [x1, y0, z1]];
       else if (dir === 'west') corners = [[x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1]];
       else corners = [[x1, y0, z1], [x1, y1, z1], [x1, y1, z0], [x1, y0, z0]];
+      if (rot && rot.angle) corners = corners.map((c) => rotAbout(c, rot.origin, rot.axis, rot.angle));
       if (ry) corners = corners.map((c) => rotY(c, ry));
       let d2 = rotFaceName(dir, ry);
-      let cull = f.cullface ? rotFaceName(f.cullface, ry) : null;
+      let cull = f.cullface && !rot ? rotFaceName(f.cullface, ry) : null;
       if (flip) {
         corners = corners.map(([x, y, z]) => [x, 16 - y, z]);
         d2 = flipDir(d2);

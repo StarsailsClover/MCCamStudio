@@ -26,7 +26,7 @@ node scripts/struct-test.mjs         # 纯 node 验收，不需要浏览器
 ## 链路
 
 1. `nbtStruct.js`：gzip → NBT → `{size, palette, blocks: Uint16Array}`（0 = 空气，i+1 = palette[i]）；
-2. `mesh.js`：方块网格 → 顶点。顶点 10 float：`pos3 uv2 shade alpha tint3`，和世界那套一致；
+2. `mesh.js`：方块网格 → 顶点（元素自带旋转的模型——火把、拉杆、按钮、铁链——在烘焙时把角点绕 origin 转过去，不再跳过）。顶点 10 float：`pos3 uv2 shade alpha tint3`，和世界那套一致；
    六面剔除、逐角 AO、十字植被两张对角面、水/岩浆走纯色流体分支；
 3. `variant.js`：属性 → 旋转。`facing` 按 blockstate 的 y 规则（east 0 / south 1 / west 2 / north 3），
    原木 `axis` 绕 Z/X 转 90°；
@@ -66,12 +66,12 @@ MC_ASSETS=/path/to/assets/minecraft npm run bake:assets         # 输出到 publ
 MC_ASSETS=… node scripts/bake-assets.mjs /tmp/bake              # 或指定输出目录
 ```
 
-资源包就是 `client.jar` 里的 `assets/minecraft`（解包即可，不用启动游戏）。1,188 个方块 / 1,019 张图集贴图。
+资源包就是 `client.jar` 里的 `assets/minecraft`（解包即可，不用启动游戏）。1,217 个方块 / 1,039 张图集贴图（atlas 512×528）。
 
 ## 覆盖率（`npm run struct:test`）
 
 - 5 个样本尺寸与 NBT 条目全部对上；
-- 全量 1,511 个结构，调色板对 `public/world/blocks.json` 的覆盖率 **94.9%（18,189 / 19,173）**；
+- 全量 1,511 个结构，调色板对 `public/world/blocks.json` 的覆盖率 **96.8%（18,568 / 19,173）**；
 - 未覆盖 top：`wall_torch 359` / `chest 310` / `water 123` / `lava 55` / `oxidized_copper_chest 49` / `banner 34`。
   水和岩浆在渲染时单独处理，不依赖 blocks.json；其余是「实体渲染器方块」（箱子、旗帜、床）。
 
