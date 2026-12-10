@@ -135,7 +135,7 @@ export function drawSlide(ctx, S) {
     const py = (v) => L.y + (v - L.srcY) / L.srcH * L.cellH;
     const tw = Math.round(L.cell / L.half), th = Math.round(L.cellH / L.srcH);
     const room = Math.max(0, eyes[0].w - iris.w);
-    const D = irisOffsets(eyes, iris, S.gaze.L.p, S.irisLock !== 0);
+    const D = irisOffsets(eyes, iris, S.gaze.L.p, S.irisLock !== 0, S.irisGap);
     const V = S.vRange ?? 0.55;
     const offL = iris.x - eyes[0].x;
     const offR = eyes[1].w - iris.w - offL;

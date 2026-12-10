@@ -10,7 +10,7 @@ const b=await puppeteer.launch({executablePath:'/usr/local/bin/chromium',headles
  args:['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-dev-shm-usage','--font-render-hinting=none']});
 const pg=await b.newPage(); await pg.setViewport({width:1600,height:1000});
 pg.on('pageerror',e=>console.log('ERR',e.message));
-await pg.goto(`http://127.0.0.1:${server.address().port}/?irisLock=${process.env.IRISLOCK ?? 1}`,{waitUntil:'load'});
+await pg.goto(`http://127.0.0.1:${server.address().port}/?irisLock=${process.env.IRISLOCK ?? 1}&irisGap=${process.env.IRISGAP ?? 1}`,{waitUntil:'load'});
 await pg.waitForFunction('window.__studio', {timeout:20000});
 const skinArg = process.argv[2];
 if (skinArg) {

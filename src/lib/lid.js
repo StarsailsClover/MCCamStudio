@@ -131,19 +131,20 @@ export function lidQuads(eyes, pL, pR, lash, thick, mode = 'brow') {
 
 /* 虹膜偏移（单位 texel）：lock=true 时两眼同向平移、间距恒等于皮肤原值；
    lock=false 时两眼反向（会聚/散开），间距随眼动变化 */
-export function irisOffsets(eyes, iris, p, lock = true) {
+export function irisOffsets(eyes, iris, p, lock = true, gap = 0) {
   const room = Math.max(0, eyes[0].w - iris.w);
-  const s = (p - 0.5) * room;                   // p=0.5 → 皮肤原位，间距恒为原值
-  return { L: s, R: lock ? s : -s };
+  const s = (p - 0.5) * room;                   // 两眼同向平移，p=0.5 → 皮肤原位
+  const g = lock ? 0 : Math.max(0, gap);        // 解锁后可手动加宽间距（texel，静止常量）
+  return { L: s - g / 2, R: s + g / 2 };
 }
 
 /* 虹膜 3D 面板：贴在脸面上、按 p/q 做亚像素平移（1 texel = 1 单位） */
-export function irisQuads(eyes, iris, p, q, thick, vRange = 0.55, lock = true) {
+export function irisQuads(eyes, iris, p, q, thick, vRange = 0.55, lock = true, gap = 0) {
   const z = 4 + (thick || 0) + 0.03;
   const V = [];
   const offL = iris.x - eyes[0].x;
   const offR = eyes[1].w - iris.w - offL;
-  const D = irisOffsets(eyes, iris, p, lock);
+  const D = irisOffsets(eyes, iris, p, lock, gap);
   eyes.forEach((e, i) => {
     const base = i === 0 ? offL : offR;
     const dx = i === 0 ? D.L : D.R;

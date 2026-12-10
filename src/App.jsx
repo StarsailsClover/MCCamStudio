@@ -10,7 +10,7 @@ import { blinkAt } from './lib/blink.js';
 import { gazeAt } from './lib/gaze.js';
 import { encodeCanvas } from './lib/encode.js';
 
-const DEFAULT_PARAMS = { eye: 1, roll: 0, pitch: 0, yaw: -20, thick: 0.3, irisLock: 1 };
+const DEFAULT_PARAMS = { eye: 1, roll: 0, pitch: 0, yaw: -20, thick: 0.3, irisLock: 1, irisGap: 1 };
 const SLIDERS = [
   ['eye', '眼位偏移', 0, 3, 1, (v) => `${v} px`],
   ['roll', '歪头', 0, 34, 1, (v) => `${v}°`],
@@ -30,7 +30,8 @@ export default function App() {
 //  GitHub@StarsailsClover
   const [p, setP] = useState(() => {
     const q = /[?&]irisLock=(\d)/.exec(location.search);
-    return q ? { ...DEFAULT_PARAMS, irisLock: +q[1] } : DEFAULT_PARAMS;
+    const g = /[?&]irisGap=([\d.]+)/.exec(location.search);
+    return { ...DEFAULT_PARAMS, ...(q ? { irisLock: +q[1] } : {}), ...(g ? { irisGap: +g[1] } : {}) };
   });
   const [name, setName] = useState('Steve');
   const [status, setStatus] = useState('');
@@ -173,12 +174,12 @@ export default function App() {
     const gaze = { L: g, R: g };
     const room = Math.max(0, eyes[0].w - irisRect.w);
     const V = 0.55;
-    const D = irisOffsets(eyes, irisRect, g.p, p.irisLock !== 0);
+    const D = irisOffsets(eyes, irisRect, g.p, p.irisLock !== 0, p.irisGap);
     const at = (i) => [eyes[i].x + (i === 0 ? D.L : D.R) + irisRect.w / 2,
                        irisRect.y + irisRect.h / 2 + (g.q - 0.5) * V];
     const anchors = { L: at(0), R: at(1) };
     // 虹膜 3D 面板做亚像素平移（贴图本身已抹掉虹膜，不再按 texel 跳）
-    if (irisMesh.current) updateTexMesh(irisMesh.current, irisQuads(eyes, irisRect, g.p, g.q, p.thick, V, p.irisLock !== 0));
+    if (irisMesh.current) updateTexMesh(irisMesh.current, irisQuads(eyes, irisRect, g.p, g.q, p.thick, V, p.irisLock !== 0, p.irisGap));
     const forced = /[?&]blink=([\d.]+)(?:,([\d.]+))?/.exec(location.search);
     const blink = forced ? { L: +forced[1], R: +(forced[2] ?? forced[1]) } : blinkAt(t);
     // 睫毛整条下滑：位移在 3D 空间里做，不受 texel 量化
@@ -198,7 +199,7 @@ export default function App() {
       eye: spec ? { iris: spec.rgb, halves: spec.irisHalves, sclera: spec.sclera, scleraRGB: spec.scleraRGB } : null,
       meshes: { char: charMesh, arms: { r: armRMesh.current, l: armLMesh.current }, lid: lidMesh.current, lash: lashMesh.current, iris: irisMesh.current },
       texFor: () => texRef.current.patched,
-      irisLock: p.irisLock, texLid: lidTex.current, texLash: lashTex.current, texIris: irisTexRef.current, gaze,
+      irisLock: p.irisLock, irisGap: p.irisGap, texLid: lidTex.current, texLash: lashTex.current, texIris: irisTexRef.current, gaze,
     });
   }, [charMesh, eyes, p, base, eyeRect, irisRect, lash, lidCol, lashMode, spec]);
 
@@ -292,6 +293,13 @@ export default function App() {
             <button className={p.irisLock ? 'on' : ''} onClick={() => setP((s) => ({ ...s, irisLock: 1 }))}>虹膜间距锁定</button>
             <button className={p.irisLock ? '' : 'on'} onClick={() => setP((s) => ({ ...s, irisLock: 0 }))}>间距可调</button>
           </div>
+          {!p.irisLock && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6 }}>
+              <input type="range" min="0" max="2" step="0.1" value={p.irisGap}
+                onChange={(ev) => setP((s) => ({ ...s, irisGap: +ev.target.value }))} />
+              <span className="hint">+{p.irisGap.toFixed(1)} texel</span>
+            </div>
+          )}
           <div className="hint">
             {eyeRect && irisRect
               ? `眼 ${eyeRect.w}×${eyeRect.h} · 虹膜 ${irisRect.w}×${irisRect.h}　（64×64 纹理坐标）`
