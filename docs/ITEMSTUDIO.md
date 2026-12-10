@@ -52,6 +52,9 @@ Rasterising a block yields a hollow shell. Invisible while rendering, but it inv
 faces on export. `fillInterior()` floods from outside and fills the enclosed cavity layer by layer from the
 neighbour colour: grass goes 1,352 → 4,096 TCs and 2,712 → 1,536 quads.
 
+Editing: orbit / paint / **face paint** (recolour a single face, stored in `over`) / clear face / add TC /
+delete TC / pick. Whole-layer copy-paste-clear and X/Y/Z mirror; one stroke is one undo step (snapshot)。
+
 ## Rendering
 
 Pure WebGL2 (`src/item/render.js`, `src/item/mesh.js`) — runs on SwiftShader in CI, no WebGPU dependency.

@@ -181,6 +181,12 @@ export default function ItemStudio() {
     if (!g || !hit) return;
     const rgba = hex2rgb(colorRef.current);
     if (kindOfAction === 'paint') g.set(hit.x, hit.y, hit.z, rgba);
+    if (kindOfAction === 'face') {
+      const f = hit.face < 0 ? 4 : hit.face;
+      if (!g.solid(hit.x, hit.y, hit.z)) g.set(hit.x, hit.y, hit.z, rgba);
+      g.setFace(hit.x, hit.y, hit.z, f, rgba);
+    }
+    if (kindOfAction === 'unface') g.clearFace(hit.x, hit.y, hit.z, hit.face < 0 ? 4 : hit.face);
     if (kindOfAction === 'erase') g.clear(hit.x, hit.y, hit.z);
     if (kindOfAction === 'pick') {
       const c = g.faceColor(hit.x, hit.y, hit.z, hit.face < 0 ? 4 : hit.face);
@@ -275,6 +281,49 @@ export default function ItemStudio() {
 
   /* ── 2D 层片 ── */
   const sliceRef = useRef(null);
+  const sliceBuf = useRef(null);       // 复制下来的整层
+
+  const copyLayer = () => {
+    const g = gridRef.current;
+    if (!g) return;
+    const z = Math.min(g.d - 1, Math.max(0, layer));
+    const n = g.w * g.h;
+    const color = new Uint8Array(n * 4);
+    const over = [];
+    for (let y = 0; y < g.h; y++) for (let x = 0; x < g.w; x++) {
+      const p = g.idx(x, y, z);
+      color.set(g.color.subarray(p * 4, p * 4 + 4), (y * g.w + x) * 4);
+      if (g.over.has(p)) over.push([y * g.w + x, new Uint8Array(g.over.get(p))]);
+    }
+    sliceBuf.current = { w: g.w, h: g.h, color, over, z };
+    setStatus(`已复制第 ${z} 层（${g.w}×${g.h}）`);
+  };
+
+  const pasteLayer = () => {
+    const g = gridRef.current, b = sliceBuf.current;
+    if (!g || !b) return;
+    if (b.w !== g.w || b.h !== g.h) { setStatus('层片尺寸不一致，粘不了'); return; }
+    pushUndo();
+    const z = Math.min(g.d - 1, Math.max(0, layer));
+    g.color.set(b.color, z * g.w * g.h * 4);
+    for (let y = 0; y < g.h; y++) for (let x = 0; x < g.w; x++) g.over.delete(g.idx(x, y, z));
+    for (const [i, o] of b.over) {
+      const x = i % g.w, y = Math.floor(i / g.w);
+      g.over.set(g.idx(x, y, z), new Uint8Array(o));
+    }
+    rebuild(g);
+    setStatus(`已粘贴到第 ${z} 层`);
+  };
+
+  const clearLayer = () => {
+    const g = gridRef.current;
+    if (!g) return;
+    pushUndo();
+    const z = Math.min(g.d - 1, Math.max(0, layer));
+    for (let y = 0; y < g.h; y++) for (let x = 0; x < g.w; x++) g.clear(x, y, z);
+    rebuild(g);
+    setStatus(`已清空第 ${z} 层`);
+  };
   useEffect(() => {
     const c = sliceRef.current, g = gridRef.current;
     if (!c || !g) return;
@@ -411,6 +460,21 @@ export default function ItemStudio() {
       color: (hex) => { colorRef.current = hex; setColor(hex); },
       paint: (x, y, z) => { const g = gridRef.current; if (g) { g.set(x, y, z, hex2rgb(colorRef.current)); rebuild(g); } },
       thicken, thin, undo, mirror,
+      copyLayer, pasteLayer, clearLayer,
+      face: (x, y, z, f) => {
+        const g = gridRef.current;
+        if (!g) return;
+        const rgba = hex2rgb(colorRef.current);
+        if (!g.solid(x, y, z)) g.set(x, y, z, rgba);
+        g.setFace(x, y, z, f, rgba);
+        rebuild(g);
+      },
+      unface: (x, y, z, f) => {
+        const g = gridRef.current;
+        if (!g) return;
+        g.clearFace(x, y, z, f);
+        rebuild(g);
+      },
       cam: (yaw, pitch, dist, ortho) => {
         camRef.current = { ...camRef.current, yaw, pitch, dist, ortho: !!ortho, flat: !!ortho };
         draw();
@@ -494,7 +558,7 @@ export default function ItemStudio() {
         <section>
           <h2>工具</h2>
           <div className="tools">
-            {[['orbit', '旋转'], ['paint', '上色'], ['add', '加 TC'], ['erase', '删 TC'], ['pick', '取色']].map(([k, label]) => (
+            {[['orbit', '旋转'], ['paint', '上色'], ['face', '面刷'], ['add', '加 TC'], ['erase', '删 TC'], ['pick', '取色'], ['unface', '清面']].map(([k, label]) => (
               <button key={k} className={tool === k ? 'on' : ''} disabled={readOnly && k !== 'orbit'} onClick={() => setTool(k)}>{label}</button>
             ))}
           </div>
@@ -523,6 +587,7 @@ export default function ItemStudio() {
           <div className="row2">
             <button onClick={() => mirror('x')}>镜像 X</button>
             <button onClick={() => mirror('y')}>镜像 Y</button>
+            <button onClick={() => mirror('z')}>镜像 Z</button>
             <button onClick={undo}>撤销</button>
           </div>
         </section>
@@ -569,7 +634,12 @@ export default function ItemStudio() {
             onPointerDown={(e) => { e.currentTarget.setPointerCapture?.(e.pointerId); pushUndo(); paintSlice(e); }}
             onPointerMove={(e) => { if (e.buttons === 1) paintSlice(e); }}
           />
-          <p className="dim">点/拖直接画当前层；右键视口平移留给后续版本。</p>
+          <div className="row2">
+            <button onClick={copyLayer}>复制层</button>
+            <button onClick={pasteLayer} disabled={!sliceBuf.current}>粘贴层</button>
+            <button onClick={clearLayer}>清空层</button>
+          </div>
+          <p className="dim">点/拖直接画当前层；「面刷」在 3D 里给单个面单独上色（草方块那种壳）。</p>
         </section>
 
       </aside>

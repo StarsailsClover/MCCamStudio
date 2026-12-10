@@ -64,6 +64,18 @@ export class Grid {
     return true;
   }
 
+  /* 抹掉某个面的单独上色，回到基色 */
+  clearFace(x, y, z, f) {
+    const p = this.idx(x, y, z);
+    const o = this.over.get(p);
+    if (!o) return false;
+    o[f * 4 + 3] = 0;
+    let any = false;
+    for (let i = 3; i < 24; i += 4) if (o[i]) { any = true; break; }
+    if (!any) this.over.delete(p);
+    return true;
+  }
+
   /* 面颜色：over 有就用，没有退回基色 */
   faceColor(x, y, z, f) {
     const p = this.idx(x, y, z);
