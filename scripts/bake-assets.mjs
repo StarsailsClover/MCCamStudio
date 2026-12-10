@@ -159,16 +159,24 @@ function bakeShapes(stateJson, used) {
     combos.set(shape, v);
   }
   if (combos.size < 2) return null;                    // facing 之外不换模型 → 老路径
-  const straight = combos.get('') || combos.values().next().value;
+  /* 默认 faces 取「blockstate 里第一个变体」的模型，和没做 shapes 时的观感一致；
+   * 世界那边没有方块属性，只能吃这份默认值。 */
+  const firstV = Object.values(variants)[0];
+  const first = Array.isArray(firstV) ? firstV[0] : firstV;
   const shapes = {};
+  let def = null;
   for (const [shape, v] of combos) {
     const model = loadModel(v.model);
     if (!model || !model.elements) continue;
     const b = modelFaces(model, v.y || 0, v.x === 180, used);
-    if (b) shapes[shape] = b.faces;
+    if (!b) continue;
+    shapes[shape] = b.faces;
+    if (first && v.model === first.model) def = b.faces;
   }
   if (!Object.keys(shapes).length) return null;
-  return { faces: (straight && shapes[Object.keys(shapes)[0]]) || Object.values(shapes)[0], shapes };
+  /* 楼梯优先用 straight:bottom 当默认（世界没有属性，画拐角会到处缺口） */
+  const pref = Object.keys(shapes).find((k) => k.includes('shape=straight') && k.includes('half=bottom'));
+  return { faces: (pref && shapes[pref]) || def || Object.values(shapes)[0], shapes };
 }
 
 /* 栅栏/墙：multipart = 一个柱子 + 四向连接件，条件就写在方块属性里（north=true / north=low…）。
