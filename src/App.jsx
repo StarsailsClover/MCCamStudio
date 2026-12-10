@@ -12,6 +12,7 @@ import {
   EDIT_BONES, EDIT_AXES, FACE_CHANNELS, cloneTrack, setChannel, setFace,
   insertKey, removeKey, moveKey, setMeta, toFile, fromFile,
 } from './lib/editor.js';
+import { parseBVH, retarget } from './lib/bvh.js';
 import { blinkAt } from './lib/blink.js';
 import { gazeAt } from './lib/gaze.js';
 
@@ -133,6 +134,27 @@ export default function App() {
       setStatus(`已导入「${r.track.name}」${r.track.keys.length} 帧`);
     } catch (err) {
       setStatus('导入失败：' + err.message);
+    }
+  };
+
+  const bvhRef = useRef(null);
+
+  const loadBVH = async (e) => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    try {
+      const bvh = parseBVH(await f.text());
+      const { track, report } = retarget(bvh, {
+        fps: 15, maxSeconds: 8, name: f.name.replace(/\.bvh$/i, ''),
+      });
+      if (!track) { setStatus('BVH 导入失败：' + report.error); return; }
+      applyCustom(track);
+      setSelKey(0);
+      setStatus(`BVH 导入 ${report.frames} 帧 / ${report.fps}fps`
+        + (report.missing.length ? ` · 缺关节：${report.missing.join(' ')}` : ''));
+    } catch (err) {
+      setStatus('BVH 导入失败：' + err.message);
     }
   };
 
@@ -550,6 +572,7 @@ export default function App() {
                     <div className="row">
                       <button onClick={saveTrack}>导出动作文件</button>
                       <button onClick={() => fileRef.current && fileRef.current.click()}>导入</button>
+                      <button onClick={() => bvhRef.current && bvhRef.current.click()}>导入 BVH</button>
                     </div>
                     <button onClick={() => { customRef.current = null; setCustom(null); actionRef.current = 'idle'; setAction('idle'); }}>放弃修改</button>
                   </>
@@ -558,6 +581,7 @@ export default function App() {
             )}
           </details>
           <input ref={fileRef} type="file" accept=".json,application/json" hidden onChange={loadTrack} />
+          <input ref={bvhRef} type="file" accept=".bvh,text/plain" hidden onChange={loadBVH} />
         </section>
 
         <section>

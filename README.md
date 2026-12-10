@@ -36,7 +36,11 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   optional **action track** (`src/lib/actions.js`) writes only the delta against the rest pose, so the
   character keeps breathing through a wave or a bow; four presets (wave / nod / look / bow) are picked
   from a dropdown, and a **timeline panel** gives a scrub head, play/pause and the keyframe ticks —
-  the preview clock is decoupled from wall time, so a pose can be held and inspected. The default
+  the preview clock is decoupled from wall time, so a pose can be held and inspected.
+  Any preset can be cloned into an editable copy: 18 bone channels and 4 face channels per
+  keyframe, insert/delete/retime, export-import as `mccam-track/1` JSON. **BVH import**
+  (`src/lib/bvh.js`) parses a mocap take and retargets six joints onto the six bones, so a
+  Blender or CMU capture becomes an ordinary track you can then edit. The default
   skin is `public/skins/character.png` (the *Dissociate* character from TNPmeme); `Steve` maps to the
   synthetic test skin and `debug` to a colour grid, `?hide=minecraft:cornflower` (or `?hide=cross`) drops
   geometry for debugging.
