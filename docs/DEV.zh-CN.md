@@ -48,6 +48,7 @@ npm run ui:audit                      # 量区域头控件 / 图标 / 圆角，�
 npm run ui:assert                     # 9 个区域冒烟：五工作区 + 性能/操作表/物品选择器/结构样本条
 npm run perf:check                    # 播放 4s，比对时间轴推进率与帧时间分位
 npm run struct:sheet                  # 六个结构样本 → out/struct-sheet.png（1152×820）
+npm run item:sheet                    # 47 个物品 → out/item-sheet.png（1024×996）
 npm run export:check                  # 真导一段 MP4，ffprobe + 抽帧 RMSE
 npm run check                         # 上面四层一条命令全过（约 3 分钟，软件渲染）
 SWIFTSHADER=1 node scripts/ui-audit.mjs --workspace=结构

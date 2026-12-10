@@ -21,7 +21,7 @@ npm run build          # static bundle in dist/
 Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x, y, z, yaw)`,
 `window.__fog(near, far)`, `window.__world()`, `window.__sec(s)`, `window.__exportB64()`.
 
-## What works today (v26.1.0-alpha.35)
+## What works today (v26.1.0-alpha.36)
 
 - **Real save → real geometry.** Region files are parsed (header table, zlib chunk, NBT), sections become a
   6-face-culled mesh with per-corner AO, one VAO per chunk. Radius 4 on the bundled save:
@@ -306,6 +306,7 @@ See [`docs/DEV.md`](docs/DEV.md) for the full workflow, the mdl command surface 
 - `npm run export:check` — 页内导出成片后用 ffprobe 验编码/帧数/时长，并抽帧对静帧算 RMSE
 - `npm run perf:check` — 播放 4 秒，比对时间轴推进率与渲染帧时间分位
 - `npm run struct:sheet` — 六个结构样本 → `out/struct-sheet.png`（1152×820）
+- `npm run item:sheet` — 47 个物品 → `out/item-sheet.png`（1024×996，8 列带名字）
 
 ## Notes
 

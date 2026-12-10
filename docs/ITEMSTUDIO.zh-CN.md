@@ -3,6 +3,8 @@
 MCCS 原来只有「相机」这一件事：世界、角色、镜头、时间线。ItemStudio 是同一套编辑器外壳里的
 第二个工作区（顶栏「物品」），从 client.jar 里读真实的物品模型和贴图，出的是能直接用的图标。
 
+![物品批量拼图](assets/item-sheet.png)
+
 ## 为什么另起一个渲染器
 
 `src/world/scene.js` 是给世界准备的：区块里 16³ 的方块、一张烘焙图集、透视相机、雾。
@@ -11,7 +13,7 @@ MCCS 原来只有「相机」这一件事：世界、角色、镜头、时间线
 
 ```js
 const v = createItemView(canvas);
-v.setItem(item, '/items/tex');   // items.json 里的一项
+await v.setItem(item, '/items/tex'); // items.json 里的一项；等贴图解码完再出图
 v.set({ az, el, zoom, mode, pixelated });
 v.draw();
 await v.exportPng(128);          // 离屏 FBO，不碰主画布
@@ -28,7 +30,8 @@ await v.exportPng(128);          // 离屏 FBO，不碰主画布
 
 ```bash
 node scripts/items-build.mjs --jar=/path/to/client.jar    # 烘资产
-node scripts/item-icons.mjs out/icons.png 64              # 批量出图标
+node scripts/item-icons.mjs out/icons.png 64              # 批量出图标（指定若干物品）
+node scripts/item-sheet.mjs out/item-sheet.png 128        # 全部 47 个：8 列拼图，带名字
 ```
 
 `items-build.mjs` 自己读 zip（中央目录 + `inflateRaw`，不引第三方包），沿 `parent` 链合并
@@ -101,7 +104,7 @@ WebGL 里 `v=0` 是图片首行，所以最后除以 16 直接用，不再翻一
 
 1. **自定义模型**：读 Blockbench 的 `.bbmodel` 和资源包里的 `models/item/*.json`（现在只读 jar）。
 2. **材质覆盖**：给 `tintindex` 换群系色、给皮革/药水加染色层。
-3. **批量导出**：一个物品列表 → 一整套 16/32/64 图标 + `pack.mcmeta` 骨架。
-   （结构那边已经有 `npm run struct:sheet` 的拼图路径，物品还缺同款。）
+3. **批量导出**：拼图已做（`npm run item:sheet`，**界面里物品区头的网格按钮**同一条路径，
+   47 个物品 8 列、每格 128px 带名字/ID）；还缺整套 16/32/64 多档 + `pack.mcmeta` 骨架。
 4. **物品条目**：接 NBT / 战利品表，按真实物品栈（附魔光效、数量角标）出图。
 5. **后端**：ItemStudio 目前只走 WebGL2；WebGPU 版等世界那边的管线稳定后再抽公共层。

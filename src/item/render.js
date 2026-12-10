@@ -97,6 +97,12 @@ export function createItemView(canvas) {
   };
 
   let vao = null, buffers = [], groups = [], textures = [], item = null;
+  /* 贴图是异步解码的：批量出图必须等这一批全部到货，否则导出的是洋红占位 */
+  let pendingTex = 0, readyResolve = null, texGen = 0;
+  const settle = () => {
+    if (pendingTex > 0 || !readyResolve) return;
+    const r = readyResolve; readyResolve = null; r();
+  };
   const state = { az: 0, el: 0, zoom: 0.88, mode: 'preview', light: [0.45, 0.8, 0.55], opacity: 1, pixelated: true };
   let dirty = true;
   const blankTex = gl.createTexture();
@@ -161,13 +167,14 @@ export function createItemView(canvas) {
     dirty = true;
   };
 
-  const loadTex = (i, url) => {
+  const loadTex = (i, url, gen) => {
     const tex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 0, 255, 255]));
     textures[i] = tex;
     const img = new Image();
     img.onload = () => {
+      if (gen !== texGen) return;        // 这一批已经被下一次 setItem 换掉了
       gl.bindTexture(gl.TEXTURE_2D, tex);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
@@ -179,7 +186,9 @@ export function createItemView(canvas) {
       dirty = true;
       /* 没有常驻 RAF：贴图到货后必须自己补一帧，不然一直是占位的洋红 */
       draw();
+      pendingTex -= 1; settle();
     };
+    img.onerror = () => { if (gen === texGen) { pendingTex -= 1; settle(); } };
     img.src = url;
   };
 
@@ -237,9 +246,14 @@ export function createItemView(canvas) {
 
   return {
     state,
+    /* 返回的 Promise 在这一批贴图全部解码（或失败）后 resolve */
     setItem: (data, baseUrl) => {
       upload(data);
-      data.texs.forEach((t, i) => loadTex(i, `${baseUrl}/${t}.png`));
+      const gen = ++texGen;
+      pendingTex = data.texs.length;
+      const p = pendingTex ? new Promise((res) => { readyResolve = res; }) : Promise.resolve();
+      data.texs.forEach((t, i) => loadTex(i, `${baseUrl}/${t}.png`, gen));
+      return p;
     },
     view: (v) => { Object.assign(state, v); dirty = true; },
     set: (patch) => {

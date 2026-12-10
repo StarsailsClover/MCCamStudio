@@ -129,6 +129,16 @@ for (const c of CASES) {
       itemRows: document.querySelectorAll('.item-panel .row').length,
       itemCanvas: painted('.item-vp canvas'),
       itemCanvasH: h('.item-vp canvas'),
+      /* 批量图标走真实渲染器：47 个物品 → 8 列拼图。64px 档是 512×(64+38)×6 */
+      itemSheet: await (async () => {
+        if (!window.__item?.sheet) return null;
+        const url = await window.__item.sheet(64);
+        if (!url) return null;
+        const img = new Image();
+        img.src = url;
+        await img.decode();
+        return { w: img.naturalWidth, h: img.naturalHeight, bytes: url.length };
+      })(),
       structRailW: w('.struct-rail'),
       structItems: document.querySelectorAll('.struct-item').length,
       structCanvasH: h('.struct-stage canvas'),
@@ -160,6 +170,11 @@ for (const c of CASES) {
     if (res.itemCanvas === -1) { /* WebGL 画布：改用尺寸和 gl 像素判 */ }
     else if (res.itemCanvas <= 500) fails.push(`物品预览像素 ${res.itemCanvas}≤500`);
     if (res.itemCanvasH < 120) fails.push(`预览画布高 ${res.itemCanvasH}<120`);
+    if (!res.itemSheet) fails.push('物品批量图未生成');
+    else {
+      if (res.itemSheet.w !== 512 || res.itemSheet.h !== 612) fails.push(`物品批量图 ${res.itemSheet.w}×${res.itemSheet.h}≠512×612`);
+      if (res.itemSheet.bytes < 20000) fails.push(`物品批量图 ${res.itemSheet.bytes}B 过小`);
+    }
   }
   if (c.ws === '结构') {
     if (res.structItems !== 6) fails.push(`样本 ${res.structItems}≠6`);

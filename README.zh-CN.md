@@ -20,12 +20,12 @@ npm run build          # 静态产物在 dist/
 无头取图用的调试钩子：`window.__cam(az, el, dist)`、`window.__char(x, y, z, yaw)`、`window.__fog(near, far)`、
 `window.__world()`、`window.__sec(s)`、`window.__exportB64()`。
 
-## 目前能跑通的部分（v26.1.0-alpha.35）
+## 目前能跑通的部分（v26.1.0-alpha.36）
 
-> 这个中文 README 的正文停在 alpha.14，后面十几版没有再逐节重写；alpha.15 → alpha.35 的增量列在
-> 下面的「alpha.15 → alpha.35 补了什么」。英文 README 是逐版更新的。
+> 这个中文 README 的正文停在 alpha.14，后面十几版没有再逐节重写；alpha.15 → alpha.36 的增量列在
+> 下面的「alpha.15 → alpha.36 补了什么」。英文 README 是逐版更新的。
 
-### alpha.15 → alpha.35 补了什么
+### alpha.15 → alpha.36 补了什么
 
 - **渲染工作区**：3D 视口 + 属性面板两栏，相机遮幅、安全框、三分线、中心点、方位球都能单独开关。
 - **曲线编辑器**：四通道 F 曲线、多选/框选、贝塞尔把手、自动切线、幽灵线（预览值虚线）、F / Home 取景。
@@ -34,7 +34,7 @@ npm run build          # 静态产物在 dist/
 - **操作表**：所有新能力都注册进 `ops`，顶栏 / 视口头 / F3 共用一份数据；菜单显示 ✓，F3 按菜单分组、
   最近 5 条置顶、命中高亮。修了顶栏与区域头的 `overflow: hidden` 把弹出层裁没的真问题。
 - **物品**：选择器按 最近 / 方块 / 工具 / 食物 / 材料 / 杂项 分组，↑↓ + Enter，47 个物品。
-- **结构**：样本轨换 76px 真渲染缩略图，建筑 / 遗迹 / 构件分组 + 过滤；`npm run struct:sheet` 出 1152×820 拼图。
+- **结构**：样本轨换 76px 真渲染缩略图，建筑 / 遗迹 / 构件分组 + 过滤；`npm run struct:sheet` 出 1152×820 拼图；物品侧 `npm run item:sheet` 出 47 个 128px 图标的 1024×996 拼图。
 - **工程**：引擎画布单例（切工作区 ~0.1s）、就绪竞态修复、`ui:assert` 9 个区域、`npm run check` 一条命令全过。
 
 

@@ -3,7 +3,7 @@
  * 和大纲、时间线一样是「一个区域」，可以拆、可以最大化。
  * 渲染器在 src/item/render.js，这里只管交互与面板。
  */
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AreaHeader } from './AreaTree.jsx';
 import { Popover, MenuItem, MenuCat, IconButton, NumberField, Segmented } from './widgets.jsx';
 import { Package, Download, ChevronDown, RotateCw, Sun, Grid3x3, Square, Check, Search } from './icons.jsx';
@@ -68,6 +68,7 @@ export default function ItemStudio({ node, ctx }) {
   const [pick, setPick] = useState('');
   const [cursor, setCursor] = useState(0);
   const [recents, setRecents] = useState([]);
+  const [sheetMsg, setSheetMsg] = useState('');
   const [, force] = useState(0);          // 画布里拖完要让右侧的数字重算
 
   useEffect(() => { loadItems().then(setData).catch((e) => setErr(String(e))); }, []);
@@ -103,15 +104,6 @@ export default function ItemStudio({ node, ctx }) {
     }
     v.draw();
   }, [item, st.pixelated, st.mode]);
-
-  useEffect(() => {
-    window.__item = {
-      names: () => Object.keys(data?.items || {}),
-      show: (n) => patchUi({ item: { ...ui.item, name: n } }),
-      state: () => viewRef.current?.state,
-      png: (px) => viewRef.current?.exportPng(px || st.size),
-    };
-  }, [data, patchUi, ui.item, st.size]);
 
   const down = (e) => {
     if (e.button !== 0 && e.button !== 1) return;
@@ -189,6 +181,80 @@ export default function ItemStudio({ node, ctx }) {
     a.click();
   };
 
+  /* 批量出图：47 个物品各渲一张图标，拼成 8 列的大图（一次下载，不用逐个点） */
+  const buildSheet = useCallback(async (cell = 128) => {
+    const items = data?.items;
+    if (!items) return null;
+    const names = Object.keys(items);
+    const cols = 8;
+    const pad = 38;
+    const rows = Math.ceil(names.length / cols);
+    const sheet = document.createElement('canvas');
+    sheet.width = cols * cell;
+    sheet.height = rows * (cell + pad);
+    const ctx = sheet.getContext('2d');
+    ctx.fillStyle = '#14171c';
+    ctx.fillRect(0, 0, sheet.width, sheet.height);
+    ctx.textBaseline = 'middle';
+
+    const c = document.createElement('canvas');
+    c.width = cell; c.height = cell;
+    const view = createItemView(c);
+    view.resize(cell, cell);
+    try {
+      for (let i = 0; i < names.length; i++) {
+        const name = names[i];
+        const it = items[name];
+        setSheetMsg(`出图 ${i + 1}/${names.length}`);
+        await view.setItem(it, `${BASE}/tex`);   // 等贴图解码完，避免洋红占位
+        view.set({ pixelated: true, mode: 'icon' });
+        const url = await view.exportPng(cell);
+        const img = new Image();
+        img.src = url;
+        await img.decode();
+        const x = (i % cols) * cell;
+        const y = Math.floor(i / cols) * (cell + pad);
+        ctx.drawImage(img, x, y, cell, cell);
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(x, y, cell, cell + pad);
+        ctx.clip();
+        ctx.fillStyle = '#b6bec8';
+        ctx.font = '11px ui-monospace, monospace';
+        ctx.fillText(it.label, x + 8, y + cell + 13);
+        ctx.fillStyle = '#6f7a86';
+        ctx.font = '9px ui-monospace, monospace';
+        ctx.fillText(name, x + 8, y + cell + 27);
+        ctx.restore();
+        await new Promise((r) => setTimeout(r, 0));
+      }
+    } finally {
+      view.dispose();
+      c.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext();
+      setSheetMsg('');
+    }
+    return sheet.toDataURL('image/png');
+  }, [data]);
+
+  const exportSheet = async () => {
+    const url = await buildSheet(128);
+    if (!url) return;
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'mccs-item-sheet.png';
+    a.click();
+  };
+
+  useEffect(() => {
+    window.__item = {
+      names: () => Object.keys(data?.items || {}),
+      show: (n) => patchUi({ item: { ...ui.item, name: n } }),
+      state: () => viewRef.current?.state,
+      png: (px) => viewRef.current?.exportPng(px || st.size),
+      sheet: (cell) => buildSheet(cell),
+    };
+  }, [data, patchUi, ui.item, st.size, buildSheet]);
+
   const q = item?.quads?.length || 0;
   const tx = item?.texs?.length || 0;
 
@@ -199,7 +265,8 @@ export default function ItemStudio({ node, ctx }) {
         ctx={ctx}
         right={
           <>
-            <span className="mono" style={{ color: 'var(--tx-3)' }}>{st.size}px</span>
+            <span className="mono" style={{ color: 'var(--tx-3)' }}>{sheetMsg || `${st.size}px`}</span>
+            <IconButton icon={Grid3x3} title="批量图标：47 个物品拼一张 PNG（8 列）" onClick={exportSheet} size={14} />
             <IconButton icon={Download} title="导出图标（PNG，透明底）" onClick={exportPng} size={14} />
             <IconButton icon={Square} title="侧栏（N）" on={ui.itemPanel} onClick={() => patchUi({ itemPanel: !ui.itemPanel })} size={14} />
           </>

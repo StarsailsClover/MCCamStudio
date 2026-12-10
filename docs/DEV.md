@@ -52,6 +52,7 @@ npm run ui:audit                      # measure header controls / icons / radii;
 npm run ui:assert                     # 9 areas: five workspaces + perf / ops / item picker / struct rail
 npm run perf:check                    # play 4 s, compare timeline advance against frame-time quantiles
 npm run struct:sheet                  # six NBT samples → out/struct-sheet.png (1152×820)
+npm run item:sheet                    # 47 items → out/item-sheet.png (1024×996)
 npm run export:check                  # real MP4, ffprobe + still-frame RMSE
 npm run check                         # all of the above, one command (~3 min on software rendering)
 SWIFTSHADER=1 node scripts/ui-audit.mjs --workspace=结构
