@@ -6,6 +6,8 @@ import { probe, wantedBackend, rememberBackend } from './world/backends/index.js
 import { decodeSkin } from './lib/skin.js';
 import { encodeCanvas } from './lib/encode.js';
 import { idlePose } from './lib/pose.js';
+import { blinkAt } from './lib/blink.js';
+import { gazeAt } from './lib/gaze.js';
 
 const W = 1280, H = 960;
 const DEFAULT_REGIONS = ['r.0.0', 'r.0.-1', 'r.-1.0'];
@@ -29,10 +31,29 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
   const [head, setHead] = useState(0.08);
+  const [faceOn, setFaceOn] = useState(true);
   const headRef = useRef(0.08);
   /* idle 动画参数：滑杆只改头部幅度（弧度 → 度），其余沿用参考片量出来的默认值 */
   const DEG = 180 / Math.PI;
   const idleRef = useRef({ headDeg: 0.08 * DEG, tilt: 0.06, armDeg: 1.8, bob: 0.12 });
+  /* 表情开关：眼睛的眨眼与眼动，同时让视线带一点头部跟随 */
+  const faceRef = useRef({ on: true, look: 0.012 });
+  /* 无头验证用：强制闭眼量 / 抬高镜头目标点（默认看腰，拍脸要抬到 1.75） */
+  const blinkForceRef = useRef(null);
+  const lookYRef = useRef(1.05);
+
+  /* 把眼部状态并进 pose：视线偏移顺带推一点头，MC 角色没有眼球骨骼，
+   * 头部跟动是唯一能被看见的「视线」信号。 */
+  const buildPose = (t) => {
+    const pose = idlePose(t, idleRef.current);
+    const g = gazeAt(t);
+    const b = blinkForceRef.current || blinkAt(t);
+    if (faceRef.current.on) {
+      pose.head.ry += g.x * faceRef.current.look;
+      pose.head.rx += g.y * faceRef.current.look * 0.7;
+    }
+    return { pose, face: faceRef.current.on ? { gaze: g, blinkL: b.L, blinkR: b.R } : null };
+  };
   const [fps, setFps] = useState(0);
   const [caps, setCaps] = useState(null);
   const [backendInfo, setBackendInfo] = useState(null);
@@ -91,10 +112,11 @@ export default function App() {
           const { az, el, dist } = camRef.current;
           const { pos, yaw } = charRef.current;
           const t = (performance.now() - t0) / 1000;
-          const look = [pos[0], pos[1] + 1.05, pos[2]];
+          const look = [pos[0], pos[1] + lookYRef.current, pos[2]];
           const eye = [look[0] + Math.sin(az) * Math.cos(el) * dist, look[1] + Math.sin(el) * dist, look[2] + Math.cos(az) * Math.cos(el) * dist];
           try {
-            scene.render({ eye, target: look, charPos: pos, charYaw: yaw, pose: idlePose(t, idleRef.current), t });
+            const { pose, face } = buildPose(t);
+            scene.render({ eye, target: look, charPos: pos, charYaw: yaw, pose, face, t });
           } catch (err) {
             /* 设备在运行中丢失（驱动崩溃 / SwiftShader 掉线）：换 canvas 退 WebGL2 */
             console.error('[render]', err);
@@ -153,7 +175,7 @@ export default function App() {
     if (!scene || busy) return null;
     setBusy(true); setProgress(0);
     const { pos, yaw } = charRef.current;
-    const look = [pos[0], pos[1] + 1.05, pos[2]];
+    const look = [pos[0], pos[1] + lookYRef.current, pos[2]];
     try {
       const secs = secRef.current;
       const { blob, ms } = await encodeCanvas(scene.canvas, {
@@ -165,10 +187,12 @@ export default function App() {
           const dist = 11.5 - 4.7 * ease(k);
           const el = 0.32 - 0.16 * ease(k);
           const eye = [look[0] + Math.sin(az) * Math.cos(el) * dist, look[1] + Math.sin(el) * dist, look[2] + Math.cos(az) * Math.cos(el) * dist];
+          const { pose, face } = buildPose(t + 0.35);   /* 成片起手错开一点，别一开机就眨 */
           scene.render({
             eye, target: look, charPos: pos, charYaw: yaw,
             /* 成片固定带一点低头，比纯正视更有镜头感 */
-            pose: idlePose(t, { ...idleRef.current, pitch: 5.5 }),
+            pose: { ...pose, head: { ...pose.head, rx: pose.head.rx + 5.5 / DEG } },
+            face,
             t,
           });
         },
@@ -202,7 +226,16 @@ export default function App() {
     window.__probe = () => probe();
     /* 姿态调试：改 idle 幅度 / 读当前参数，无头取图时用得上 */
     window.__idle = (o) => { Object.assign(idleRef.current, o); return { ...idleRef.current }; };
-    window.__poseNow = () => idlePose(performance.now() / 1000, idleRef.current);
+    window.__poseNow = () => buildPose(performance.now() / 1000).pose;
+    /* 表情调试：开关注释、读当前 gaze / blink */
+    window.__face = (on) => { faceRef.current.on = !!on; setFaceOn(!!on); return { ...faceRef.current }; };
+    window.__faceNow = () => buildPose(performance.now() / 1000).face;
+    /* L/R 传 null 解除强制；传数值就锁死在那个闭合量上，方便截睁眼/闭眼对比 */
+    window.__blink = (L, R) => {
+      blinkForceRef.current = L == null ? null : { L, R: R ?? L };
+      return blinkForceRef.current;
+    };
+    window.__lookY = (v) => { lookYRef.current = v; return v; };
     /* 无头取片：把 mp4 以 base64 交回，绕过浏览器下载目录 */
     window.__exportB64 = async () => {
       const r = await renderMp4();
@@ -269,6 +302,10 @@ export default function App() {
           <input type="file" accept="image/png" onChange={upload} />
           <label>转头幅度 {(head * 100).toFixed(0)}%
             <input type="range" min="0" max="0.3" step="0.01" value={head} onChange={(e) => { const v = +e.target.value; headRef.current = v; idleRef.current.headDeg = v * DEG; setHead(v); }} />
+          </label>
+          <label className="check">
+            <input type="checkbox" checked={faceOn} onChange={(e) => { faceRef.current.on = e.target.checked; setFaceOn(e.target.checked); }} />
+            {' '}眨眼 / 眼动
           </label>
         </section>
 

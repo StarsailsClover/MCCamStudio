@@ -10,6 +10,7 @@ import { buildCharGeometry, BONE_COUNT } from '../lib/charGeom.js';
 import { makeCloudTexture } from './clouds.js';
 import { mat } from '../lib/mat4.js';
 import { buildBoneMatrices, poseFromHead } from '../lib/pose.js';
+import { createFaceRig, paintFace } from '../lib/face.js';
 import { createBackend } from './backends/index.js';
 
 /* ── 矩阵 ──
@@ -107,13 +108,21 @@ export class WorldScene {
     const geom = buildCharGeometry(pixels, 0.02);
     this.backend.setCharGeometry(geom);
     this.charCount = geom.length / 8;
+    /* 眼部 rig 跟着皮肤走：换了皮肤就重新找眼睛在哪一行 */
+    this.faceRig = null;
+    try {
+      this.faceRig = createFaceRig(bytes);
+    } catch (e) {
+      console.warn('[face] rig 建立失败，本张皮肤只做静态脸：', e.message);
+    }
   }
 
   /* ── 渲染 ──
    * pose：{ head: {rx,ry,rz,tx,ty,tz}, body: {...}, ... }（缺省骨按零变换）
    * 仍接受旧的 headPitch / headYaw 两参数，内部合成一份只有头的 pose。
+   * face：{ gaze, blinkL, blinkR }；给了就先烘一帧表情贴图再上传，否则用静态皮肤。
    */
-  render({ eye, target, fov = 0.9, charPos = [0.5, 64, 0.5], charYaw = Math.PI, pose = null, headPitch, headYaw, t = 0 }) {
+  render({ eye, target, fov = 0.9, charPos = [0.5, 64, 0.5], charYaw = Math.PI, pose = null, headPitch, headYaw, face = null, t = 0 }) {
     const W = this.canvas.width, H = this.canvas.height;
     const aspect = W / H;
     const proj = mat.perspective(fov, aspect, 0.08, 600);
@@ -145,6 +154,11 @@ export class WorldScene {
       ? null
       : poseFromHead(headPitch || 0, headYaw || 0));
     const bones = buildBoneMatrices(p, this.boneBuf || (this.boneBuf = new Float32Array(BONE_COUNT * 16)));
+
+    /* 表情：每帧重烘 64×64 贴图再上传，16 KB 一次，可以忽略 */
+    if (face && this.faceRig) {
+      this.backend.updateSkin(paintFace(this.faceRig, face.gaze, face.blinkL || 0, face.blinkR || 0));
+    }
 
     this.backend.render({
       W, H, vp, eye, fog: this.fog,

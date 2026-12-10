@@ -19,6 +19,9 @@ Companion to the README. Numbers below were measured on this build (SwiftShader,
 | `src/world/palette.js` | Sky / zenith / sun constants shared by both shading languages |
 | `src/lib/charGeom.js` | Skin pixels → character mesh (pos3, uv2, shade, bone, overlay); bone index per part |
 | `src/lib/pose.js` | Six rigid joints: pivots, parent links, per-bone matrices, idle motion |
+| `src/lib/blink.js` | Blink schedule: smoothstep close-hold-open, staggered eye pairs |
+| `src/lib/gaze.js` | Gaze: slow sweep + monocular steps + tremor |
+| `src/lib/face.js` | Expression atlas: repaint 64×64 skin per frame (iris shift / lid blend) |
 | `src/lib/skin.js` | Skin decode / padding |
 | `src/lib/encode.js` | `canvas` → `VideoFrame` → `VideoEncoder` → `mp4-muxer` |
 | `src/App.jsx` | Panel state, preview loop, export, debug hooks |

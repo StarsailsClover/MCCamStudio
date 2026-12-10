@@ -28,11 +28,14 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   `mcworld/build-assets.mjs` (1,187 blocks / 917 textures, 16 px tiles, half-pixel inset). Cross models
   (grass, flowers, crops) are tagged `cross: true` and drawn as two diagonal quads — otherwise meadows are
   bare green carpet.
-<<<<<<< HEAD
-- **Character in the scene.** Same skin decoder as the old meme generator, geometry extracted into
-  `src/lib/charGeom.js`, drawn with a head pivot so pitch/yaw are animatable. `public/skins/character.png`
-  is the default (the *Dissociate* character from TNPmeme); `Steve` maps to the synthetic test skin and
-  `debug` to a colour grid, `?hide=minecraft:cornflower` (or `?hide=cross`) drops geometry for debugging.
+- **Character in the scene.** Same skin decoder as the old meme generator, geometry in
+  `src/lib/charGeom.js`, skeleton in `src/lib/pose.js`. Six rigid joints (head / torso / arms / legs)
+  each rotate about their own pivot, with one level of inheritance (head and arms ride the torso bob);
+  the per-vertex bone index indexes straight into the bone-matrix array uploaded per frame — the same
+  rigid-bone model Bedrock geometry uses. `idlePose(t)` layers breathing-scale motion on top. The default
+  skin is `public/skins/character.png` (the *Dissociate* character from TNPmeme); `Steve` maps to the
+  synthetic test skin and `debug` to a colour grid, `?hide=minecraft:cornflower` (or `?hide=cross`) drops
+  geometry for debugging.
 - **Baked light.** A per-world light grid: skylight from the heightmap, flooded six-ways with 1/block decay
   (2 in water and leaves), plus block light seeded from torches, lanterns, glowstone, lava, campfires.
   Every face reads the light of the cell it faces and multiplies it into the vertex shade, so caves,
@@ -49,16 +52,19 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   `blocks.json` (and therefore from the world). Unwrapping the object and tagging `force_translucent` brings the
   bake to **1,187 blocks / 917 textures, atlas 512×448 → 512×464**; all 1,152 previously baked blocks compare
   face-for-face identical.
-=======
-- **Character in the scene.** Same skin decoder as the old meme generator, geometry in
-  `src/lib/charGeom.js`, skeleton in `src/lib/pose.js`. Six rigid joints (head / torso / arms / legs)
-  each rotate about their own pivot, with one level of inheritance (head and arms ride the torso bob);
-  the per-vertex bone index indexes straight into the bone-matrix array uploaded per frame — the same
-  rigid-bone model Bedrock geometry uses. `idlePose(t)` layers breathing-scale motion on top. The default
-  skin is `public/skins/character.png` (the *Dissociate* character from TNPmeme); `Steve` maps to the
-  synthetic test skin and `debug` to a colour grid, `?hide=minecraft:cornflower` (or `?hide=cross`) drops
-  geometry for debugging.
->>>>>>> 68bc902 (feat(character): six rigid bone joints with per-bone matrices)
+- **Face: blinking and gaze.** No 3D eyeballs — the reference footage turns out to be a magnified crop of the
+  skin texture, with the pupil sliding inside that crop. So we repaint a 64×64 expression atlas per frame and
+  re-upload it (16 KB, negligible). `blink.js` schedules 12 s of blinks (smoothstep close-hold-open, including
+  staggered L-then-R pairs); `gaze.js` drives a 6 s sweep plus two monocular steps per cycle plus tremor, and
+  gaze also nudges the head, since an MC character has no eye bones and head motion is the only visible cue.
+  `face.js` is built around an **iris-free base**: `createFaceRig` swaps the iris cells for sclera colour and
+  keeps that as `blank`, then every frame starts from `blank` and paints the iris back as an independent layer
+  at the gaze offset. The vacated cells are sclera by construction — no "patch the hole first" step — and a
+  static frame is byte-identical to the original skin. Each eye closes over its own iris span, so the nose
+  bridge between them is left untouched.
+  **Known limit**: the default skin's eyes are one texel tall, so there is no vertical room to slide them
+  (moving one texel paints the iris onto the forehead). Such skins get horizontal gaze plus blinking; vertical
+  eye travel needs an eye patch that raises the resolution first.
 - **Contact shadow.** A per-frame quad that follows the ground under the feet, clamped across step-downs so
   it does not hang off a cliff.
 - **Sky + fog.** Full-screen gradient rebuilt from the camera basis (horizon → zenith + sun glow); fog is

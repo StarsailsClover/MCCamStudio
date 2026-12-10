@@ -451,6 +451,15 @@ export class WebGpuBackend {
     });
   }
 
+  /* 表情贴图逐帧更新：复用同一个 GPUTexture，只重写 64×64 像素 */
+  updateSkin(bytes) {
+    if (!this.skin) { this.setSkin(bytes); return; }
+    this.device.queue.writeTexture(
+      { texture: this.skin }, bytes,
+      { bytesPerRow: 64 * 4, rowsPerImage: 64 }, [64, 64, 1],
+    );
+  }
+
   setCharGeometry(data) {
     this.charBuf?.destroy();
     this.charBuf = this.device.createBuffer({

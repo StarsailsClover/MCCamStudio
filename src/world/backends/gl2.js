@@ -312,6 +312,14 @@ export class Gl2Backend {
     this.skinTex = tex;
   }
 
+  /* 表情贴图逐帧更新：复用同一个纹理对象，只重传 64×64 像素 */
+  updateSkin(bytes) {
+    const gl = this.gl;
+    if (!this.skinTex) { this.setSkin(bytes); return; }
+    gl.bindTexture(gl.TEXTURE_2D, this.skinTex);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 64, 64, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
+  }
+
   setCharGeometry(data) {
     const gl = this.gl;
     const prog = this.progC;
