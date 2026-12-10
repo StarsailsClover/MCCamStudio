@@ -19,7 +19,7 @@ export default function CamPath({ ctx, show, cone = true }) {
   const mapRef = useRef(null);
   const dragRef = useRef(false);
   const commitRef = useRef(false);
-  const [pv, setPv] = useState(false);
+  const pv = !!ctx.camPreview;   // 预览状态归 App，视口描边和状态栏都读同一个
 
   useEffect(() => {
     if (!show) return;
@@ -182,25 +182,23 @@ export default function CamPath({ ctx, show, cone = true }) {
       ctx.setKeyAtFrame('az', ctx.frame, az);
       ctx.setKeyAtFrame('dist', ctx.frame, dist);
       ctx.clearCamPreview?.();
-      setPv(false);
     } else {
       ctx.previewCam?.({ az, dist });
-      setPv(true);
     }
   };
 
   /* 换帧就退出预览：预览是「这一帧的临时机位」，跟着播放头跑会让人以为键被改了 */
   const pvFrame = useRef(ctx.frame);
   useEffect(() => {
-    if (!pv) { pvFrame.current = ctx.frame; return; }
-    if (pvFrame.current !== ctx.frame) { ctx.clearCamPreview?.(); setPv(false); }
+    if (!ctx.camPreview) { pvFrame.current = ctx.frame; return; }
+    if (pvFrame.current !== ctx.frame) ctx.clearCamPreview?.();
     pvFrame.current = ctx.frame;
-  }, [ctx.frame, pv, ctx]);
+  }, [ctx.frame, ctx.camPreview, ctx]);
 
   useEffect(() => {
     if (!pv) return undefined;
     const onKey = (e) => {
-      if (e.key === 'Escape') { ctx.clearCamPreview?.(); setPv(false); }
+      if (e.key === 'Escape') ctx.clearCamPreview?.();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);

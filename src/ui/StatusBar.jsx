@@ -23,7 +23,10 @@ export default function StatusBar({ ctx }) {
       <span className="sep" />
       <span>{st ? `${st.mb.toFixed(1)} MB` : '—'}</span>
       <span className="sep" />
-      <span>方位 {live.az.toFixed(2)} · 俯仰 {live.el.toFixed(2)} · 距离 {live.dist.toFixed(1)}</span>
+      <span className={ctx.camPreview ? 'pv' : undefined}>
+        方位 {live.az.toFixed(2)} · 俯仰 {live.el.toFixed(2)} · 距离 {live.dist.toFixed(1)}
+        {ctx.camPreview ? ' · 预览（Alt 落键）' : ''}
+      </span>
       <span className="sep" />
       <span>{engine.fps ? `${engine.fps.toFixed(0)} fps` : '— fps'}</span>
       <span className="sep" />

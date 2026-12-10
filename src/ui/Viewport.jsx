@@ -171,7 +171,7 @@ export default function Viewport({ node, ctx }) {
       </AreaHeader>
 
       <div
-        className={`area-body vp ${cursor}`}
+        className={`area-body vp ${cursor}${ctx.camPreview ? ' previewing' : ''}`}
         ref={wrapRef}
         onPointerDown={down}
         onPointerMove={move}
@@ -182,6 +182,8 @@ export default function Viewport({ node, ctx }) {
         <canvas key={engine.mountKey} ref={engine.canvasRef} />
 
         <CamPath ctx={ctx} show={ui.overlay.path !== false} cone={ui.overlay.pathCone !== false} />
+
+        {ctx.camPreview ? <div className="vp-pvtag">预览 · Alt 落键</div> : null}
 
         {ui.overlay.stats ? (
           <div className="vp-hud vp-stats">

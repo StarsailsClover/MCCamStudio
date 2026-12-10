@@ -70,6 +70,7 @@ export default function App() {
   const uiRef = useRef(ui); uiRef.current = ui;
   const frameRef = useRef(0);
   const playingRef = useRef(false);
+  const [camPreview, setCamPreview] = useState(false);
   const offs = useRef({ az: 0, el: 0, zoom: 1, pan: [0, 0], yawAdd: 0, absAz: null, absEl: null, absDist: null, absYaw: null });
   const modalRef = useRef(null);
   const lastUiFrame = useRef(0);
@@ -142,6 +143,7 @@ export default function App() {
   const view = useMemo(() => ({
     orbit(dx, dy) {
       const o = offs.current;
+      if (o.absAz != null || o.absDist != null) { o.absAz = null; o.absEl = null; setCamPreview(false); }
       o.absAz = null; o.absEl = null;
       o.az -= dx * 0.006;
       o.el = clamp(o.el + dy * 0.005, -0.6, 1.1);
@@ -157,6 +159,7 @@ export default function App() {
     },
     zoom(k) {
       const o = offs.current;
+      if (o.absDist != null) setCamPreview(false);
       o.absDist = null;
       o.zoom = clamp(o.zoom * k, 0.18, 5);
       syncLive();
@@ -538,13 +541,16 @@ export default function App() {
       const o = offs.current;
       if (az != null) o.absAz = az;
       if (dist != null) o.absDist = dist;
+      setCamPreview(true);
       syncLive();
     },
     clearCamPreview: () => {
       const o = offs.current;
       o.absAz = null; o.absDist = null;
+      setCamPreview(false);
       syncLive();
     },
+    camPreview,
     setWorkspace, openSearch: () => setSearchOpen(true),
     modal, exporting, progress, lastExport, exportMp4,
     ...areaCtx,
