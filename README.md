@@ -75,6 +75,8 @@ the reference PNG and reports **IoU 0.9795** (area 30,681 px² vs 30,820, −0.4
 left is the 1 px antialiasing rim. The mark ships as the favicon (`public/brand/mccs-mark.svg`), as the
 17 px topbar logo, and as `docs/assets/brand/ndbc-460.png` for comparison.
 
+![NDBlockConnect mark · reference vs replica](docs/assets/brand/compare.png)
+
 ## Architecture
 
 ```

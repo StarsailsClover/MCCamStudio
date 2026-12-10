@@ -64,6 +64,8 @@ Blender 是 GPL，这里没有它的一行源码；借的是那套「版式语�
 标志同时用作 favicon（`public/brand/mccs-mark.svg`）、顶栏 17px 图标，参考图存在
 `docs/assets/brand/ndbc-460.png`。
 
+![NDBlockConnect 标志 · 参考与复刻](docs/assets/brand/compare.png)
+
 ## 模块
 
 ```
