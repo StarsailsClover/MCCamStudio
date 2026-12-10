@@ -21,7 +21,7 @@ npm run build          # static bundle in dist/
 Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x, y, z, yaw)`,
 `window.__fog(near, far)`, `window.__world()`, `window.__sec(s)`, `window.__exportB64()`.
 
-## What works today (v26.1.0-alpha.33)
+## What works today (v26.1.0-alpha.34)
 
 - **Real save → real geometry.** Region files are parsed (header table, zlib chunk, NBT), sections become a
   6-face-culled mesh with per-corner AO, one VAO per chunk. Radius 4 on the bundled save:
@@ -298,7 +298,7 @@ See [`docs/DEV.md`](docs/DEV.md) for the full workflow, the mdl command surface 
 
 ## Checks
 
-- `npm run ui:assert` — 五个工作区的冒烟断言（元素在不在、尺寸对不对、画布有没有像素）
+- `npm run ui:assert` — 9 个区域的冒烟断言：五个工作区 + 性能 / 操作表 / 物品选择器 / 结构样本条
 - `npm run check` — ui:audit → ui:assert → anim:center → export-check，任一不合格退出码 1
 - `npm run ui:audit` — 按 `docs/UI.zh-CN.md` 的尺寸表量真实 DOM，偏差即退出码 1
 - `npm run anim:check` — 0–180 帧运镜端到端校验：曲线姿态 vs 渲染姿态、逐帧遮幅对照图

@@ -20,7 +20,23 @@ npm run build          # 静态产物在 dist/
 无头取图用的调试钩子：`window.__cam(az, el, dist)`、`window.__char(x, y, z, yaw)`、`window.__fog(near, far)`、
 `window.__world()`、`window.__sec(s)`、`window.__exportB64()`。
 
-## 目前能跑通的部分（v26.1.0-alpha.14）
+## 目前能跑通的部分（v26.1.0-alpha.34）
+
+> 这个中文 README 的正文停在 alpha.14，后面十几版没有再逐节重写；alpha.15 → alpha.34 的增量列在
+> 下面的「alpha.15 → alpha.34 补了什么」。英文 README 是逐版更新的。
+
+### alpha.15 → alpha.34 补了什么
+
+- **渲染工作区**：3D 视口 + 属性面板两栏，相机遮幅、安全框、三分线、中心点、方位球都能单独开关。
+- **曲线编辑器**：四通道 F 曲线、多选/框选、贝塞尔把手、自动切线、幽灵线（预览值虚线）、F / Home 取景。
+- **相机路径小地图**：俯视轨迹 + 关键帧菱形 + 当前机位；点/拖是预览，Alt / Shift 才落键。
+- **播放**：状态栏「帧 P50 / P95 ms」点开是最近 240 帧的原始间隔曲线；`npm run perf:check` 校验推进率。
+- **操作表**：所有新能力都注册进 `ops`，顶栏 / 视口头 / F3 共用一份数据；菜单显示 ✓，F3 按菜单分组、
+  最近 5 条置顶、命中高亮。修了顶栏与区域头的 `overflow: hidden` 把弹出层裁没的真问题。
+- **物品**：选择器按 最近 / 方块 / 工具 / 食物 / 材料 / 杂项 分组，↑↓ + Enter，47 个物品。
+- **结构**：样本轨换 76px 真渲染缩略图，建筑 / 遗迹 / 构件分组 + 过滤；`npm run struct:sheet` 出 1152×820 拼图。
+- **工程**：引擎画布单例（切工作区 ~0.1s）、就绪竞态修复、`ui:assert` 9 个区域、`npm run check` 一条命令全过。
+
 
 - **真存档 → 真几何**：解析 region 头表、zlib 区块、NBT 树，section 生成六面剔除网格 + 逐角 AO，一个区块一个 VAO。
   半径 4（随仓库附带的世界）：**65 区块 / 180,621 面 / 41.3 MB 显存**，载入 **1.9 s**，建网格 **4.3 s**（SwiftShader，无 GPU）。
@@ -71,7 +87,7 @@ Blender 是 GPL，这里没有它的一行源码；借的是那套「版式语�
 
 ## ItemStudio：从 client.jar 到能用的图标
 
-顶栏多了第四个工作区「物品」，整块区域是一个物品编辑器。它读的是真东西：`scripts/items-build.mjs`
+顶栏的「物品」工作区整块是一个物品编辑器。它读的是真东西：`scripts/items-build.mjs`
 打开 client.jar，沿 `parent` 链合并模型、复制贴图、把坐标归一化到 1 格 = 1.0，
 烘出 47 个物品 / 58 张贴图（16 KB 的 `items.json`）。贴图原样复制，不重编码。
 
@@ -99,7 +115,7 @@ npm run items:icons                                # 批量出 64px 图标
 
 ## 动画工作台：摄影表 + 曲线
 
-第三个工作区「动画」把镜头运动当成一条要剪的片子：上面是视口和右列（大纲 / 属性），
+「动画」工作区把镜头运动当成一条要剪的片子：上面是视口和右列（大纲 / 属性），
 底下横着切一刀——左边**摄影表**（600 px 宽，帧尺 + 每通道一条泳道），右边**曲线编辑器**。
 两块是同一个 `shot` 状态的两个视图，改哪边另一边立刻跟着变。
 
@@ -138,7 +154,7 @@ SWIFTSHADER=1 node scripts/ui-shot.mjs out/anim.png 1440 900 --workspace=动画
 
 ## 结构编辑器：样本、生成器和真实 NBT
 
-第五个工作区「结构」把原版结构文件读进来看：`public/struct/*.nbt` 是真正的结构 NBT，
+「结构」工作区把原版结构文件读进来看：`public/struct/*.nbt` 是真正的结构 NBT，
 走 `parseStructure` → `buildStructMesh` → `StructRenderer`，和世界共用同一份 `blocks.json` + 图集，
 所以配色、面光、AO 三处不会跑偏。
 

@@ -406,7 +406,7 @@ export default function App() {
     { id: 'render.backend', label: '切换后端（自动）', menu: '渲染', run: () => engine.setPrefer('auto') },
     { id: 'render.rebuild', label: '重建场景（重新分块）', menu: '渲染', run: () => engine.load() },
 
-    { id: 'item.panel', label: '显示侧栏（N）', menu: '物品', key: 'N', checked: !!ui.itemPanel, run: () => patchUi({ itemPanel: !ui.itemPanel }) },
+    { id: 'item.panel', label: '显示物品侧栏（N，仅在物品工作区）', menu: '物品', key: 'N', checked: !!ui.itemPanel, run: () => patchUi({ itemPanel: !ui.itemPanel }) },
     { id: 'item.pixel', label: '像素化采样（最近邻）', menu: '物品', checked: ui.item?.pixelated !== false, run: () => patchUi({ item: { ...ui.item, pixelated: ui.item?.pixelated === false } }) },
 
     { id: 'anim.play', label: '播放 / 暂停', menu: '动画', key: 'Space', run: () => setPlayingSafe(!playingRef.current) },
@@ -463,7 +463,12 @@ export default function App() {
         if (e.altKey) unkeyAll(); else keyAll();
         return;
       }
-      if (k === 'n' || k === 'N') { patchUi({ sidebar: !uiRef.current.sidebar }); return; }
+      /* N 跟着当前工作区走：物品区收的是物品侧栏，3D 区收的是视口侧栏 */
+      if (k === 'n' || k === 'N') {
+        if (uiRef.current.workspace === '物品') patchUi({ itemPanel: !uiRef.current.itemPanel });
+        else patchUi({ sidebar: !uiRef.current.sidebar });
+        return;
+      }
       if (k === 't' || k === 'T') { patchUi({ toolbar: !uiRef.current.toolbar }); return; }
       if (k === 'Tab') { e.preventDefault(); patchUi({ mode: uiRef.current.mode === '物体模式' ? '姿态模式' : '物体模式' }); return; }
       if (k === 'Home') { runOp('view.frame'); return; }

@@ -16,6 +16,8 @@ import { growTree, SPECIES } from '../struct/tree.js';
 
 const fmt = (n) => n.toLocaleString('en-US');
 const GROUP_ORDER = ['建筑', '遗迹', '构件', '其他'];
+/* 缩略图跨挂载缓存：切走再切回来不该重渲六张图 */
+const THUMB_CACHE = new Map();
 
 /* 一个结构 → 一张离屏图。缩略图条和批量出图共用同一条路径，免得两处画得不一样 */
 function renderStructTo(canvas, st, palette, atlas, { bg = [0, 0, 0, 0], lines = false } = {}) {
@@ -40,11 +42,11 @@ export default function Struct({ node, ctx }) {
   const statsRef = useRef(null);
   const camRef = useRef({ yaw: 0.72, pitch: 0.42, dist: 40, target: [8, 8, 8] });
   const assetsRef = useRef(null);
-  const thumbsRef = useRef({});
+  const thumbsRef = useRef(Object.fromEntries(THUMB_CACHE));
   const sheetRef = useRef(null);
 
   const [samples, setSamples] = useState([]);
-  const [thumbs, setThumbs] = useState({});
+  const [thumbs, setThumbs] = useState(() => Object.fromEntries(THUMB_CACHE));
   const [find, setFind] = useState('');
   const [cur, setCur] = useState('');
   const [stats, setStats] = useState(null);
@@ -155,14 +157,15 @@ export default function Struct({ node, ctx }) {
       const { atlas, palette } = assetsRef.current;
       for (const sm of samples) {
         if (dead) return;
-        if (thumbsRef.current[sm.id]) continue;
+        if (THUMB_CACHE.has(sm.id)) continue;
         try {
           const buf = await fetch(`struct/${sm.id}.nbt`).then((x) => x.arrayBuffer());
           const st = await parseStructure(buf);
           const c = document.createElement('canvas');
           c.width = 76; c.height = 76;
           renderStructTo(c, st, palette, atlas, { bg: [0, 0, 0, 0] });
-          thumbsRef.current = { ...thumbsRef.current, [sm.id]: c.toDataURL('image/png') };
+          THUMB_CACHE.set(sm.id, c.toDataURL('image/png'));
+          thumbsRef.current = Object.fromEntries(THUMB_CACHE);
           setThumbs(thumbsRef.current);
           c.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext();
         } catch (e) {
