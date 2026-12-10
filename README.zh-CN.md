@@ -20,12 +20,12 @@ npm run build          # 静态产物在 dist/
 无头取图用的调试钩子：`window.__cam(az, el, dist)`、`window.__char(x, y, z, yaw)`、`window.__fog(near, far)`、
 `window.__world()`、`window.__sec(s)`、`window.__exportB64()`。
 
-## 目前能跑通的部分（v26.1.0-alpha.36）
+## 目前能跑通的部分（v26.1.0-alpha.37）
 
-> 这个中文 README 的正文停在 alpha.14，后面十几版没有再逐节重写；alpha.15 → alpha.36 的增量列在
-> 下面的「alpha.15 → alpha.36 补了什么」。英文 README 是逐版更新的。
+> 这个中文 README 的正文停在 alpha.14，后面十几版没有再逐节重写；alpha.15 → alpha.37 的增量列在
+> 下面的「alpha.15 → alpha.37 补了什么」。英文 README 是逐版更新的。
 
-### alpha.15 → alpha.36 补了什么
+### alpha.15 → alpha.37 补了什么
 
 - **渲染工作区**：3D 视口 + 属性面板两栏，相机遮幅、安全框、三分线、中心点、方位球都能单独开关。
 - **曲线编辑器**：四通道 F 曲线、多选/框选、贝塞尔把手、自动切线、幽灵线（预览值虚线）、F / Home 取景。
@@ -155,7 +155,7 @@ SWIFTSHADER=1 node scripts/ui-shot.mjs out/anim.png 1440 900 --workspace=动画
 ## 结构编辑器：样本、生成器和真实 NBT
 
 「结构」工作区把原版结构文件读进来看：`public/struct/*.nbt` 是真正的结构 NBT，
-走 `parseStructure` → `buildStructMesh` → `StructRenderer`，和世界共用同一份 `blocks.json` + 图集，
+走 `parseStructure` → `buildStructMesh` → `StructRenderer`，和世界共用同一份 `blocks.min.json` + 图集，
 所以配色、面光、AO 三处不会跑偏。
 
 ![结构编辑器](docs/assets/struct.png)
@@ -163,9 +163,9 @@ SWIFTSHADER=1 node scripts/ui-shot.mjs out/anim.png 1440 900 --workspace=动画
 - **样本轨 + 画布**：左边列样本和尺寸，右边拖拽旋转、滚轮缩放，`F` 回默认机位。
 - **生成器是同一套渲染**：树生成器（橡木/白桦/云杉）长出来的结构和读进来的 NBT 走同一条 `paint`，
   所以种子换一下就能看形态，不需要先落盘成文件。
-- **缺材质不静默**：`blocks.json` 里没有的方块画成洋红并在头部点名「N 类无材质」——
+- **缺材质不静默**：材质表里没有的方块画成洋红并在头部点名「N 类无材质」——
   洋红不是故障艺术，是「这张图里有东西没烘出来」。
-- **资产跟着更新**：这一版把 `public/world/{blocks.json,atlas.png}` 换成了结构线那条分支烘的
+- **资产跟着更新**：这一版把 `public/world/{blocks.min.json,atlas.png}` 换成了结构线那条分支烘的
   1,268 方块 / 512×528 图集，玻璃板、墙上的火把、楼梯变体才是对的。世界的方块数不变（180,621 面），
   只是原先缺的那批现在画得出来了。
 
@@ -185,7 +185,7 @@ src/app/useEngine.js  画布、后端选择、世界载入、渲染循环（UI �
 src/state/layout.js   区域二叉树：拆分 / 合并 / 调比例 / 工作区
 src/state/shot.js     四条关键帧通道 + 分段插值求值 + 可拖改的键
 src/ui/*.jsx          区域树、视口、大纲、属性、时间线、曲线、物品、结构、顶栏、搜索…
-src/assets/blocks.js  资产层：blocks.json + 图集 + 几何口径（世界 / 结构共用）
+src/assets/blocks.js  资产层：blocks.min.json（v2，解码后）+ 图集 + 几何口径（世界 / 结构共用）
 src/struct/*.js       结构 NBT 解析、变体旋转、网格、WebGL2 渲染、树生成器
 src/brand/mark.js     NDBlockConnect 标志（由直线求交重建）
 src/world/nbt.js      NBT 读取（TAG_*，大端）

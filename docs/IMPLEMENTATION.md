@@ -9,7 +9,7 @@ Companion to the README. Numbers below were measured on this build (SwiftShader,
 |---|---|
 | `src/world/nbt.js` | Big-endian NBT reader: TAG_End…TAG_Long_Array, compound/list recursion, no zlib |
 | `src/world/region.js` | `.mca` 4 KiB header table → chunk inflate → NBT tree → per-section `palette` + packed `ids` |
-| `src/world/blocks.js` | `atlas.png` + `blocks.json` → material table; `TRANSPARENT`, `CROSS`, `TOP_TINT`, `ALL_TINT` rules |
+| `src/world/blocks.js` | `atlas.png` + decoded `blocks.min.json` → material table; `TRANSPARENT`, `CROSS`, `TOP_TINT`, `ALL_TINT` rules |
 | `src/world/mesher.js` | Chunk → interleaved `Float32Array`; 6-face culling, per-corner AO, cross quads, tint per face |
 | `src/world/world.js` | Chunk map, `blockNameAtWorld`, memoised `topSolid`, `findSpawn` scoring |
 | `src/world/scene.js` | Backend-agnostic scene: camera, matrices, sky basis, frustum culling, contact-shadow quad |

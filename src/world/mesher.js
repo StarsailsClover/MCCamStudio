@@ -16,6 +16,11 @@ const NEI = ['up', 'down', 'north', 'south', 'west', 'east'];
 /* 调试开关：?hide=cross 不画十字植被，用来定位场景里可疑的几何体 */
 const HIDE = new Set((new URLSearchParams(location.search).get('hide') || '').split(',').filter(Boolean));
 
+/* 远端把水和岩浆拆到单独的透明 pass（wout + wquads），本分支的 scene 还没接第二条缓冲。
+   新资产里这两种方块是有定义的，不挡住就会被当成整块立方体画出来（水面变蓝墙、岩浆盖住地面）。
+   在接上远端 mesher 之前先跳过，保持和旧 blocks.json 一样的观感。 */
+const FLUID_SKIP = new Set(['minecraft:water', 'minecraft:lava']);
+
 /* 一个区块（16×16×全部 section）的可见面 */
 export function meshChunk(chunk, world) {
   const { cx, cz, secs } = chunk;
@@ -29,7 +34,7 @@ export function meshChunk(chunk, world) {
       for (let lz = 0; lz < 16; lz++) {
         for (let lx = 0; lx < 16; lx++) {
           const nm = world.blockNameAt(p, lx, wy, lz);
-          if (!nm || OPAQUE_SKIP.has(nm)) continue;
+          if (!nm || OPAQUE_SKIP.has(nm) || FLUID_SKIP.has(nm)) continue;
           const mi = world.palette.of(nm);
           if (mi < 0) continue;
           const mat = world.palette.mats[mi];

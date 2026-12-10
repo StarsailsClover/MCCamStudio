@@ -9,7 +9,7 @@ README 的配套文档。下面所有数字都是实测的，不是估的：云�
 |---|---|
 | `src/world/nbt.js` | 大端 NBT 读取：TAG_End…TAG_Long_Array，compound/list 递归，不解压 |
 | `src/world/region.js` | `.mca` 4 KiB 头表 → 区块解压 → NBT → 每个 section 的 `palette` + 打包 `ids` |
-| `src/world/blocks.js` | `atlas.png` + `blocks.json` → 材质表；`TRANSPARENT`、`CROSS`、`TOP_TINT`、`ALL_TINT` 规则 |
+| `src/world/blocks.js` | `atlas.png` + 解码后的 `blocks.min.json` → 材质表；`TRANSPARENT`、`CROSS`、`TOP_TINT`、`ALL_TINT` 规则 |
 | `src/world/mesher.js` | 区块 → 交错 `Float32Array`；六面剔除、逐角 AO、十字面、逐面着色 |
 | `src/world/world.js` | 区块表、`blockNameAtWorld`、带缓存的 `topSolid`、`findSpawn` 打分 |
 | `src/world/scene.js` | 与后端无关的场景：相机、矩阵、天空基向量、视锥剔除、接地阴影顶点 |

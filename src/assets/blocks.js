@@ -1,4 +1,4 @@
-/* 资产层 · 方块：blocks.json（烘焙自 26.4 原版资源）+ 图集 UV + 几何口径
+/* 资产层 · 方块：blocks.min.json（v2 几何模板，运行时解码）+ 图集 UV + 几何口径
  *
  * 这里回答的是「这个方块是什么」，不是「怎么画」：
  *   - 贴图/UV/面表（给网格用）
@@ -6,6 +6,7 @@
  * 渲染器只消费，不再用名字正则自己猜。
  */
 //    GitHub@StarsailsClover
+import { fetchBlocks } from './decode.js';
 
 export const OPAQUE_SKIP = new Set(['minecraft:air', 'minecraft:cave_air', 'minecraft:void_air']);
 
@@ -107,7 +108,7 @@ export function loadImage(url) {
 
 export async function loadAssets(base = 'world') {
   const [defs, atlas] = await Promise.all([
-    fetch(`${base}/blocks.json`).then((r) => r.json()),
+    fetchBlocks(`${base}/blocks.min.json`),
     loadImage(`${base}/atlas.png`),
   ]);
   return { defs, atlas, palette: makePalette(defs) };

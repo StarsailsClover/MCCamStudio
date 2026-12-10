@@ -21,7 +21,7 @@ npm run build          # static bundle in dist/
 Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x, y, z, yaw)`,
 `window.__fog(near, far)`, `window.__world()`, `window.__sec(s)`, `window.__exportB64()`.
 
-## What works today (v26.1.0-alpha.36)
+## What works today (v26.1.0-alpha.37)
 
 - **Real save → real geometry.** Region files are parsed (header table, zlib chunk, NBT), sections become a
   6-face-culled mesh with per-corner AO, one VAO per chunk. Radius 4 on the bundled save:
@@ -182,7 +182,7 @@ SWIFTSHADER=1 node scripts/ui-shot.mjs out/anim.png 1440 900 --workspace=动画
 ## Structure editor: real NBT, samples and a generator
 
 The fifth workspace reads vanilla structure files: `public/struct/*.nbt` goes through
-`parseStructure` → `buildStructMesh` → `StructRenderer` and shares `blocks.json` plus the atlas with the
+`parseStructure` → `buildStructMesh` → `StructRenderer` and shares the decoded `blocks.min.json` plus the atlas with the
 world, so palette, face shading and AO cannot drift apart.
 
 ![Structure editor](docs/assets/struct.png)
@@ -190,9 +190,9 @@ world, so palette, face shading and AO cannot drift apart.
 - **Sample rail plus canvas**: samples and their sizes on the left; drag to orbit, wheel to zoom, `F` to reset.
 - **The generator is the same pipeline**: trees grown from a species and a seed take the exact same `paint`
   path as parsed NBT, so you can audition shapes without writing a file first.
-- **Missing materials are loud**: blocks absent from `blocks.json` render magenta and are counted in the header
+- **Missing materials are loud**: blocks absent from the palette render magenta and are counted in the header
   as "N kinds without material" — magenta is not art, it is a bug report.
-- **Assets moved with the merge**: `public/world/{blocks.json,atlas.png}` now come from the structure line —
+- **Assets moved with the merge**: `public/world/{blocks.min.json,atlas.png}` now come from the structure line —
   1,268 blocks, 512×528 atlas — which is what makes glass panes, wall torches and stair variants correct.
   The world itself is unchanged (180,621 quads).
 
@@ -210,12 +210,12 @@ src/app/useEngine.js  canvas, backend choice, world load, render loop (pose fed 
 src/state/layout.js   area binary tree: split / join / resize / workspaces
 src/state/shot.js     four keyframe channels + per-segment easing + editable keys
 src/ui/*.jsx          AreaTree, Viewport, Outliner, Properties, Timeline, Graph, Item, Struct, TopBar, Search …
-src/assets/blocks.js  asset layer: blocks.json + atlas + geometry conventions (world / struct)
+src/assets/blocks.js  asset layer: blocks.min.json (v2, decoded) + atlas + geometry conventions
 src/struct/*.js       structure NBT parse, variant spin, mesh, WebGL2 renderer, tree generator
 src/brand/mark.js     NDBlockConnect mark, reconstructed from line intersections
 src/world/nbt.js      NBT reader (TAG_*, big-endian)
 src/world/region.js   .mca header + chunk inflate → NBT tree → palette/ids per section
-src/world/blocks.js   atlas + blocks.json → material table, tint rules, transparent/cross sets
+src/world/blocks.js   compatibility shim → re-exports src/assets/blocks.js
 src/world/mesher.js   chunk → interleaved buffer (10 floats: pos3 uv2 shade alpha tint3)
 src/world/world.js    chunk map, block lookup, height query, spawn picking
 src/world/scene.js    camera, matrices, frustum culling, contact shadow (backend-agnostic)
