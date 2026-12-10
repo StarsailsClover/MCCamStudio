@@ -21,8 +21,9 @@ await pg.goto('http://127.0.0.1:4183/' + page, { waitUntil: 'networkidle0' });
 await new Promise((r) => setTimeout(r, +wait));
 const stats = await pg.evaluate(() => (window.__stats ? window.__stats() : null));
 const dbg = await pg.evaluate(() => (window.__dbg ? window.__dbg() : null));
+const perf = await pg.evaluate(() => (window.__perf ? window.__perf() : null));
 fs.mkdirSync(path.dirname(out), { recursive: true });
 await pg.screenshot({ path: out });
-console.log(JSON.stringify({ dbg, stats, hud: await pg.evaluate(() => document.getElementById('hud')?.textContent),
+console.log(JSON.stringify({ perf, dbg, stats, hud: await pg.evaluate(() => document.getElementById('hud')?.textContent),
   tail: await pg.evaluate(() => document.body.innerText.slice(-90).replace(/\s+/g, ' ')), pageErrors: errs }));
 await b.close(); srv.close();

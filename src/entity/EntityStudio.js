@@ -40,6 +40,7 @@ gl.attachShader(prog, mk(gl.VERTEX_SHADER, VS));
 gl.attachShader(prog, mk(gl.FRAGMENT_SHADER, FS));
 gl.linkProgram(prog); gl.useProgram(prog);
 
+const uMVP = gl.getUniformLocation(prog, 'uMVP');
 const vao = gl.createVertexArray();
 gl.bindVertexArray(vao);
 const vbo = gl.createBuffer();
@@ -90,9 +91,11 @@ const norm = (a) => { const l = Math.hypot(...a) || 1; return [a[0] / l, a[1] / 
 /* ---------- 骨架 → 顶点 ---------- */
 const S = RIG_ROOT.scale, TY = RIG_ROOT.translate[1];
 let faces = 0;
+let vbuf = new Float32Array(42 * 30);
 function upload(pose) {
   const rig = buildRig(rigFor(mobSel.value), pose);
-  const data = new Float32Array(rig.length * 30);
+  if (vbuf.length < rig.length * 30) vbuf = new Float32Array(rig.length * 30);   // 复用，别每帧新建
+  const data = vbuf;
   let o = 0;
   for (const f of rig) {
     const [u0, v0, u1, v1] = f.uv;
@@ -124,7 +127,7 @@ function upload(pose) {
   }
   gl.bindVertexArray(vao);
   gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
-  gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
+  gl.bufferData(gl.ARRAY_BUFFER, data.subarray(0, o), gl.DYNAMIC_DRAW);
   faces = rig.length;
   return rig.length * 6;
 }
@@ -135,7 +138,7 @@ let cur = CLIPS.idle, curT = 0, aiT = 0, last = performance.now();
 function draw() {
   const n = upload(poseAt(cur, curT));
   gl.useProgram(prog);
-  gl.uniformMatrix4fv(gl.getUniformLocation(prog, 'uMVP'), false, mvp());
+  gl.uniformMatrix4fv(uMVP, false, mvp());
   gl.viewport(0, 0, cv.width, cv.height);
   gl.enable(gl.DEPTH_TEST);
   gl.clearColor(0.07, 0.08, 0.11, 1);
@@ -199,8 +202,10 @@ sel.onchange = () => { cur = CLIPS[sel.value]; slider.max = cur.length; slider.v
 slider.oninput = () => { curT = +slider.value; };
 
 /* AI 演示：每帧推进行为机，姿势与贴图都跟着状态走 */
+const perf = { n: 0, sum: 0, worst: 0, min: 1e9 };
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
+  const t0 = performance.now();
   last = now;
   if (aiBox && aiBox.checked) {
     aiT += dt;
@@ -215,8 +220,15 @@ function frame(now) {
     draw();
     label();
   }
+  const cost = performance.now() - t0;
+  perf.n++; perf.sum += cost; perf.worst = Math.max(perf.worst, cost); perf.min = Math.min(perf.min, cost);
   requestAnimationFrame(frame);
 }
+window.__perf = (reset) => {
+  const r = { frames: perf.n, avgMs: +(perf.sum / Math.max(1, perf.n)).toFixed(2), worstMs: +perf.worst.toFixed(2), minMs: +perf.min.toFixed(2) };
+  if (reset) { perf.n = 0; perf.sum = 0; perf.worst = 0; perf.min = 1e9; }
+  return r;
+};
 requestAnimationFrame(frame);
 
 /* 无头探针：非背景像素占比与颜色数，用来确认真的画出了东西 */
