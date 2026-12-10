@@ -126,6 +126,8 @@ button:disabled { opacity: .45; cursor: default; }
 .editor .keytrack .kt-key.e-in { border-radius: 6px 6px 0 0; }
 .editor .keytrack .kt-key.e-out { border-radius: 0 0 6px 6px; }
 .editor .keytrack .kt-key.e-hold { border-radius: 0; }
+/* 样条=药丸：曲线是圆的，但要比「平滑」的小圆角更圆一档 */
+.editor .keytrack .kt-key.e-spline { border-radius: 9px; }
 /* 定格那条横杠画在键**内部**：键只有 18px 高、上下各留 4px，往外画会压到轨道边框上 */
 .editor .keytrack .kt-key.e-hold::after {
   content: ''; position: absolute; left: 0; right: 0; bottom: 2px; height: 3px;

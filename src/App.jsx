@@ -34,6 +34,7 @@ const EASE_HINT = {
   in: '起步慢、越走越快（发力那一侧）',
   out: '起步快、越走越慢（刹车、收势）',
   hold: '这一帧定格，到下一帧才跳变（MC 式硬切）',
+  spline: '样条：按前后帧算切线。切开一段不变形，允许过冲（甩尾）',
 };
 
 export default function App() {

@@ -29,6 +29,10 @@ const lerp = (a, b, k) => a + (b - a) * k;
  * in / out 用二次而不是三次：smoothstep 本身就是三次的 S 形，单边缓动再用
  * 三次会和 smooth 几乎看不出差别，二次才能在两端各偏出去一档。
  *
+ * spline 不是标量曲线：它要靠前后各一帧算切线（见下面的 hermite 段），
+ * 所以 evaluateTrack 单独走一条分支。这里的兜底值只给标量通道用
+ * （blink 这种 0..1 的量不该过冲），落回 smooth。
+ *
  * hold 的 f(1) = 0 是有意的：定格段在整个区间里都保持左端值，直到下一帧的
  * 时刻才「啪」地跳过去。端点仍然对得上，因为 evaluateTrack 在 tt >= b.t 时
  * 直接返回 b 本身。 */
@@ -38,6 +42,7 @@ export const EASE_MODES = [
   { id: 'in', label: '缓入' },
   { id: 'out', label: '缓出' },
   { id: 'hold', label: '定格' },
+  { id: 'spline', label: '样条' },
 ];
 export const EASE_IDS = EASE_MODES.map((m) => m.id);
 
@@ -45,6 +50,7 @@ export function easeCurve(mode, k) {
   const x = k <= 0 ? 0 : k >= 1 ? 1 : k;
   switch (mode) {
     case 'hold': return 0;
+    case 'spline': return smooth(x);
     case 'linear': return x;
     case 'in': return x * x;
     case 'out': return 1 - (1 - x) * (1 - x);
@@ -53,8 +59,93 @@ export function easeCurve(mode, k) {
   }
 }
 
+/* ── 样条（Catmull-Rom / 三次 Hermite） ──────────────────────────────────
+ * 平滑曲线有个固有毛病：往一段 smooth 中间插一帧，新帧把这一段切成两段，
+ * 每段两端的一阶导都被压成 0，于是曲线中段鼓出去 —— 动作里凭空多一个包。
+ *
+ * 样条段用「前后各一帧」的中心差分当切线，插进来的点只要落在原曲线上，
+ * 切开前后形状基本不变（测过：max 偏差 < 0.01 rad），接缝处还是一阶连续。
+ * 代价是会过冲 —— 越过相邻两帧的值。这不是缺陷：跟随、甩尾、预备动作
+ * 全靠这一点，也正是 Minecraft 动画手 K 不出来的那口气。
+ *
+ * 切线缺邻居时退化成割线（每段两端的边界条件），所以首尾段不会飞出去。 */
+const hermite = (v0, v1, m0, m1, span, k) => {
+  const k2 = k * k, k3 = k2 * k;
+  return (2 * k3 - 3 * k2 + 1) * v0
+    + (k3 - 2 * k2 + k) * span * m0
+    + (-2 * k3 + 3 * k2) * v1
+    + (k3 - k2) * span * m1;
+};
+
+/* 一段两端的切线。三种来源，优先级从高到低：
+ *   1. 帧上写了 tan —— 切分出来的帧带的是切开前那一点的导数，形状才不会变；
+ *   2. 加权中心差分 —— 邻居间距不等时，按区间长度加权（均匀 Catmull-Rom 在
+ *      「0 / 0.05 / 1」这种不均匀时间里会把切线算歪）；
+ *   3. 这段自己的割线 —— 首尾段没有邻居，只能退化成直线斜率。 */
+const slope = (v0, v1, t0, t1) => (v1 - v0) / ((t1 - t0) || 1e-6);
+const explicit = (K, bone, key) =>
+  (K && K.tan && K.tan[bone] && K.tan[bone][key] != null ? K.tan[bone][key] : null);
+
+const val = (p, key) => (p && p[key]) || 0;
+
+/* 四帧的 pose 走一段 Hermite。零分量不能像 blendPose 那样直接丢掉：
+ * 两端都是 0、邻居不是 0 的通道，中间是会离开 0 的 */
+function splinePose(prev, a, b, next, k, span) {
+  const A = normalizePose(a.pose || {}), B = normalizePose(b.pose || {});
+  const P = prev ? normalizePose(prev.pose || {}) : null;
+  const N = next ? normalizePose(next.pose || {}) : null;
+  const out = {};
+  for (const bone of Object.keys(A)) {
+    const pa = A[bone] || {}, pb = B[bone] || {};
+    const pp = P ? P[bone] || {} : null, pn = N ? N[bone] || {} : null;
+    const o = {};
+    for (const key of BONE_KEYS) {
+      const va = val(pa, key), vb = val(pb, key);
+      const vp = pp ? val(pp, key) : null, vn = pn ? val(pn, key) : null;
+      if (!va && !vb && !vp && !vn && explicit(a, bone, key) == null && explicit(b, bone, key) == null) continue;
+      const sec = slope(va, vb, a.t, b.t);
+      const m0 = explicit(a, bone, key) ?? (!prev ? sec
+        : (slope(vp, va, prev.t, a.t) * (b.t - a.t) + sec * (a.t - prev.t)) / ((b.t - prev.t) || 1e-6));
+      const m1 = explicit(b, bone, key) ?? (!next ? sec
+        : (sec * (next.t - b.t) + slope(vb, vn, b.t, next.t) * (b.t - a.t)) / ((next.t - a.t) || 1e-6));
+      const v = hermite(va, vb, m0, m1, span, k);
+      if (v) o[key] = v;
+    }
+    out[bone] = o;
+  }
+  return out;
+}
+
+/* 视线也走样条：look 类动作里眼球是主角，用 smooth 切开会看出顿。
+ * 视线是 (-1..1) 的归一化方向，不吃过冲，所以只做加权切线、不认 tan。 */
+function splineFace(prev, a, b, next, k, span) {
+  const A = a.face || {}, B = b.face || {};
+  const out = {};
+  if (!A.gaze && !B.gaze) return out;
+  const ga = A.gaze || { x: 0, y: 0 }, gb = B.gaze || { x: 0, y: 0 };
+  const gp = (prev && prev.face && prev.face.gaze) || null;
+  const gn = (next && next.face && next.face.gaze) || null;
+  const axis = (pick) => {
+    const va = pick(ga), vb = pick(gb);
+    const sec = slope(va, vb, a.t, b.t);
+    const m0 = !prev ? sec
+      : (slope(gp ? pick(gp) : 0, va, prev.t, a.t) * (b.t - a.t) + sec * (a.t - prev.t)) / ((b.t - prev.t) || 1e-6);
+    const m1 = !next ? sec
+      : (sec * (next.t - b.t) + slope(vb, gn ? pick(gn) : 0, b.t, next.t) * (b.t - a.t)) / ((next.t - a.t) || 1e-6);
+    return hermite(va, vb, m0, m1, span, k);
+  };
+  out.gaze = { x: axis((g) => g.x || 0), y: axis((g) => g.y || 0) };
+  for (const key of ['blinkL', 'blinkR']) {
+    if (A[key] != null || B[key] != null) {
+      /* 眨眼是 0..1 的量，过冲没有意义：样条段也只走标量曲线 */
+      out[key] = lerp(A[key] || 0, B[key] || 0, easeCurve('spline', k));
+    }
+  }
+  return out;
+}
+
 /* bend 也参与插值：它不在骨矩阵里，但一样是逐帧变化的标量 */
-const BONE_KEYS = ['rx', 'ry', 'rz', 'tx', 'ty', 'tz', 'bend'];
+export const BONE_KEYS = ['rx', 'ry', 'rz', 'tx', 'ty', 'tz', 'bend'];
 
 /* 两个 pose 之间逐骨逐分量插值。两边先归一化，缺省的骨按零变换参与，
  * 这样「只写了一只胳膊」的关键帧也能正确地把别的骨拉回静止位。 */
@@ -116,7 +207,18 @@ export function evaluateTrack(track, t) {
   while (i < list.length - 2 && list[i + 1].t <= tt) i++;
   const a = list[i], b = list[i + 1];
   const span = b.t - a.t || 1e-6;
-  const k = easeCurve(a.ease, Math.min(1, Math.max(0, (tt - a.t) / span)));
+  const u = Math.min(1, Math.max(0, (tt - a.t) / span));
+
+  if (a.ease === 'spline') {
+    /* 循环轨道的影子帧就是天然的首尾邻居，所以这里直接取 list 的 ±1 */
+    const pv = list[i - 1] || null, nx = list[i + 2] || null;
+    return {
+      pose: splinePose(pv, a, b, nx, u, span),
+      face: splineFace(pv, a, b, nx, u, span),
+    };
+  }
+
+  const k = easeCurve(a.ease, u);
   return {
     pose: blendPose(a.pose || {}, b.pose || {}, k),
     face: blendFace(a.face, b.face, k),

@@ -157,5 +157,65 @@ ok('平滑段插帧不写 ease（保持缺省）', !('ease' in ins2.track.keys[1
  * 所以「插帧 = 空操作」这个保证只对定格/线性成立，上面两条断言钉的就是那两支。 */
 ok('平滑段可切性预期不同（切完中点更高，非 bug）', rx(ins2.track, 0.5) > easeCurve('smooth', 0.25) + 1e-6);
 
+console.log('样条（Hermite）');
+/* 0 → 2 → 0 的拱，两端都是样条段 */
+const arc = () => ({
+  duration: 4,
+  loop: false,
+  keys: [
+    { t: 0, ease: 'spline', pose: { head: { rx: 0 } } },
+    { t: 2, ease: 'spline', pose: { head: { rx: 2 } } },
+    { t: 4, pose: { head: { rx: 0 } } },
+  ],
+});
+const A1 = arc();
+ok('样条标量兜底等于 smooth（blink 这类通道用）', near(easeCurve('spline', 0.3), easeCurve('smooth', 0.3)));
+ok('样条过关键帧', near(rx(A1, 2), 2, 1e-9) && near(rx(A1, 0), 0) && near(rx(A1, 4), 0));
+/* 拱形 0→2→0：顶点切线被压成 0，能量只能提前释放，
+ * 于是 1/4 处就已经走过 1.25（线性是 1）—— 这是「先冲后收」，不是鼓包 */
+ok('样条先冲后收（1/4 处 1.25，高于线性的 1）', near(rx(A1, 1), 1.25, 0.02), rx(A1, 1).toFixed(3));
+
+/* 非对称的三帧：检查拐点处一阶连续（切线只有一条，左右共用） */
+const A2 = { duration: 4, loop: false, keys: [
+  { t: 0, ease: 'spline', pose: { head: { rx: 0 } } },
+  { t: 1, ease: 'spline', pose: { head: { rx: 1 } } },
+  { t: 4, pose: { head: { rx: 2 } } },
+] };
+const dAt = (tr, t, side) => {
+  const h = 2e-4;
+  return side < 0 ? (rx(tr, t) - rx(tr, t - h)) / h : (rx(tr, t + h) - rx(tr, t)) / h;
+};
+ok('样条在拐点一阶连续', near(dAt(A2, 1, -1), dAt(A2, 1, 1), 0.02),
+  `${dAt(A2, 1, -1).toFixed(3)} vs ${dAt(A2, 1, 1).toFixed(3)}`);
+ok('拐点切线非零（不是被压平的 smooth）', Math.abs(dAt(A2, 1, 1)) > 0.1);
+
+/* 切开形状不变：这是样条相对 smooth 的核心理由 */
+const base = arc();
+const cut = insertKey(base, 1).track;
+let devS = 0, devM = 0;
+for (let i = 0; i <= 400; i++) devS = Math.max(devS, Math.abs(rx(cut, i / 100) - rx(base, i / 100)));
+const baseM = { duration: 4, loop: false, keys: [
+  { t: 0, pose: { head: { rx: 0 } } }, { t: 2, pose: { head: { rx: 2 } } }, { t: 4, pose: { head: { rx: 0 } } } ] };
+const cutM = insertKey(baseM, 1).track;
+for (let i = 0; i <= 400; i++) devM = Math.max(devM, Math.abs(rx(cutM, i / 100) - rx(baseM, i / 100)));
+ok('样条段切开后形状不变（偏差 < 1e-3）', devS < 1e-3, devS.toExponential(2));
+ok('同一切法在 smooth 段上会变形（> 0.1，这才是要样条的原因）', devM > 0.1, devM.toFixed(3));
+
+/* 过冲：样条会越过相邻帧的值。跟随/甩尾靠的就是这一点，钉住它 */
+const Ov = { duration: 2, loop: false, keys: [
+  { t: 0, ease: 'spline', pose: { head: { rx: 0 } } },
+  { t: 1, ease: 'spline', pose: { head: { rx: 1 } } },
+  { t: 2, pose: { head: { rx: 1 } } },
+] };
+let peak = 0;
+for (let i = 0; i <= 100; i++) peak = Math.max(peak, rx(Ov, 1 + i / 100));
+ok('样条会过冲（越过 1，是甩尾不是 bug）', peak > 1.02, peak.toFixed(3));
+
+/* 钉住的切线只在样条段生效：smooth 段带 tan 也按原样 */
+const withTan = { duration: 1, loop: false, keys: [
+  { t: 0, pose: { head: { rx: 0 } }, tan: { head: { rx: 9 } } },
+  { t: 1, pose: { head: { rx: 1 } } } ] };
+ok('smooth 段忽略 tan', near(rx(withTan, 0.3), rx(lane(), 0.3)));
+
 console.log(`\n${pass} 通过 / ${fail} 失败`);
 if (fail) process.exit(1);

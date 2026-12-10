@@ -271,7 +271,13 @@ await new Promise((r) => setTimeout(r, 200));
 
 const easeLabels = await page.evaluate(() =>
   [...document.querySelectorAll('.editor .row.ease button')].map((b) => b.textContent));
-ok('曲线那排有五个模式', easeLabels.join(',') === '平滑,线性,缓入,缓出,定格', JSON.stringify(easeLabels));
+ok('曲线那排有六个模式（含样条）', easeLabels.join(',') === '平滑,线性,缓入,缓出,定格,样条', JSON.stringify(easeLabels));
+/* 六个按钮挤在 287px 的面板里，不能把面板挤宽 */
+ok('六个曲线按钮不溢出面板', await page.evaluate(() => {
+  const row = document.querySelector('.editor .row.ease');
+  const panel = document.querySelector('.editor');
+  return row.scrollWidth <= row.clientWidth + 1 && panel.scrollWidth <= panel.clientWidth + 1;
+}));
 
 const onByDefault = await page.evaluate(() => {
   const b = [...document.querySelectorAll('.editor .row.ease button')].find((x) => x.className.includes('on'));

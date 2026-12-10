@@ -3,7 +3,7 @@
  */
 import {
   cloneTrack, setChannel, setFace, insertKey, removeKey, moveKey, moveKeys, removeKeys,
-  scaleKeys, setMeta, toFile, fromFile,
+  scaleKeys, setMeta, toFile, fromFile, mirrorTime, mirrorLR,
 } from '../src/lib/editor.js';
 import { evaluateTrack } from '../src/lib/timeline.js';
 import { ACTION_BY_ID } from '../src/lib/actions.js';
@@ -155,6 +155,49 @@ ok('往返帧数一致', back.track.keys.length === t6.keys.length);
 ok('往返时长一致', near(back.track.duration, 7));
 const bad = fromFile({ format: 'nope' });
 ok('错格式被拒', !!bad.error);
+
+console.log('样条切开（钉切线）');
+const arc = {
+  duration: 4, loop: false,
+  keys: [
+    { t: 0, ease: 'spline', pose: { head: { rx: 0 } } },
+    { t: 2, ease: 'spline', pose: { head: { rx: 2 } } },
+    { t: 4, pose: { head: { rx: 0 } } },
+  ],
+};
+const cut = insertKey(arc, 1).track;
+const dx = (tr, t) => (evaluateTrack(tr, t).pose.head || {}).rx || 0;
+const slope = (tr, t) => (dx(tr, t + 1e-3) - dx(tr, t - 1e-3)) / 2e-3;
+ok('切开后三帧都钉了切线', cut.keys.slice(0, 3).every((k) => k.tan && k.tan.head && k.tan.head.rx != null));
+ok('新帧的切线等于切开前那一点的导数', near(cut.keys[1].tan.head.rx, slope(arc, 1), 0.02),
+  `${cut.keys[1].tan.head.rx.toFixed(4)} vs ${slope(arc, 1).toFixed(4)}`);
+let dev = 0;
+for (let i = 0; i <= 400; i++) dev = Math.max(dev, Math.abs(dx(cut, i / 100) - dx(arc, i / 100)));
+ok('切开前后求值几乎相同（< 1e-3）', dev < 1e-3, dev.toExponential(2));
+ok('顶点那帧钉住的是 0（导数为 0 也要写出来）', Math.abs(cut.keys[2].tan.head.rx) < 1e-6);
+
+console.log('挪帧会让切线过期');
+const moved = moveKey(cut, 1, 1.5).track;
+ok('moveKey 丢掉被挪帧的 tan', moved.keys.find((k) => Math.abs(k.t - 1.5) < 1e-6).tan === undefined);
+
+console.log('镜像/倒放里的切线');
+const mir = mirrorTime(cut, [0, 1, 2]);
+ok('时间反向时切线反号', near(mir.track.keys[0].tan.head.rx, -cut.keys[2].tan.head.rx, 1e-9)
+  && near(mir.track.keys[2].tan.head.rx, -cut.keys[0].tan.head.rx, 1e-9));
+const lr = { duration: 2, loop: false, keys: [
+  { t: 0, pose: { rarm: { rx: 0.5, ry: 0.4, rz: 0.3 } }, tan: { rarm: { rx: 1, ry: 2, rz: 3 } } },
+  { t: 2, pose: { rarm: { rx: 0 } } },
+] };
+const lrm = mirrorLR(lr, [0]);
+ok('左右镜像：切线换到另一条胳膊', !!lrm.keys[0].tan.larm && !lrm.keys[0].tan.rarm);
+ok('左右镜像：rx 保号、ry/rz 反号', near(lrm.keys[0].tan.larm.rx, 1) && near(lrm.keys[0].tan.larm.ry, -2) && near(lrm.keys[0].tan.larm.rz, -3));
+
+console.log('动作文件带上切线');
+const round = fromFile(JSON.parse(JSON.stringify(toFile(cut)))).track;
+ok('导出再导入后切线还在', round.keys[1].tan && near(round.keys[1].tan.head.rx, cut.keys[1].tan.head.rx, 1e-9));
+let devR = 0;
+for (let i = 0; i <= 200; i++) devR = Math.max(devR, Math.abs(dx(round, i / 50) - dx(cut, i / 50)));
+ok('往返后曲线不变', devR < 1e-9, devR.toExponential(2));
 
 console.log('求值仍然成立');
 const ev = evaluateTrack(back.track, 0.5);

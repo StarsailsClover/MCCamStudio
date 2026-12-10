@@ -8,7 +8,7 @@
  * 只写真正动过的关节，读起来和手写的轨道一模一样。
  */
 //    GitHub@StarsailsClover
-import { evaluateTrack, EASE_IDS } from './timeline.js';
+import { evaluateTrack, EASE_IDS, BONE_KEYS } from './timeline.js';
 
 export const EDIT_BONES = ['body', 'head', 'rarm', 'larm', 'rleg', 'lleg'];
 export const EDIT_AXES = ['rx', 'ry', 'rz'];
@@ -23,6 +23,45 @@ export const FACE_CHANNELS = [
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const clean = (v) => (Math.abs(v) < 1e-4 ? 0 : v);
+
+/* 在 t 处求每个通道的一阶导（单位：值/秒）。端点用单边差分。
+ *
+ * 用途只有一处：样条段被切开时，把「切开前那一点的切线」钉在相邻三帧上。
+ * 不钉的话切线会按新的邻居重算一遍，曲线形状跟着变（实测 0.06 rad）；
+ * 钉住之后偏差 4e-4，等于没动。
+ *
+ * 这就是 Hermite 的手柄，只是现在不给拖 —— 曲线编辑器要拖的就是这个数。 */
+const DERIV_H = 0.002;
+function tanAt(track, t) {
+  const d = track.duration || 1;
+  const lo = Math.max(0, t - DERIV_H), hi = Math.min(d, t + DERIV_H);
+  if (hi - lo < 1e-9) return null;
+  const A = evaluateTrack(track, lo), B = evaluateTrack(track, hi);
+
+  /* 通道集合按「整条轨道里有没有出现过这个通道」来定，而不是看这一帧：
+   * 从 1 走到 -1 的中间那帧值是 0（被 clean 掉了），导数可不为 0。
+   * 值可以是 0 —— 相位顶点那一点导数为 0 恰恰是要钉住的东西。 */
+  const live = {};
+  for (const k of track.keys) {
+    for (const [bone, ch] of Object.entries(k.pose || {})) {
+      for (const ax of Object.keys(ch || {})) {
+        if (Math.abs(ch[ax]) > 1e-6) (live[bone] = live[bone] || new Set()).add(ax);
+      }
+    }
+  }
+  const out = {};
+  for (const [bone, axes] of Object.entries(live)) {
+    const o = {};
+    for (const key of BONE_KEYS) {
+      if (!axes.has(key)) continue;
+      const a = (A.pose[bone] && A.pose[bone][key]) || 0;
+      const b = (B.pose[bone] && B.pose[bone][key]) || 0;
+      o[key] = (b - a) / (hi - lo);
+    }
+    if (Object.keys(o).length) out[bone] = o;
+  }
+  return Object.keys(out).length ? out : null;
+}
 
 /** 内置动作 → 可编辑副本。source 记住来源，方便「放弃修改」时说得清 */
 export function cloneTrack(track) {
@@ -73,9 +112,26 @@ export function insertKey(track, t) {
   const tt = Math.round(Math.max(0, Math.min(track.duration, t)) * 100) / 100;
   if (track.keys.some((k) => Math.abs(k.t - tt) < 0.005)) return { track, index: -1 };
   const prev = [...track.keys].reverse().find((k) => k.t < tt - 0.005);
+  const next = track.keys.find((k) => k.t > tt + 0.005);
   const key = { t: tt, pose: got.pose, face: got.face };
   if (prev && prev.ease && prev.ease !== 'smooth') key.ease = prev.ease;
-  const keys = [...track.keys, key].sort((a, b) => a.t - b.t);
+
+  /* 样条段被切开时，把这三帧的切线先量出来钉住：切线会按新邻居重算，
+   * 不钉的话曲线形状会跟着变（实测 0.06 rad —— 胳膊上看得见）。 */
+  const pins = new Map();
+  if (prev && prev.ease === 'spline') {
+    key.tan = tanAt(track, tt) || null;
+    for (const k of [prev, next]) if (k) pins.set(k, tanAt(track, k.t) || null);
+  }
+
+  const base = track.keys.map((k) => {
+    if (!pins.has(k)) return k;
+    const tan = pins.get(k);
+    const out = { ...k };
+    if (tan) out.tan = tan; else delete out.tan;
+    return out;
+  });
+  const keys = [...base, key].sort((a, b) => a.t - b.t);
   return { track: { ...track, keys }, index: keys.findIndex((k) => Math.abs(k.t - tt) < 1e-6) };
 }
 
@@ -86,7 +142,12 @@ export function removeKey(track, i) {
 
 export function moveKey(track, i, t) {
   const tt = Math.round(Math.max(0, Math.min(track.duration, t)) * 100) / 100;
-  const keys = track.keys.map((k, j) => (j === i ? { ...k, t: tt } : k)).sort((a, b) => a.t - b.t);
+  const keys = track.keys.map((k, j) => {
+    if (j !== i) return k;
+    const out = { ...k, t: tt };
+    delete out.tan;
+    return out;
+  }).sort((a, b) => a.t - b.t);
   return { track: { ...track, keys }, index: keys.findIndex((k) => Math.abs(k.t - tt) < 1e-6) };
 }
 
@@ -111,7 +172,13 @@ export function moveKeys(track, indices, dt, primary) {
   const d = Math.round(Math.max(-lo, Math.min(track.duration - hi, snapped)) * 1000) / 1000;
 
   const set = new Set(idx);
-  const moved = track.keys.map((k, j) => (set.has(j) ? { ...k, t: Math.round((k.t + d) * 1000) / 1000 } : k));
+  const moved = track.keys.map((k, j) => {
+    if (!set.has(j)) return k;
+    const out = { ...k, t: Math.round((k.t + d) * 1000) / 1000 };
+    /* 挪过位置，钉住的切线就过期了 —— 丢掉，回到自动切线 */
+    delete out.tan;
+    return out;
+  });
   const keys = moved.sort((a, b) => a.t - b.t);
   const anchorT = Math.round((anchor + d) * 1000) / 1000;
   const index = Math.max(0, keys.findIndex((k) => Math.abs(k.t - anchorT) < 1e-6));
@@ -254,6 +321,8 @@ export function mirrorTime(track, indices) {
   const keys = track.keys.map((k, j) => {
     if (!set.has(j)) return k;
     const out = { ...k, t: r3(lo + hi - k.t) };
+    /* 时间反着走，切线跟着反号（导数的定义就在这儿） */
+    if (k.tan) out.tan = negTan(k.tan);
     if (EASE_FLIP[out.ease]) out.ease = EASE_FLIP[out.ease];
     else if (out.ease === 'smooth') delete out.ease;
     return out;
@@ -278,6 +347,32 @@ export function mirrorTime(track, indices) {
 const LR_SWAP = { rarm: 'larm', larm: 'rarm', rleg: 'lleg', lleg: 'rleg' };
 const LR_SIGN = { ry: -1, rz: -1, tx: -1 };
 
+/* tan 与 pose 同构：{骨:{轴:导数}}。镜像/倒放时跟着一起变 */
+function negTan(tan) {
+  const out = {};
+  for (const [bone, ch] of Object.entries(tan)) {
+    const o = {};
+    /* 0 也要留着：顶点那一点的切线就是 0，丢了就变回自动切线 */
+    for (const [ax, v] of Object.entries(ch || {})) if (Number.isFinite(v)) o[ax] = -v;
+    if (Object.keys(o).length) out[bone] = o;
+  }
+  return out;
+}
+function mirrorTan(tan) {
+  const out = {};
+  for (const [bone, ch] of Object.entries(tan)) {
+    const target = LR_SWAP[bone] || bone;
+    const o = {};
+    for (const [ax, v] of Object.entries(ch || {})) {
+      if (!Number.isFinite(v)) continue;
+      const nv = Math.round((LR_SIGN[ax] ? -v : v) * 1e6) / 1e6;
+      o[ax] = nv;
+    }
+    if (Object.keys(o).length) out[target] = o;
+  }
+  return out;
+}
+
 export function mirrorLR(track, indices) {
   const idx = [...new Set(indices)].filter((i) => i >= 0 && i < track.keys.length);
   if (!idx.length) return track;
@@ -296,7 +391,10 @@ export function mirrorLR(track, indices) {
       if (Object.keys(o).length) pose[target] = o;
     }
     if (Object.keys(k.pose).length) touched = true;
-    return { ...k, pose };
+    const out = { ...k, pose };
+    /* 切线是导数的容器，跟着姿势走同一套变换（换骨 + ry/rz/tx 反号） */
+    if (k.tan) out.tan = mirrorTan(k.tan);
+    return out;
   });
   return touched ? { ...track, keys } : track;
 }
@@ -350,6 +448,20 @@ export function fromFile(data) {
       const out = { t: Math.max(0, Math.min(duration, +k.t || 0)), pose: k.pose || {}, face: k.face || {} };
       /* 认不出的曲线值当没写，别让它一路带进渲染里去 */
       if (EASE_IDS.includes(k.ease) && k.ease !== 'smooth') out.ease = k.ease;
+      /* 手写的动作文件常带这一项：样条段切分时钉住的切线（单位：值/秒）。
+       * 认不出的通道/非数直接丢，别让脏数据一路带进求值 */
+      if (k.tan && typeof k.tan === 'object') {
+        const tan = {};
+        for (const [bone, ch] of Object.entries(k.tan)) {
+          const o = {};
+          for (const [ax, v] of Object.entries(ch || {})) {
+            const n = +v;
+            if (Number.isFinite(n)) o[ax] = n;
+          }
+          if (Object.keys(o).length) tan[bone] = o;
+        }
+        if (Object.keys(tan).length) out.tan = tan;
+      }
       return out;
     })
     .sort((a, b) => a.t - b.t);

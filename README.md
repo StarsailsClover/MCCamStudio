@@ -58,13 +58,22 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   so a Blender or CMU capture becomes an ordinary track you can then edit; forearms and shins in the
   source are turned into the bend channel instead of being thrown away.
   Each keyframe carries its own **easing** for the segment *leaving* it (`smooth` / `linear` / `in` /
-  `out` / `hold`). The curve hangs on the left key because animation is written forward in time: once a
+  `out` / `hold` / `spline`). The curve hangs on the left key because animation is written forward in time: once a
   pose is set, the next decision is how to leave it. `hold` freezes until the next keyframe and then
   jumps — the MC-style hard cut — which is the one thing dense keyframes cannot fake. Default stays
   `smooth` (the same smoothstep this file always used), so the ten presets, BVH retargets and video
   mocap tracks all look exactly as before; only keys that deviate carry an `ease` field, and importing
   drops unrecognised values. Timeline keys are shape-coded (rounded = smooth, square = linear, square
-  plus a bottom bar = hold, dome up/down = in/out) so the curve can be read without clicking.
+  plus a bottom bar = hold, dome up/down = in/out, pill = spline) so the curve can be read without
+  clicking.
+  **`spline`** is a real cubic through the keys: tangents come from the two neighbours (weighted
+  central difference, one-sided at the ends), so the segment keeps its shape when you cut it. Cutting
+  a `smooth` segment flattens the tangent at the new key and the curve bulges; cutting a spline one
+  moves the curve by 4e-4 rad. To get that, inserting a key into a spline segment pins the tangent of
+  the three keys involved into `key.tan` (value/second) — the handle a curve editor would later drag.
+  A moved key drops its pinned tangent and goes back to automatic. Splines intentionally overshoot:
+  that is the follow-through a hand-keyed Minecraft rig cannot produce. Blink stays on the scalar
+  curve — a 0..1 lid should not overshoot.
   A selection can be **copied and pasted** (Ctrl+C / Ctrl+V) at the playhead. The clipboard is pure
   data with offsets relative to the leftmost copied key — absolute times only exist inside one track,
   and a clip has to survive being pasted somewhere else. Pasting onto an occupied instant replaces
@@ -202,7 +211,7 @@ src/world/backends/gl2.js     GLSL ES 3.0 pipelines (fallback)
 src/world/backends/index.js   probe + auto selection (`?gpu=`)
 src/lib/charGeom.js   skin pixels → 8-float character mesh (pos3 uv2 shade bone overlay)
 src/lib/pose.js       6 rigid bone joints: pivots, one-level inheritance, idle motion
-src/lib/timeline.js   keyframe evaluation: per-channel tracks, per-key easing (smooth/linear/in/out/hold), loop closure
+src/lib/timeline.js   keyframe evaluation: per-channel tracks, per-key easing (smooth/linear/in/out/hold/spline), loop closure
 src/lib/onion.js      onion skin: which two frames to ghost (t ± step) and in what colour
 src/lib/actions.js    four built-in action presets written as delta tracks
 src/lib/mat4.js       4×4 matrices (perspective / view / rigid pivot transform)
