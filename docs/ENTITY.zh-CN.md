@@ -1,0 +1,39 @@
+# EntityAsset · 实体骨骼与动画（E0）
+
+实体线第一块：**盒子 UV 展开**。原版实体的模型不是 JSON，是 284 个 `ModelPart` class，
+但它们的立方体 UV 都走 `EntityModel.createCube` 的同一张表——所以先把这张表钉死，
+后面骨骼、动画才有可对照的基准。
+
+## `src/entity/boxUV.js`
+
+```js
+boxUV({ u: 16, v: 16, w: 8, h: 12, d: 4 })
+// → { up:[20,16,28,20], down:[28,16,36,20],
+//     west:[16,20,20,32], north:[20,20,28,32],
+//     east:[28,20,32,32], south:[32,20,40,32] }
+```
+
+布局（texel，原点左上）：
+
+```
+      ┌──────┬──────┐
+ v    │  up  │ down │
+ v+d  │ west │north │ east │ south │
+      └──────┴──────┘
+      u    u+d  u+d+w  u+2d+w  u+2d+2w
+```
+
+- `mirror` 只沿 u 翻（`64 - u`），v 不动——原版左手/右手的模型就是这么镜像的；
+- `boxCorners` 给 8 个角（1/16 方块单位，y 向下为正），供后续蒙皮/网格用。
+
+## 验收（`npm run entity:test`）
+
+- 六面矩形都在 64×64 内、互不重叠；
+- 面积和 = 盒子表面积 `2(wh + wd + hd)`；
+- 平移后相对布局不变；mirror 只翻 u。
+
+## 下一步
+
+1. 用 `zombie.png` 做逐像素对照：把 `boxUV` 的六个面贴到盒子上，和原版截图/渲染比对；
+2. 盒子层级（head/body/arm/leg 的 pivot、rotation）从 `client.jar` 的 class 里读常量；
+3. 动画：`AnimationDefinition` 的关键帧 → 插值 → 应用到 part 的 rotation。
