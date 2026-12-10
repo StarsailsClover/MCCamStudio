@@ -220,13 +220,14 @@ export default function App() {
     hourRef.current = v;
     setHour(v);
     const sc = sceneRef.current;
-    if (sc) { sc.hour = v; sc.hourBase = v; sc.dayT0 = null; }
+    if (sc) { sc.hour = v; sc.hourBase = v; }
   };
-  /* 日夜循环：1.5 小时 / 秒，一整天 16 秒走完 */
+  /* 日夜循环：1.5 小时 / 秒，一整天 16 秒走完。起点取当前预览时刻，
+   * 不然打开循环会从 0 点起跳（预览时钟 t=0 时就是 hourBase）。 */
   const setCycle = (on) => {
     setDayCycle(on);
     const sc = sceneRef.current;
-    if (sc) { sc.dayRate = on ? 1.5 : 0; sc.hourBase = sc.hour; sc.dayT0 = null; }
+    if (sc) { sc.dayRate = on ? 1.5 : 0; sc.hourBase = sc.hour; }
   };
 
   /* 载入世界（scene 已经就绪时） */

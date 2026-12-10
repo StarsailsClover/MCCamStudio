@@ -84,6 +84,8 @@ if (CHAR) {
 
 if (CAM) {
   await page.evaluate(([az, el, d]) => window.__cam(az, el, d), CAM);
+  /* 给了机位就把成片也钉住：否则导出会走默认推轨，跟静帧对不上 */
+  await page.evaluate(() => window.__pinCam && window.__pinCam(true));
   await new Promise((r) => setTimeout(r, 400));
 }
 

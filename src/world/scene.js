@@ -43,7 +43,6 @@ export class WorldScene {
      * 时间用相机同一根时钟推进，导出的成片和预览走的是同一条曲线。 */
     this.dayRate = Number(q.get('day') || 0) || 0;
     this.hourBase = this.hour;
-    this.dayT0 = null;
     this.fog = [60, 150];
     this.lastShadow = new Float32Array(30);
   }
@@ -149,10 +148,9 @@ export class WorldScene {
    */
   render({ eye, target, fov = 0.9, charPos = [0.5, 64, 0.5], charYaw = Math.PI, pose = null, headPitch, headYaw, face = null, t = 0 }) {
     const W = this.canvas.width, H = this.canvas.height;
-    if (this.dayRate) {
-      if (this.dayT0 == null) this.dayT0 = t;
-      this.hour = (this.hourBase + (t - this.dayT0) * this.dayRate) % 24;
-    }
+    /* 时刻必须由这一帧的 t 算出，不能写回 this.hour：预览循环和导出循环是两根时钟，
+     * 共用一个字段会互相覆盖，成片就会卡在某一时刻（踩过一次）。 */
+    const hour = this.dayRate ? (this.hourBase + t * this.dayRate) % 24 : this.hour;
     const aspect = W / H;
     const proj = mat.perspective(fov, aspect, 0.08, 600);
     const view = mat.lookAt(eye, target, [0, 1, 0]);
@@ -180,7 +178,7 @@ export class WorldScene {
     const pk = this.world ? this.world.lightPacked(charPos[0], charPos[1] + 1, charPos[2]) : 15 * 16;
     const cSky = Math.floor(pk / 16), cBlk = pk - cSky * 16;
     /* 天光要跟着时刻走：夜里站在露天也是暗的，火把那份照旧 */
-    const atm = skyAt(this.hour);
+    const atm = skyAt(hour);
     const charLight = [lightFactor(cSky) * atm.skyK, lightFactor(cBlk)];
     const model = mat.trs(charPos, charYaw, 1 / 16);
     /* 骨矩阵：先算模型空间内的关节变换，最后统一乘 model 落到世界 */

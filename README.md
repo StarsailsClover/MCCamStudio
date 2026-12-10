@@ -20,7 +20,7 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
 `window.__exportB64()`. `?time=18.2` pins the clock of day.
 `node scripts/capture.mjs out/x.mp4 4 out/x.png --cam=1.55,0.72,30` pins the camera for a headless take.
 
-## What works today (v26.1.0-alpha.59)
+## What works today (v26.1.0-alpha.60)
 
 - **Real save → real geometry.** Region files are parsed (header table, zlib chunk, NBT), sections become a
   6-face-culled mesh with per-corner AO, one VAO per chunk. Radius 4 on the bundled save:
