@@ -12,7 +12,7 @@ import { trackVideo, loadEngine, mediaPipeInfer, sampleVideo, canSeek, seekOnce,
 import { poseFromLandmarks } from './lib/poseTrack.js';
 import {
   EDIT_BONES, EDIT_AXES, BEND_BONES, FACE_CHANNELS, cloneTrack, setChannel, setFace,
-  insertKey, removeKey, moveKey, setMeta, toFile, fromFile,
+  insertKey, moveKey, moveKeys, removeKeys, setMeta, toFile, fromFile,
 } from './lib/editor.js';
 import { parseBVH, retarget } from './lib/bvh.js';
 import { blinkAt } from './lib/blink.js';
@@ -61,6 +61,10 @@ export default function App() {
   const [custom, setCustom] = useState(null);
   const customRef = useRef(null);
   const [selKey, setSelKey] = useState(0);
+  /* 多选的额外成员（不含 selKey 本身）。selKey 永远是「主动帧」：
+   * 下面的属性面板、单帧滑杆都只认它，批量操作认整个组。 */
+  const [selExtra, setSelExtra] = useState([]);
+  const selAll = [selKey, ...selExtra].filter((i, n, a) => a.indexOf(i) === n);
   /* 导出机位：默认沿用成片运镜（绕圈拉近），勾上就用预览机位原样不动 */
   const [pinCam, setPinCam] = useState(false);
   const pinCamRef = useRef(false);
@@ -117,6 +121,7 @@ export default function App() {
       });
       if (!track) throw new Error((report && report.error) || '没生成轨道');
       applyCustom(track);
+      setSelKey(0); setSelExtra([]);
       /* 走的是 seek 还是实时播放，直接写在按钮文案里 —— 20 s 片子「秒出」和
        * 「等 20 s」是两种体验，用户得知道自己在等什么 */
       const how = report?.sample === 'play' ? ' · 实时抽帧' : '';
@@ -167,22 +172,37 @@ export default function App() {
     const t = ktTimeAt(e.clientX);
     if (!hit) { scrub(Math.round(t * 100) / 100); return; }
     const i = +hit.dataset.key;
-    ktDrag.current = { i, pid: e.pointerId };
+
+    /* Shift 点选只改选择、不起拖拽 —— 不然想加选一帧就得先把它拖歪 */
+    if (e.shiftKey) {
+      setSelExtra((xs) => (xs.includes(i) ? xs.filter((x) => x !== i) : [...xs, i]));
+      e.preventDefault();
+      return;
+    }
+
+    /* 点在已经选中的帧上 = 拖着整组走；点在别处 = 选择重置成这一帧 */
+    const group = selAll.includes(i) && selAll.length > 1 ? selAll.slice() : [i];
+    if (group.length === 1) setSelExtra([]);
     setSelKey(i);
+    /* base 是拖拽开始时的快照：每次移动都从它算绝对位移，不累加 */
+    ktDrag.current = { pid: e.pointerId, base: customRef.current, group, primary: i, t0: t };
     try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* 老浏览器没有捕获 */ }
     e.preventDefault();
   };
   const ktMove = (e) => {
-    const d = ktDrag.current, cur = customRef.current;
-    if (!d || d.pid !== e.pointerId || !cur) return;
-    const t = ktTimeAt(e.clientX);
-    const k = cur.keys[d.i];
-    if (!k || Math.abs(k.t - t) < 1e-6) return;
-    const r = moveKey(cur, d.i, t);
-    d.i = r.index;                 /* keys 会按 t 重排，索引跟着换 */
+    const d = ktDrag.current;
+    if (!d || d.pid !== e.pointerId || !d.base) return;
+    const dt = ktTimeAt(e.clientX) - d.t0;
+    if (!dt) return;
+    const r = moveKeys(d.base, d.group, dt, d.primary);
     applyCustom(r.track);
-    setSelKey(r.index);
-    scrub(Math.round(t * 100) / 100);   /* 拖到哪就预览哪一帧 */
+    if (r.indices.length) {
+      setSelKey(r.index);
+      setSelExtra(r.indices.filter((i) => i !== r.index));
+    }
+    /* 拖到哪就预览哪一帧：跟的是主动帧的新时刻 */
+    const k = r.track.keys[r.index];
+    if (k) scrub(Math.round(k.t * 100) / 100);
   };
   const ktUp = (e) => {
     if (!ktDrag.current) return;
@@ -220,7 +240,7 @@ export default function App() {
       const r = fromFile(JSON.parse(await f.text()));
       if (r.error) { setStatus('导入失败：' + r.error); return; }
       applyCustom(r.track);
-      setSelKey(0);
+      setSelKey(0); setSelExtra([]);
       setStatus(`已导入「${r.track.name}」${r.track.keys.length} 帧`);
     } catch (err) {
       setStatus('导入失败：' + err.message);
@@ -240,7 +260,7 @@ export default function App() {
       });
       if (!track) { setStatus('BVH 导入失败：' + report.error); return; }
       applyCustom(track);
-      setSelKey(0);
+      setSelKey(0); setSelExtra([]);
       setStatus(`BVH 导入 ${report.frames} 帧 / ${report.fps}fps`
         + (report.missing.length ? ` · 缺关节：${report.missing.join(' ')}` : ''));
     } catch (err) {
@@ -694,10 +714,10 @@ export default function App() {
                 <div className="keytrack" ref={ktRef}
                   onPointerDown={ktDown} onPointerMove={ktMove}
                   onPointerUp={ktUp} onPointerCancel={ktUp}
-                  title="拖帧改时间 · 点空白定位播放头">
+                  title="拖帧改时间 · Shift 点选多帧 · 拖任一选中帧整组平移 · 点空白定位播放头">
                   {custom.keys.map((k, i) => (
                     <i key={i} data-key={i} title={k.t.toFixed(2) + 's'}
-                      className={'kt-key' + (i === selKey ? ' on' : '')}
+                      className={'kt-key' + (i === selKey ? ' on' : selExtra.includes(i) ? ' on2' : '')}
                       style={{ left: `${(k.t / Math.max(custom.duration, 1e-6)) * 100}%` }} />
                   ))}
                   <i className="kt-ph"
@@ -705,16 +725,31 @@ export default function App() {
                 </div>
                 <div className="kf-list">
                   {custom.keys.map((k, i) => (
-                    <button key={i} className={'kf' + (i === selKey ? ' on' : '')} onClick={() => setSelKey(i)}>
+                    <button key={i} className={'kf' + (i === selKey ? ' on' : selExtra.includes(i) ? ' on2' : '')}
+                      onClick={(e) => {
+                        if (e.shiftKey) { setSelExtra((xs) => (xs.includes(i) ? xs.filter((x) => x !== i) : [...xs, i])); return; }
+                        setSelKey(i);
+                        setSelExtra([]);
+                      }}>
                       {k.t.toFixed(2)}
                     </button>
                   ))}
                 </div>
                 <div className="row">
                   <button onClick={addKeyHere}>在 {playhead.toFixed(2)}s 插帧</button>
-                  <button disabled={custom.keys.length <= 1}
-                    onClick={() => { applyCustom(removeKey(customRef.current, selKey)); setSelKey(Math.max(0, selKey - 1)); }}>删帧</button>
+                  <button disabled={custom.keys.length <= selAll.length}
+                    onClick={() => {
+                      const next = removeKeys(customRef.current, selAll);
+                      applyCustom(next);
+                      setSelKey(Math.max(0, Math.min(selKey, next.keys.length - 1)));
+                      setSelExtra([]);
+                    }}>
+                    {selAll.length > 1 ? `删 ${selAll.length} 帧` : '删帧'}
+                  </button>
                 </div>
+                {selAll.length > 1 && (
+                  <p className="mono">已选 {selAll.length} 帧 · 拖任一帧整组平移（相对间距不变）</p>
+                )}
                 {custom.keys[selKey] && (
                   <>
                     <label>第 {selKey + 1} 帧 · {custom.keys[selKey].t.toFixed(2)}s

@@ -46,12 +46,15 @@ button:disabled { opacity: .45; cursor: default; }
   background: #3a4457; border: 1px solid #4d5a72; border-radius: 3px; cursor: grab;
 }
 .editor .keytrack .kt-key.on { background: var(--accent); border-color: #b6ccff; box-shadow: 0 0 0 1px rgba(122,162,247,.45); }
+/* 多选里的非主动帧：同色但暗一档，主动帧仍是最亮的那个 */
+.editor .keytrack .kt-key.on2 { background: #4a6ea8; border-color: #6f8dc4; }
 .editor .keytrack .kt-ph {
   position: absolute; top: -3px; bottom: -3px; width: 1px; margin-left: -0.5px;
   background: var(--accent); opacity: .65; pointer-events: none;
 }
 .editor .kf-list { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }.editor .kf { padding: 3px 6px; font-size: 11px; font-family: ui-monospace, Menlo, monospace; }
 .editor .kf.on { border-color: var(--accent); color: #cfe0ff; background: #1b2537; }
+.editor .kf.on2 { border-color: #4a6ea8; color: #a9c0e0; background: #161d29; }
 .editor details { margin: 2px 0; }
 .editor details label { margin: 4px 0; }
 .status { color: var(--dim); font-size: 12px; margin: 8px 0 0; word-break: break-all; }

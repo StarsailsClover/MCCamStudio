@@ -2,7 +2,7 @@
  * 用法：node scripts/editor-test.mjs
  */
 import {
-  cloneTrack, setChannel, setFace, insertKey, removeKey, moveKey,
+  cloneTrack, setChannel, setFace, insertKey, removeKey, moveKey, moveKeys, removeKeys,
   setMeta, toFile, fromFile,
 } from '../src/lib/editor.js';
 import { evaluateTrack } from '../src/lib/timeline.js';
@@ -63,6 +63,43 @@ ok('只剩一帧时不再删', removeKey({ ...t5, keys: [t5.keys[0]] }, 0).keys.
 const mv = moveKey(t5, 2, 0.1);
 ok('移帧后仍有序', mv.track.keys.every((k, i, a) => i === 0 || a[i - 1].t <= k.t));
 ok('移帧返回新下标', mv.index >= 0 && near(mv.track.keys[mv.index].t, 0.1));
+
+console.log('moveKeys / removeKeys');
+/* 自己造一条干净的轨道：步长 0.5 s，五个帧，不依赖内置动作的节奏 */
+const mk5 = () => ({
+  id: 'custom', builtin: false, name: 'grid', duration: 2, loop: false,
+  keys: [0, 0.5, 1, 1.5, 2].map((tt) => ({ t: tt, pose: {}, face: {} })),
+});
+const g = mk5();
+const m1 = moveKeys(g, [0, 1, 2], 0.3, 1);
+ok('多选整体平移', [0, 1, 2].every((i) => near(m1.track.keys[i].t, g.keys[i].t + 0.3)),
+  JSON.stringify(m1.track.keys.map((k) => k.t)));
+ok('未选中的帧不动', near(m1.track.keys[3].t, 1.5) && near(m1.track.keys[4].t, 2));
+ok('返回主动帧新下标', near(m1.track.keys[m1.index].t, 0.8), 'idx=' + m1.index + ' t=' + m1.track.keys[m1.index]?.t);
+ok('返回整组新下标', m1.indices.length === 3, JSON.stringify(m1.indices));
+
+/* 关键性质：撞到边界时整组一起停，不是逐帧夹 —— 逐帧夹会把三帧挤成一帧 */
+const m2 = moveKeys(g, [0, 1, 2], -9, 0);
+const ts2 = [0, 1, 2].map((i) => m2.track.keys[i].t);
+ok('越界时整组夹到 0 起点', near(ts2[0], 0));
+ok('越界后相对间距不变（没被挤平）', near(ts2[1] - ts2[0], 0.5) && near(ts2[2] - ts2[0], 1), JSON.stringify(ts2));
+const m3 = moveKeys(g, [2, 3, 4], 9, 4);
+const ts3 = [2, 3, 4].map((i) => m3.track.keys[i].t);
+ok('越上界时整组夹到 duration', near(ts3[2], 2) && near(ts3[2] - ts3[0], 1), JSON.stringify(ts3));
+
+/* 吸附锚点是主动帧：位移落在 0.05 网格上，其余帧保持跟它的距离 */
+const m4 = moveKeys(g, [1, 3], 0.19, 1);
+ok('位移吸附到 0.05 网格', near(m4.track.keys[0].t % 0.05, 0, 1e-6) || near(m4.track.keys[1].t % 0.05, 0, 1e-6),
+  JSON.stringify(m4.track.keys.map((k) => k.t)));
+ok('dt=0 时原样返回', moveKeys(g, [1, 2], 0, 1).track === g);
+ok('空选择原样返回', moveKeys(g, [], 0.5, 0).track === g);
+ok('还是一帧都没多出来', m1.track.keys.length === 5);
+
+const rm = removeKeys(g, [1, 3]);
+ok('批量删帧', rm.keys.length === 3 && rm.keys.every((k) => near(k.t, 0) || near(k.t, 1) || near(k.t, 2)),
+  JSON.stringify(rm.keys.map((k) => k.t)));
+ok('删光时保留原轨道（至少留一帧）', removeKeys(g, [0, 1, 2, 3, 4]) === g);
+ok('删帧不改原轨道', g.keys.length === 5);
 
 console.log('setMeta');
 const t6 = setMeta(t5, { duration: 7 });

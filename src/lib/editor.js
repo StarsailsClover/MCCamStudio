@@ -83,6 +83,46 @@ export function moveKey(track, i, t) {
   return { track: { ...track, keys }, index: keys.findIndex((k) => Math.abs(k.t - tt) < 1e-6) };
 }
 
+/* ── 多选 ────────────────────────────────────────────────────────────────
+ * 批量移动的夹取规则是「整组不越界」，不是「逐帧夹」。逐帧夹会在撞到 0 或
+ * duration 时把整组帧挤到同一个 t 上，那组动作的节奏（相对间距）就没了 ——
+ * 而相对间距正是多选拖动唯一的意义。所以先算出「谁都不越界」的最大位移，
+ * 再整组平移。
+ *
+ * 位移每次都从**拖拽开始时的快照**算（调用方传 base），不逐帧累加：
+ * 累加会因为每一帧都重新夹取/吸附而漂移到用户没想去的格子上。 */
+export function moveKeys(track, indices, dt, primary) {
+  const idx = [...new Set(indices)].filter((i) => i >= 0 && i < track.keys.length);
+  if (!idx.length || !dt) return { track, index: primary ?? idx[0] ?? 0, indices: idx };
+
+  const ts = idx.map((i) => track.keys[i].t);
+  const lo = Math.min(...ts), hi = Math.max(...ts);
+  const d0 = Math.max(-lo, Math.min(track.duration - hi, dt));
+  /* 吸附到 20 fps 帧格：以主动帧为锚点，其余帧保持跟它的相对距离 */
+  const anchor = track.keys[primary ?? idx[0]]?.t ?? ts[0];
+  const snapped = Math.round((anchor + d0) * 20) / 20 - anchor;
+  const d = Math.round(Math.max(-lo, Math.min(track.duration - hi, snapped)) * 1000) / 1000;
+
+  const set = new Set(idx);
+  const moved = track.keys.map((k, j) => (set.has(j) ? { ...k, t: Math.round((k.t + d) * 1000) / 1000 } : k));
+  const keys = moved.sort((a, b) => a.t - b.t);
+  const anchorT = Math.round((anchor + d) * 1000) / 1000;
+  const index = Math.max(0, keys.findIndex((k) => Math.abs(k.t - anchorT) < 1e-6));
+  const newIdx = ts
+    .map((t) => keys.findIndex((k) => Math.abs(k.t - Math.round((t + d) * 1000) / 1000) < 1e-6))
+    .filter((i) => i >= 0)
+    .sort((a, b) => a - b);
+  return { track: { ...track, keys }, index, indices: newIdx };
+}
+
+/** 批量删帧。至少留一帧，否则时间轴就没有可求值的东西了 */
+export function removeKeys(track, indices) {
+  const set = new Set(indices);
+  const keys = track.keys.filter((_, j) => !set.has(j));
+  if (!keys.length) return track;
+  return { ...track, keys };
+}
+
 export function setMeta(track, patch) {
   return { ...track, ...patch };
 }

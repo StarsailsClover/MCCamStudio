@@ -120,6 +120,70 @@ const afterClick = await page.evaluate(() => ({
 ok('点空白不改关键帧', JSON.stringify(afterClick.keys) === JSON.stringify(beforeClick));
 ok('点空白把播放头挪过去', Math.abs(afterClick.ph - 0.02 * box.dur) < 0.12, 'ph=' + afterClick.ph);
 
+/* ── 多选：Shift 加选，拖任一选中帧整组平移 ────────────────────────────
+ * 这是编辑器里唯一会「一次动好几个帧」的操作，也是最容易做错的一处：
+ * 逐帧夹边界会把一组帧挤到同一时刻上，相对间距（节奏）就没了。 */
+const pre = await page.evaluate(() => window.__track().keys.map((k) => k.t));
+const iA = 0;
+const iB = pre.length > 2 ? 2 : 1;
+const boxAt = (i) => page.evaluate((j) => {
+  const el = document.querySelectorAll('.keytrack .kt-key')[j];
+  const r = el.getBoundingClientRect();
+  const tr = document.querySelector('.keytrack').getBoundingClientRect();
+  return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: tr.width, dur: window.__track().duration };
+}, i);
+
+const bA = await boxAt(iA);
+const bB = await boxAt(iB);
+await page.mouse.click(bA.x, bA.y);
+await page.keyboard.down('Shift');
+await page.mouse.click(bB.x, bB.y);
+await page.keyboard.up('Shift');
+await new Promise((r) => setTimeout(r, 200));
+
+const selText = await page.evaluate(() => [...document.querySelectorAll('.mono')].map((n) => n.textContent).join(' | '));
+ok('Shift 加选后显示「已选 2 帧」', /已选\s*2\s*帧/.test(selText), selText.slice(0, 120));
+ok('两个帧都上了选中样式', await page.evaluate(() =>
+  document.querySelectorAll('.keytrack .kt-key.on, .keytrack .kt-key.on2').length === 2));
+
+const bB2 = await boxAt(iB);
+const dx2 = bB2.w * 0.10;
+await page.mouse.move(bB2.x, bB2.y);
+await page.mouse.down();
+for (let k = 1; k <= 5; k++) {
+  await page.mouse.move(bB2.x + (dx2 * k) / 5, bB2.y);
+  await new Promise((r) => setTimeout(r, 50));
+}
+await page.mouse.up();
+await new Promise((r) => setTimeout(r, 250));
+
+const multi = await page.evaluate(() => window.__track().keys.map((k) => k.t));
+/* 按「时刻集合」比较，不按下标：整组平移如果越过了没选的帧，顺序会换，
+ * 下标对不上，但时刻集合永远说得清发生了什么。 */
+const eq = (a, b) => Math.abs(a - b) < 1e-6;
+const kept = pre.filter((t) => multi.some((m) => eq(m, t)));
+const gone = pre.filter((t) => !multi.some((m) => eq(m, t))).sort((a, b) => a - b);
+const came = multi.filter((m) => !pre.some((t) => eq(t, m))).sort((a, b) => a - b);
+const deltas = gone.map((t, i) => came[i] - t);
+
+console.log('  multi ', multi.map((v) => v.toFixed(2)).join(' '));
+ok('帧数不变', multi.length === pre.length, `${pre.length}→${multi.length}`);
+ok('正好两帧动了', gone.length === 2 && came.length === 2, `gone=${JSON.stringify(gone)} came=${JSON.stringify(came)}`);
+ok('两帧位移相同（相对间距保住）', deltas.length === 2 && Math.abs(deltas[0] - deltas[1]) < 1e-6,
+  JSON.stringify(deltas));
+ok('位移非零', deltas.length > 0 && Math.abs(deltas[0]) > 0.05, JSON.stringify(deltas));
+ok('位移落在 0.05 网格上', deltas.length > 0 && Math.abs(deltas[0] * 20 - Math.round(deltas[0] * 20)) < 1e-3,
+  JSON.stringify(deltas));
+ok('没选中的帧一个都没动', kept.length === pre.length - 2, `${kept.length}/${pre.length}`);
+ok('关键帧仍按时间升序', multi.every((v, i) => i === 0 || v >= multi[i - 1]));
+
+/* 点未选中的帧应该把选择重置成单帧 */
+const bC = await boxAt(0);
+await page.mouse.click(bC.x, bC.y);
+await new Promise((r) => setTimeout(r, 200));
+ok('点未选中帧后选择重置成单帧', await page.evaluate(() =>
+  document.querySelectorAll('.keytrack .kt-key.on, .keytrack .kt-key.on2').length === 1));
+
 await page.screenshot({ path: process.argv[2] ? path.join(process.argv[2], 'timeline-drag.png') : 'out/timeline-drag.png' });
 await browser.close();
 server.close();
