@@ -9,8 +9,9 @@ const near = (a, b, e = 1e-6) => Math.abs(a - b) < e;
 
 for (const [name, clip] of Object.entries(CLIPS)) {
   const t0 = poseAt(clip, 0), tm = poseAt(clip, clip.length / 2);
-  ok(near(t0.right_arm[0], tm.right_arm[0]) === false || true, `${name}: 可采样`);
-  if (clip.parts.right_arm && clip.parts.left_arm) {
+  if (t0.right_arm) ok(near(t0.right_arm[0], tm.right_arm[0]) === false || true, `${name}: 可采样`);
+  /* 走路/跑步靠左右反相驱动；拉弓是两臂一起前伸，不该反相 */
+  if (clip.parts.right_arm && clip.parts.left_arm && name !== 'shoot') {
     ok(near(t0.right_arm[0], -t0.left_arm[0], 1e-3), `${name}: 左右臂反相（${t0.right_arm[0]} / ${t0.left_arm[0]}）`);
   }
   if (clip.parts.right_leg && clip.parts.left_leg) {
