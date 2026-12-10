@@ -119,6 +119,33 @@ empty pits with floating seagrass. `mesher.js` now builds water itself, as a sep
 
 Bundled save at radius 4: 29 chunks carry water, 5,343 quads, +1.2 MB of vertex data.
 
+## Two light channels in one float
+
+The baker already produced two arrays (`sky`, `blk`); the renderer used to take `max()` of them and lose the
+distinction. Now each vertex carries **one extra float**: `p = sky * 16 + block` (0…255, exact in float32).
+The vertex layout went 40 → 44 bytes (`aLight` at offset 40), which takes the bundled save from 42.6 MB to 46.8 MB of vertex data, and both fragment shaders decode it:
+
+```glsl
+float s15 = floor(p / 16.0);       // not floor(p / 16.0 + 0.5)!
+float b15 = p - s15 * 16.0;
+```
+
+The `+ 0.5` looks harmless and is a trap: `sky = 15, block = 8` packs to `248`, and `248/16 + 0.5 = 16.0`
+rounds *up* to 16, which makes `b15 = -8` and `pow(-0.53, 1.8)` → `NaN` → a pitch-black character. Plain
+integer division is correct because `block < 16` guarantees `p/16 ∈ [sky, sky+1)`.
+
+Each channel gets the same curve (`0.16 + 0.84·(l/15)^1.8`), luminance is `max(sky, block)`, and the warm
+tint `(1.0, 0.86, 0.67)` is mixed in by `clamp((b - s) / 0.6, 0, 1) * 0.85` — so sunlit grass stays neutral
+white, a torch-lit cave floor goes gold, and a leaf-shaded lawn keeps its cold sky light.
+
+## Props: blocks written before the bake
+
+`src/world/props.js` mutates the voxel data directly (`section.pal` + `section.ids`) and must run **before**
+`buildLight`, otherwise the new blocks are invisible to the flood fill. One oak (5 log + two canopy layers,
+corners trimmed) and four torches; `?props=off|tree|torches` toggles them. Watch out: `pal`/`ids` are the
+decoder's own layout (`Uint16Array` ids, `(y*16+z)*16+x`), so write through `setBlock` rather than poking
+indices by hand.
+
 ## Clouds are a plane, not geometry
 
 The cloud deck lives at **y = 192** and is drawn as a full-screen pass immediately after the sky, before the

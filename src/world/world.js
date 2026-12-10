@@ -2,7 +2,7 @@
 //    GitHub@StarsailsClover
 import { loadRegion, paletteOf } from './region.js';
 import { OPAQUE_SKIP, TRANSPARENT, occludes } from './blocks.js';
-import { lightAtWorld } from './light.js';
+import { lightAtWorld, lightBothAtWorld } from './light.js';
 
 const AIR = new Set(['minecraft:air', 'minecraft:cave_air', 'minecraft:void_air']);
 
@@ -52,6 +52,7 @@ export class WorldModel {
 
   /* 该格亮度 0..15（天光与方块光取大者）；没烘焙过就按露天处理 */
   lightAt(x, y, z) { return lightAtWorld(this, x, y, z); }
+  lightPacked(x, y, z) { return lightBothAtWorld(this, x, y, z); }
 
   /* 实心整块（挡光挡面）；花草/栅栏/楼梯都不算 */
   occludes(nm) { return nm ? occludes(this.palette, nm) : false; }

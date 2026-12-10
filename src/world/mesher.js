@@ -1,8 +1,7 @@
 /* 区块 → 顶点数组：六面剔除 + 每角点 AO + 面朝向明暗
- * 顶点布局 10 float：pos.xyz, uv.xy, shade, alpha, tint.rgb */
+ * 顶点布局 11 float：pos.xyz, uv.xy, shade, alpha, tint.rgb, light(sky*16+blk) */
 //    GitHub@StarsailsClover
 import { OPAQUE_SKIP, CROSS } from './blocks.js';
-import { lightFactor } from './light.js';
 
 const DIRS = [
   { n: [0, 1, 0], shade: 1.00 },
@@ -66,10 +65,10 @@ export function meshChunk(chunk, world) {
               else if (f.n[2] > 0) q = [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]];
               else if (f.n[0] < 0) q = [[x0, y0, z1], [x0, y0, z0], [x0, y1, z0], [x0, y1, z1]];
               else q = [[x1, y0, z0], [x1, y0, z1], [x1, y1, z1], [x1, y1, z0]];
-              const lit = lightFactor(world.lightAt(wx + f.n[0], wy + f.n[1], wz + f.n[2]));
+              const lit = world.lightPacked(wx + f.n[0], wy + f.n[1], wz + f.n[2]);
               for (const k of [0, 1, 2, 0, 2, 3]) {
                 const c = q[k];
-                wout.push(c[0], c[1], c[2], -1, -1, f.shade * lit, WATER_ALPHA, WATER_TINT[0], WATER_TINT[1], WATER_TINT[2]);
+                wout.push(c[0], c[1], c[2], -1, -1, f.shade, WATER_ALPHA, WATER_TINT[0], WATER_TINT[1], WATER_TINT[2], lit);
               }
               wquads++;
             }
@@ -85,7 +84,7 @@ export function meshChunk(chunk, world) {
             if (HIDE.has('cross') || HIDE.has(mat.name)) continue;
             const [u0, v0, u1, v1] = world.palette.uv(mat.tex);
             const tint = mat.tint ? mat.tint.all : [1, 1, 1];
-            const lit = lightFactor(world.lightAt(wx, wy, wz));
+            const lit = world.lightPacked(wx, wy, wz);
             const P = [
               [[0, 0, 0], [1, 0, 1], [1, 1, 1], [0, 1, 0]],
               [[1, 0, 0], [0, 0, 1], [0, 1, 1], [1, 1, 0]],
@@ -94,7 +93,7 @@ export function meshChunk(chunk, world) {
             for (const quad of P) {
               for (const k of [0, 1, 2, 0, 2, 3]) {
                 const q = quad[k];
-                out.push(wx + q[0], wy + q[1], wz + q[2], T[k][0], T[k][1], 0.92 * lit, 1, tint[0], tint[1], tint[2]);
+                out.push(wx + q[0], wy + q[1], wz + q[2], T[k][0], T[k][1], 0.92, 1, tint[0], tint[1], tint[2], lit);
               }
               quads++;
             }
@@ -137,10 +136,10 @@ export function meshChunk(chunk, world) {
             };
             const ao = [aoOf(face.corners[0]), aoOf(face.corners[1]), aoOf(face.corners[2]), aoOf(face.corners[3])];
             /* 光照按「面朝的那格」取一次；AO 仍然逐角，两者相乘就是烘焙结果 */
-            const lit = lightFactor(world.lightAt(wx + d.n[0], wy + d.n[1], wz + d.n[2]));
+            const lit = world.lightPacked(wx + d.n[0], wy + d.n[1], wz + d.n[2]);
 
             for (const k of [0, 1, 2, 0, 2, 3]) {
-              out.push(cs[k][0], cs[k][1], cs[k][2], tuv[k][0], tuv[k][1], d.shade * ao[k] * lit, alpha, tint[0], tint[1], tint[2]);
+              out.push(cs[k][0], cs[k][1], cs[k][2], tuv[k][0], tuv[k][1], d.shade * ao[k], alpha, tint[0], tint[1], tint[2], lit);
             }
             quads++;
           }

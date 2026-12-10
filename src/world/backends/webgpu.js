@@ -28,8 +28,19 @@ struct U {
 @group(0) @binding(0) var<uniform> u: U;
 `;
 
+const LIGHT_FN = `
+fn lightMix(p: f32) -> vec2f {
+  let s15 = floor(p / 16.0);
+  let b15 = p - s15 * 16.0;
+  let s = 0.16 + 0.84 * pow(s15 / 15.0, 1.8);
+  let b = 0.16 + 0.84 * pow(b15 / 15.0, 1.8);
+  return vec2f(max(s, b), clamp((b - s) / 0.6, 0.0, 1.0) * 0.85);
+}
+`;
+
 const WGSL_TERRAIN = `
 ${U_STRUCT}
+${LIGHT_FN}
 @group(0) @binding(1) var tex: texture_2d<f32>;
 @group(0) @binding(2) var samp: sampler;
 
@@ -39,6 +50,7 @@ struct VIn {
   @location(2) shade: f32,
   @location(3) alpha: f32,
   @location(4) tint: vec3f,
+  @location(5) light: f32,
 };
 struct VOut {
   @builtin(position) clip: vec4f,
@@ -47,6 +59,7 @@ struct VOut {
   @location(2) alpha: f32,
   @location(3) w: vec3f,
   @location(4) tint: vec3f,
+  @location(5) light: f32,
 };
 
 @vertex fn vs(v: VIn) -> VOut {
@@ -57,6 +70,7 @@ struct VOut {
   o.alpha = v.alpha;
   o.w = v.pos;
   o.tint = v.tint;
+  o.light = v.light;
   return o;
 }
 
@@ -68,7 +82,9 @@ struct VOut {
   if (c.a < 0.35) { discard; }
   let d = length(i.w - u.eye.xyz);
   let fog = smoothstep(u.fogp.x, u.fogp.y, d) * select(0.9, 0.55, i.uv.x < 0.0);
-  var col = c.rgb * i.tint * i.shade;
+  let lm = lightMix(i.light);
+  let warm = mix(vec3f(1.0), vec3f(1.0, 0.86, 0.67), lm.y);
+  var col = c.rgb * i.tint * i.shade * lm.x * warm;
   col = mix(col, ${wgslVec3(SKY)}, fog);
   return vec4f(col, c.a * i.alpha);
 }
@@ -112,7 +128,9 @@ struct VOut {
   if (c.a < 0.05) { discard; }
   let a = mix(1.0, c.a, i.overlay);
   let fog = smoothstep(u.fogp.x, u.fogp.y, length(i.w - u.eye.xyz));
-  return vec4f(mix(c.rgb * i.shade * u.charl.x, ${wgslVec3(SKY)}, fog * 0.9), a);
+  let lum = max(u.charl.x, u.charl.y);
+  let warm = mix(vec3f(1.0), vec3f(1.0, 0.86, 0.67), clamp((u.charl.y - u.charl.x) / 0.6, 0.0, 1.0) * 0.85);
+  return vec4f(mix(c.rgb * i.shade * lum * warm, ${wgslVec3(SKY)}, fog * 0.9), a);
 }
 `;
 
@@ -148,7 +166,9 @@ struct EOut {
   let n = normalize(i.nor);
   let d = max(dot(n, vec3f(0.32, 0.66, 0.72)), 0.0) * 0.55 + 0.45;
   let fog = smoothstep(u.fogp.x, u.fogp.y, length(i.w - u.eye.xyz));
-  let col = mix(i.col * d * u.charl.x, ${wgslVec3(SKY)}, fog * 0.9);
+  let lum = max(u.charl.x, u.charl.y);
+  let warm = mix(vec3f(1.0), vec3f(1.0, 0.86, 0.67), clamp((u.charl.y - u.charl.x) / 0.6, 0.0, 1.0) * 0.85);
+  let col = mix(i.col * d * lum * warm, ${wgslVec3(SKY)}, fog * 0.9);
   return vec4f(col, 1.0);
 }
 `;
@@ -289,13 +309,14 @@ export class WebGpuBackend {
 
     this.pipeTerrain = await this.pipeline(WGSL_TERRAIN, {
       buffers: [{
-        arrayStride: 40,
+        arrayStride: 44,
         attributes: [
           { shaderLocation: 0, offset: 0, format: 'float32x3' },
           { shaderLocation: 1, offset: 12, format: 'float32x2' },
           { shaderLocation: 2, offset: 20, format: 'float32' },
           { shaderLocation: 3, offset: 24, format: 'float32' },
           { shaderLocation: 4, offset: 28, format: 'float32x3' },
+          { shaderLocation: 5, offset: 40, format: 'float32' },
         ],
       }],
     }, { depth: true, blend: true });
@@ -468,7 +489,7 @@ export class WebGpuBackend {
       usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
     });
     this.device.queue.writeBuffer(buf, 0, data);
-    return { buf, n: data.length / 10, bytes: data.byteLength };
+    return { buf, n: data.length / 11, bytes: data.byteLength };
   }
 
   uploadWater(data) {
@@ -477,7 +498,7 @@ export class WebGpuBackend {
       usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
     });
     this.device.queue.writeBuffer(buf, 0, data);
-    return { buf, n: data.length / 10, bytes: data.byteLength, water: true };
+    return { buf, n: data.length / 11, bytes: data.byteLength, water: true };
   }
 
   setSkin(bytes) {
@@ -570,7 +591,7 @@ export class WebGpuBackend {
     u[144] = s.sky.up[0]; u[145] = s.sky.up[1]; u[146] = s.sky.up[2]; u[147] = 0;
     u[148] = s.sky.fwd[0]; u[149] = s.sky.fwd[1]; u[150] = s.sky.fwd[2]; u[151] = 0;
     u[152] = SUN[0]; u[153] = SUN[1]; u[154] = SUN[2]; u[155] = 0;
-    u[156] = s.charLight ?? 1; u[157] = 0; u[158] = 0; u[159] = 0;
+    u[156] = s.charLight?.[0] ?? 1; u[157] = s.charLight?.[1] ?? 0; u[158] = 0; u[159] = 0;
     this.device.queue.writeBuffer(this.ubo, 0, u);
   }
 

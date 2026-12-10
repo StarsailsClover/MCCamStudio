@@ -8,6 +8,7 @@ import { meshChunk } from './mesher.js';
 import { buildLight, lightFactor } from './light.js';
 import { buildCharGeometry, BONE_COUNT, BONE_INDEX } from '../lib/charGeom.js';
 import { makeCloudTexture } from './clouds.js';
+import { applyProps } from './props.js';
 import { mat } from '../lib/mat4.js';
 import { buildBoneMatrices, poseFromHead } from '../lib/pose.js';
 import { createFaceRig, paintFace } from '../lib/face.js';
@@ -27,6 +28,7 @@ export class WorldScene {
     this.backend = backend;
     this.backendName = backend.name;
     this.clouds = new URLSearchParams(location.search).get('clouds') !== 'off';
+    this.props = new URLSearchParams(location.search).get('props') !== 'off';
     this.chunks = [];
     this.water = [];
     this.quads = 0;
@@ -53,6 +55,9 @@ export class WorldScene {
     if (!world.chunks.size) throw new Error('no chunks in radius ' + radius);
     world.palette = assets.palette;
     world.noLight = new URLSearchParams(location.search).get('light') === 'off';  // 调试：关光照做对照
+    /* 道具要在烘焙前塞进去：树冠投影、火把暖光都靠这一步 */
+    const pm = new URLSearchParams(location.search).get('props');
+    this.props = this.props === false ? 0 : applyProps(world, { wishTree: pm !== 'torches', wishTorch: pm !== 'tree' });
     buildLight(world);
     this.world = world;
     this.assets = assets;
@@ -83,17 +88,17 @@ export class WorldScene {
     /* 视距边缘要藏进雾里，否则会看到世界的「切面」 */
     const far = radius * 16;
     this.fog = [far * 0.30, far * 0.88];
-    this.stats = { chunks: list.length, quads: this.quads, waterQuads: wq, loadMs, meshMs: this.meshMs, mb: this.vertBytes / 1048576, lightMs: world.light?.ms || 0, backend: this.backendName };
+    this.stats = { chunks: list.length, quads: this.quads, waterQuads: wq, props: this.props, loadMs, meshMs: this.meshMs, mb: this.vertBytes / 1048576, lightMs: world.light?.ms || 0, backend: this.backendName };
     return this.stats;
   }
 
   uploadChunk(data, isWater = false) {
     const h = isWater ? this.backend.uploadWater(data) : this.backend.uploadChunk(data);
     this.vertBytes += data.byteLength;
-    const n = data.length / 10;
+    const n = data.length / 11;
     /* 包围盒（世界坐标），用于视锥剔除 */
     let x0 = 1e9, y0 = 1e9, z0 = 1e9, x1 = -1e9, y1 = -1e9, z1 = -1e9;
-    for (let i = 0; i < data.length; i += 10) {
+    for (let i = 0; i < data.length; i += 11) {
       const x = data[i], y = data[i + 1], z = data[i + 2];
       if (x < x0) x0 = x; if (x > x1) x1 = x;
       if (y < y0) y0 = y; if (y > y1) y1 = y;
@@ -157,7 +162,10 @@ export class WorldScene {
 
     const shadow = this.world ? this.shadowData(charPos) : null;
     /* 角色也吃环境光：站在洞口/洞里会跟着暗，别变成自发光 */
-    const charLight = lightFactor(this.world ? this.world.lightAt(charPos[0], charPos[1] + 1, charPos[2]) : 15);
+    /* 角色脚下 +1 格各取一次：天光与方块光分开，火把下要暖、洞里要暗 */
+    const pk = this.world ? this.world.lightPacked(charPos[0], charPos[1] + 1, charPos[2]) : 15 * 16;
+    const cSky = Math.floor(pk / 16), cBlk = pk - cSky * 16;
+    const charLight = [lightFactor(cSky), lightFactor(cBlk)];
     const model = mat.trs(charPos, charYaw, 1 / 16);
     /* 骨矩阵：先算模型空间内的关节变换，最后统一乘 model 落到世界 */
     const p = pose || (headPitch === undefined && headYaw === undefined

@@ -13,6 +13,8 @@ const camArg = argv.find((a) => a.startsWith('--cam='));
 const charArg = argv.find((a) => a.startsWith('--char='));
 const gpuArg = argv.find((a) => a.startsWith('--gpu='));
 const GPU = gpuArg ? gpuArg.split('=')[1] : (process.env.GPU || 'auto');
+const qArg = argv.find((a) => a.startsWith('--q='));
+const Q = qArg ? qArg.slice(4) : '';
 const rest = argv.filter((a) => !a.startsWith('--'));
 const CAM = camArg ? camArg.split('=')[1].split(',').map(Number) : null;
 const CHAR = charArg ? charArg.split('=')[1].split(',').map(Number) : null;
@@ -67,7 +69,7 @@ await page.setViewport({ width: 1440, height: 960 });
 page.on('pageerror', (e) => console.log('PAGEERR', e.message));
 page.on('console', (m) => { if (m.type() === 'warning' || m.type() === 'error') console.log('CONSOLE', m.text().slice(0, 300)); });
 
-const url = `http://127.0.0.1:${server.address().port}/?gpu=${GPU}`;
+const url = `http://127.0.0.1:${server.address().port}/?gpu=${GPU}${Q ? '&' + Q.replace(/^\?/, '') : ''}`;
 console.log('browser', exe, '->', url);
 await page.goto(url, { waitUntil: 'load' });
 await page.waitForFunction('window.__world && window.__world().stats', { timeout: 180000 });

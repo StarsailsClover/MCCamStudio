@@ -119,6 +119,22 @@ function spread(map, q, qh, qt, W, D, H, kind, at) {
   }
 }
 
+/* 天光 / 方块光打包进一个 float：p = sky*16 + blk（0..255，float32 精确）
+ * 顶点里只多一个 float，着色器解包后分别走两条亮度曲线，方块光再带暖色调。
+ */
+export function packLight(sky, blk) {
+  return sky * 16 + blk;
+}
+
+export function lightBothAtWorld(world, x, y, z) {
+  const L = world.light;
+  if (!L || world.noLight) return 15 * 16;
+  x = Math.floor(x); y = Math.floor(y); z = Math.floor(z);
+  if (x < L.x0 || x >= L.x1 || z < L.z0 || z >= L.z1 || y < L.y0 || y >= L.y1) return 15 * 16;
+  const i = L.at(x, y, z);
+  return L.sky[i] * 16 + L.blk[i];
+}
+
 /* 世界坐标取亮度 0..15；出了载入范围当露天（15），免得边缘发黑 */
 export function lightAtWorld(world, x, y, z) {
   const L = world.light;

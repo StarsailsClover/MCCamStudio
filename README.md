@@ -19,11 +19,11 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
 `window.__fog(near, far)`, `window.__world()`, `window.__sec(s)`, `window.__exportB64()`.
 `node scripts/capture.mjs out/x.mp4 4 out/x.png --cam=1.55,0.72,30` pins the camera for a headless take.
 
-## What works today (v26.1.0-alpha.7)
+## What works today (v26.1.0-alpha.8)
 
 - **Real save → real geometry.** Region files are parsed (header table, zlib chunk, NBT), sections become a
   6-face-culled mesh with per-corner AO, one VAO per chunk. Radius 4 on the bundled save:
-  **65 chunks / 180,621 quads / 41.3 MB VRAM**, load **1.9 s**, mesh **4.3 s** (SwiftShader, no GPU).
+  **65 chunks / 180,621 quads / 46.8 MB VRAM**, load **1.1 s**, mesh **2.9 s** (SwiftShader, no GPU).
 - **Baked vanilla atlas.** `blocks.json` + `atlas.png` are generated from the client jar by
   `mcworld/build-assets.mjs` (1,187 blocks / 917 textures, 16 px tiles, half-pixel inset). Cross models
   (grass, flowers, crops) are tagged `cross: true` and drawn as two diagonal quads — otherwise meadows are
@@ -38,10 +38,11 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   geometry for debugging.
 - **Baked light.** A per-world light grid: skylight from the heightmap, flooded six-ways with 1/block decay
   (2 in water and leaves), plus block light seeded from torches, lanterns, glowstone, lava, campfires.
-  Every face reads the light of the cell it faces and multiplies it into the vertex shade, so caves,
-  overhangs and underwater all fall off; the character samples light at its feet so it no longer glows in
-  the dark. 65 chunks bake in **~220 ms**, costs no extra VRAM (the value rides in the existing `shade`
-  attribute), and `?light=off` A/Bs it against the old flat shading.
+  Every face reads the light of the cell it faces, so caves, overhangs and underwater all fall off; the
+  character samples light at its feet so it no longer glows in the dark. Sky light and block light are kept
+  **separate** and packed into one extra float per vertex (`sky * 16 + block`): the shader takes the brighter
+  channel for luminance and adds a warm tint `(1.0, 0.86, 0.67)` where block light wins, so a torch is gold
+  and a cave mouth is cold. 65 chunks bake in **~220 ms**, +4 bytes/vertex, `?light=off` A/Bs it.
 - **Water.** Fluids have no block model, so `mesher.js` builds them itself: top surface at 14/16 height,
   0.78 alpha, vanilla-ish blue tint, faces culled against water *and* against solids, drawn as a second
   pass after opaque terrain with depth writes off. The shader keys on `uv.x < 0` — a sentinel that means
@@ -73,6 +74,10 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   it does not hang off a cliff.
 - **Sky + fog.** Full-screen gradient rebuilt from the camera basis (horizon → zenith + sun glow); fog is
   tied to the load radius so the world edge never shows up as a cut plane.
+- **Props.** `src/world/props.js` writes a handful of blocks into the loaded save *before* the light bake:
+  one small oak (log trunk + two-layer canopy) and four torches (three around the spawn, one on the cave
+  floor). They exist so the lighting has something to prove — canopy shadow on grass, warm pool around a
+  torch. `?props=off` removes them, `?props=tree` / `?props=torches` keep only one kind.
 - **Clouds.** The vanilla cloud deck at **y = 192**, drawn as a ray/plane intersection in the fragment stage
   rather than as geometry: every pixel casts its view ray, hits the plane, and samples a tileable 128×128
   block-noise texture (one repeat = 1536 blocks, 12 blocks per texel, NEAREST + REPEAT). Because there is no

@@ -6,23 +6,33 @@ import { SKY, ZENITH, SUN } from '../palette.js';
 import { BONE_COUNT } from '../../lib/charGeom.js';
 
 const VS_TERRAIN = `#version 300 es
-in vec3 aPos; in vec2 aUV; in float aShade; in float aAlpha; in vec3 aTint;
+in vec3 aPos; in vec2 aUV; in float aShade; in float aAlpha; in vec3 aTint; in float aLight;
 uniform mat4 uVP;
-out vec2 vUV; out float vShade; out float vAlpha; out vec3 vW; out vec3 vTint;
-void main(){ vUV=aUV; vShade=aShade; vAlpha=aAlpha; vW=aPos; vTint=aTint; gl_Position=uVP*vec4(aPos,1.0); }`;
+out vec2 vUV; out float vShade; out float vAlpha; out vec3 vW; out vec3 vTint; out float vLight;
+void main(){ vUV=aUV; vShade=aShade; vAlpha=aAlpha; vW=aPos; vTint=aTint; vLight=aLight; gl_Position=uVP*vec4(aPos,1.0); }`;
 
 const FS_TERRAIN = `#version 300 es
 precision highp float;
-in vec2 vUV; in float vShade; in float vAlpha; in vec3 vW; in vec3 vTint;
+in vec2 vUV; in float vShade; in float vAlpha; in vec3 vW; in vec3 vTint; in float vLight;
 uniform sampler2D uTex; uniform vec3 uEye; uniform vec2 uFog;
 out vec4 o;
+/* 天光 / 方块光解包：p = sky*16 + blk，各自走同一条亮度曲线，方块光额外带暖色 */
+vec2 lightMix(float p) {
+  float s15 = floor(p / 16.0);
+  float b15 = p - s15 * 16.0;
+  float s = 0.16 + 0.84 * pow(s15 / 15.0, 1.8);
+  float b = 0.16 + 0.84 * pow(b15 / 15.0, 1.8);
+  return vec2(max(s, b), clamp((b - s) / 0.6, 0.0, 1.0) * 0.85);
+}
 void main(){
   /* uv.x < 0：流体面，纯色 + tint，不采样图集 */
   vec4 c = vec4(1.0);
   if (vUV.x >= 0.0) { c = texture(uTex, vUV); if (c.a < 0.35) discard; }
   float d = length(vW - uEye);
   float fog = smoothstep(uFog.x, uFog.y, d) * (vUV.x < 0.0 ? 0.55 : 0.9);
-  vec3 col = c.rgb * vTint * vShade;
+  vec2 lm = lightMix(vLight);
+  vec3 warm = mix(vec3(1.0), vec3(1.0, 0.86, 0.67), lm.y);
+  vec3 col = c.rgb * vTint * vShade * lm.x * warm;
   col = mix(col, vec3(${SKY.join(',')}), fog);
   o = vec4(col, c.a * vAlpha);
 }`;
@@ -43,7 +53,7 @@ void main(){
 
 const FS_CHAR = `#version 300 es
 precision highp float;
-uniform sampler2D uTex; uniform vec3 uEye; uniform vec2 uFog; uniform float uCharL;
+uniform sampler2D uTex; uniform vec3 uEye; uniform vec2 uFog; uniform vec2 uCharL;
 in vec2 vUV; in float vShade; in float vOverlay; in vec3 vW;
 out vec4 o;
 void main(){
@@ -52,7 +62,9 @@ void main(){
   if (c.a < 0.05) discard;
   float a = mix(1.0, c.a, vOverlay);
   float fog = smoothstep(uFog.x, uFog.y, length(vW - uEye));
-  o = vec4(mix(c.rgb * vShade * uCharL, vec3(${SKY.join(',')}), fog * 0.9), a);
+  float lum = max(uCharL.x, uCharL.y);
+  vec3 warm = mix(vec3(1.0), vec3(1.0, 0.86, 0.67), clamp((uCharL.y - uCharL.x) / 0.6, 0.0, 1.0) * 0.85);
+  o = vec4(mix(c.rgb * vShade * lum * warm, vec3(${SKY.join(',')}), fog * 0.9), a);
 }`;
 
 /* 眼屏：独立几何、顶点色 + 法线，不采样皮肤。
@@ -71,7 +83,7 @@ void main(){
 
 const FS_EYE = `#version 300 es
 precision highp float;
-uniform vec3 uEye; uniform vec2 uFog; uniform float uCharL;
+uniform vec3 uEye; uniform vec2 uFog; uniform vec2 uCharL;
 in vec3 vNor; in vec3 vCol; in vec3 vW;
 out vec4 o;
 void main(){
@@ -79,7 +91,9 @@ void main(){
   /* 固定侧上方光：眼球是个小凸面，够看出立体感就行 */
   float d = max(dot(n, vec3(0.32, 0.66, 0.72)), 0.0) * 0.55 + 0.45;
   float fog = smoothstep(uFog.x, uFog.y, length(vW - uEye));
-  o = vec4(mix(vCol * d * uCharL, vec3(${SKY.join(',')}), fog * 0.9), 1.0);
+  float lum = max(uCharL.x, uCharL.y);
+  vec3 warm = mix(vec3(1.0), vec3(1.0, 0.86, 0.67), clamp((uCharL.y - uCharL.x) / 0.6, 0.0, 1.0) * 0.85);
+  o = vec4(mix(vCol * d * lum * warm, vec3(${SKY.join(',')}), fog * 0.9), 1.0);
 }`;
 
 const VS_SKY = `#version 300 es
@@ -300,13 +314,13 @@ export class Gl2Backend {
     const vbo = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
     gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
-    const S = 40;
+    const S = 44;
     [[gl.getAttribLocation(prog, 'aPos'), 3, 0], [gl.getAttribLocation(prog, 'aUV'), 2, 12],
       [gl.getAttribLocation(prog, 'aShade'), 1, 20], [gl.getAttribLocation(prog, 'aAlpha'), 1, 24],
-      [gl.getAttribLocation(prog, 'aTint'), 3, 28]]
+      [gl.getAttribLocation(prog, 'aTint'), 3, 28], [gl.getAttribLocation(prog, 'aLight'), 1, 40]]
       .forEach(([l, sz, off]) => { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, sz, gl.FLOAT, false, S, off); });
     gl.bindVertexArray(null);
-    return { vao, n: data.length / 10, bytes: data.byteLength };
+    return { vao, n: data.length / 11, bytes: data.byteLength };
   }
 
   uploadWater(data) {
@@ -317,13 +331,13 @@ export class Gl2Backend {
     const vbo = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
     gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
-    const S = 40;
+    const S = 44;
     [[gl.getAttribLocation(prog, 'aPos'), 3, 0], [gl.getAttribLocation(prog, 'aUV'), 2, 12],
       [gl.getAttribLocation(prog, 'aShade'), 1, 20], [gl.getAttribLocation(prog, 'aAlpha'), 1, 24],
-      [gl.getAttribLocation(prog, 'aTint'), 3, 28]]
+      [gl.getAttribLocation(prog, 'aTint'), 3, 28], [gl.getAttribLocation(prog, 'aLight'), 1, 40]]
       .forEach(([l, sz, off]) => { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, sz, gl.FLOAT, false, S, off); });
     gl.bindVertexArray(null);
-    return { vao, n: data.length / 10, bytes: data.byteLength, water: true };
+    return { vao, n: data.length / 11, bytes: data.byteLength, water: true };
   }
 
   setSkin(bytes) {
@@ -502,7 +516,7 @@ export class Gl2Backend {
       gl.uniformMatrix4fv(this.u(p, 'uVP'), false, vp);
       gl.uniform3fv(this.u(p, 'uEye'), eye);
       gl.uniform2fv(this.u(p, 'uFog'), fog);
-      gl.uniform1f(this.u(p, 'uCharL'), s.charLight ?? 1);
+      gl.uniform2f(this.u(p, 'uCharL'), s.charLight?.[0] ?? 1, s.charLight?.[1] ?? 0);
       gl.uniformMatrix4fv(this.u(p, 'uModel'), false, s.model);
       /* 6 个骨矩阵一次传完：uniform 数组从 [0] 起算 */
       gl.uniformMatrix4fv(this.u(p, 'uBones[0]'), false, s.bones);
@@ -522,7 +536,7 @@ export class Gl2Backend {
         gl.uniformMatrix4fv(this.u(e, 'uVP'), false, vp);
         gl.uniform3fv(this.u(e, 'uEye'), eye);
         gl.uniform2fv(this.u(e, 'uFog'), fog);
-        gl.uniform1f(this.u(e, 'uCharL'), s.charLight ?? 1);
+        gl.uniform2f(this.u(e, 'uCharL'), s.charLight?.[0] ?? 1, s.charLight?.[1] ?? 0);
         gl.uniformMatrix4fv(this.u(e, 'uEyeMat'), false, s.eyes.mat);
         gl.bindVertexArray(this.eyeSocket.vao);
         gl.drawArrays(gl.TRIANGLES, 0, this.eyeSocket.n);

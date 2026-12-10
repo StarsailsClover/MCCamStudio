@@ -1,0 +1,82 @@
+/* 场景道具：往已载入的存档里塞几棵树、几支火把
+ * 目的不是「编辑器」，是让烘焙光照有东西可照：树冠会在草地上投影，火把在洞里给暖色光。
+ * 必须在 buildLight 之前调用，否则新方块不参与光照烘焙。
+ */
+//    GitHub@StarsailsClover
+
+const AIR = 'minecraft:air';
+
+/* 直接改区块 section 的调色板索引；没有这一层就现建一个 */
+export function setBlock(world, x, y, z, name) {
+  const c = world.chunks.get(`${Math.floor(x / 16)},${Math.floor(z / 16)}`);
+  if (!c) return false;
+  const Y = y >> 4;
+  const lx = ((x % 16) + 16) % 16, lz = ((z % 16) + 16) % 16, ly = y & 15;
+  let p = c.secs.get(Y);
+  if (!p) {
+    p = { pal: [AIR], ids: new Uint8Array(4096), nonAir: 0 };
+    c.secs.set(Y, p);
+  }
+  let idx = p.pal.indexOf(name);
+  if (idx < 0) { idx = p.pal.length; p.pal.push(name); }
+  p.ids[(ly * 16 + lz) * 16 + lx] = idx;
+  p.nonAir = 1;
+  return true;
+}
+
+/* 一棵矮橡树：5 格树干 + 两层冠，顶层掐角，避免正好一个方块球 */
+function tree(bx, by, bz) {
+  const out = [];
+  const H = 5;
+  for (let i = 0; i < H; i++) out.push(['minecraft:oak_log', bx, by + i, bz]);
+  for (let dy = -2; dy <= 1; dy++) {
+    const r = dy <= -1 ? 2 : 1;
+    for (let dx = -r; dx <= r; dx++) {
+      for (let dz = -r; dz <= r; dz++) {
+        if (dx === 0 && dz === 0 && dy < 1) continue;                 // 树干位置留空
+        if (r === 2 && Math.abs(dx) === 2 && Math.abs(dz) === 2) continue; // 冠底四角掐掉
+        if (r === 1 && dy === 1 && Math.abs(dx) + Math.abs(dz) === 2) continue; // 顶面只留十字
+        out.push(['minecraft:oak_leaves', bx + dx, by + H - 1 + dy, bz + dz]);
+      }
+    }
+  }
+  return out;
+}
+
+/* 在 (x,z) 附近找一格能站火把的地方：下面是实心、上面两格空 */
+function torchSpot(world, x, z, yFrom, yTo) {
+  for (let y = yFrom; y >= yTo; y--) {
+    const below = world.blockNameAtWorld(x, y - 1, z);
+    if (!below || world.solid(below) !== 1) continue;
+    if (world.blockNameAtWorld(x, y, z)) continue;
+    if (world.blockNameAtWorld(x, y + 1, z)) continue;
+    return y;
+  }
+  return null;
+}
+
+/* 返回实际放下的方块数 */
+export function applyProps(world, { wishTree = true, wishTorch = true } = {}) {
+  const spawn = world.findSpawn({ near: [-38, 16], range: 28 });
+  if (!spawn) return 0;
+  let n = 0;
+
+  /* 树放在出生点侧后方，正好落进默认机位 */
+  const tx = spawn.x - 7, tz = spawn.z + 5;
+  const ty = wishTree ? world.topSolid(tx, tz) : null;
+  if (ty != null) for (const [name, x, y, z] of tree(tx, ty + 1, tz)) if (setBlock(world, x, y, z, name)) n++;
+
+  /* 出生点脚下三支火把，围成一小圈 —— 白天看不出，入夜/进洞才见暖光 */
+  for (const [dx, dz] of wishTorch ? [[3, 3], [-3, 3], [4, -2]] : []) {
+    const x = spawn.x + dx, z = spawn.z + dz;
+    const y = torchSpot(world, x, z, spawn.y + 3, spawn.y - 3);
+    if (y != null && setBlock(world, x, y, z, 'minecraft:torch')) n++;
+  }
+
+  /* 洞里一支：洞穴机位 (-29,32,55) 的落脚点附近，用来看方块光的暖色衰减 */
+  for (const [dx, dz] of wishTorch ? [[2, 1], [-2, -1], [0, 3]] : []) {
+    const y = torchSpot(world, -29 + dx, 55 + dz, 38, 24);
+    if (y != null && setBlock(world, -29 + dx, y, 55 + dz, 'minecraft:torch')) { n++; break; }
+  }
+  return n;
+}
