@@ -33,7 +33,7 @@ in vec3 aPos; in vec2 aUV; uniform mat4 uMVP; out vec2 vUV;
 void main(){ vUV = aUV; gl_Position = uMVP * vec4(aPos, 1.0); }`;
 const FS = `#version 300 es
 precision mediump float; in vec2 vUV; out vec4 o; uniform sampler2D uTex;
-void main(){ vec4 c = texture(uTex, vUV); o = c; }`;
+void main(){ vec4 c = texture(uTex, vUV); if (c.a < 0.1) discard; o = c; }`;
 const mk = (t, src) => { const s = gl.createShader(t); gl.shaderSource(s, src); gl.compileShader(s); return s; };
 const prog = gl.createProgram();
 gl.attachShader(prog, mk(gl.VERTEX_SHADER, VS));
@@ -96,7 +96,7 @@ function upload(pose) {
   let o = 0;
   for (const f of rig) {
     const [u0, v0, u1, v1] = f.uv;
-    const uvq = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(([u, v]) => [u / 64, v / 64]);
+    const uvq = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(([u, v]) => [u / texW, v / texH]);
     for (const k of [0, 1, 2, 0, 2, 3]) {
       const c = f.corners[k];
       data[o++] = c[0] * S; data[o++] = TY - c[1] * S; data[o++] = c[2] * S;
@@ -110,6 +110,7 @@ function upload(pose) {
   return rig.length * 6;
 }
 
+let texW = 64, texH = 64;
 let cur = CLIPS.idle, curT = 0, aiT = 0, last = performance.now();
 
 function draw() {
@@ -126,6 +127,7 @@ function draw() {
 function loadTex(kind) {
   const i = new Image();
   i.onload = () => {
+    texW = i.naturalWidth || 64; texH = i.naturalHeight || 64;   // 骷髅是 64x32
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, i);
     NP();
@@ -134,14 +136,20 @@ function loadTex(kind) {
   i.onerror = () => { hud.textContent = `缺 public/entity/${kind}.png`; draw(); };
   i.src = `/entity/${kind}.png`;
 }
-loadTex('zombie');
+/* URL 参数：?mob=skeleton&clip=wave&yaw=3.4 —— 方便截图和分享某个视角 */
+const q = new URLSearchParams(location.search);
+if (q.get('mob') && MOBS[q.get('mob')]) mobSel.value = q.get('mob');
+if (q.get('clip') && CLIPS[q.get('clip')]) { cur = CLIPS[q.get('clip')]; sel.value = q.get('clip'); }
+if (q.get('yaw')) cam.yaw = +q.get('yaw');
+if (q.get('pitch')) cam.pitch = +q.get('pitch');
+loadTex(q.get('mob') || 'zombie');
 
 const label = (extra = '') => {
   const m = MOBS[mobSel.value] || MOBS.zombie;
   hud.textContent = `${m.name} · ${faces} 面 · ${cur.length}s · t=${curT.toFixed(2)}${extra}`;
 };
 
-mobSel.onchange = () => { loadTex(mobSel.value === 'skeleton' ? 'skeleton' : 'zombie'); };
+mobSel.onchange = () => { loadTex(mobSel.value); };
 sel.onchange = () => { cur = CLIPS[sel.value]; slider.max = cur.length; slider.value = 0; curT = 0; };
 slider.oninput = () => { curT = +slider.value; };
 
