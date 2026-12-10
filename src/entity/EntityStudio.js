@@ -14,9 +14,16 @@ const sel = document.getElementById('clip');
 const slider = document.getElementById('time');
 const hud = document.getElementById('hud');
 const aiBox = document.getElementById('ai');
+const mobSel = document.getElementById('mob');
 const S = 150;
 
 let tex = null, cur = CLIPS.walk;
+
+for (const [k, m] of Object.entries(MOBS)) {
+  const o = document.createElement('option');
+  o.value = k; o.textContent = m.name || k;
+  mobSel.appendChild(o);
+}
 
 for (const k of Object.keys(CLIPS)) {
   const o = document.createElement('option');
@@ -62,14 +69,14 @@ function frame(now) {
   last = now;
   if (aiBox.checked) {
     aiT += dt;
-    const r = simulate(MOBS.zombie, aiT % 24);
+    const r = simulate(MOBS[mobSel.value] || MOBS.zombie, aiT % 24);
     cur = CLIPS[r.clip] || CLIPS.idle;
     sel.value = r.clip;
     const t = r.time % cur.length;
     slider.max = cur.length; slider.value = t;
     hud.dataset.ai = `${r.state} · ${r.dist.toFixed(1)}格`;
     draw(t);
-    hud.textContent = `${r.clip} · ${r.state} · 距离 ${r.dist.toFixed(1)} 格`;
+    hud.textContent = `${(MOBS[mobSel.value] || MOBS.zombie).name} · ${r.clip} · ${r.state} · 距离 ${r.dist.toFixed(1)} 格`;
   }
   requestAnimationFrame(frame);
 }
