@@ -21,7 +21,7 @@ Companion to the README. Numbers below were measured on this build (SwiftShader,
 | `src/lib/pose.js` | Six rigid joints: pivots, parent links, per-bone matrices, idle motion |
 | `src/lib/blink.js` | Blink schedule: smoothstep close-hold-open, staggered eye pairs |
 | `src/lib/gaze.js` | Gaze: slow sweep + monocular steps + tremor |
-| `src/lib/face.js` | Expression atlas: repaint 64×64 skin per frame (iris shift / lid blend) |
+| `src/lib/face.js` | Expression atlas: iris-free base (`blank`, iris cells swapped for sclera), iris repainted per frame at the gaze offset, then lid blend by closure |
 | `src/lib/skin.js` | Skin decode / padding |
 | `src/lib/encode.js` | `canvas` → `VideoFrame` → `VideoEncoder` → `mp4-muxer` |
 | `src/App.jsx` | Panel state, preview loop, export, debug hooks |

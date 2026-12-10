@@ -106,32 +106,37 @@ console.log("row", rig.row, "| eye", JSON.stringify(rig.eye), "| iris", JSON.str
 console.log('lid  ', rig.lid.map((v) => v.toFixed(2)).join(','));
 console.log('sclera', rig.sclera.map((v) => v.toFixed(2)).join(','));
 
-/* 关键帧：静止 / 上扫 / 下扫 / 半闭 / 全闭 / 单眼显著上跳 */
+/* 关键帧：静止 / 上扫 / 下扫 / 横向左右 / 半闭 / 全闭 / 单眼显著上跳 */
 const frames = [
   ['base', null, 0, 0],
   ['gaze up', { x: 0, y: -1 }, 0, 0],
   ['gaze down', { x: 0, y: 1 }, 0, 0],
+  ['gaze left', { x: -1, y: 0 }, 0, 0],
+  ['gaze right', { x: 1, y: 0 }, 0, 0],
   ['blink 50%', null, 0.5, 0.5],
   ['blink full', null, 1, 1],
   ['seq L', null, 1, 0],
   ['palsy L up', { x: 0, y: 0, L: { x: 0, y: -1 }, R: { x: 0, y: 0 } }, 0, 0],
   ['gaze up + blink', { x: 0, y: -1 }, 0.6, 0.6],
+  ['gaze right + blink L', { x: 1, y: 0 }, 1, 0],
 ];
 
-const SCALE = 6, PAD = 6, COLS = 4;
-const cell = 64 * SCALE;
+/* 只裁脸：整张皮肤放大到 6 倍也看不清 1 texel 的眼睛，直接取 UV (8,7)-(16,16) 这 8×9 */
+const SCALE = 22, PAD = 8, COLS = 4;
+const FX = 8, FY = 7, FW = 8, FH = 9;
+const cellW = FW * SCALE, cellH = FH * SCALE;
 const ROWS = Math.ceil(frames.length / COLS);
-const W = COLS * (cell + PAD) + PAD;
-const H = ROWS * (cell + PAD) + PAD;
+const W = COLS * (cellW + PAD) + PAD;
+const H = ROWS * (cellH + PAD) + PAD;
 const canvas = new Uint8Array(W * H * 4).fill(24);
 
 frames.forEach(([name, gaze, bl, br], i) => {
   const tex = paintFace(rig, gaze, bl, br);
-  const cx = PAD + (i % COLS) * (cell + PAD);
-  const cy = PAD + Math.floor(i / COLS) * (cell + PAD);
-  for (let y = 0; y < cell; y++) {
-    for (let x = 0; x < cell; x++) {
-      const s = (((y / SCALE) | 0) * 64 + ((x / SCALE) | 0)) * 4;
+  const cx = PAD + (i % COLS) * (cellW + PAD);
+  const cy = PAD + Math.floor(i / COLS) * (cellH + PAD);
+  for (let y = 0; y < cellH; y++) {
+    for (let x = 0; x < cellW; x++) {
+      const s = (((FY + ((y / SCALE) | 0)) * 64) + FX + ((x / SCALE) | 0)) * 4;
       const d = ((cy + y) * W + cx + x) * 4;
       canvas[d] = tex[s]; canvas[d + 1] = tex[s + 1]; canvas[d + 2] = tex[s + 2]; canvas[d + 3] = 255;
     }

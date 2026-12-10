@@ -1,32 +1,33 @@
-/* 面部 rig：从 base 皮肤逐帧烘一帧「表情贴图」
+/* 面部 rig：底图剥掉虹膜，虹膜当独立图层逐帧重绘
+ *
+ * 为什么一定要剥：底图留着原虹膜的话，「位移」只能靠「先补白再画」打补丁，
+ * 半闭时新旧两个位置会同时露出来，看着像重影；位移越界还会留下白块。
+ * 所以和 skin.js 里 eraseIris 的意图一致——**皮肤上不存虹膜**，
+ * 每一帧都从原始像素重新画一遍，画在哪由 gaze 决定。
  *
  * 定过两条路线后选的这条：参考片里的眼部面板根本是**皮肤纹理的裁切放大**，
  * 瞳孔移动不是几何位移，而是在裁切窗口里平移纹理（见 _devdocs 的眼动研究）。
  * 所以 3D 世界里也照这个做——每帧改 64×64 那张贴图，再传回 GPU。
  * 好处是天然和皮肤完全一致，没有额外几何、没有和脸共面的 z-fight。
  *
- * 注意这里没有用 skin.js 的 autoDetect：那套判据是给「蓝/黑/红虹膜」写的，
- * 而 MCCamStudio 的默认皮肤（Dissociate）眼睛是暗粉 8a5d70、只有 1 texel 高，
+ * 检测也没用 skin.js 的 autoDetect：那套判据是给「蓝/黑/红虹膜」写的，
+ * 而默认皮肤（Dissociate）的眼睛是暗粉 8a5d70、只有 1 texel 高，
  * 三条规则一条都不命中，整张白脸反而被当成眼白框了进去。
- * 所以改成按「脸区逐行数暗像素」来找眼睛行——MC 皮肤的眼睛位置本来就标准化，
- * 这个判据对白脸、黑眼、彩色瞳都成立。
+ * 改成按「脸区逐行数暗像素」找眼睛行——MC 皮肤的眼睛位置本来就标准化。
  */
 //    GitHub@StarsailsClover
 const S = 64;
 const px = (x, y) => (y * S + x) * 4;
 const lum = (r, g, b) => (r + g + b) / 3;
+const lerp = (a, b, k) => a + (b - a) * k;
 
 /* MC 脸部 8×8 在 UV (8,8)-(16,16)；眼睛几乎总画在 x 9..14、y 10..14 这一带，
  * 最外两列常被画成鬓角阴影，扫进去会干扰计数。 */
 const FX0 = 9, FX1 = 14;
 const FY0 = 9, FY1 = 15;
 const DARK = 155;
-
-function put(buf, x, y, r, g, b, a = 255) {
-  const d = px(x, y);
-  buf[d] = r; buf[d + 1] = g; buf[d + 2] = b; buf[d + 3] = a;
-}
-const lerp = (a, b, k) => a + (b - a) * k;
+/* 眼睛只可能落在脸的这个行段里；位移不许越出去，否则就成了额头长眼睛 */
+const FACE_Y0 = 8, FACE_Y1 = 15;
 
 /* 找眼睛所在的行：暗像素最多的那行；平手时取更靠上的（眼睛在嘴上面） */
 function findEyeRow(base) {
@@ -65,9 +66,9 @@ function findSclera(base, row) {
     const i = px(x, row);
     if (base[i + 3] < 24) continue;
     const l = lum(base[i], base[i + 1], base[i + 2]);
-    if (l > bl) { bl = l; best = [base[i] / 255, base[i + 1] / 255, base[i + 2] / 255]; }
+    if (l > bl) { bl = l; best = [base[i], base[i + 1], base[i + 2]]; }
   }
-  return best || [1, 1, 1];
+  return best || [255, 255, 255];
 }
 
 /* 眼皮色：取眼睛下面那一行（脸颊）里**最亮的一半**像素的均值。
@@ -75,90 +76,76 @@ function findSclera(base, row) {
  * 和周围白脸对比太明显，看着像眼窝没闭上。 */
 function findLid(base, row) {
   const scan = (y) => {
-    const px4 = [];
+    const cells = [];
     for (let x = 8; x < 16; x++) {
       const i = px(x, y);
       if (base[i + 3] < 24) continue;
-      px4.push([base[i], base[i + 1], base[i + 2]]);
+      cells.push([base[i], base[i + 1], base[i + 2]]);
     }
-    if (px4.length < 4) return null;
-    px4.sort((a, b) => lum(b[0], b[1], b[2]) - lum(a[0], a[1], a[2]));
-    const keep = px4.slice(0, Math.max(2, Math.ceil(px4.length / 2)));
+    if (cells.length < 4) return null;
+    cells.sort((a, b) => lum(b[0], b[1], b[2]) - lum(a[0], a[1], a[2]));
+    const keep = cells.slice(0, Math.max(2, Math.ceil(cells.length / 2)));
     let r = 0, g = 0, b = 0;
     for (const c of keep) { r += c[0]; g += c[1]; b += c[2]; }
     const n = keep.length;
-    return [r / n / 255, g / n / 255, b / n / 255];
+    return [r / n, g / n, b / n];
   };
-  return scan(Math.min(15, row + 1)) || scan(Math.max(8, row - 1)) || [0.85, 0.72, 0.68];
+  return scan(Math.min(15, row + 1)) || scan(Math.max(8, row - 1)) || [217, 184, 173];
 }
 
 export function createFaceRig(base) {
   const row = findEyeRow(base);
   const iris = findIrisSpan(base, row);
-  /* 眼框上下各留一行，给虹膜纵向位移留空间；眨眼只作用于眼睛行本身 */
-  const y0 = Math.max(8, row - 1);
-  const eye = { x: 8, y: y0, w: 8, h: Math.min(16, row + 2) - y0 };
+  const sclera = findSclera(base, row);
+  const lid = findLid(base, row);
   const midX = iris.x + Math.floor(iris.w / 2);
-  return {
-    base: new Uint8Array(base),
-    buf: new Uint8Array(base.length),
-    row,
-    eye,
-    iris,
-    midX,
-    lid: findLid(base, row),
-    sclera: findSclera(base, row),
-    eyes: [
-      { x: iris.x, y: row, w: midX - iris.x, h: 1 },
-      { x: midX, y: row, w: iris.x + iris.w - midX, h: 1 },
-    ],
-  };
-}
 
-/* 虹膜按各自 (dx, dy) texel 平移：先把眼睛行补成眼白，再把虹膜块画回去。
- * 位移取整是故意的——MC 皮肤只有 2~3 texel 的虹膜，双线性会把它糊成一团。
- */
-function shiftIris(src, buf, rig, dxL, dyL, dxR, dyR) {
-  const { row, iris, eyes, sclera, eye } = rig;
-
-  /* 只把虹膜块原来占的那几列补成眼白——整条眼框都刷会漂白脸边缘 */
-  for (let x = iris.x; x < iris.x + iris.w; x++) {
-    put(buf, x, row, Math.round(sclera[0] * 255), Math.round(sclera[1] * 255), Math.round(sclera[2] * 255));
-  }
-
-  const blocks = [
-    { e: eyes[0], x0: iris.x, w: eyes[0].w, dx: dxL, dy: dyL },
-    { e: eyes[1], x0: mid_of(eyes), w: eyes[1].w, dx: dxR, dy: dyR },
-  ];
-  for (const b of blocks) {
-    const tx0 = b.x0 + b.dx;
-    for (let x = 0; x < b.w; x++) {
-      const sx = b.x0 + x, tx = tx0 + x, ty = row + b.dy;
-      if (tx < eye.x || tx >= eye.x + eye.w || ty < eye.y || ty >= eye.y + eye.h) continue;
-      const s = px(sx, row), t = px(tx, ty);
-      buf[t] = src[s]; buf[t + 1] = src[s + 1]; buf[t + 2] = src[s + 2]; buf[t + 3] = src[s + 3];
+  /* 眼珠像素清单：色值从原始皮肤取，绘制时按 gaze 搬到别处 */
+  const irises = [];
+  for (let y = iris.y; y < iris.y + iris.h; y++) {
+    for (let x = iris.x; x < iris.x + iris.w; x++) {
+      const i = px(x, y);
+      if (base[i + 3] < 24) continue;
+      if (lum(base[i], base[i + 1], base[i + 2]) >= DARK) continue;
+      irises.push({ x, y, r: base[i], g: base[i + 1], b: base[i + 2] });
     }
   }
-}
-const mid_of = (eyes) => eyes[1].x;
 
-/* 眨眼：把眼睛行里的「眼珠像素」按闭合量混向眼皮色。
- * 不用「盖住几行」那套——这张皮肤的眼睛只有 1 texel 高，按行盖只能是全有或全无；
- * 混色才能做出半闭的过渡。
- */
-function blinkEyes(buf, rig, base, row, pL, pR) {
-  if (pL <= 0.01 && pR <= 0.01) return;
-  const { eye, midX, lid } = rig;
-  for (let x = eye.x; x < eye.x + eye.w; x++) {
-    const i = px(x, row);
-    if (base[i + 3] < 24) continue;
-    if (lum(base[i], base[i + 1], base[i + 2]) >= DARK) continue;
-    const p = x < midX ? pL : pR;
-    if (p <= 0.01) continue;
-    buf[i] = Math.round(lerp(buf[i], lid[0] * 255, p));
-    buf[i + 1] = Math.round(lerp(buf[i + 1], lid[1] * 255, p));
-    buf[i + 2] = Math.round(lerp(buf[i + 2], lid[2] * 255, p));
+  /* 剥掉虹膜的底图：眼珠像素换成眼白，其余原样。
+   * 这张图没有任何一帧会含虹膜，虹膜永远是画上去的。 */
+  const blank = new Uint8Array(base);
+  for (const c of irises) {
+    const i = px(c.x, c.y);
+    blank[i] = sclera[0]; blank[i + 1] = sclera[1]; blank[i + 2] = sclera[2];
   }
+
+  const y0 = Math.max(FACE_Y0, row - 1);
+  const y1 = Math.min(FACE_Y1, row + 1);
+
+  /* 左右眼各自的真实横向范围。不能按 midX 硬切——这张皮肤两只眼之间有
+   * 两格鼻梁（x11,x12），硬切会把鼻梁算进左眼，闭左眼时鼻梁跟着变窄。 */
+  const lx = [], rx = [];
+  for (const c of irises) (c.x < midX ? lx : rx).push(c.x);
+  const spanL = lx.length ? [Math.min(...lx), Math.max(...lx)] : [iris.x, midX - 1];
+  const spanR = rx.length ? [Math.min(...rx), Math.max(...rx)] : [midX, iris.x + iris.w - 1];
+
+  return {
+    base: new Uint8Array(base),
+    blank,
+    buf: new Uint8Array(base.length),
+    row,
+    eye: { x: 8, y: y0, w: 8, h: y1 - y0 + 1 },
+    iris,
+    irises,
+    midX,
+    spanL,
+    spanR,
+    lid,
+    sclera,
+    /* 单行虹膜没有纵向余量：往上/下搬一格就把眼珠画到额头或脸颊上。
+     * 横向是安全的（眼窝两侧本来就是眼白），所以只禁纵向。 */
+    canShiftY: iris.h >= 2,
+  };
 }
 
 /**
@@ -170,22 +157,48 @@ function blinkEyes(buf, rig, base, row, pL, pR) {
  * @returns {Uint8Array} 复用的缓冲，内容为这一帧的 64×64 RGBA
  */
 export function paintFace(rig, gaze, blinkL, blinkR) {
-  const { base, buf, row } = rig;
-  buf.set(base);
+  const { blank, buf, row, irises, midX, lid } = rig;
+  buf.set(blank);   /* 底图本来就不含虹膜，不用再补白 */
 
-  /* 单行虹膜没有纵向余量：往上/下搬一格就会把眼珠画到额头或脸颊上，
-   * 原位还会留一条白线。实测 Dissociate 皮肤的眼睛只有 1 texel 高，
-   * 这种情况下只保留眨眼——真正的眼球位移得靠眼部贴片把分辨率抬上去。 */
-  if (gaze && rig.iris.h >= 2) {
-    const gl = gaze.L || { x: 0, y: 0 };
-    const gr = gaze.R || { x: 0, y: 0 };
-    const dxL = Math.round(gaze.x + (gl.x || 0));
-    const dyL = Math.round(gaze.y + (gl.y || 0));
-    const dxR = Math.round(gaze.x + (gr.x || 0));
-    const dyR = Math.round(gaze.y + (gr.y || 0));
-    if (dxL || dyL || dxR || dyR) shiftIris(base, buf, rig, dxL, dyL, dxR, dyR);
+  const g = gaze || { x: 0, y: 0 };
+  const gl = g.L || { x: 0, y: 0 };
+  const gr = g.R || { x: 0, y: 0 };
+  const dxL = Math.round(g.x + (gl.x || 0));
+  const dxR = Math.round(g.x + (gr.x || 0));
+  let dyL = Math.round(g.y + (gl.y || 0));
+  let dyR = Math.round(g.y + (gr.y || 0));
+  if (!rig.canShiftY) { dyL = 0; dyR = 0; }
+
+  /* 1. 画虹膜：按各自眼的可见度落色，闭得越多画得越淡 */
+  for (const c of irises) {
+    const left = c.x < midX;
+    const p = left ? blinkL : blinkR;
+    const vis = 1 - p;
+    if (vis <= 0.02) continue;
+    const tx = c.x + (left ? dxL : dxR);
+    const ty = c.y + (left ? dyL : dyR);
+    if (tx < 8 || tx > 15 || ty < FACE_Y0 || ty > FACE_Y1) continue;
+    const i = px(tx, ty);
+    buf[i] = Math.round(lerp(buf[i], c.r, vis));
+    buf[i + 1] = Math.round(lerp(buf[i + 1], c.g, vis));
+    buf[i + 2] = Math.round(lerp(buf[i + 2], c.b, vis));
   }
 
-  blinkEyes(buf, rig, base, row, blinkL, blinkR);
+  /* 2. 眨眼：只盖这只眼球真正落过的列（含位移），鼻梁不动。
+   *    闭到底时那一截颜色就完全成了眼皮色，眼睛「没了」但脸型不变。 */
+  const sweep = (x0, x1, dx, p) => {
+    if (p <= 0.02) return;
+    const a = Math.max(8, Math.min(x0, x0 + dx));
+    const b = Math.min(15, Math.max(x1, x1 + dx));
+    for (let x = a; x <= b; x++) {
+      const i = px(x, row);
+      buf[i] = Math.round(lerp(buf[i], lid[0], p));
+      buf[i + 1] = Math.round(lerp(buf[i + 1], lid[1], p));
+      buf[i + 2] = Math.round(lerp(buf[i + 2], lid[2], p));
+    }
+  };
+  sweep(rig.spanL[0], rig.spanL[1], dxL, blinkL);
+  sweep(rig.spanR[0], rig.spanR[1], dxR, blinkR);
+
   return buf;
 }

@@ -21,7 +21,7 @@ README 的配套文档。下面所有数字都是实测的，不是估的：云�
 | `src/lib/pose.js` | 6 个刚体关节：枢轴、父子关系、逐骨矩阵、idle 微动 |
 | `src/lib/blink.js` | 眨眼排期：smoothstep 闭-持-开，含双眼错开 |
 | `src/lib/gaze.js` | 眼动：慢扫 + 单眼阶跃 + 微颤 |
-| `src/lib/face.js` | 表情贴图：逐帧重烘 64×64 皮肤（虹膜搬移 / 眼皮混色） |
+| `src/lib/face.js` | 表情贴图：底图剥掉虹膜（眼珠格换眼白色存为 `blank`），每帧从 `blank` 起手按 gaze 重画虹膜，再按闭合量混眼皮色 |
 | `src/lib/skin.js` | 皮肤解码/补边 |
 | `src/lib/encode.js` | `canvas` → `VideoFrame` → `VideoEncoder` → `mp4-muxer` |
 | `src/App.jsx` | 面板状态、预览循环、导出、调试钩子 |

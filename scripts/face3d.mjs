@@ -60,14 +60,19 @@ console.log('canvas', JSON.stringify(await page.evaluate(() => ({ w: el => 0 }))
 console.log('state', JSON.stringify(await page.evaluate(() => window.__charState())));
 console.log('box', JSON.stringify(await el.boundingBox()));
 
+/* 第四列是强制视线位移（texel）；null 表示交回自动扫视。
+ * 横向是能真挪的一维——眼窝两侧是眼白，挪走之后原位露白，不是补丁。 */
 const cases = [
-  ['open', 0, 0],
-  ['half', 0.5, 0.5],
-  ['closed', 1, 1],
-  ['seqL', 1, 0],
+  ['open', 0, 0, null],
+  ['half', 0.5, 0.5, null],
+  ['closed', 1, 1, null],
+  ['seqL', 1, 0, null],
+  ['gazeL', 0, 0, { x: -1, y: 0 }],
+  ['gazeR', 0, 0, { x: 1, y: 0 }],
 ];
 
-for (const [name, L, R] of cases) {
+for (const [name, L, R, gz] of cases) {
+  await page.evaluate((g) => window.__gaze(g), gz);
   await page.evaluate((a, b) => window.__blink(a, b), L, R);
   await wait(420);
   await el.screenshot({ path: path.join(OUTDIR, `${name}.png`) });

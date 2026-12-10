@@ -10,6 +10,7 @@
 //    GitHub@StarsailsClover
 export const GAZE_DEFAULTS = {
   amp: 0.375,        // 慢扫单边幅度（texel）
+  ampX: 0.6,         // 水平漂移幅度：要比纵向往外一点才够跨过一个 texel 的取整
   period: 6,         // 慢扫周期（s）
   palsyAmp: 0.75,    // 单眼阶跃幅度（texel）
   palsyPeriod: 6,    // 阶跃周期（s）
@@ -34,8 +35,8 @@ export function gazeAt(t, o = {}) {
   /* 垂直：6 s 慢扫，三角波，居中 */
   const y = c.amp * (tri(t / c.period) - 0.5) * 2;
 
-  /* 水平：极慢的漂移，幅度只有垂直的四分之一，避免角色看起来在「读短信」 */
-  const x = (c.amp * 0.25) * (tri(t / (c.period * 2.3) + 0.31) - 0.5) * 2;
+  /* 水平：更慢的漂移；MC 皮肤眼窝横向有眼白，这一维是真的能挪的 */
+  const x = c.ampX * (tri(t / (c.period * 2.3) + 0.31) - 0.5) * 2;
 
   /* 微颤：两个不同频率的正弦叠加，比纯随机更像「眼皮底下细碎地颤」 */
   const tremble = c.tremor * (Math.sin(t * 37.1) * 0.6 + Math.sin(t * 53.7 + 1.3) * 0.4);

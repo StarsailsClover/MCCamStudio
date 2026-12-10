@@ -38,15 +38,16 @@ export default function App() {
   const idleRef = useRef({ headDeg: 0.08 * DEG, tilt: 0.06, armDeg: 1.8, bob: 0.12 });
   /* 表情开关：眼睛的眨眼与眼动，同时让视线带一点头部跟随 */
   const faceRef = useRef({ on: true, look: 0.012 });
-  /* 无头验证用：强制闭眼量 / 抬高镜头目标点（默认看腰，拍脸要抬到 1.75） */
+  /* 无头验证用：强制闭眼量 / 强制视线位移 / 抬高镜头目标点（默认看腰，拍脸要抬到 1.75） */
   const blinkForceRef = useRef(null);
+  const gazeForceRef = useRef(null);
   const lookYRef = useRef(1.05);
 
   /* 把眼部状态并进 pose：视线偏移顺带推一点头，MC 角色没有眼球骨骼，
    * 头部跟动是唯一能被看见的「视线」信号。 */
   const buildPose = (t) => {
     const pose = idlePose(t, idleRef.current);
-    const g = gazeAt(t);
+    const g = gazeForceRef.current || gazeAt(t);
     const b = blinkForceRef.current || blinkAt(t);
     if (faceRef.current.on) {
       pose.head.ry += g.x * faceRef.current.look;
@@ -236,6 +237,11 @@ export default function App() {
       return blinkForceRef.current;
     };
     window.__lookY = (v) => { lookYRef.current = v; return v; };
+    /* 视线调试：传 {x,y} 锁死 texel 位移（只给无头验证用），传 null 交回自动扫视 */
+    window.__gaze = (g) => {
+      gazeForceRef.current = g == null ? null : { x: g.x || 0, y: g.y || 0, ...(g.L ? { L: g.L } : {}), ...(g.R ? { R: g.R } : {}) };
+      return gazeForceRef.current;
+    };
     /* 无头取片：把 mp4 以 base64 交回，绕过浏览器下载目录 */
     window.__exportB64 = async () => {
       const r = await renderMp4();
