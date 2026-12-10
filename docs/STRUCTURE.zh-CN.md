@@ -57,6 +57,17 @@ UI 上在结构工具条选树种 + 种子 →「长一棵」，截图脚本 `no
 
 ![oak](./assets/tree-oak.png)
 
+## 资产从哪来（可复现）
+
+`public/world/{blocks.json,atlas.png}` 由 `scripts/bake-assets.mjs` 从原版资源包烘出来：
+
+```bash
+MC_ASSETS=/path/to/assets/minecraft npm run bake:assets         # 输出到 public/world
+MC_ASSETS=… node scripts/bake-assets.mjs /tmp/bake              # 或指定输出目录
+```
+
+资源包就是 `client.jar` 里的 `assets/minecraft`（解包即可，不用启动游戏）。1,188 个方块 / 1,019 张图集贴图。
+
 ## 覆盖率（`npm run struct:test`）
 
 - 5 个样本尺寸与 NBT 条目全部对上；

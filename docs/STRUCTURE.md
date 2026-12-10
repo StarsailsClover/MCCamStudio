@@ -62,6 +62,18 @@ In the UI pick a species + seed and hit “Grow”; from the shell:
 
 ![oak](./assets/tree-oak.png)
 
+## Where the assets come from (reproducible)
+
+`public/world/{blocks.json,atlas.png}` are baked from the vanilla resource pack by `scripts/bake-assets.mjs`:
+
+```bash
+MC_ASSETS=/path/to/assets/minecraft npm run bake:assets         # writes public/world
+MC_ASSETS=… node scripts/bake-assets.mjs /tmp/bake              # or a custom output dir
+```
+
+The pack is just `assets/minecraft` inside `client.jar` (unzip it, no game launch needed):
+1,188 blocks over 1,019 atlas tiles.
+
 ## Coverage (`npm run struct:test`)
 
 - Five samples: sizes and NBT entry counts all match;

@@ -46,19 +46,28 @@ const tiltPoint = (p, axis, sign) => {
 const SPIN_FACING = /stairs$|_door$|_fence_gate$|ladder|wall_torch|_torch$|_button$|lever$|_sign$|_banner$/;
 const SPIN_AXIS = /_log$|_wood$|_stem$|_hyphae$/;
 
-/* 楼梯：形状是单独烘的模型（inner/outer × bottom/top），facing 仍走旋转 */
-const STAIR_SHAPE = { straight: 'straight', inner_left: 'inner_left', inner_right: 'inner_right', outer_left: 'outer_left', outer_right: 'outer_right' };
+/* 形状键匹配：NBT 里还会带 waterlogged 之类的额外属性，
+ * 所以不用等值比较，而是找「键值对全命中、且命中最多」的那一份。 */
+function pickShape(shapes, props) {
+  let best = null, bestN = -1;
+  for (const key of Object.keys(shapes)) {
+    const pairs = key ? key.split(',') : [];
+    let ok = true;
+    for (const p of pairs) {
+      const eq = p.indexOf('=');
+      if (String(props[p.slice(0, eq)]) !== p.slice(eq + 1)) { ok = false; break; }
+    }
+    if (ok && pairs.length > bestN) { best = key; bestN = pairs.length; }
+  }
+  return best;
+}
 
 /* 从方块属性算旋转 */
 export function spinOf(name, props) {
   if (!props) return { k: 0 };
   if (SPIN_FACING.test(name) && props.facing) {
     const k = { east: 0, south: 1, west: 2, north: 3 }[props.facing];
-    const out = { k: k || 0 };
-    if (/stairs$/.test(name) && props.shape) {
-      out.shape = `${STAIR_SHAPE[props.shape] || 'straight'}:${props.half === 'top' ? 'top' : 'bottom'}`;
-    }
-    return out;
+    return { k: k || 0 };
   }
   if (SPIN_AXIS.test(name) && props.axis) {
     if (props.axis === 'x') return { k: 0, axis: 'z', sign: -1 };
@@ -83,14 +92,22 @@ function partsOf(mat, props) {
   return out;
 }
 
+function mat0shapes(palette, mi, props) {
+  const m = palette.mats[mi];
+  if (!m.shapes || !props) return '';
+  const k = pickShape(m.shapes, props);
+  return k && m.shapes[k] ? k : '';
+}
+
 export function variantOf(palette, mi, spin, props) {
   const { k = 0, axis, sign = 1 } = spin || {};
-  const key = `${mi}|${k}|${axis || ''}|${(spin && spin.shape) || ''}|${props ? [props.north, props.south, props.east, props.west, props.up].join(',') : ''}`;
+  const shape = mat0shapes(palette, mi, props);
+  const key = `${mi}|${k}|${axis || ''}|${shape}|${props ? [props.north, props.south, props.east, props.west, props.up].join(',') : ''}`;
   const hit = cache.get(key);
   if (hit) return hit;
 
   const mat = palette.mats[mi];
-  let base = (spin && spin.shape && mat.shapes && mat.shapes[spin.shape]) || mat.faces;
+  let base = (shape && mat.shapes[shape]) || mat.faces;
   if (mat.parts && props) base = base.concat(partsOf(mat, props));
   const faces = base.map((f) => {
     const corners = f.corners.map((c) => (axis ? tiltPoint(c, axis, sign) : yawPoint(c, k)));
