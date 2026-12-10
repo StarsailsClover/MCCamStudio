@@ -3,7 +3,7 @@
  */
 import {
   cloneTrack, setChannel, setFace, insertKey, removeKey, moveKey, moveKeys, removeKeys,
-  scaleKeys, setMeta, toFile, fromFile, mirrorTime, mirrorLR,
+  scaleKeys, setMeta, toFile, fromFile, mirrorTime, mirrorLR, cutRange, insertTime,
 } from '../src/lib/editor.js';
 import { evaluateTrack } from '../src/lib/timeline.js';
 import { ACTION_BY_ID } from '../src/lib/actions.js';
@@ -202,6 +202,46 @@ ok('往返后曲线不变', devR < 1e-9, devR.toExponential(2));
 console.log('求值仍然成立');
 const ev = evaluateTrack(back.track, 0.5);
 ok('求值不抛错且有 pose', ev && ev.pose && typeof ev.pose === 'object');
+
+/* ── 掐掉区间 / 插入空档 ─────────────────────────────────────────────── */
+console.log('掐掉区间');
+const cg = {
+  id: 'custom', builtin: false, name: 'c', duration: 4, loop: false,
+  keys: [
+    { t: 0, pose: { body: { rx: 0 } } },
+    { t: 1, pose: { body: { rx: 1 } }, ease: 'hold' },
+    { t: 2, pose: { body: { rx: 2 } }, tan: { body: { rx: 9 } } },
+    { t: 3, pose: { body: { rx: 3 } } },
+    { t: 4, pose: { body: { rx: 4 } } },
+  ],
+};
+const cut1 = cutRange(cg, 0.5, 1.5);
+ok('切口之后的帧整体前移 1s', [0, 1, 2, 3].every((t, i) => near(cut1.keys[i].t, t)),
+  JSON.stringify(cut1.keys.map((k) => k.t)));
+ok('切口里的帧被掐掉', cut1.keys.length === 4, String(cut1.keys.length));
+ok('时长跟着缩短 1s', near(cut1.duration, 3), String(cut1.duration));
+ok('切口右边的第一帧丢了 tan（左邻居换了人）', cut1.keys[1].tan === undefined, JSON.stringify(cut1.keys[1].tan));
+ok('被掐掉的那帧的 ease 一起走了', cut1.keys[1].ease === undefined, String(cut1.keys[1].ease));
+ok('切口左边的帧原样不动', near(cut1.keys[0].t, 0) && near(cut1.keys[0].pose.body.rx, 0));
+
+const cutSame = cutRange(cg, 1, 1);
+ok('空区间原样返回（调用方靠它判断「什么都没做」）', cutSame === cg);
+
+const cutTail = cutRange(cg, 3, 4);
+ok('掐尾巴：末尾那帧被吃掉、不留同时刻两帧', cutTail.keys.length === 4 && near(cutTail.keys[3].t, 3) && near(cutTail.duration, 3),
+  JSON.stringify(cutTail.keys.map((k) => k.t)) + ' dur=' + cutTail.duration);
+const cutAll = cutRange(cg, 0, 4);
+ok('整条都会被掐掉时不干', cutAll === cg);
+
+console.log('插入空档');
+const ins = insertTime(cg, 1, 0.5);
+ok('播放头之后的帧整体后移 0.5s', near(ins.keys[1].t, 1.5) && near(ins.keys[4].t, 4.5), JSON.stringify(ins.keys.map((k) => k.t)));
+ok('播放头之前的帧不动', near(ins.keys[0].t, 0));
+ok('时长变长 0.5s', near(ins.duration, 4.5), String(ins.duration));
+ok('正好落在播放头上的帧也后移（留白在这一帧之前）', near(ins.keys[1].t, 1.5));
+ok('插空档不动任何值', ins.keys[2].pose.body.rx === 2);
+ok('零宽度插入原样返回', insertTime(cg, 1, 0) === cg);
+ok('插入之后再掐回去，帧数一致（不是严格可逆，但不该丢帧）', cutRange(ins, 1, 1.5).keys.length === cg.keys.length);
 
 console.log(`\n${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

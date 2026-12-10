@@ -197,6 +197,63 @@ export function removeKeys(track, indices) {
   return { ...track, keys };
 }
 
+/* ── 抠掉一段时间 / 插入空档 ─────────────────────────────────────────────
+ * 这两件事是同一个动作的两面：**改的是时间轴本身，不是某一帧的值**。
+ * 掐掉 [a,b]，后面的帧整体前移 (b-a)，时长变短 —— 剪掉一段废动作，
+ * 不该留下 1 秒「什么都没发生」的空转。
+ *
+ * 三个必须说清的边界：
+ * ① 空区间（a==b）原样返回：调用方拿它当「什么都没做」的判据；
+ * ② 整条都会被掐掉时不干：轨道至少要留一帧，否则求值里没有任何可读的姿态；
+ * ③ 跨过切口的那一帧丢掉 `tan`：它的左邻居换人了，钉住的切线是按旧邻居算的，
+ *    留着会让曲线在切口处甩一下（值对、形状错，最难查）。
+ */
+export function cutRange(track, a, b) {
+  const lo = Math.max(0, Math.min(a, b));
+  const hi = Math.min(track.duration, Math.max(a, b));
+  const span = hi - lo;
+  if (!(span > 1e-6)) return track;
+  const EPS = 1e-9;
+  /* 切口两边都得有东西留下：整条都在区间里就不是「掐一段」而是「清空」，
+   * 那件事该由删帧/新建轨道去做 —— 这里静默返回，让调用方说清原因 */
+  const hasLeft = track.keys.some((k) => k.t < lo - EPS);
+  const hasRight = track.keys.some((k) => k.t > hi + EPS);
+  const inside = track.keys.filter((k) => k.t > lo + EPS && k.t < hi - 1e-6);
+  const before = track.keys.filter((k) => k.t <= lo + EPS);
+  const after = track.keys.filter((k) => k.t >= hi - 1e-6);
+  if (!hasLeft && !hasRight) return track;
+  if (!before.length && !after.length) return track;
+  const keys = [...before];
+  for (const k of after) {
+    const t = +(k.t - span).toFixed(6);
+    /* 落在已有帧上就不加：边界那一帧是「留下的」那一侧说了算，
+     * 否则掐尾巴会在同一个时刻留下两帧（值对、操作手感全乱） */
+    if (keys.some((x) => Math.abs(x.t - t) < 1e-6)) continue;
+    const shifted = { ...k, t };
+    if (shifted.tan) delete shifted.tan;
+    keys.push(shifted);
+  }
+  if (!keys.length) return track;
+  const duration = +Math.max(0.1, track.duration - span).toFixed(6);
+  return {
+    ...track,
+    duration,
+    keys: keys
+      .map((k) => ({ ...k, t: Math.min(duration, Math.max(0, k.t)) }))
+      .sort((x, y) => x.t - y.t),
+  };
+}
+
+/* 在 at 秒插入 span 秒空档：t >= at 的帧整体后移，时长变长。
+ * 正好落在 at 上的那一帧也后移 —— 「在这里留白」的直觉是这一帧之后才发生，
+ * 把它留在原地等于空档被塞进了前一帧和它之间，看起来像前一帧突然被拉长。 */
+export function insertTime(track, at, span) {
+  const t0 = Math.max(0, Math.min(track.duration, at));
+  if (!(span > 1e-6)) return track;
+  const keys = track.keys.map((k) => (k.t >= t0 - 1e-9 ? { ...k, t: +(k.t + span).toFixed(6) } : k));
+  return { ...track, duration: +(track.duration + span).toFixed(6), keys };
+}
+
 /* ── 区间缩放 ────────────────────────────────────────────────────────────
  * 与 moveKeys 互补：平移保间距，缩放改间距。把一组帧的时间按 factor 拉长/压短，
  * **左端不动**（lo 是锚点）—— 动画里调节奏都是「起手不变，收势提前/延后」，

@@ -103,6 +103,13 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   `rx` or `bend`: rotation transforms as a pseudovector, so the component along the mirror normal keeps
   its sign — "raise the arm forward" mirrors to "raise it forward", "spread it out" mirrors to the
   other side. Faces are left alone; where the eyes look is not part of the limb pose.
+  A span can be **cut out** or **opened up**: 「掐掉区间」 removes the selected span (or 0.5 s from the
+  playhead) and pulls everything after it forward, shortening the duration — cutting a dead beat should
+  not leave a second of nothing. 「插入 0.5s」 pushes everything at/after the playhead back instead.
+  These edit **the timeline, not the values**, which is why they live in `editor.js` as pure functions
+  with their own tests. Two boundaries are deliberate: a cut whose two sides would both be empty is
+  refused (that is 「删帧」, not a cut), and the frame that crosses the cut loses its pinned `tan`
+  (its left neighbour changed, so the tangent is stale and the curve would flick out at the seam).
   **Looping** is a checkbox next to the transport: on, the track wraps; off, it plays once and
   **stops at the end** rather than snapping back to 0 (the clock is told, not just the evaluator —
   `evaluateTrack` already clamped a non-looping track, so without the clock change the playhead
@@ -227,6 +234,11 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   politeness: when `configure()` fails, Chrome does not make `encode()` throw — it makes `flush()` never
   resolve, so the symptom is a progress bar stuck at 0 % and a button greyed out forever, with no error
   anywhere. A machine without H.264 now gets one sentence instead of a hang.
+  「当前帧 PNG」 writes the playhead frame with `toDataURL` — no encoder involved, so it is the one
+  export that works on a machine without H.264, and it is **synchronous on purpose**: any `await`
+  between `render()` and `toDataURL()` and the next animation frame has already been drawn, so the file
+  would not be the frame you asked for. The headless suite downloads it and checks the PNG header and
+  that the dimensions are the canvas's.
   The export button is gated on the renderer being up, not on a world being loaded: recording the
   character on the **studio floor** is the one take that needs no 7.7 MB region download, and until the
   gate moved it was silently disabled.

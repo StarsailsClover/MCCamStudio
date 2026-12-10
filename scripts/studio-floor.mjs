@@ -6,6 +6,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import puppeteer from 'puppeteer-core';
 
 const root = path.resolve('dist');
@@ -120,6 +121,30 @@ ok('导出能取消并回话', await page.evaluate(async () => {
   }
   return false;
 }));
+
+/* ── 单帧 PNG：这台机器上没有 H.264 编码器，MP4 出不来，
+ * 但 toDataURL 是纯浏览器能力 —— 它是这台机器上唯一能端到端验的「导出」。 */
+const dl = fs.mkdtempSync(path.join(os.tmpdir(), 'mccam-dl-'));
+await page._client().send('Page.setDownloadBehavior', { behavior: 'allow', downloadPath: dl });
+await page.evaluate(() => {
+  const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === '当前帧 PNG');
+  b.click();
+});
+let png = null;
+for (let i = 0; i < 60; i++) {
+  await new Promise((r) => setTimeout(r, 200));
+  const f = fs.readdirSync(dl).find((x) => x.endsWith('.png'));
+  if (f) { png = path.join(dl, f); break; }
+}
+const buf = png ? fs.readFileSync(png) : null;
+const isPng = !!buf && buf.length > 8 && buf.readUInt32BE(0) === 0x89504e47;
+ok('「当前帧 PNG」真的落了一个文件', !!png, png || '(没有下载)');
+ok('落下来的是 PNG（不是空文件）', isPng && buf.length > 20000, buf ? buf.length + ' B' : '0');
+ok('PNG 尺寸就是画布尺寸（1280×960）', isPng && buf.readUInt32BE(16) === 1280 && buf.readUInt32BE(20) === 960,
+  isPng ? `${buf.readUInt32BE(16)}×${buf.readUInt32BE(20)}` : '');
+ok('状态栏说是「已保存当前帧」', /已保存当前帧/.test(await page.evaluate(() => document.querySelector('.status')?.textContent || '')));
+/* 留在 out/reg 里当交付图：这张就是「应用真的吐出来的那一帧」 */
+if (png && process.argv[2]) fs.copyFileSync(png, path.join(process.argv[2], 'still-frame.png'));
 
 await page.screenshot({ path: process.argv[2] ? path.join(process.argv[2], 'studio.png') : 'out/studio.png' });
 await browser.close();

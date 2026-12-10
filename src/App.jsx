@@ -14,7 +14,7 @@ import { poseFromLandmarks } from './lib/poseTrack.js';
 import {
   EDIT_BONES, EDIT_AXES, BEND_BONES, FACE_CHANNELS, cloneTrack, setChannel, setFace,
   insertKey, moveKey, moveKeys, removeKeys, scaleKeys, setMeta, toFile, fromFile, setEase,
-  copyRange, pasteClip, mirrorTime, mirrorLR,
+  copyRange, pasteClip, mirrorTime, mirrorLR, cutRange, insertTime,
 } from './lib/editor.js';
 import { EASE_MODES } from './lib/timeline.js';
 import { parseBVH, retarget } from './lib/bvh.js';
@@ -273,6 +273,33 @@ export default function App() {
     applyCustom(next);
     setStatus(`左右镜像 ${selAll.length} 帧 · 手臂/腿互换，ry/rz 反号`);
   };
+  /* 掐掉一段时间：多选时按选区（首尾帧之间），没多选时是播放头起 0.5s。
+   * 掐的是时间轴不是帧值 —— 后面的帧整体前移，不留空转。 */
+  const doCutRange = () => {
+    const cur = customRef.current;
+    if (!cur) return;
+    const idx = selAll;
+    const a = idx.length >= 2 ? Math.min(...idx.map((i) => cur.keys[i].t)) : Math.min(playhead, cur.duration);
+    const b = idx.length >= 2 ? Math.max(...idx.map((i) => cur.keys[i].t)) : Math.min(cur.duration, a + 0.5);
+    const next = cutRange(cur, a, b);
+    if (next === cur) {
+      setStatus('这段掐不了：切口两边至少要各留一帧（整条都在区间里就用「删帧」）');
+      return;
+    }
+    applyCustom(next);
+    setSelExtra([]);
+    setSelKey(0);
+    setStatus(`掐掉 ${a.toFixed(2)}–${b.toFixed(2)}s · ${cur.keys.length} → ${next.keys.length} 帧 · 时长 ${cur.duration.toFixed(2)} → ${next.duration.toFixed(2)}s`);
+  };
+  const doInsertGap = () => {
+    const cur = customRef.current;
+    if (!cur) return;
+    const at = Math.min(playhead, cur.duration);
+    const next = insertTime(cur, at, 0.5);
+    applyCustom(next);
+    setStatus(`在 ${at.toFixed(2)}s 插入 0.5s 空档 · 时长 ${cur.duration.toFixed(2)} → ${next.duration.toFixed(2)}s`);
+  };
+
   /* 视频 → 关键点 → 轨道。模型按需从 CDN 拉，第一次会慢几秒 */
   const onVideo = async (e) => {
     const f = e.target.files && e.target.files[0];
@@ -1018,6 +1045,35 @@ export default function App() {
     }
   };
 
+  /* 单帧 PNG：MP4 是有损的，缩略图、对比图、发群里都要一张干净的静帧。
+   * 同步 toDataURL —— 中间不能有 await，否则下一帧已经画上去了，
+   * 存下来的就不是播放头那一刻了。 */
+  const snapshotPng = () => {
+    const scene = sceneRef.current;
+    if (!scene || busy) return;
+    try {
+      const { pos, yaw } = charRef.current;
+      const cam = { ...camRef.current };
+      const t = Math.min(playhead, durRef.current || playhead);
+      const look = [pos[0], pos[1] + lookYRef.current, pos[2]];
+      const eye = [
+        look[0] + Math.sin(cam.az) * Math.cos(cam.el) * cam.dist,
+        look[1] + Math.sin(cam.el) * cam.dist,
+        look[2] + Math.cos(cam.az) * Math.cos(cam.el) * cam.dist,
+      ];
+      const { pose, face } = buildPose(t);
+      scene.render({ eye, target: look, charPos: pos, charYaw: yaw, pose, face, t });
+      const url = scene.canvas.toDataURL('image/png');
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `mccam_${t.toFixed(2)}s.png`;
+      a.click();
+      setStatus(`已保存当前帧 ${t.toFixed(2)}s · PNG`);
+    } catch (e) {
+      setStatus('单帧 PNG 失败：' + e.message);
+    }
+  };
+
   const exportMp4 = async () => {
     const r = await renderMp4();
     if (!r) return;
@@ -1428,6 +1484,15 @@ export default function App() {
                   </button>
                 </div>
                 <div className="row">
+                  <button onClick={doCutRange}
+                    title={selAll.length > 1 ? '掐掉选中这段时间，后面的帧整体前移' : '掐掉播放头起 0.5s，后面的帧整体前移'}>
+                    掐掉区间
+                  </button>
+                  <button onClick={doInsertGap} title="在播放头插入 0.5 秒空档，后面的帧整体后移">
+                    插入 0.5s
+                  </button>
+                </div>
+                <div className="row">
                   <button disabled={!canUndo(histRef.current)} onClick={doUndo} title="Ctrl+Z">撤销</button>
                   <button disabled={!canRedo(histRef.current)} onClick={doRedo} title="Ctrl+Shift+Z">重做</button>
                   <span className="mono">{histRef.current.stack.length} 步</span>
@@ -1549,6 +1614,7 @@ export default function App() {
           </label>
           <div className="row">
             <button onClick={exportMp4} disabled={busy || !ready}>导出 MP4</button>
+            <button onClick={snapshotPng} disabled={busy || !ready} title="当前播放头那一帧，无损 PNG">当前帧 PNG</button>
             {busy && (
               <button className="stop" onClick={() => exportAbortRef.current?.abort()}>取消</button>
             )}

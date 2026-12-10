@@ -46,6 +46,7 @@ const TESTS = [
   { name: 'curve-ui', kind: 'gpu', file: 'scripts/curve-ui.mjs' },
   { name: 'library-ui', kind: 'gpu', file: 'scripts/library-ui.mjs' },
   { name: 'loop-ui', kind: 'gpu', file: 'scripts/loop-ui.mjs' },
+  { name: 'cut-ui', kind: 'gpu', file: 'scripts/cut-ui.mjs' },
 ];
 
 const LAUNCH_FAIL = /Failed to launch the browser process|Target closed|Session closed/;
