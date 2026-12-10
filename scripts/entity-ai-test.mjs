@@ -48,6 +48,22 @@ ok(step(MOBS.villager, 'idle', { dist: 30, visible: true }).clip === 'look', '�
   ok(resolveAttack('villager', { state: 'attack' }).damage === 0, '村民不造成伤害');
 }
 
+{
+  /* 苦力怕：引信 → dead 窗口 3 秒 → 复位重生 */
+  const seen = new Set();
+  let deadFrames = 0;
+  for (let t = 0; t < 20; t += 0.05) {
+    const r = simulate(MOBS.creeper, t, 1 / 30);
+    seen.add(r.state);
+    if (r.state === 'dead') deadFrames++;
+  }
+  ok(seen.has('fuse') && seen.has('dead'), `苦力怕出现 fuse/dead：${[...seen].join(',')}`);
+  ok(deadFrames >= 30 && deadFrames % 60 === 0, `dead 共 ${deadFrames} 帧（每次 3s = 60 帧）`);
+  const z = new Set();
+  for (let t = 0; t < 20; t += 0.05) z.add(simulate(MOBS.zombie, t, 1 / 30).state);
+  ok(!z.has('dead'), '僵尸不会消失');
+}
+
 console.log(fail ? `\n${fail} 项失败` : '\n全部通过');
 process.exit(fail ? 1 : 0);
 

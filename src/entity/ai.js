@@ -6,7 +6,7 @@
 export const MOBS = {
   zombie: { name: '僵尸', speed: 1.1, sight: 16, clips: { idle: 'idle', walk: 'walk', run: 'run', attack: 'wave' } },
   skeleton: { name: '骷髅', speed: 1.2, sight: 16, clips: { idle: 'idle', walk: 'walk', run: 'run', attack: 'shoot' } },
-  creeper: { name: '苦力怕', speed: 1.0, sight: 12, fuse: 1.5, clips: { idle: 'idle', walk: 'walk', run: 'run', attack: 'ignite' } },
+  creeper: { name: '苦力怕', speed: 1.0, sight: 12, fuse: 1.5, vanishSec: 3, clips: { idle: 'idle', walk: 'walk', run: 'run', attack: 'ignite' } },
   villager: { name: '村民', speed: 0.9, sight: 8, clips: { idle: 'look', walk: 'walk', run: 'walk', attack: 'idle' } },
 };
 
@@ -33,11 +33,22 @@ export function step(mob, state, sense) {
  * （EntityStudio 的「AI 演示」按钮直接吃这个结果） */
 export function simulate(mob, t, dt = 1 / 30, start = 12) {
   let dist = start, state = 'idle', cd = 0, clipT = 0, cur = mob.clips.idle;
+  let fuse = mob.fuse || 0, deadUntil = -1;
   for (let now = 0; now < t; now += dt) {
+    if (now < deadUntil) {                  // 引信炸完：本体消失一段时间再重生
+      state = 'dead';
+      cur = mob.clips.idle;
+      clipT += dt;
+      if (now + dt >= deadUntil) dist = start;
+      continue;
+    }
     const s = step(mob, state, { dist, visible: dist <= mob.sight, cooldown: cd });
     if (s.state !== state) clipT = 0;
     state = s.state;
-    if (state === 'attack') { cd = 1.0; dist += 0; } else cd = Math.max(0, cd - dt);
+    if (state === 'fuse') {
+      fuse -= dt;
+      if (fuse <= 0 && mob.vanishSec) { deadUntil = now + mob.vanishSec; fuse = mob.fuse; state = 'dead'; }
+    } else if (state === 'attack') { cd = 1.0; } else cd = Math.max(0, cd - dt);
     if (s.speed > 0 && dist > 2.2) dist = Math.max(2.2, dist - s.speed * dt);
     if (state === 'idle' && dist <= 2.2 && cd <= 0) dist = start;   // 打不到就重新靠近
     clipT += dt;
