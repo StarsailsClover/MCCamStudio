@@ -70,14 +70,28 @@ export function spinOf(name, props) {
 const cache = new Map();
 
 /* 返回某个材质在给定旋转下的面表（缓存，同一状态只算一次） */
-export function variantOf(palette, mi, spin) {
+/* 连接类方块（栅栏/墙）：条件写在 blockstate 属性里，按 props 选件 */
+function partsOf(mat, props) {
+  const out = [];
+  for (const p of mat.parts) {
+    let hit = true;
+    for (const [k, v] of Object.entries(p.when)) {
+      if (String(props[k]) !== v) { hit = false; break; }
+    }
+    if (hit) out.push(...p.faces);
+  }
+  return out;
+}
+
+export function variantOf(palette, mi, spin, props) {
   const { k = 0, axis, sign = 1 } = spin || {};
-  const key = `${mi}|${k}|${axis || ''}|${(spin && spin.shape) || ''}`;
+  const key = `${mi}|${k}|${axis || ''}|${(spin && spin.shape) || ''}|${props ? [props.north, props.south, props.east, props.west, props.up].join(',') : ''}`;
   const hit = cache.get(key);
   if (hit) return hit;
 
   const mat = palette.mats[mi];
-  const base = (spin && spin.shape && mat.shapes && mat.shapes[spin.shape]) || mat.faces;
+  let base = (spin && spin.shape && mat.shapes && mat.shapes[spin.shape]) || mat.faces;
+  if (mat.parts && props) base = base.concat(partsOf(mat, props));
   const faces = base.map((f) => {
     const corners = f.corners.map((c) => (axis ? tiltPoint(c, axis, sign) : yawPoint(c, k)));
     let dir = f.dir;

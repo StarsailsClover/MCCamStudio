@@ -140,7 +140,7 @@ export function buildStructMesh(struct, palette, { ao = true } = {}) {
           continue;
         }
 
-        const vf = variantOf(palette, mi, spinOf(nm, props));
+        const vf = variantOf(palette, mi, spinOf(nm, props), props);
 
         for (const face of vf.faces) {
           const d = DIRS.find((o) => o.dir === face.dir);

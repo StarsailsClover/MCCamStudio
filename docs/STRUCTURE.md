@@ -72,6 +72,22 @@ In the UI pick a species + seed and hit “Grow”; from the shell:
 Blocks that failed to bake are **never dropped silently**: they render as magenta placeholder cubes and
 are listed in the header stats.
 
+## Connectors (fences / walls)
+
+Fences and walls are multipart in blockstates: a post plus four side pieces, and the connections live
+in the block properties themselves (`north=true`, `north=low`, `north=tall`, `up=true`). No neighbour
+guessing needed — the mesher just filters parts by props:
+
+```json
+"minecraft:oak_fence": {
+  "faces": [ /* post, 6 faces */ ],
+  "parts": [ { "when": { "north": "true" }, "faces": [ /* rail, 10 faces */ ] }, … ]
+}
+```
+
+The bake only treats directional conditions (north/south/east/west/up) this way; anything else
+(`flower_amount` and friends) falls back to the single-model path so petals don't render four times.
+
 ## S0 limits
 
 - Stairs render as `straight` only — `inner` / `outer` need the `oak_stairs_inner` / `_outer` models baked

@@ -81,9 +81,24 @@ UI 上在结构工具条选树种 + 种子 →「长一棵」，截图脚本 `no
 顺手修掉一个**老 bug**：烘焙端的 `rotY` 方向写反了（east→north，而 blockstate 是 east→south），
 所有带 y 旋转的方块其实整体镜像了 180°。楼梯拐角一多就藏不住：屋顶四角这次才对上。
 
+## 连接件（栅栏 / 墙）
+
+栅栏和墙在 blockstates 里是 multipart：一根柱子 + 四向连接件，连接关系直接写在方块属性里
+（`north=true`、`north=low`、`north=tall`、`up=true`）。所以不需要猜邻居，**按 props 选件**就够：
+
+```json
+"minecraft:oak_fence": {
+  "faces": [ /* 柱子 6 面 */ ],
+  "parts": [ { "when": { "north": "true" }, "faces": [ /* 横杆 10 面 */ ] }, … ]
+}
+```
+
+烘焙端只认方向类条件（north/south/east/west/up），遇到 `flower_amount` 这类非连接条件就退回单模型，
+免得把花瓣一次画四朵。
+
 ## S0 限制
 
-- 栅栏/墙：烘焙产物按整块存，连接形状没还原（栏杆只有立柱，没有横杆）；
+- 栅栏/墙：连接件按属性还原，但 `wall` 的矮/高两档只按 `low/tall` 字面对应，没有做自动连接推断；
 - 世界视图（`src/world/mesher.js`）还没接 `shapes`，那边的楼梯仍是 straight；
 - 门的上半 / 铰链、活板门开合未处理；
 - 箱子、旗帜、床：洋红占位（原版走 BlockEntityRenderer）。
