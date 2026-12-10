@@ -40,6 +40,10 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   the preview clock is decoupled from wall time, so a pose can be held and inspected.
   Any preset can be cloned into an editable copy: 18 bone channels, 4 limb **bend** channels and
   4 face channels per keyframe, insert/delete/retime, export-import as `mccam-track/1` JSON.
+  Keyframes can be **multi-selected** (Shift-click) and dragged as a block: the whole group moves by one
+  delta so the timing between them survives, and the clamp at 0/duration is applied to the group rather
+  than to each keyframe — otherwise hitting an edge would pile them onto the same instant and destroy the
+  rhythm you were moving.
   **BVH import** (`src/lib/bvh.js`) parses a mocap take and retargets six joints onto the six bones,
   so a Blender or CMU capture becomes an ordinary track you can then edit; forearms and shins in the
   source are turned into the bend channel instead of being thrown away.
