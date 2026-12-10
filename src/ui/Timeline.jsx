@@ -1,11 +1,11 @@
 /* 时间线 / 摄影表：左侧通道名列 + 右侧帧尺与关键帧菱形
  * 菱形可拖；空白处按住横拖就是擦洗；播放头贯穿整个轨道
  */
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AreaHeader } from './AreaTree.jsx';
 import { IconButton, NumberField } from './widgets.jsx';
-import { SkipBack, ChevronsLeft, Play, Pause, ChevronsRight, SkipForward, Diamond, RefreshCw } from './icons.jsx';
-import { CHANNELS, GROUPS } from '../state/shot.js';
+import { SkipBack, ChevronsLeft, Play, Pause, ChevronsRight, SkipForward, Diamond, RefreshCw, Repeat } from './icons.jsx';
+import { CHANNELS, GROUPS, FPS } from '../state/shot.js';
 
 const ROW_H = 20;
 const RULER_H = 18;
@@ -17,6 +17,15 @@ export default function Timeline({ node, ctx }) {
   const trackRef = useRef(null);
   const dragKey = useRef(null);
   const [dragging, setDragging] = useState(null);
+  const [trackW, setTrackW] = useState(0);
+
+  useLayoutEffect(() => {
+    const el = trackRef.current;
+    if (!el) return undefined;
+    const ro = new ResizeObserver(() => setTrackW(el.getBoundingClientRect().width));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   const pct = (f) => ((f - start) / span) * 100;
   /* 首尾帧贴着边界，菱形得留出半宽，不然会被裁掉 */
@@ -45,8 +54,11 @@ export default function Timeline({ node, ctx }) {
     return [...set].sort((a, b) => a - b);
   };
 
-  const ticks = Array.from({ length: Math.floor(span / 10) + 1 }, (_, i) => start + i * 10);
-  const majors = Array.from({ length: Math.floor(span / 30) + 1 }, (_, i) => start + i * 30);
+  /* 帧尺标签抽稀：每格至少 34px，不然 0–180 会挤成 170180 */
+  const pxPerFrame = trackW / span;
+  const step = [10, 15, 30, 60, 120].find((s0) => s0 * pxPerFrame >= 34) || 120;
+  const ticks = Array.from({ length: Math.floor(span / step) + 1 }, (_, i) => start + i * step);
+  const majors = Array.from({ length: Math.floor(span / (step * 3)) + 1 }, (_, i) => start + i * step * 3);
 
   return (
     <>
@@ -73,7 +85,11 @@ export default function Timeline({ node, ctx }) {
         <IconButton icon={ChevronsRight} title="下一帧（→）" size={13} onClick={() => setFrame(Math.min(end, frame + 1))} />
         <IconButton icon={SkipForward} title="跳到末帧" size={13} onClick={() => setFrame(end)} />
         <span className="divider" />
-        <span className="mono" style={{ color: 'var(--tx-3)' }}>{start}–{end} · 30fps</span>
+        <NumberField value={start} onChange={(v) => ctx.setRange(Math.min(v, end - 1), end)} digits={0} step={1} min={0} max={end - 1} style={{ width: 46 }} />
+        <span className="mono" style={{ color: 'var(--tx-3)' }}>–</span>
+        <NumberField value={end} onChange={(v) => ctx.setRange(start, Math.max(start + 1, v))} digits={0} step={1} min={start + 1} max={9999} style={{ width: 46 }} />
+        <span className="mono" style={{ color: 'var(--tx-3)' }}>· {FPS}fps</span>
+        <IconButton icon={Repeat} title="循环播放（到末帧回到起始帧）" on={ui.loop} size={13} onClick={() => patchUi({ loop: !ui.loop })} />
       </AreaHeader>
 
       <div className="area-body">
@@ -121,7 +137,7 @@ export default function Timeline({ node, ctx }) {
                           <span
                             key={k.f}
                             className={`key ${isDrag ? 'dragging' : ''}`}
-                            style={{ left: at(k.f) }}
+                            style={{ left: at(k.f), background: c.color }}
                             title={`${c.label} ${k.v.toFixed(2)} @ ${k.f}`}
                             onPointerDown={(e) => {
                               e.stopPropagation();

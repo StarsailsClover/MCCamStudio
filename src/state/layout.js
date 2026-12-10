@@ -78,7 +78,7 @@ export function workspaceTree(name) {
   if (name === '动画') {
     return split('v',
       split('h', area('view3d'), size(rightColumn(), 330)),
-      size(area('timeline'), 300));
+      size(split('h', size(area('timeline'), 600), area('graph')), 312));
   }
   if (name === '渲染') {
     return split('h', area('view3d'), size(area('properties'), 372));

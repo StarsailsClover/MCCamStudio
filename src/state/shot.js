@@ -3,19 +3,22 @@
  * 插值和 Blender 默认的贝塞尔曲线一个意思（smoothstep），时间轴上的菱形就是这些点。
  */
 export const CHANNELS = [
-  { id: 'az', group: 'Camera', label: '方位', min: -3.3, max: 3.3, step: 0.01, digits: 2 },
-  { id: 'el', group: 'Camera', label: '俯仰', min: -0.25, max: 1.25, step: 0.005, digits: 2 },
-  { id: 'dist', group: 'Camera', label: '距离', min: 1.5, max: 60, step: 0.05, digits: 1 },
-  { id: 'yaw', group: 'Character', label: '朝向', min: -3.2, max: 3.2, step: 0.01, digits: 2 },
+  { id: 'az', group: 'Camera', label: '方位', min: -3.3, max: 3.3, step: 0.01, digits: 2, color: '#7fa8e8' },
+  { id: 'el', group: 'Camera', label: '俯仰', min: -0.25, max: 1.25, step: 0.005, digits: 2, color: '#7dc9a4' },
+  { id: 'dist', group: 'Camera', label: '距离', min: 1.5, max: 60, step: 0.05, digits: 1, color: '#e0b25f' },
+  { id: 'yaw', group: 'Character', label: '朝向', min: -3.2, max: 3.2, step: 0.01, digits: 2, color: '#cf8fd0' },
 ];
 
 export const GROUPS = ['Camera', 'Character'];
 
 export const FPS = 30;
 
+export const EASINGS = { smooth: '平滑', linear: '线性', hold: '恒定' };
+
 export function initialShot() {
   return {
     range: [0, 180],
+    easings: { az: 'smooth', el: 'smooth', dist: 'smooth', yaw: 'smooth' },
     keys: {
       az: [{ f: 0, v: 0.55 }, { f: 180, v: 1.75 }],
       el: [{ f: 0, v: 0.32 }, { f: 180, v: 0.16 }],
@@ -25,9 +28,13 @@ export function initialShot() {
   };
 }
 
-const ease = (t) => t * t * (3 - 2 * t);
+const EASE = {
+  smooth: (t) => t * t * (3 - 2 * t),
+  linear: (t) => t,
+  hold: () => 0,
+};
 
-export function evalTrack(keys, f) {
+export function evalTrack(keys, f, mode = 'smooth') {
   if (!keys.length) return 0;
   if (f <= keys[0].f) return keys[0].v;
   const last = keys[keys.length - 1];
@@ -36,7 +43,7 @@ export function evalTrack(keys, f) {
     const a = keys[i], b = keys[i + 1];
     if (f >= a.f && f <= b.f) {
       const t = b.f === a.f ? 0 : (f - a.f) / (b.f - a.f);
-      return a.v + (b.v - a.v) * ease(t);
+      return a.v + (b.v - a.v) * (EASE[mode] || EASE.smooth)(t);
     }
   }
   return last.v;
@@ -44,7 +51,7 @@ export function evalTrack(keys, f) {
 
 export function evalShot(shot, f) {
   const out = {};
-  for (const c of CHANNELS) out[c.id] = evalTrack(shot.keys[c.id], f);
+  for (const c of CHANNELS) out[c.id] = evalTrack(shot.keys[c.id], f, shot.easings?.[c.id]);
   return out;
 }
 
@@ -57,6 +64,15 @@ export function setKey(shot, ch, f, v) {
 
 export function removeKey(shot, ch, f) {
   const list = shot.keys[ch].filter((k) => Math.round(k.f) !== Math.round(f));
+  return { ...shot, keys: { ...shot.keys, [ch]: list } };
+}
+
+/* 图编辑器里拖动一个点：帧和价值一起改，不能分两步（先改帧会把键名弄丢） */
+export function editKey(shot, ch, from, to, v) {
+  const list = shot.keys[ch]
+    .filter((k) => Math.round(k.f) !== Math.round(from))
+    .concat([{ f: Math.round(to), v }])
+    .sort((a, b) => a.f - b.f);
   return { ...shot, keys: { ...shot.keys, [ch]: list } };
 }
 

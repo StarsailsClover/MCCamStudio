@@ -4,7 +4,7 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useEngine, W, H } from './app/useEngine.js';
-import { initialShot, evalShot, setKey, removeKey, moveKey, hasKey, FPS, shotSeconds } from './state/shot.js';
+import { initialShot, evalShot, setKey, removeKey, moveKey, editKey, hasKey, FPS, shotSeconds } from './state/shot.js';
 import { workspaceTree, setKind, splitArea, joinArea, findArea, resizeSplit, countKind } from './state/layout.js';
 import { encodeCanvas } from './lib/encode.js';
 import TopBar from './ui/TopBar.jsx';
@@ -12,6 +12,7 @@ import StatusBar from './ui/StatusBar.jsx';
 import { AreaTree } from './ui/AreaTree.jsx';
 import Viewport from './ui/Viewport.jsx';
 import ItemStudio from './ui/ItemStudio.jsx';
+import Graph from './ui/Graph.jsx';
 import Outliner from './ui/Outliner.jsx';
 import Properties from './ui/Properties.jsx';
 import Timeline from './ui/Timeline.jsx';
@@ -67,6 +68,9 @@ export default function App() {
     /* ItemStudio：当前物品、图标尺寸、背景、预览/图标机位 */
     item: { name: 'grass_block', size: 128, bg: 'checker', mode: 'preview', pixelated: true },
     itemPanel: true,
+    /* 曲线编辑器：当前通道 + 各通道显隐 */
+    graphCh: 'az',
+    graphShown: { az: true, el: true, dist: true, yaw: true },
     sidebar: false,
     toolbar: true,
     olFilter: { eye: true, obj: false, cam: false },
@@ -485,6 +489,8 @@ export default function App() {
     window.__sec = (v) => setShot((s) => ({ ...s, range: [0, Math.round(v * FPS)] }));
     window.__frame = (f) => setFrame(f);
     window.__ws = (w) => setWorkspace(w);
+    window.__shot = () => shotRef.current;
+    window.__frameNow = () => frameRef.current;
     /* 固定时间：头部摆动是 sin(t)，不冻住的话两次截图永远差一点点 */
     window.__freeze = (t) => { frozen.current = t; };
     /* 出片比对时把 HUD 关掉：fps 数字两边必然不同，不该算进画面差异 */
@@ -534,12 +540,17 @@ export default function App() {
     selection: ui.selection, setSelection: (id) => patchUi({ selection: id }),
     toggleHidden: (id) => patchUi({ hidden: { ...ui.hidden, [id]: !ui.hidden[id] } }),
     setKeyAt, keyAll, unkeyAll, moveKeyTo: (ch, from, to) => setShot((s) => moveKey(s, ch, from, to)),
+    editKey: (ch, from, to, v) => setShot((s) => editKey(s, ch, from, to, v)),
+    setKeyAtFrame: (ch, f, v) => setShot((s) => setKey(s, ch, f, v)),
+    removeKeyAt: (ch, f) => setShot((s) => removeKey(s, ch, f)),
+    setRange: (a, b) => setShot((s) => ({ ...s, range: [Math.round(a), Math.round(b)] })),
+    setEase: (ch, mode) => setShot((s) => ({ ...s, easings: { ...(s.easings || {}), [ch]: mode } })),
     setWorkspace, openSearch: () => setSearchOpen(true),
     modal, exporting, progress, lastExport, exportMp4,
     ...areaCtx,
   };
 
-  const editors = { view3d: Viewport, outliner: Outliner, properties: Properties, timeline: Timeline, item: ItemStudio };
+  const editors = { view3d: Viewport, outliner: Outliner, properties: Properties, timeline: Timeline, item: ItemStudio, graph: Graph };
 
   return (
     <div className="app">

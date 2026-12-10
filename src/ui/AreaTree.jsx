@@ -2,7 +2,7 @@
  * 分割条的命中区只有 5px，但悬停会亮成一条蓝线，和 Blender 一样
  */
 import React, { useRef } from 'react';
-import { Box, ListTree, SlidersHorizontal, Clapperboard, Package, ChevronDown, Maximize2, SplitSquareHorizontal,
+import { Box, ListTree, SlidersHorizontal, Clapperboard, Package, Activity, ChevronDown, Maximize2, SplitSquareHorizontal,
   SplitSquareVertical, X } from './icons.jsx';
 import { Popover, MenuItem, MenuSep, IconButton } from './widgets.jsx';
 import { countKind } from '../state/layout.js';
@@ -13,6 +13,7 @@ export const AREA_KINDS = {
   properties: { label: '属性', icon: SlidersHorizontal, comp: 'Properties' },
   timeline: { label: '时间线', icon: Clapperboard, comp: 'Timeline' },
   item: { label: '物品', icon: Package, comp: 'ItemStudio' },
+  graph: { label: '曲线', icon: Activity, comp: 'Graph' },
 };
 
 export function AreaTypeButton({ node, ctx }) {

@@ -376,3 +376,22 @@ input[type="range"]:hover::-webkit-slider-thumb { background: #e6e6e6; }
   background: #383838; border: 1px solid #141414; border-radius: 2px; color: #fff; cursor: pointer;
 }
 .sw.on { background: var(--sel); border-color: #6d97d8; }
+
+/* ---------- 曲线编辑器 ---------- */
+.ch-chip {
+  display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px;
+  background: transparent; border: 1px solid transparent; border-radius: 2px;
+  color: var(--tx-3); font-size: 10.5px; cursor: pointer;
+}
+.ch-chip i { width: 7px; height: 7px; border-radius: 2px; opacity: .35; }
+.ch-chip:hover { color: var(--tx-1); background: #ffffff0d; }
+.ch-chip.on { color: var(--tx-2); }
+.ch-chip.on i { opacity: .95; }
+.ch-chip.act { background: #ffffff14; border-color: #ffffff1f; color: #fff; }
+.graph-body { background: #232323; }
+.graph-body svg { cursor: crosshair; }
+.g-hint {
+  position: absolute; right: 10px; top: 6px; pointer-events: none;
+  font-size: 9.5px; color: #6d7883; background: #232323cc; padding: 1px 5px; border-radius: 2px;
+}
+.g-tick { fill: #7f8b98; font-size: 9px; font-family: Inter, ui-monospace, monospace; font-variant-numeric: tabular-nums; }

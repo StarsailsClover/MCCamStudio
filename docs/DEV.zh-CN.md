@@ -36,6 +36,38 @@ SWIFTSHADER=1 node scripts/capture.mjs out/x.mp4 6   # 软件渲染（云端）
 `capture.mjs` 起一个指向 `dist/` 的静态服务，等 `window.__world().stats`，打印后端与 adapter，
 再用页内编码器导出 MP4。
 
+## 截图与 UI 冒烟
+
+```bash
+npm run build
+SWIFTSHADER=1 node scripts/ui-shot.mjs out/x.png 1440 900 --workspace=动画
+```
+
+`--workspace=` 接受顶栏那四个名字（`布局` / `动画` / `渲染` / `物品`），走页面里的 `window.__ws(w)`。
+注意后端 auto → webgl2 回退时会换 URL 重载一次，脚本必须等 `__world().stats && __backend().name`
+同时就绪再切工作区，否则状态会被重载冲掉。
+
+调试钩子（只在 `import.meta.env.DEV` 或 `?debug=1` 下挂）：
+
+| 钩子 | 作用 |
+| --- | --- |
+| `__shot()` | 当前 shot 全量状态（keys / easings / range） |
+| `__frameNow()` | 播放头当前帧（播放中会带小数） |
+| `__ws(name)` | 切工作区 |
+| `__cam / __char / __freeze / __hud` | 钉机位、朝向、时间、HUD |
+
+## 曲线编辑器的验收清单
+
+改 `src/ui/Graph.jsx` 之后至少跑一遍这四条，都是踩过的：
+
+1. 拖第 0 帧键到 (35, 1.58) → `__shot().keys.az` 里旧帧消失、新帧出现，值跟着变。
+2. 双击空白补键 → 三键按帧排序，`f` 恰好等于点击位置。
+3. 点中键（半径变 4.6）→ `Delete` → 键数 −1。
+4. 点中键 → `Alt+点` 同一个键 → 键数 −1。
+
+第 3 条一度怎么点都没反应：装饰用的十字 `<line>` 画在圆点之后，盖住了命中区把 `pointerdown` 吃掉。
+现在网格线、曲线、十字线、播放头全部 `pointerEvents="none"`，只有圆点收事件。
+
 ## 本地验证 WebGPU
 
 云端只能跑到 WebGL2，真机 WebGPU 必须在本地这台 Windows 上验。两边跑同一份脚本，产物可以直接比：

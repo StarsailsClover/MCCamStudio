@@ -40,6 +40,39 @@ SWIFTSHADER=1 node scripts/capture.mjs out/x.mp4 6   # software rendering (cloud
 `capture.mjs` starts a static server over `dist/`, waits for `window.__world().stats`, prints the
 backend/adapter, exports through the in-page encoder and writes the MP4.
 
+## Screenshots and UI smoke tests
+
+```bash
+npm run build
+SWIFTSHADER=1 node scripts/ui-shot.mjs out/x.png 1440 900 --workspace=动画
+```
+
+`--workspace=` takes any of the four top-bar names (`布局` / `动画` / `渲染` / `物品`) and goes through
+`window.__ws(w)`. The backend auto → webgl2 fallback reloads the page with a different URL, so the script
+must wait for `__world().stats && __backend().name` before switching, or the switch gets wiped by the reload.
+
+Debug hooks (only mounted in `import.meta.env.DEV` or with `?debug=1`):
+
+| Hook | Purpose |
+| --- | --- |
+| `__shot()` | full shot state (keys / easings / range) |
+| `__frameNow()` | current playhead frame (fractional while playing) |
+| `__ws(name)` | switch workspace |
+| `__cam / __char / __freeze / __hud` | pin camera, facing, time, HUD |
+
+## Curve editor acceptance list
+
+After touching `src/ui/Graph.jsx`, run these four — each one has bitten us:
+
+1. Drag the frame-0 key to (35, 1.58) → `__shot().keys.az` loses the old frame, gains the new one, value follows.
+2. Double-click empty space → three keys sorted by frame, `f` exactly where you clicked.
+3. Click a key (radius becomes 4.6) → `Delete` → one key fewer.
+4. Click a key → `Alt+click` the same key → one key fewer.
+
+Step 3 once did nothing at all: the decorative crosshair `<line>` was drawn after the dots and swallowed the
+`pointerdown`. Grid lines, curves, crosshair and playhead are all `pointerEvents="none"` now; only the dots
+take events.
+
 ## Verifying WebGPU on the local machine
 
 The cloud box can only reach WebGL2; real WebGPU has to be verified on the local Windows machine.

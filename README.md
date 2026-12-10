@@ -21,7 +21,7 @@ npm run build          # static bundle in dist/
 Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x, y, z, yaw)`,
 `window.__fog(near, far)`, `window.__world()`, `window.__sec(s)`, `window.__exportB64()`.
 
-## What works today (v26.1.0-alpha.8)
+## What works today (v26.1.0-alpha.9)
 
 - **Real save → real geometry.** Region files are parsed (header table, zlib chunk, NBT), sections become a
   6-face-culled mesh with per-corner AO, one VAO per chunk. Radius 4 on the bundled save:
@@ -114,14 +114,49 @@ npm run items:icons                                # export 64 px icons
 Design notes and the roadmap (Blockbench models, biome tint, full pack export) live in
 [`docs/ITEMSTUDIO.zh-CN.md`](docs/ITEMSTUDIO.zh-CN.md).
 
+## Animation workspace: dope sheet + curves
+
+The third workspace treats camera motion as something you cut: viewport and right column on top,
+and underneath a horizontal split — dope sheet on the left (600 px wide, frame ruler plus one lane per
+channel), curve editor on the right. Both are views over the same `shot` state, so an edit in either one
+shows up in the other immediately.
+
+![Animation workspace](docs/assets/anim.png)
+
+- **Each of the four channels owns a colour**: azimuth `#7fa8e8`, elevation `#7dc9a4`, distance `#e0b25f`,
+  yaw `#cf8fd0`. Diamonds in the dope sheet and dots in the graph share it, so you never re-match names
+  between the two panels.
+- **Curves are normalised per channel**: distance is 6.8–11.5 m, azimuth is −3.3–3.3 rad; sharing one axis
+  would flatten both into lines along the floor. Each curve stretches to full height by its own `min/max`,
+  the active channel is opaque with its range labelled, the other three sit at 26 % as reference. Click a
+  chip to switch channels, `Alt+click` to toggle one on or off.
+- **Dragging a key edits frame and value together**: writing only the value can land on an existing key at
+  the same frame and silently swallow it, so `editKey(shot, ch, from, to, v)` takes the old frame number,
+  removes that key first, then inserts the new one.
+- **Double-click empty space to add a key; select and press Delete; `Alt+click` to delete outright.**
+  Selection draws a thicker white ring, `Esc` clears it. All three were verified against the real DOM —
+  `Delete` originally did nothing because the crosshair `<line>` sat on top of the key dots and ate the
+  `pointerdown`; decorative SVG elements are all `pointer-events: none` now.
+- **Three interpolation modes**: smooth (smoothstep, the default, soft starts and stops), linear (constant
+  speed, for camera moves), constant (steps, for stop motion). Per-segment modes live in `shot.easings[id]`
+  and `evalTrack(keys, f, mode)` reads them; segments without an entry stay smooth.
+- **The ruler thins itself out**: at least 34 px per label, spacing picked from 10 / 15 / 30 / 60 / 120, so
+  180 frames never collapse into `170180`.
+- **Range is editable and looping can be turned off**: two number fields set start and end; the loop toggle
+  is what sends the last frame back to the first.
+
+```bash
+SWIFTSHADER=1 node scripts/ui-shot.mjs out/anim.png 1440 900 --workspace=动画
+```
+
 ## Architecture
 
 ```
 src/App.jsx           editor orchestrator: engine + shot + UI state + op table + shortcuts
 src/app/useEngine.js  canvas, backend choice, world load, render loop (pose fed per frame)
 src/state/layout.js   area binary tree: split / join / resize / workspaces
-src/state/shot.js     four keyframe channels + smoothstep evaluation
-src/ui/*.jsx          AreaTree, Viewport, Outliner, Properties, Timeline, TopBar, SearchMenu …
+src/state/shot.js     four keyframe channels + per-segment easing + editable keys
+src/ui/*.jsx          AreaTree, Viewport, Outliner, Properties, Timeline, Graph, TopBar, SearchMenu …
 src/brand/mark.js     NDBlockConnect mark, reconstructed from line intersections
 src/world/nbt.js      NBT reader (TAG_*, big-endian)
 src/world/region.js   .mca header + chunk inflate → NBT tree → palette/ids per section

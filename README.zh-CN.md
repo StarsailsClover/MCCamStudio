@@ -20,7 +20,7 @@ npm run build          # 静态产物在 dist/
 无头取图用的调试钩子：`window.__cam(az, el, dist)`、`window.__char(x, y, z, yaw)`、`window.__fog(near, far)`、
 `window.__world()`、`window.__sec(s)`、`window.__exportB64()`。
 
-## 目前能跑通的部分（v26.1.0-alpha.8）
+## 目前能跑通的部分（v26.1.0-alpha.9）
 
 - **真存档 → 真几何**：解析 region 头表、zlib 区块、NBT 树，section 生成六面剔除网格 + 逐角 AO，一个区块一个 VAO。
   半径 4（随仓库附带的世界）：**65 区块 / 180,621 面 / 41.3 MB 显存**，载入 **1.9 s**，建网格 **4.3 s**（SwiftShader，无 GPU）。
@@ -97,14 +97,41 @@ npm run items:icons                                # 批量出 64px 图标
 
 细节和下一步（Blockbench 模型、群系染色、整包导出）写在 [`docs/ITEMSTUDIO.zh-CN.md`](docs/ITEMSTUDIO.zh-CN.md)。
 
+## 动画工作台：摄影表 + 曲线
+
+第三个工作区「动画」把镜头运动当成一条要剪的片子：上面是视口和右列（大纲 / 属性），
+底下横着切一刀——左边**摄影表**（600 px 宽，帧尺 + 每通道一条泳道），右边**曲线编辑器**。
+两块是同一个 `shot` 状态的两个视图，改哪边另一边立刻跟着变。
+
+![动画工作台](docs/assets/anim.png)
+
+- **四条通道各带自己的颜色**：方位 `#7fa8e8`、俯仰 `#7dc9a4`、距离 `#e0b25f`、朝向 `#cf8fd0`。
+  摄影表里的菱形按通道上色，曲线里的圆点同色，眼睛不用在两块之间重新对名字。
+- **曲线按通道各自归一化**：距离是 6.8–11.5 的米数，方位是 −3.3–3.3 的弧度，塞进同一个坐标系里
+  必然是两条贴着地板的直线。所以每条曲线按自己的 `min/max` 拉伸到满高，当前通道不透明并标出量程，
+  其余三条压到 26% 当参照线；顶部 chips 点一下切当前通道，`Alt+点`切显示/隐藏。
+- **拖点改帧也改值**：一次拖动同时写 `f` 和 `v`。只改值会撞上「同帧已有键」，键就被吃掉了——
+  `editKey(shot, ch, from, to, v)` 传的是旧帧号，先摘旧键再上新键。
+- **双击空白补键，选中 Delete 删，`Alt+点` 直接删**。选中态画成白圈加粗，`Esc` 取消。
+  这三条都在真实 DOM 上验过（当初 `Delete` 不生效，是因为十字线的 `<line>` 压在关键帧圆点上面吃掉了
+  `pointerdown`——装饰元素统一 `pointer-events: none` 之后才通）。
+- **三种插值**：平滑（smoothstep，默认，起停柔和）/ 线性（匀速，运镜用）/ 恒定（阶梯，做定格）。
+  分段存在 `shot.easings[id]`，`evalTrack(keys, f, mode)` 按段落取；没写的段落仍走平滑。
+- **帧尺会抽稀**：每格至少 34 px，间隔从 10 / 15 / 30 / 60 / 120 里挑一个，180 帧不会挤成 `170180`。
+- **范围可改、循环可关**：头部两个数字框改起止帧，循环开关就是末帧回到起始帧。
+
+```bash
+SWIFTSHADER=1 node scripts/ui-shot.mjs out/anim.png 1440 900 --workspace=动画
+```
+
 ## 模块
 
 ```
 src/App.jsx           编辑器编排：引擎 + 镜头 + UI 状态 + 操作表 + 快捷键
 src/app/useEngine.js  画布、后端选择、世界载入、渲染循环（UI 每帧喂一次姿态）
 src/state/layout.js   区域二叉树：拆分 / 合并 / 调比例 / 工作区
-src/state/shot.js     四条关键帧通道 + smoothstep 求值
-src/ui/*.jsx          区域树、视口、大纲、属性、时间线、顶栏、搜索…
+src/state/shot.js     四条关键帧通道 + 分段插值求值 + 可拖改的键
+src/ui/*.jsx          区域树、视口、大纲、属性、时间线、曲线、顶栏、搜索…
 src/brand/mark.js     NDBlockConnect 标志（由直线求交重建）
 src/world/nbt.js      NBT 读取（TAG_*，大端）
 src/world/region.js   .mca 头表 + 区块解压 → NBT → 每个 section 的 palette/ids
