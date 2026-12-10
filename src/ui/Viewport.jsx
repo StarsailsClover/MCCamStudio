@@ -7,6 +7,7 @@ import { Popover, MenuItem, MenuSep, MenuCat, NumberField, IconButton, Segmented
 import { ChevronDown, Grid3x3, Magnet, Maximize2, MousePointer2, Move, RotateCw, Search, Crosshair,
   Camera, Move3d, Eye, CircleDot, Ruler, Hand, ZoomIn, Rotate3d } from './icons.jsx';
 import { mat } from '../world/scene.js';
+import CamPath from './CamPath.jsx';
 
 const MODES = ['物体模式', '姿态模式'];
 
@@ -157,6 +158,8 @@ export default function Viewport({ node, ctx }) {
               <MenuItem checked={ui.overlay.frame !== false} label="相机遮幅" onClick={() => patchUi({ overlay: { ...ui.overlay, frame: ui.overlay.frame === false } })} />
               <MenuItem checked={ui.overlay.safe} label="安全框 90%" onClick={() => patchUi({ overlay: { ...ui.overlay, safe: !ui.overlay.safe } })} />
               <MenuItem checked={ui.overlay.center} label="中心点" onClick={() => patchUi({ overlay: { ...ui.overlay, center: !ui.overlay.center } })} />
+              <MenuSep />
+              <MenuItem checked={ui.overlay.path !== false} label="相机路径" onClick={() => patchUi({ overlay: { ...ui.overlay, path: ui.overlay.path === false } })} />
             </>
           )}
         </Popover>
@@ -176,6 +179,8 @@ export default function Viewport({ node, ctx }) {
         onContextMenu={ctxMenu}
       >
         <canvas key={engine.mountKey} ref={engine.canvasRef} />
+
+        <CamPath ctx={ctx} show={ui.overlay.path !== false} />
 
         {ui.overlay.stats ? (
           <div className="vp-hud vp-stats">

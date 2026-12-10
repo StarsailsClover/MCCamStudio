@@ -4,6 +4,7 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useEngine, W, H } from './app/useEngine.js';
+import { camPose } from './lib/camPath.js';
 import { initialShot, evalShot, setKey, removeKey, moveKey, editKey, moveKeys, setHandle, hasKey, FPS, shotSeconds } from './state/shot.js';
 import { workspaceTree, setKind, splitArea, joinArea, findArea, resizeSplit, countKind } from './state/layout.js';
 import { encodeCanvas } from './lib/encode.js';
@@ -27,25 +28,6 @@ const fovFromLens = (mm) => 2 * Math.atan(13.5 / mm);
  * pan 是屏幕平面的世界位移（右 / 上两个方向），所以必须先有 az/el 才能落成世界坐标——
  * 这也是当初 pan[2] 取到 undefined 把整台相机算成 NaN 的坑，这里一次算清楚。
  */
-function camPose(s, o, pos) {
-  const az = o.absAz ?? s.az + o.az;
-  const el = o.absEl ?? clamp(s.el + o.el, -0.3, 1.4);
-  const dist = Math.max(1.2, o.absDist ?? s.dist * o.zoom);
-  const [px, py] = o.pan;
-  const rx = Math.cos(az), rz = -Math.sin(az);                                  // 屏幕右
-  const ux = -Math.sin(az) * Math.sin(el), uy = Math.cos(el), uz = -Math.cos(az) * Math.sin(el); // 屏幕上
-  const look = [
-    pos[0] + rx * px + ux * py,
-    pos[1] + 1.05 + uy * py,
-    pos[2] + rz * px + uz * py,
-  ];
-  const eye = [
-    look[0] + Math.sin(az) * Math.cos(el) * dist,
-    look[1] + Math.sin(el) * dist,
-    look[2] + Math.cos(az) * Math.cos(el) * dist,
-  ];
-  return { az, el, dist, look, eye };
-}
 
 export default function App() {
   const [shot, setShot] = useState(initialShot);
@@ -65,7 +47,7 @@ export default function App() {
     autoKey: false,
     selection: 'character',
     hidden: {},
-    overlay: { stats: true, axes: true, third: false, safe: false, center: false, frame: true },
+    overlay: { stats: true, axes: true, third: false, safe: false, center: false, frame: true, path: true },
     /* ItemStudio：当前物品、图标尺寸、背景、预览/图标机位 */
     item: { name: 'grass_block', size: 128, bg: 'checker', mode: 'preview', pixelated: true },
     itemPanel: true,
