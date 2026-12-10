@@ -13,6 +13,7 @@ const b = await puppeteer.launch({ executablePath: '/usr/local/bin/chromium', he
 const pg = await b.newPage();
 const errs = []; pg.on('pageerror', (e) => errs.push(String(e)));
 await pg.goto('http://127.0.0.1:4179/gltest.html', { waitUntil: 'networkidle0' });
+await pg.evaluate(() => window.__texReady);
 const out = await pg.evaluate(() => ({ px: window.__probe ? window.__probe() : null, err: window.__glErr }));
 console.log(JSON.stringify({ ...out, pageErrors: errs }));
 await b.close(); srv.close();
