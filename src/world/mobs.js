@@ -159,3 +159,60 @@ export function mobAnimPose(kind, anim, t) {
   }
   return pose;
 }
+
+/* 折线路径：累积长度只算一次，缓存在 motion 上 */
+function prepPath(mt) {
+  if (mt._cum) return mt;
+  const p = mt.path || [];
+  const cum = [0];
+  for (let i = 1; i < p.length; i++) cum.push(cum[i - 1] + Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]));
+  mt._cum = cum;
+  mt._len = cum[cum.length - 1] || 0;
+  return mt;
+}
+
+function samplePath(mt, d) {
+  const p = mt.path, cum = mt._cum, n = p.length;
+  if (!n) return [0, 0];
+  if (n === 1 || !mt._len) return [p[0][0], p[0][1]];
+  let i = 1;
+  while (i < n - 1 && cum[i] < d) i++;
+  const t0 = cum[i - 1], t1 = cum[i];
+  const k = t1 > t0 ? (d - t0) / (t1 - t0) : 0;
+  const a = p[i - 1], b = p[i];
+  return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
+}
+
+/* 这一帧每只生物站在哪、朝哪：位置只由时间决定，同一时刻导两次一定同帧。
+   yaw 用「再往前 0.35 格」的方向算，转角处自然有一点平滑，不用另存状态。
+   snap 时把 y 贴到该列最高实心方块上，上下台阶跟着地形走。 */
+export function MOBS_SAMPLE(mobs, t, world) {
+  return mobs.map((m) => {
+    const mt = m.motion;
+    if (!mt) return m;
+    prepPath(mt);
+    const raw = (mt.speed || 0) * (t - (mt.start || 0));
+    let d = 0;
+    if (mt._len > 0) {
+      d = mt.loop === false ? Math.max(0, Math.min(mt._len, raw)) : ((raw % mt._len) + mt._len) % mt._len;
+    }
+    const [x, z] = samplePath(mt, d);
+    let ahead = d + 0.35;
+    if (mt._len > 0) ahead = mt.loop === false ? Math.min(mt._len, ahead) : ahead % mt._len;
+    let [x2, z2] = samplePath(mt, ahead);
+    let dx = x2 - x, dz = z2 - z;
+    /* 走到终点被 clamp 时「前方」没有位移，改看身后那一段，朝向才停得住 */
+    if (dx * dx + dz * dz <= 1e-10) {
+      const back = Math.max(0, d - 0.35);
+      const [xb, zb] = samplePath(mt, back);
+      dx = x - xb; dz = z - zb;
+    }
+    const yaw = dx * dx + dz * dz > 1e-10 ? Math.atan2(-dx, -dz) : (m.yaw || 0);
+    let y = m.y;
+    if (mt.snap !== false && world) {
+      const top = world.topSolid(Math.floor(x), Math.floor(z));
+      if (top != null) y = top + 1;
+    }
+    return { ...m, x, y, z, yaw };
+  });
+}

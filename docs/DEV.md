@@ -298,6 +298,18 @@ travels with back-right. The UBO stays at 720 B, no offset moves.
 `scene.mobGeomOf(kind)` rebuilds a rig without touching the GPU, which is how the four-leg pivots were
 checked against the model before trusting a screenshot.
 
-Still open: walking translation (mobs cycle their legs in place), attack/hurt/death clips
-(`src/entity/anim.js` is not wired in yet), and shadow strength — 0.52 alpha is honest but faint on
-grass.
+## Walking on a path
+
+`__walk(kind, [[x,z], …], speed, { loop, snap, y, pose })` gives a mob a polyline. The position is a
+pure function of the scene clock — `d = speed · (t − start)`, wrapped by the path's cumulative length —
+so the same `?time=` always yields the same frame and an export cannot drift. `start` defaults to the
+moment the mob is created; without that a page that has been open for 40 s would drop the mob straight
+at the last vertex.
+
+Heading is sampled 0.35 blocks ahead (and 0.35 behind once a `loop: false` walk is clamped at the end),
+so corners turn without storing any per-mob state. `snap: true` (the default) puts the mob on the
+highest solid block of its column, which is what lets a path walk up stairs. Legs stay in step with
+distance because the cycle is driven by `walk = speed`: 4.2 rad per block, one stride per 1.5 blocks.
+
+Still open: attack/hurt/death clips (`src/entity/anim.js` is not wired in yet) and shadow strength —
+0.52 alpha is honest but faint on grass.

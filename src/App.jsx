@@ -704,6 +704,18 @@ export default function App() {
     window.__world = () => ({ stats, scene: sceneRef.current });
     /* 生物调参：__mob('zombie', x, y, z, yaw, pose?) 往世界里放一只，返回当前数量 */
     window.__mob = (kind, x, y, z, yaw = 0, pose = {}, anim = null) => sceneRef.current?.addMob({ kind, x, y, z, yaw, pose, anim }) ?? 0;
+    /* 让一只生物沿折线走：__walk('zombie', [[x,z],[x,z],…], 1.2, { loop:true, snap:true, y }) */
+    window.__walk = (kind, points, speed = 1.2, opts = {}) => {
+      const base = charRef.current?.pos || [0, 0, 0];
+      const y = opts.y ?? base[1];
+      /* 起点默认接在「现在」——否则 t 已经是几十秒，第一帧就走到终点被 clamp 了 */
+      const start = opts.start ?? (sceneRef.current?.time || 0);
+      return sceneRef.current?.addMob({
+        kind, x: points[0][0], y, z: points[0][1], yaw: 0, pose: opts.pose || {},
+        anim: { walk: speed, phase: 0 },
+        motion: { path: points, speed, loop: opts.loop !== false, snap: opts.snap !== false, start },
+      }) ?? 0;
+    };
     window.__clearMobs = () => { sceneRef.current?.clearMobs(); return 0; };
     window.__mobs = () => sceneRef.current?.mobs ?? [];
     window.__mobBones = (kind, pose = {}) => Array.from(mobBones?.(kind, pose) || []);

@@ -10,7 +10,7 @@ import { buildCharGeometry, BONE_COUNT, BONE_INDEX } from '../lib/charGeom.js';
 import { makeCloudTexture } from './clouds.js';
 import { applyProps } from './props.js';
 import { skyAt } from './sky.js';
-import { buildMobGeometry, mobBones, mobAnimPose } from './mobs.js';
+import { buildMobGeometry, mobBones, mobAnimPose, MOBS_SAMPLE } from './mobs.js';
 import { mat } from '../lib/mat4.js';
 import { buildBoneMatrices, poseFromHead } from '../lib/pose.js';
 import { createFaceRig, paintFace } from '../lib/face.js';
@@ -139,6 +139,9 @@ export class WorldScene {
       kind: m.kind || 'zombie',
       x: m.x, y: m.y, z: m.z,
       yaw: m.yaw || 0, pose: m.pose || {}, anim: m.anim || null,
+      /* 沿折线走：{ path: [[x,z],…], speed, loop, snap, start } —— 位置由时间决定，
+         同一时刻拍两次一定得到同一帧，导出可复现，不需要 dt 累加。 */
+      motion: m.motion || null,
     });
     return this.mobs.length;
   }
@@ -203,6 +206,8 @@ export class WorldScene {
     const water = [];
     for (const c of this.water) if (this.inView(c.box, vp)) water.push(c);
 
+    /* 先解出这一帧每只生物在哪、朝哪、腿摆到哪，影子、绘制、光照都读同一份 */
+    this.mobFrame = MOBS_SAMPLE(this.mobs, t, this.world);
     const shadow = this.shadowData(charPos);
     /* 没有世界时给一块摄影棚地面，角色才有个可以站的地方 */
     const studio = this.world ? null : this.studioFor(charPos);
@@ -267,7 +272,7 @@ export class WorldScene {
     }
 
     /* 生物：每只一份 model × 骨矩阵，光照取脚下 +1 格（和角色同一条曲线） */
-    const mobs = this.mobMeta && this.mobs.length ? this.mobs.map((m) => {
+    const mobs = this.mobMeta && this.mobFrame.length ? this.mobFrame.map((m) => {
       if (!this.mobGeo.has(m.kind)) {
         this.mobGeo.set(m.kind, true);
         this.backend.setMobGeometry(m.kind, buildMobGeometry(m.kind, this.mobMeta));
@@ -315,7 +320,7 @@ export class WorldScene {
     if (!this.lastShadow || this.lastShadow.length < need) this.lastShadow = new Float32Array(need * 2);
     const data = this.lastShadow;
     this.writeShadow(data, 0, charPos[0], charPos[1], charPos[2], 0.85);
-    this.mobs.forEach((m, i) => {
+    (this.mobFrame || this.mobs).forEach((m, i) => {
       this.writeShadow(data, (i + 1) * 30, m.x, m.y, m.z, m.kind === 'skeleton' ? 0.42 : 0.55);
     });
     return data.subarray(0, need);
