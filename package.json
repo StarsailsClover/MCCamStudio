@@ -11,6 +11,9 @@
     "url": "git@github.com:StarsailsClover/MCCamStudio.git"
   },
   "scripts": {
+    "test": "node scripts/test-all.mjs",
+    "test:node": "node scripts/test-all.mjs --node",
+    "test:gpu": "node scripts/test-all.mjs --gpu",
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview --port 4173",
