@@ -41,7 +41,8 @@
     "entity:clips": "node scripts/entity-clips-test.mjs",
     "entity:walk": "node scripts/entity-rig-walk.mjs",
     "entity:ai": "node scripts/entity-ai-test.mjs",
-    "gl:probe": "node scripts/gl-probe.mjs"
+    "gl:probe": "node scripts/gl-probe.mjs",
+    "gl:shot": "node scripts/gl-shot.mjs"
   },
   "dependencies": {
     "mp4-muxer": "5.2.2",
