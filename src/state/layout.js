@@ -83,6 +83,10 @@ export function workspaceTree(name) {
   if (name === '渲染') {
     return split('h', area('view3d'), size(area('properties'), 372));
   }
+  /* 结构：整块给结构编辑器，样本轨和生成器都在它体内 */
+  if (name === '结构') {
+    return area('struct');
+  }
   /* 物品：整块给 ItemStudio，设置都在它自己的侧栏里；要属性自己拆一个出来 */
   if (name === '物品') {
     return area('item');

@@ -20,7 +20,7 @@ npm run build          # 静态产物在 dist/
 无头取图用的调试钩子：`window.__cam(az, el, dist)`、`window.__char(x, y, z, yaw)`、`window.__fog(near, far)`、
 `window.__world()`、`window.__sec(s)`、`window.__exportB64()`。
 
-## 目前能跑通的部分（v26.1.0-alpha.11）
+## 目前能跑通的部分（v26.1.0-alpha.12）
 
 - **真存档 → 真几何**：解析 region 头表、zlib 区块、NBT 树，section 生成六面剔除网格 + 逐角 AO，一个区块一个 VAO。
   半径 4（随仓库附带的世界）：**65 区块 / 180,621 面 / 41.3 MB 显存**，载入 **1.9 s**，建网格 **4.3 s**（SwiftShader，无 GPU）。
@@ -133,6 +133,28 @@ npm run items:icons                                # 批量出 64px 图标
 SWIFTSHADER=1 node scripts/ui-shot.mjs out/anim.png 1440 900 --workspace=动画
 ```
 
+## 结构编辑器：样本、生成器和真实 NBT
+
+第五个工作区「结构」把原版结构文件读进来看：`public/struct/*.nbt` 是真正的结构 NBT，
+走 `parseStructure` → `buildStructMesh` → `StructRenderer`，和世界共用同一份 `blocks.json` + 图集，
+所以配色、面光、AO 三处不会跑偏。
+
+![结构编辑器](docs/assets/struct.png)
+
+- **样本轨 + 画布**：左边列样本和尺寸，右边拖拽旋转、滚轮缩放，`F` 回默认机位。
+- **生成器是同一套渲染**：树生成器（橡木/白桦/云杉）长出来的结构和读进来的 NBT 走同一条 `paint`，
+  所以种子换一下就能看形态，不需要先落盘成文件。
+- **缺材质不静默**：`blocks.json` 里没有的方块画成洋红并在头部点名「N 类无材质」——
+  洋红不是故障艺术，是「这张图里有东西没烘出来」。
+- **资产跟着更新**：这一版把 `public/world/{blocks.json,atlas.png}` 换成了结构线那条分支烘的
+  1,268 方块 / 512×528 图集，玻璃板、墙上的火把、楼梯变体才是对的。世界的方块数不变（180,621 面），
+  只是原先缺的那批现在画得出来了。
+
+界面本身按 [`docs/UI.zh-CN.md`](docs/UI.zh-CN.md) 的规范来：一条 26px 区域头（左标题 / 中控件 / 右读数），
+身体是「轨道 + 画布」，控件全用 `.btn` / `.sel` / `NumberField` / `IconButton`。
+规范不是写在文档里就完了——`npm run ui:audit` 会挨个工作区量一遍区域头控件高度、图标尺寸和圆角，
+不合规退出码 1。这一轮它抓出两个真问题：大纲的睁眼图标被 flex 挤成 5px、自动关键帧的状态点用了 8px 圆角。
+
 ## 模块
 
 ```
@@ -140,7 +162,9 @@ src/App.jsx           编辑器编排：引擎 + 镜头 + UI 状态 + 操作表 
 src/app/useEngine.js  画布、后端选择、世界载入、渲染循环（UI 每帧喂一次姿态）
 src/state/layout.js   区域二叉树：拆分 / 合并 / 调比例 / 工作区
 src/state/shot.js     四条关键帧通道 + 分段插值求值 + 可拖改的键
-src/ui/*.jsx          区域树、视口、大纲、属性、时间线、曲线、顶栏、搜索…
+src/ui/*.jsx          区域树、视口、大纲、属性、时间线、曲线、物品、结构、顶栏、搜索…
+src/assets/blocks.js  资产层：blocks.json + 图集 + 几何口径（世界 / 结构共用）
+src/struct/*.js       结构 NBT 解析、变体旋转、网格、WebGL2 渲染、树生成器
 src/brand/mark.js     NDBlockConnect 标志（由直线求交重建）
 src/world/nbt.js      NBT 读取（TAG_*，大端）
 src/world/region.js   .mca 头表 + 区块解压 → NBT → 每个 section 的 palette/ids

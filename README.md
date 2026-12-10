@@ -21,7 +21,7 @@ npm run build          # static bundle in dist/
 Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x, y, z, yaw)`,
 `window.__fog(near, far)`, `window.__world()`, `window.__sec(s)`, `window.__exportB64()`.
 
-## What works today (v26.1.0-alpha.11)
+## What works today (v26.1.0-alpha.12)
 
 - **Real save → real geometry.** Region files are parsed (header table, zlib chunk, NBT), sections become a
   6-face-culled mesh with per-corner AO, one VAO per chunk. Radius 4 on the bundled save:
@@ -162,6 +162,29 @@ shows up in the other immediately.
 SWIFTSHADER=1 node scripts/ui-shot.mjs out/anim.png 1440 900 --workspace=动画
 ```
 
+## Structure editor: real NBT, samples and a generator
+
+The fifth workspace reads vanilla structure files: `public/struct/*.nbt` goes through
+`parseStructure` → `buildStructMesh` → `StructRenderer` and shares `blocks.json` plus the atlas with the
+world, so palette, face shading and AO cannot drift apart.
+
+![Structure editor](docs/assets/struct.png)
+
+- **Sample rail plus canvas**: samples and their sizes on the left; drag to orbit, wheel to zoom, `F` to reset.
+- **The generator is the same pipeline**: trees grown from a species and a seed take the exact same `paint`
+  path as parsed NBT, so you can audition shapes without writing a file first.
+- **Missing materials are loud**: blocks absent from `blocks.json` render magenta and are counted in the header
+  as "N kinds without material" — magenta is not art, it is a bug report.
+- **Assets moved with the merge**: `public/world/{blocks.json,atlas.png}` now come from the structure line —
+  1,268 blocks, 512×528 atlas — which is what makes glass panes, wall torches and stair variants correct.
+  The world itself is unchanged (180,621 quads).
+
+The panel follows [`docs/UI.zh-CN.md`](docs/UI.zh-CN.md): a 26 px area header (title / controls / readouts) over a
+rail + canvas body, using `.btn` / `.sel` / `NumberField` / `IconButton` rather than one-off styles. The spec is
+enforced, not just written down — `npm run ui:audit` walks every workspace and measures header control heights,
+icon sizes and corner radii, exiting 1 on any deviation. It caught two real bugs this round: the outliner's eye
+icon was being squeezed to 5 px by flex, and the auto-key status dot used an 8 px radius.
+
 ## Architecture
 
 ```
@@ -169,7 +192,9 @@ src/App.jsx           editor orchestrator: engine + shot + UI state + op table +
 src/app/useEngine.js  canvas, backend choice, world load, render loop (pose fed per frame)
 src/state/layout.js   area binary tree: split / join / resize / workspaces
 src/state/shot.js     four keyframe channels + per-segment easing + editable keys
-src/ui/*.jsx          AreaTree, Viewport, Outliner, Properties, Timeline, Graph, TopBar, SearchMenu …
+src/ui/*.jsx          AreaTree, Viewport, Outliner, Properties, Timeline, Graph, Item, Struct, TopBar, Search …
+src/assets/blocks.js  asset layer: blocks.json + atlas + geometry conventions (world / struct)
+src/struct/*.js       structure NBT parse, variant spin, mesh, WebGL2 renderer, tree generator
 src/brand/mark.js     NDBlockConnect mark, reconstructed from line intersections
 src/world/nbt.js      NBT reader (TAG_*, big-endian)
 src/world/region.js   .mca header + chunk inflate → NBT tree → palette/ids per section

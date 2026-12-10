@@ -1,0 +1,71 @@
+{
+ "format": "mccs-struct-samples/1",
+ "samples": [
+  {
+   "id": "plains_house",
+   "name": "plains_house",
+   "size": [
+    7,
+    7,
+    7
+   ],
+   "blocks": 343,
+   "palette": 24
+  },
+  {
+   "id": "campsite",
+   "name": "campsite",
+   "size": [
+    10,
+    10,
+    10
+   ],
+   "blocks": 123,
+   "palette": 15
+  },
+  {
+   "id": "desert_well",
+   "name": "desert_well",
+   "size": [
+    5,
+    7,
+    5
+   ],
+   "blocks": 127,
+   "palette": 5
+  },
+  {
+   "id": "end_tower",
+   "name": "end_tower",
+   "size": [
+    13,
+    4,
+    13
+   ],
+   "blocks": 676,
+   "palette": 14
+  },
+  {
+   "id": "watchtower",
+   "name": "watchtower",
+   "size": [
+    15,
+    21,
+    15
+   ],
+   "blocks": 4725,
+   "palette": 40
+  },
+  {
+   "id": "accessory",
+   "name": "accessory",
+   "size": [
+    3,
+    2,
+    5
+   ],
+   "blocks": 30,
+   "palette": 10
+  }
+ ]
+}

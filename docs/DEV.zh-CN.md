@@ -36,14 +36,19 @@ SWIFTSHADER=1 node scripts/capture.mjs out/x.mp4 6   # 软件渲染（云端）
 `capture.mjs` 起一个指向 `dist/` 的静态服务，等 `window.__world().stats`，打印后端与 adapter，
 再用页内编码器导出 MP4。
 
-## 截图与 UI 冒烟
+## 截图、UI 冒烟与规范审计
 
 ```bash
 npm run build
 SWIFTSHADER=1 node scripts/ui-shot.mjs out/x.png 1440 900 --workspace=动画
 ```
 
-`--workspace=` 接受顶栏那四个名字（`布局` / `动画` / `渲染` / `物品`），走页面里的 `window.__ws(w)`。
+```bash
+npm run ui:audit                      # 量区域头控件 / 图标 / 圆角，不合规退出码 1
+SWIFTSHADER=1 node scripts/ui-audit.mjs --workspace=结构
+```
+
+`--workspace=` 接受顶栏那五个名字（`布局` / `动画` / `渲染` / `物品` / `结构`），走页面里的 `window.__ws(w)`。
 注意后端 auto → webgl2 回退时会换 URL 重载一次，脚本必须等 `__world().stats && __backend().name`
 同时就绪再切工作区，否则状态会被重载冲掉。
 
@@ -68,6 +73,8 @@ SWIFTSHADER=1 node scripts/ui-shot.mjs out/x.png 1440 900 --workspace=动画
 6. 选中若干键 → `Ctrl+C` → 点空白把播放头挪到别处 → `Ctrl+V` → 新键落在播放头起算的位置，相对间距不变。
 7. 切「贝塞尔」→ 选中键出现白点 → 拖白点 → 曲线中段高度变化，`__shot().keys.az[0].hr` 有 `df/dv`。
 8. `F` 把 `range` 收到选中键（带余量），`Home` 收回全部键。
+9. 切到「结构」，等 `window.__struct.ready`：`__struct.stats().missing` 应为空数组，`blocks` > 0；
+   换样本 `__struct.load('watchtower')` 后 `size` 跟着变。
 
 第 3 条一度怎么点都没反应：装饰用的十字 `<line>` 画在圆点之后，盖住了命中区把 `pointerdown` 吃掉。
 现在网格线、曲线、十字线、播放头全部 `pointerEvents="none"`，只有圆点收事件。

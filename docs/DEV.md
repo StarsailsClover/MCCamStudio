@@ -40,14 +40,19 @@ SWIFTSHADER=1 node scripts/capture.mjs out/x.mp4 6   # software rendering (cloud
 `capture.mjs` starts a static server over `dist/`, waits for `window.__world().stats`, prints the
 backend/adapter, exports through the in-page encoder and writes the MP4.
 
-## Screenshots and UI smoke tests
+## Screenshots, smoke tests and the UI audit
 
 ```bash
 npm run build
 SWIFTSHADER=1 node scripts/ui-shot.mjs out/x.png 1440 900 --workspace=动画
 ```
 
-`--workspace=` takes any of the four top-bar names (`布局` / `动画` / `渲染` / `物品`) and goes through
+```bash
+npm run ui:audit                      # measure header controls / icons / radii; exit 1 on deviation
+SWIFTSHADER=1 node scripts/ui-audit.mjs --workspace=结构
+```
+
+`--workspace=` takes any of the five top-bar names (`布局` / `动画` / `渲染` / `物品` / `结构`) and goes through
 `window.__ws(w)`. The backend auto → webgl2 fallback reloads the page with a different URL, so the script
 must wait for `__world().stats && __backend().name` before switching, or the switch gets wiped by the reload.
 
@@ -75,6 +80,8 @@ After touching `src/ui/Graph.jsx`, run these four — each one has bitten us:
 7. Switch to `Bezier` → the selected key grows white control points → drag one → the mid-curve height changes and
    `__shot().keys.az[0].hr` carries `df/dv`.
 8. `F` tightens `range` onto the selection with headroom, `Home` takes it back to all keys.
+9. Switch to `结构` and wait for `window.__struct.ready`: `__struct.stats().missing` must be empty and `blocks` > 0;
+   `__struct.load('watchtower')` then updates `size`.
 
 Step 3 once did nothing at all: the decorative crosshair `<line>` was drawn after the dots and swallowed the
 `pointerdown`. Grid lines, curves, crosshair and playhead are all `pointerEvents="none"` now; only the dots
