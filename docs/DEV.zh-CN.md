@@ -17,6 +17,9 @@ MCCamStudio 在两台机器上开发，用 GitHub 的 `v26.1` 分支同步；命
   所以应用会换一张新的 `<canvas>` 重挂再退。
 - 侧栏显示当前后端、adapter 字符串和能力探测（WebGPU 的 features/limits，WebGL2 的 unmasked renderer/limits/extensions）。
 - 无头检查用 `window.__backend()`，返回 `{ name, info, caps, prefer }`。
+- 有的环境能拿到 adapter 和 device，但 device 一提交就丢（无 GPU 的 Linux + SwiftShader 就是这样）。所以
+  `WebGpuBackend.init()` 在 `configure` 之后做一次空提交冒烟测试（`submit(empty)` + `onSubmittedWorkDone()`，4 s 超时），
+  失败即抛错走 `auto` 的换 canvas 回退；运行中 `scene.render` 抛错也会被 RAF 循环接住，切 WebGL2 重挂。
 
 ## 命令
 

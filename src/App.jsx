@@ -87,7 +87,20 @@ export default function App() {
           const t = (performance.now() - t0) / 1000;
           const look = [pos[0], pos[1] + 1.05, pos[2]];
           const eye = [look[0] + Math.sin(az) * Math.cos(el) * dist, look[1] + Math.sin(el) * dist, look[2] + Math.cos(az) * Math.cos(el) * dist];
-          scene.render({ eye, target: look, charPos: pos, charYaw: yaw, headPitch: Math.sin(t * 0.9) * headRef.current, headYaw: Math.sin(t * 0.5) * headRef.current * 0.6, t });
+          try {
+            scene.render({ eye, target: look, charPos: pos, charYaw: yaw, headPitch: Math.sin(t * 0.9) * headRef.current, headYaw: Math.sin(t * 0.5) * headRef.current * 0.6, t });
+          } catch (err) {
+            /* 设备在运行中丢失（驱动崩溃 / SwiftShader 掉线）：换 canvas 退 WebGL2 */
+            console.error('[render]', err);
+            if (scene.backendName === 'webgpu' && prefer !== 'webgl2') {
+              setStatus('WebGPU 运行中断，切 WebGL2：' + err.message);
+              setPrefer('webgl2');
+              setMount((m) => m + 1);
+            } else {
+              setStatus('渲染中断：' + err.message);
+            }
+            return;
+          }
           frames++;
           const now = performance.now();
           if (now - last > 500) { setFps((frames * 1000) / (now - last)); frames = 0; last = now; }

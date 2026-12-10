@@ -19,6 +19,11 @@ commands; only the browser differs.
 - The side panel shows the live backend, the adapter string and a capability probe (adapter
   features/limits for WebGPU, unmasked renderer/limits/extensions for WebGL2).
 - `window.__backend()` returns `{ name, info, caps, prefer }` for headless checks.
+- Some environments hand out an adapter and a device that is lost on the first submit (headless Linux
+  with SwiftShader does exactly this). `WebGpuBackend.init()` therefore runs a smoke test right after
+  `configure` — empty `submit()` + `onSubmittedWorkDone()` with a 4 s timeout — and throws if it fails,
+  so `auto` falls back to WebGL2 at the canvas mount instead of hanging mid-load. A `scene.render`
+  throw during the RAF loop is caught too: the app switches to WebGL2 on a fresh canvas.
 
 ## Commands
 

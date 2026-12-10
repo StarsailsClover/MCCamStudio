@@ -193,6 +193,17 @@ export class WebGpuBackend {
     this.format = navigator.gpu.getPreferredCanvasFormat();
     ctx.configure({ device, format: this.format, alphaMode: 'opaque' });
 
+    /* 冒烟测试：有的环境（无 GPU 的 Linux + SwiftShader）能拿到 adapter 和 device，
+     * 但一提交就 lost。先空提交一次等它落地，免得世界载入到一半才发现。 */
+    const probeEnc = device.createCommandEncoder();
+    device.queue.submit([probeEnc.finish()]);
+    await Promise.race([
+      device.queue.onSubmittedWorkDone(),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('WebGPU: submit timed out (4 s)')), 4000)),
+    ]);
+    await new Promise((r) => setTimeout(r, 50));
+    if (this.lost) throw new Error('WebGPU device lost during init: ' + this.lost.message);
+
     this.ubo = device.createBuffer({ size: UBO_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.sampler = device.createSampler({
       magFilter: 'nearest', minFilter: 'nearest',
