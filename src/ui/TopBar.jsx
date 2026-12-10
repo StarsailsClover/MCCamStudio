@@ -11,7 +11,7 @@ const WORKSPACES = ['布局', '动画', '渲染', '物品', '结构'];
 
 export default function TopBar({ ctx }) {
   const { ui, patchUi, engine } = ctx;
-  const menus = ['文件', '编辑', '视图', '渲染', '动画', '帮助'];
+  const menus = ['文件', '编辑', '视图', '渲染', '动画', '物品', '帮助'];
 
   return (
     <div className="topbar">
@@ -25,7 +25,7 @@ export default function TopBar({ ctx }) {
         <Popover
           key={m}
           button={({ toggle, open }) => (
-            <button className={`tb-btn ${open ? 'open' : ''}`} onClick={toggle}>{m}</button>
+            <button className={`tb-btn ${open ? 'open' : ''}`} data-menu={m} onClick={toggle}>{m}</button>
           )}
         >
           {(close) => {
@@ -36,7 +36,12 @@ export default function TopBar({ ctx }) {
                 {items.map((o, i) => (
                   <React.Fragment key={o.id}>
                     {o.cat ? <MenuCat>{o.cat}</MenuCat> : null}
-                    <MenuItem label={o.label} shortcut={o.key} onClick={() => { ctx.runOp(o.id); close(); }} />
+                    <MenuItem
+                      label={o.label}
+                      shortcut={o.key}
+                      checked={o.checked}
+                      onClick={() => { ctx.runOp(o.id); close(); }}
+                    />
                   </React.Fragment>
                 ))}
               </>

@@ -128,7 +128,7 @@ export default function Viewport({ node, ctx }) {
             {(close) => (
               <>
                 {ctx.ops.filter((o) => o.menu === m).map((o) => (
-                  <MenuItem key={o.id} label={o.label} shortcut={o.key} onClick={() => { ctx.runOp(o.id); close(); }} />
+                  <MenuItem key={o.id} label={o.label} shortcut={o.key} checked={o.checked} onClick={() => { ctx.runOp(o.id); close(); }} />
                 ))}
               </>
             )}

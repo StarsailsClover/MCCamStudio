@@ -391,19 +391,40 @@ export default function App() {
     { id: 'view.toolbar', label: '工具栏（T）', menu: '视图', key: 'T', run: () => patchUi({ toolbar: !ui.toolbar }) },
     { id: 'view.max', label: '最大化区域', menu: '视图', key: 'Ctrl+Space', run: () => setUi((u) => ({ ...u, maxId: u.maxId ? null : (findArea(u.tree, 'view3d')?.id || u.maxId) })) },
 
+    /* 叠加层：全部走同一条 patchUi，菜单里显示勾选状态 */
+    { id: 'view.o.stats', label: '叠加层 · 统计信息', menu: '视图', cat: '叠加层', checked: !!ui.overlay.stats, run: () => patchUi({ overlay: { ...ui.overlay, stats: !ui.overlay.stats } }) },
+    { id: 'view.o.axes', label: '叠加层 · 方位球', menu: '视图', checked: !!ui.overlay.axes, run: () => patchUi({ overlay: { ...ui.overlay, axes: !ui.overlay.axes } }) },
+    { id: 'view.o.frame', label: '叠加层 · 相机遮幅', menu: '视图', checked: ui.overlay.frame !== false, run: () => patchUi({ overlay: { ...ui.overlay, frame: ui.overlay.frame === false } }) },
+    { id: 'view.o.safe', label: '叠加层 · 安全框 90%', menu: '视图', checked: !!ui.overlay.safe, run: () => patchUi({ overlay: { ...ui.overlay, safe: !ui.overlay.safe } }) },
+    { id: 'view.o.center', label: '叠加层 · 中心点', menu: '视图', checked: !!ui.overlay.center, run: () => patchUi({ overlay: { ...ui.overlay, center: !ui.overlay.center } }) },
+    { id: 'view.o.third', label: '叠加层 · 三分线', menu: '视图', checked: !!ui.overlay.third, run: () => patchUi({ overlay: { ...ui.overlay, third: !ui.overlay.third } }) },
+    { id: 'view.o.path', label: '叠加层 · 相机路径小地图', menu: '视图', checked: ui.overlay.path !== false, run: () => patchUi({ overlay: { ...ui.overlay, path: ui.overlay.path === false } }) },
+    { id: 'view.o.cone', label: '叠加层 · 视野扇区', menu: '视图', checked: ui.overlay.pathCone !== false, run: () => patchUi({ overlay: { ...ui.overlay, pathCone: ui.overlay.pathCone === false } }) },
+
     { id: 'render.anim', label: '渲染动画', menu: '渲染', key: 'Ctrl+F12', run: exportMp4 },
     { id: 'render.still', label: '渲染当前帧', menu: '渲染', key: 'F12', run: exportPng },
     { id: 'render.backend', label: '切换后端（自动）', menu: '渲染', run: () => engine.setPrefer('auto') },
+    { id: 'render.rebuild', label: '重建场景（重新分块）', menu: '渲染', run: () => engine.load() },
+
+    { id: 'item.panel', label: '显示侧栏（N）', menu: '物品', key: 'N', checked: !!ui.itemPanel, run: () => patchUi({ itemPanel: !ui.itemPanel }) },
+    { id: 'item.pixel', label: '像素化采样（最近邻）', menu: '物品', checked: ui.item?.pixelated !== false, run: () => patchUi({ item: { ...ui.item, pixelated: ui.item?.pixelated === false } }) },
 
     { id: 'anim.play', label: '播放 / 暂停', menu: '动画', key: 'Space', run: () => setPlayingSafe(!playingRef.current) },
     { id: 'anim.key', label: '插入关键帧', menu: '动画', key: 'I', run: keyAll },
     { id: 'anim.unkey', label: '删除当前帧关键帧', menu: '动画', key: 'Alt+I', run: unkeyAll },
     { id: 'anim.start', label: '跳到起始帧', menu: '动画', key: 'Shift+←', run: () => setFrame(shotRef.current.range[0]) },
     { id: 'anim.end', label: '跳到结束帧', menu: '动画', key: 'Shift+→', run: () => setFrame(shotRef.current.range[1]) },
+    { id: 'anim.loop', label: '循环播放', menu: '动画', cat: '播放', checked: !!ui.loop, run: () => patchUi({ loop: !ui.loop }) },
+    { id: 'anim.autoclamp', label: '贝塞尔 · 自动切线', menu: '动画', cat: '曲线', checked: shot.autoClamp !== false, run: () => setShot((s) => ({ ...s, autoClamp: s.autoClamp === false })) },
+    { id: 'anim.chall', label: '显示全部通道', menu: '动画', run: () => patchUi({ graphShown: { az: true, el: true, dist: true, yaw: true } }) },
 
     { id: 'help.github', label: '打开仓库', menu: '帮助', run: () => window.open('https://github.com/StarsailsClover/MCCamStudio', '_blank') },
     { id: 'help.search', label: '搜索操作', menu: '帮助', key: 'F3', run: () => setSearchOpen(true) },
-  ], [engine, exportMp4, exportPng, keyAll, unkeyAll, patchUi, setFrame, setPlayingSafe, syncLive, ui.sidebar, ui.toolbar]);
+  ], [engine, exportMp4, exportPng, keyAll, unkeyAll, patchUi, setFrame, setPlayingSafe, syncLive,
+    ui.sidebar, ui.toolbar, ui.overlay, ui.loop, ui.itemPanel, ui.item, shot.autoClamp]);
+
+  const opsRef = useRef(ops);
+  opsRef.current = ops;
 
   const runOp = useCallback((id) => {
     const op = ops.find((o) => o.id === id);
@@ -497,6 +518,8 @@ export default function App() {
     window.__play = (on) => setPlayingSafe(!!on);
     window.__playing = () => playingRef.current;
     window.__perf = () => engine.perf;
+    window.__ops = () => opsRef.current.map(({ id, label, menu, key, checked }) => ({ id, label, menu, key, checked: !!checked }));
+    window.__op = (id) => { const o = opsRef.current.find((x) => x.id === id); if (o) o.run(); return !!o; };
     /* 出片比对时把 HUD 关掉：fps 数字两边必然不同，不该算进画面差异 */
     window.__hud = (on) => setUi((u) => ({ ...u, overlay: { ...u.overlay, stats: !!on, axes: !!on } }));
     window.__export = () => exportMp4();

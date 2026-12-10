@@ -194,6 +194,54 @@ if (!/P50/.test(perf.meta) || !/P95/.test(perf.meta)) perfFails.push('分位数�
 if (!perfClosed) perfFails.push('Esc 没关掉');
 rows.push({ ws: '性能', fails: perfFails });
 
+/* 操作表：新加项必须都在表里，且菜单得真的能打开（顶栏 overflow 裁掉菜单的坑） */
+const ops = await page.evaluate(() => window.__ops());
+const opIds = new Set();
+const opFails = [];
+let dup = 0;
+for (const o of ops) {
+  if (opIds.has(o.id)) dup++;
+  opIds.add(o.id);
+  if (!o.label) opFails.push(`${o.id} 无标题`);
+}
+if (dup) opFails.push(`重复 id ${dup} 个`);
+if (ops.length < 40) opFails.push(`操作数 ${ops.length}<40`);
+const MENUS = ['文件', '编辑', '视图', '渲染', '动画', '物品', '帮助', '选择', '添加'];
+const stray = ops.filter((o) => !MENUS.includes(o.menu));
+if (stray.length) opFails.push(`未知菜单 ${stray.slice(0, 2).map((o) => o.menu).join('/')}`);
+
+/* 顶栏「视图」：高度要完整、中心点命中菜单本身 */
+await page.evaluate(() => window.__ws('动画'));
+await new Promise((r) => setTimeout(r, 600));
+await page.click('[data-menu="视图"]');
+await new Promise((r) => setTimeout(r, 400));
+const menu = await page.evaluate(() => {
+  const pop = document.querySelector('.pop');
+  if (!pop) return { open: false };
+  const r = pop.getBoundingClientRect();
+  const el = document.elementFromPoint(r.x + r.width / 2, r.y + Math.min(50, r.height / 2));
+  return { open: true, h: Math.round(r.height), inside: !!el?.closest('.pop'), text: (el?.textContent || '').slice(0, 16) };
+});
+if (!menu.open) opFails.push('视图菜单没打开');
+else {
+  if (menu.h < 300) opFails.push(`视图菜单高 ${menu.h}<300（被裁？）`);
+  if (!menu.inside) opFails.push(`菜单被遮挡（命中「${menu.text}」）`);
+}
+await page.keyboard.press('Escape');
+await new Promise((r) => setTimeout(r, 200));
+
+/* 勾选项要真的改状态：相机遮幅 1 → 0 → 1 */
+const frameCount = () => page.evaluate(() => document.querySelectorAll('.vp-frame').length);
+const fBefore = await frameCount();
+await page.evaluate(() => window.__op('view.o.frame'));
+await new Promise((r) => setTimeout(r, 200));
+const fOff = await frameCount();
+await page.evaluate(() => window.__op('view.o.frame'));
+await new Promise((r) => setTimeout(r, 200));
+const fBack = await frameCount();
+if (!(fBefore === 1 && fOff === 0 && fBack === 1)) opFails.push(`遮幅开关 ${fBefore}/${fOff}/${fBack}≠1/0/1`);
+rows.push({ ws: '操作表', fails: opFails });
+
 await browser.close();
 srv.close();
 

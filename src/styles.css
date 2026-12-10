@@ -47,7 +47,8 @@ button, input, select { font: inherit; color: inherit; }
 .workspace { display: flex; min-height: 0; overflow: hidden; }
 
 /* ---------- 顶栏 ---------- */
-.topbar { display: flex; align-items: center; gap: 2px; padding: 0 6px; background: var(--c-0); border-bottom: 1px solid var(--line); overflow: hidden; }
+.topbar { display: flex; align-items: center; gap: 2px; padding: 0 6px; background: var(--c-0); border-bottom: 1px solid var(--line); }
+/* 这里不能 overflow:hidden：顶栏菜单是绝对定位的弹出层，会被整块裁掉（菜单点了没反应）。 */
 .tb-right { margin-left: auto; display: flex; align-items: center; gap: 6px; padding-right: 2px; flex: 0 0 auto; }
 /* 窗窄了先舍状态胶囊，菜单和品牌不动 */
 @media (max-width: 1280px) { .topbar .opt { display: none; } }

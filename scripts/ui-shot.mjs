@@ -11,9 +11,14 @@ const argv = process.argv.slice(2);
 const OUT = argv[0] || 'out/ui.png';
 const WIDTH = Number(argv[1] || 1440);
 const HEIGHT = Number(argv[2] || 900);
-const WS = (argv.find((a) => a.startsWith('--workspace=')) || '').split('=')[1] || '';
-const CLICK = (argv.find((a) => a.startsWith('--click=')) || '').split('=')[1] || '';
-const PAUSE = Number((argv.find((a) => a.startsWith('--pause=')) || '').split('=')[1] || 900);
+/* 只按第一个 = 切分：选择器里常带 =（如 [data-menu="视图"] 之外的属性选择器） */
+const kv = (name) => {
+  const hit = argv.find((a) => a.startsWith(`--${name}=`));
+  return hit ? hit.slice(name.length + 3) : '';
+};
+const WS = kv('workspace');
+const CLICK = kv('click');
+const PAUSE = Number(kv('pause') || 900);
 
 const MIME = {
   '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png',
@@ -62,14 +67,17 @@ if (WS) {
 await new Promise((r) => setTimeout(r, 1200));
 /* 想拍弹出层就点一下；选择器不存在时直接报错，免得拍出一张「看着正常其实没打开」的图 */
 if (CLICK) {
-  const hit = await page.evaluate((sel) => {
-    const el = document.querySelector(sel);
-    if (!el) return false;
-    el.click();
-    return true;
-  }, CLICK);
-  if (!hit) throw new Error(`找不到 ${CLICK}`);
+  /* 必须走真实点击：evaluate 里 el.click() 打不开 React 的弹出层 */
+  await page.click(CLICK);
   await new Promise((r) => setTimeout(r, PAUSE));
+  const pops = await page.evaluate(() => {
+    const p = document.querySelector('.pop');
+    if (!p) return null;
+    const r = p.getBoundingClientRect();
+    const cs = getComputedStyle(p);
+    return { n: document.querySelectorAll('.pop').length, x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height), op: cs.opacity, vis: cs.visibility, z: cs.zIndex, over: cs.overflow };
+  });
+  console.log('clicked', CLICK, '· popover', JSON.stringify(pops));
 }
 
 fs.mkdirSync(path.dirname(OUT), { recursive: true });
