@@ -5,9 +5,9 @@
 
 export const MOBS = {
   zombie: { name: '僵尸', speed: 1.1, sight: 16, clips: { idle: 'idle', walk: 'walk', run: 'run', attack: 'wave' } },
-  skeleton: { name: '骷髅', speed: 1.2, sight: 16, clips: { idle: 'idle', walk: 'walk', run: 'run', attack: 'wave' } },
-  creeper: { name: '苦力怕', speed: 1.0, sight: 12, clips: { idle: 'idle', walk: 'walk', run: 'run', attack: 'idle' } },
-  villager: { name: '村民', speed: 0.9, sight: 8, clips: { idle: 'idle', walk: 'walk', run: 'walk', attack: 'idle' } },
+  skeleton: { name: '骷髅', speed: 1.2, sight: 16, clips: { idle: 'idle', walk: 'walk', run: 'run', attack: 'shoot' } },
+  creeper: { name: '苦力怕', speed: 1.0, sight: 12, clips: { idle: 'idle', walk: 'walk', run: 'run', attack: 'ignite' } },
+  villager: { name: '村民', speed: 0.9, sight: 8, clips: { idle: 'look', walk: 'walk', run: 'walk', attack: 'idle' } },
 };
 
 /* 状态：idle | walk | run | attack；输入是「到目标的距离」与是否看得见 */

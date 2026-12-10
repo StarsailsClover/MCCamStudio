@@ -10,7 +10,9 @@ ok(nextState('idle', { dist: 2, visible: true, cooldown: 0 }, z) === 'attack', '
 ok(nextState('idle', { dist: 2, visible: true, cooldown: 1 }, z) === 'idle', '冷却中 → idle');
 const r = step(z, 'idle', { dist: 6, visible: true });
 ok(r.clip === 'run' && Math.abs(r.speed - 1.76) < 1e-6, `run：clip=${r.clip} speed=${r.speed}`);
-ok(step(MOBS.creeper, 'idle', { dist: 2, visible: true }).clip === 'idle', '苦力怕没有挥手动作，退化到 idle');
+ok(step(MOBS.creeper, 'idle', { dist: 2, visible: true }).clip === 'ignite', '苦力怕贴脸 → ignite');
+ok(step(MOBS.skeleton, 'idle', { dist: 2, visible: true }).clip === 'shoot', '骷髅贴脸 → shoot');
+ok(step(MOBS.villager, 'idle', { dist: 30, visible: true }).clip === 'look', '村民待机 → look');
 /* 演示推进：远处起步 → 靠近 → 进入攻击 */
 {
   const far = simulate(MOBS.zombie, 0.2);

@@ -41,4 +41,33 @@ export const IDLE = {
   },
 };
 
-export const CLIPS = { walk: WALK, run: RUN, wave: WAVE, idle: IDLE };
+/* 骷髅拉弓：右臂抬起、后拉，1.0s 一个循环 */
+export const SHOOT = {
+  length: 1.0,
+  parts: {
+    right_arm: [[0, -85, 0, 0], [0.5, -95, 0, 0], [0.9, -85, 0, 0], [1, -85, 0, 0]],
+    left_arm: [[0, -70, 0, 0], [0.5, -75, 0, 0], [1, -70, 0, 0]],
+    head: [[0, 0, 0, 0], [0.9, 0, 0, 0]],
+  },
+};
+
+/* 苦力怕引信：身体前倾 + 头微抬，0.8s */
+export const IGNITE = {
+  length: 0.8,
+  parts: {
+    body: [[0, 0, 0, 0], [0.4, 6, 0, 0], [0.8, 0, 0, 0]],
+    head: [[0, 0, 0, 0], [0.4, -8, 0, 0], [0.8, 0, 0, 0]],
+    right_leg: [[0, 0, 0, 0], [0.4, 5, 0, 0], [0.8, 0, 0, 0]],
+    left_leg: [[0, 0, 0, 0], [0.4, -5, 0, 0], [0.8, 0, 0, 0]],
+  },
+};
+
+/* 村民张望：头左右转，2.0s */
+export const LOOK = {
+  length: 2.0,
+  parts: {
+    head: [[0, 0, 0, 0], [0.5, 0, 35, 0], [1.0, 0, 0, 0], [1.5, 0, -35, 0], [2.0, 0, 0, 0]],
+  },
+};
+
+export const CLIPS = { walk: WALK, run: RUN, wave: WAVE, idle: IDLE, shoot: SHOOT, ignite: IGNITE, look: LOOK };
