@@ -15,6 +15,8 @@ export default function App() {
   const camRef = useRef({ az: 0.62, el: 0.24, dist: 13 });
   const charRef = useRef({ pos: [0.5, 64, 0.5], yaw: 0.45 });
   const secRef = useRef(6);
+  /* 无头取片用 __cam/__char 钉住的机位： reload 不许把它按回默认机位 */
+  const pinRef = useRef({ cam: false, char: false });
   const radiusRef = useRef(4);
   const playerRef = useRef('character');
 
@@ -52,8 +54,8 @@ export default function App() {
       const skin = await loadSkin(playerRef.current);
       scene.setSkin(skin);
       const sp = scene.world.findSpawn() || { x: 0, z: 0, y: scene.world.topSolid(0, 0) ?? 64 };
-      charRef.current.pos = [sp.x + 0.5, sp.y + 1, sp.z + 0.5];
-      camRef.current.az = 0.75; camRef.current.el = 0.14; camRef.current.dist = 5.6;
+      if (!pinRef.current.char) charRef.current.pos = [sp.x + 0.5, sp.y + 1, sp.z + 0.5];
+      if (!pinRef.current.cam) { camRef.current.az = 0.75; camRef.current.el = 0.14; camRef.current.dist = 5.6; }
       setStats(s);
       setStatus(`就绪 · ${s.backend} · ${s.chunks} 区块 / ${s.quads.toLocaleString()} 面`);
     } catch (e) {
@@ -185,8 +187,8 @@ export default function App() {
   };
 
   useEffect(() => {
-    window.__cam = (az, el, dist) => { camRef.current.az = az; camRef.current.el = el; camRef.current.dist = dist; };
-    window.__char = (x, y, z, yaw) => { charRef.current.pos = [x, y, z]; charRef.current.yaw = yaw; };
+    window.__cam = (az, el, dist) => { pinRef.current.cam = true; camRef.current.az = az; camRef.current.el = el; camRef.current.dist = dist; };
+    window.__char = (x, y, z, yaw) => { pinRef.current.char = true; charRef.current.pos = [x, y, z]; charRef.current.yaw = yaw; };
     window.__charState = () => ({ ...charRef.current, cam: { ...camRef.current } });
     window.__world = () => ({ stats, scene: sceneRef.current });
     window.__fog = (a, b) => { if (sceneRef.current) sceneRef.current.fog = [a, b]; };

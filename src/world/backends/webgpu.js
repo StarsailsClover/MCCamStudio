@@ -56,12 +56,11 @@ struct VOut {
 }
 
 @fragment fn fs(i: VOut) -> @location(0) vec4f {
-  /* uv.x < 0：流体面，纯色 + tint，不采样图集 */
-  var c = vec4f(1.0, 1.0, 1.0, 1.0);
-  if (i.uv.x >= 0.0) {
-    c = textureSample(tex, samp, i.uv);
-    if (c.a < 0.35) { discard; }
-  }
+  /* uv.x < 0：流体面走纯色 + tint。采样必须在统一控制流里做（导数隐式），
+     所以照常采一次、再用 select 丢掉结果，别把 textureSample 塞进 if。 */
+  let s = textureSample(tex, samp, i.uv);
+  var c = select(vec4f(1.0, 1.0, 1.0, 1.0), s, i.uv.x >= 0.0);
+  if (c.a < 0.35) { discard; }
   let d = length(i.w - u.eye.xyz);
   let fog = smoothstep(u.fogp.x, u.fogp.y, d) * select(0.9, 0.55, i.uv.x < 0.0);
   var col = c.rgb * i.tint * i.shade;
