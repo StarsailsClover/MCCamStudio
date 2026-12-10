@@ -169,6 +169,138 @@ export function scaleKeys(track, indices, factor) {
   return { track: { ...track, keys }, index: newIdx[0] ?? 0, indices: newIdx, factor: f, clamped };
 }
 
+/* ── 区间复制 / 粘贴 ────────────────────────────────────────────────────
+ * 剪贴板是纯数据：`{ span, keys:[{dt, pose, face, ease}] }`。存的是**相对左端**
+ * 的偏移 dt 而不是绝对时间 —— 绝对时间只在原来那条轨道里成立，贴到别处就必须
+ * 整体平移，所以一开始就不存它。
+ *
+ * 复制不碰轨道；粘贴返回新轨道 + 贴进去的那些帧的下标（UI 立刻选中，方便接着
+ * 拖或缩放）+ 覆盖了几处已有帧 + 为了放下而回挪了多少。 */
+export function copyRange(track, indices) {
+  const idx = [...new Set(indices)].filter((i) => i >= 0 && i < track.keys.length).sort((a, b) => a - b);
+  if (!idx.length) return null;
+  const lo = track.keys[idx[0]].t;
+  const hi = track.keys[idx[idx.length - 1]].t;
+  const r3 = (x) => Math.round(x * 1000) / 1000;
+  return {
+    span: r3(hi - lo),
+    keys: idx.map((i) => {
+      const k = track.keys[i];
+      const out = { dt: r3(k.t - lo), pose: clone(k.pose || {}), face: clone(k.face || {}) };
+      if (k.ease && k.ease !== 'smooth') out.ease = k.ease;
+      return out;
+    }),
+  };
+}
+
+/**
+ * 把剪贴板贴到 at 秒（吸 20 fps 帧格）。
+ * 落点放不下就**整段回挪**（保持内部间距），和 moveKeys 撞边时同一套规矩。
+ * 目标时刻上已经有帧就整帧覆盖（含曲线）—— 粘贴是显式的「放这里」。
+ */
+export function pasteClip(track, clip, at) {
+  const base0 = { track, index: 0, indices: [], replaced: 0, shift: 0 };
+  if (!clip || !Array.isArray(clip.keys) || !clip.keys.length) return { ...base0, error: '剪贴板是空的' };
+  const dur = track.duration;
+  const span = Math.max(0, +clip.span || 0);
+  if (span > dur + 1e-9) return { ...base0, error: `这一段 ${span.toFixed(2)}s，比轨道还长，先把「时长」调大` };
+
+  const r3 = (x) => Math.round(x * 1000) / 1000;
+  const want = Math.max(0, Math.round(at * 20) / 20);
+  let base = want;
+  let shift = 0;
+  if (base + span > dur + 1e-9) {
+    base = r3(dur - span);
+    shift = r3(base - want);
+  }
+
+  const keys = [...track.keys];
+  const placed = [];
+  let replaced = 0;
+  for (const ck of clip.keys) {
+    const t = r3(Math.max(0, Math.min(dur, base + (+ck.dt || 0))));
+    const key = { t, pose: clone(ck.pose || {}), face: clone(ck.face || {}) };
+    if (ck.ease && ck.ease !== 'smooth') key.ease = ck.ease;
+    const j = keys.findIndex((k) => Math.abs(k.t - t) < 0.005);
+    if (j >= 0) { keys[j] = key; replaced++; } else keys.push(key);
+    placed.push(t);
+  }
+  keys.sort((a, b) => a.t - b.t);
+  const indices = [...new Set(placed
+    .map((t) => keys.findIndex((k) => Math.abs(k.t - t) < 1e-6))
+    .filter((i) => i >= 0))].sort((a, b) => a - b);
+  return { track: { ...track, keys }, index: indices[0] ?? 0, indices, replaced, shift, base };
+}
+
+/* ── 时间反向 ────────────────────────────────────────────────────────────
+ * 把一组帧在**它自己的区间**里反过来：t' = lo + hi - t。区间外的帧不动，
+ * 所以「挑两段中的一段倒放」是可行的。
+ *
+ * 曲线要跟着换向：时间反着走，缓入就是缓出。hold/linear/smooth 是自反的，
+ * 原样保留。 */
+const EASE_FLIP = { in: 'out', out: 'in' };
+
+export function mirrorTime(track, indices) {
+  const idx = [...new Set(indices)].filter((i) => i >= 0 && i < track.keys.length).sort((a, b) => a - b);
+  const noop = { track, index: Math.max(0, idx[0] ?? 0), indices: idx };
+  if (idx.length < 2) return noop;
+  const lo = track.keys[idx[0]].t;
+  const hi = track.keys[idx[idx.length - 1]].t;
+  if (hi - lo < 1e-6) return noop;
+
+  const r3 = (x) => Math.round(x * 1000) / 1000;
+  const set = new Set(idx);
+  const ts = idx.map((i) => track.keys[i].t);
+  const keys = track.keys.map((k, j) => {
+    if (!set.has(j)) return k;
+    const out = { ...k, t: r3(lo + hi - k.t) };
+    if (EASE_FLIP[out.ease]) out.ease = EASE_FLIP[out.ease];
+    else if (out.ease === 'smooth') delete out.ease;
+    return out;
+  }).sort((a, b) => a.t - b.t);
+
+  const newIdx = ts
+    .map((t) => keys.findIndex((k) => Math.abs(k.t - r3(lo + hi - t)) < 1e-6))
+    .filter((i) => i >= 0)
+    .sort((a, b) => a - b);
+  return { track: { ...track, keys }, index: newIdx[0] ?? 0, indices: newIdx };
+}
+
+/* ── 左右镜像 ────────────────────────────────────────────────────────────
+ * 关于 x=0 平面镜像：手臂/腿互换，ry / rz / tx 反号，rx 与 bend 不变。
+ *
+ * 为什么 ry/rz 反号而 rx 不变：旋转在镜像下按**伪向量**变换，垂直于镜面
+ * （x 轴）的分量保号，镜像面内的两个分量反号。直觉上也是这样——「往前抬
+ * 胳膊」镜像过去还是「往前抬」，而「往外张」镜像过去变成「往另一侧张」。
+ *
+ * 面部不动：镜像的是身体姿势，眼睛看哪儿是另一回事（那是世界方向的量，
+ * 存在头部局部空间里，头没动它就不该动）。 */
+const LR_SWAP = { rarm: 'larm', larm: 'rarm', rleg: 'lleg', lleg: 'rleg' };
+const LR_SIGN = { ry: -1, rz: -1, tx: -1 };
+
+export function mirrorLR(track, indices) {
+  const idx = [...new Set(indices)].filter((i) => i >= 0 && i < track.keys.length);
+  if (!idx.length) return track;
+  const set = new Set(idx);
+  let touched = false;
+  const keys = track.keys.map((k, j) => {
+    if (!set.has(j) || !k.pose) return k;
+    const pose = {};
+    for (const [bone, ch] of Object.entries(k.pose)) {
+      const target = LR_SWAP[bone] || bone;
+      const o = {};
+      for (const [ax, v] of Object.entries(ch || {})) {
+        const nv = Math.round((LR_SIGN[ax] ? -v : v) * 1e6) / 1e6;
+        if (Math.abs(nv) > 1e-6) o[ax] = nv;
+      }
+      if (Object.keys(o).length) pose[target] = o;
+    }
+    if (Object.keys(k.pose).length) touched = true;
+    return { ...k, pose };
+  });
+  return touched ? { ...track, keys } : track;
+}
+
 export function setMeta(track, patch) {
   return { ...track, ...patch };
 }

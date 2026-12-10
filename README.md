@@ -65,6 +65,17 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   mocap tracks all look exactly as before; only keys that deviate carry an `ease` field, and importing
   drops unrecognised values. Timeline keys are shape-coded (rounded = smooth, square = linear, square
   plus a bottom bar = hold, dome up/down = in/out) so the curve can be read without clicking.
+  A selection can be **copied and pasted** (Ctrl+C / Ctrl+V) at the playhead. The clipboard is pure
+  data with offsets relative to the leftmost copied key — absolute times only exist inside one track,
+  and a clip has to survive being pasted somewhere else. Pasting onto an occupied instant replaces
+  that keyframe (including its curve), and when the block does not fit it slides back as a whole
+  instead of squashing, the same rule dragging uses.
+  **Time-reverse** flips a selection inside its own span (`t' = lo + hi - t`) and swaps `in` ↔ `out`
+  with it — played backwards, an ease-in *is* an ease-out, while `hold` / `linear` / `smooth` are
+  self-symmetric. **Mirror left/right** swaps arm and leg pairs and negates `ry` / `rz` / `tx` but not
+  `rx` or `bend`: rotation transforms as a pseudovector, so the component along the mirror normal keeps
+  its sign — "raise the arm forward" mirrors to "raise it forward", "spread it out" mirrors to the
+  other side. Faces are left alone; where the eyes look is not part of the limb pose.
 - **Limb bend (elbow / knee).** The rig is six bones, so a limb is one rigid box — but MC limbs fold
   halfway down, the way Mine-imator's *Bending* does. Each arm and leg carries a `bend` angle; the
   vertex shader folds everything below `BEND_POINT` around that height before the bone matrix is

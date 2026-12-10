@@ -14,6 +14,7 @@ import { poseFromLandmarks } from './lib/poseTrack.js';
 import {
   EDIT_BONES, EDIT_AXES, BEND_BONES, FACE_CHANNELS, cloneTrack, setChannel, setFace,
   insertKey, moveKey, moveKeys, removeKeys, scaleKeys, setMeta, toFile, fromFile, setEase,
+  copyRange, pasteClip, mirrorTime, mirrorLR,
 } from './lib/editor.js';
 import { EASE_MODES } from './lib/timeline.js';
 import { parseBVH, retarget } from './lib/bvh.js';
@@ -93,6 +94,10 @@ export default function App() {
   const vidRef = useRef(null);
   const [playing, setPlaying] = useState(true);
   const [playhead, setPlayhead] = useState(0);
+  /* 关键帧剪贴板：只存相对偏移的纯数据（见 editor.copyRange），所以换轨道、
+   * 导入别的动作都还能贴。放 ref 是给键盘处理用，state 是给按钮文案用。 */
+  const [clip, setClip] = useState(null);
+  const clipRef = useRef(null);
   const headRef = useRef(0.08);
   /* idle 动画参数：滑杆只改头部幅度（弧度 → 度），其余沿用参考片量出来的默认值 */
   const DEG = 180 / Math.PI;
@@ -148,6 +153,47 @@ export default function App() {
     setSelKey((k) => Math.max(0, Math.min(k, (r.track?.keys.length ?? 1) - 1)));
     setHistN((n) => n + 1);
   };
+
+  /* ── 复制 / 粘贴 / 反向 / 镜像 ──────────────────────────────────
+   * 四个都是「对多选那批帧动手」，所以共用 selAll；粘贴的落点是播放头。 */
+  const doCopy = () => {
+    const c = copyRange(customRef.current, selAll);
+    if (!c) { setStatus('没有可复制的帧'); return; }
+    clipRef.current = c;
+    setClip(c);
+    setStatus(`复制 ${c.keys.length} 帧 · ${c.span.toFixed(2)}s · 贴到播放头`);
+  };
+
+  const doPaste = () => {
+    const c = clipRef.current;
+    if (!c) { setStatus('剪贴板是空的，先「复制」'); return; }
+    const r = pasteClip(customRef.current, c, playhead);
+    if (r.error) { setStatus(r.error); return; }
+    applyCustom(r.track);
+    setSelKey(r.index);
+    setSelExtra(r.indices.filter((i) => i !== r.index));
+    const bits = [`粘贴 ${r.indices.length} 帧`];
+    if (r.replaced) bits.push(`覆盖 ${r.replaced} 处`);
+    /* 落点放不下时整段回挪过，这件事必须说出来，否则用户会以为贴错了位置 */
+    if (r.shift) bits.push(`放不下，整段回挪 ${Math.abs(r.shift).toFixed(2)}s`);
+    setStatus(bits.join(' · '));
+  };
+
+  const doReverse = () => {
+    const r = mirrorTime(customRef.current, selAll);
+    if (r.track === customRef.current) { setStatus('时间反向至少要两帧，而且不能都在同一时刻'); return; }
+    applyCustom(r.track);
+    setSelKey(r.index);
+    setSelExtra(r.indices.filter((i) => i !== r.index));
+    setStatus(`时间反向 ${r.indices.length} 帧 · 缓入↔缓出已互换`);
+  };
+
+  const doMirrorLR = () => {
+    const next = mirrorLR(customRef.current, selAll);
+    if (next === customRef.current) { setStatus('这几帧没有姿势可镜像'); return; }
+    applyCustom(next);
+    setStatus(`左右镜像 ${selAll.length} 帧 · 手臂/腿互换，ry/rz 反号`);
+  };
   /* 视频 → 关键点 → 轨道。模型按需从 CDN 拉，第一次会慢几秒 */
   const onVideo = async (e) => {
     const f = e.target.files && e.target.files[0];
@@ -193,8 +239,8 @@ export default function App() {
     };
   }, []);
 
-  /* Ctrl/Cmd+Z 撤销，Ctrl+Shift+Z 或 Ctrl+Y 重做。
-   * 焦点在文本框里时不抢 —— 那里该由浏览器自己做文本撤销。 */
+  /* Ctrl/Cmd+Z 撤销，Ctrl+Shift+Z 或 Ctrl+Y 重做，Ctrl+C / Ctrl+V 复制粘贴关键帧。
+   * 焦点在文本框里时不抢 —— 那里该由浏览器自己做文本撤销/复制。 */
   useEffect(() => {
     const onKey = (e) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
@@ -206,6 +252,8 @@ export default function App() {
       /* 先判 Shift+Z 再判 Z：反过来的话 Shift+Z 会被当成撤销，两个栈一起退 */
       if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); doRedo(); }
       else if (k === 'z') { e.preventDefault(); doUndo(); }
+      else if (k === 'c') { e.preventDefault(); doCopy(); }
+      else if (k === 'v') { e.preventDefault(); doPaste(); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -850,6 +898,23 @@ export default function App() {
                       setSelExtra([]);
                     }}>
                     {selAll.length > 1 ? `删 ${selAll.length} 帧` : '删帧'}
+                  </button>
+                </div>
+                <div className="row">
+                  <button onClick={doCopy} title="Ctrl+C · 复制选中的帧（连曲线一起）">
+                    复制{selAll.length > 1 ? ` ${selAll.length} 帧` : ''}
+                  </button>
+                  <button onClick={doPaste} disabled={!clip} title="Ctrl+V · 贴到播放头，放不下就整段回挪">
+                    粘贴{clip ? ` ${clip.keys.length} 帧` : ''}
+                  </button>
+                </div>
+                <div className="row">
+                  <button onClick={doMirrorLR} title="左右手/腿互换，ry / rz / tx 反号，rx 与 bend 不变">
+                    左右镜像
+                  </button>
+                  <button onClick={doReverse} disabled={selAll.length < 2}
+                    title="把这段在时间上反过来（挑两帧以上）">
+                    时间反向
                   </button>
                 </div>
                 <div className="row">

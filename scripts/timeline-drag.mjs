@@ -335,6 +335,99 @@ const multiEase = await page.evaluate(() => ({
 ok('多选时整批改曲线', multiEase.e[0] === 'out' && multiEase.e[1] === 'out', JSON.stringify(multiEase.e));
 ok('整批改时状态栏报帧数', multiEase.status.includes('2 帧'), multiEase.status);
 
+/* ── 复制 / 粘贴 ──────────────────────────────────────────────────────
+ * 粘贴的落点是播放头，所以要先把播放头挪到一个明确的秒数：走真实的
+ * range 输入（native setter + input 事件），不直接改 React state。 */
+const pickKf = (list) => page.evaluate((ns) => {
+  document.querySelectorAll('.kf')[ns[0]].click();
+  for (const n of ns.slice(1)) {
+    document.querySelectorAll('.kf')[n].dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
+  }
+}, list);
+const btn = (prefix) => page.evaluate((p) => [...document.querySelectorAll('button')]
+  .find((b) => b.textContent.trim().startsWith(p))?.click(), prefix);
+const setPlayhead = (v) => page.evaluate((val) => {
+  const el = document.querySelector('.scrub input[type=range]');
+  const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+  set.call(el, String(val));
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+  el.dispatchEvent(new Event('change', { bubbles: true }));
+}, v);
+
+await pickKf([0, 1, 2]);
+await new Promise((r) => setTimeout(r, 200));
+const beforeCopy = await page.evaluate(() => window.__track().keys.map((k) => k.t));
+const pasteDisabledBefore = await page.evaluate(() =>
+  [...document.querySelectorAll('button')].find((b) => b.textContent.trim().startsWith('粘贴')).disabled);
+
+await btn('复制');
+await new Promise((r) => setTimeout(r, 200));
+const copyState = await page.evaluate(() => ({
+  status: document.querySelector('.status')?.textContent || '',
+  label: [...document.querySelectorAll('button')].find((b) => b.textContent.trim().startsWith('粘贴')).textContent.trim(),
+  disabled: [...document.querySelectorAll('button')].find((b) => b.textContent.trim().startsWith('粘贴')).disabled,
+}));
+ok('复制前「粘贴」是禁用的', pasteDisabledBefore === true);
+ok('复制后状态栏说清帧数和时长', /复制 3 帧 · [\d.]+s/.test(copyState.status), copyState.status);
+ok('「粘贴」按钮转为可用并标出帧数', !copyState.disabled && copyState.label.includes('3 帧'), JSON.stringify(copyState));
+
+await setPlayhead(3);
+await new Promise((r) => setTimeout(r, 200));
+await btn('粘贴');
+await new Promise((r) => setTimeout(r, 250));
+const pasted = await page.evaluate(() => ({
+  ts: window.__track().keys.map((k) => k.t),
+  status: document.querySelector('.status')?.textContent || '',
+  sel: document.querySelectorAll('.kf.on, .kf.on2').length,
+}));
+console.log('  pasted', pasted.ts.map((v) => +v.toFixed(2)).join(' '));
+ok('粘贴把三帧都放进轨道', pasted.ts.length === beforeCopy.length + 3, `${beforeCopy.length} → ${pasted.ts.length}`);
+ok('贴进来的帧落在播放头起的相对位置', [0, 0.45, 0.8].every((d, i) =>
+  pasted.ts.some((t) => Math.abs(t - (3 + d)) < 1e-6)), JSON.stringify(pasted.ts.map((v) => +v.toFixed(2))));
+ok('贴完自动选中这批帧', pasted.sel === 3, 'sel=' + pasted.sel);
+ok('状态栏报「粘贴 3 帧」', pasted.status.includes('粘贴 3 帧'), pasted.status);
+
+await page.keyboard.down('Control');
+await page.keyboard.press('z');
+await page.keyboard.up('Control');
+await new Promise((r) => setTimeout(r, 250));
+ok('粘贴是一步撤销', JSON.stringify(await page.evaluate(() => window.__track().keys.map((k) => k.t))) === JSON.stringify(beforeCopy));
+
+/* ── 时间反向 ───────────────────────────────────────────────────────── */
+await pickKf([0, 1, 2]);
+await new Promise((r) => setTimeout(r, 200));
+const preRev = await page.evaluate(() => window.__track().keys.slice(0, 3).map((k) => [+k.t.toFixed(3), +((k.pose.rarm || {}).rz || 0).toFixed(4)]));
+await btn('时间反向');
+await new Promise((r) => setTimeout(r, 250));
+const postRev = await page.evaluate(() => window.__track().keys.slice(0, 3).map((k) => [+k.t.toFixed(3), +((k.pose.rarm || {}).rz || 0).toFixed(4)]));
+console.log('  reverse', JSON.stringify(preRev), '→', JSON.stringify(postRev));
+ok('时间反向保住区间（首尾时刻不变）', postRev[0][0] === preRev[0][0] && postRev[2][0] === preRev[2][0]);
+ok('时间反向把值的顺序倒过来', postRev[0][1] === preRev[2][1] && postRev[2][1] === preRev[0][1],
+  JSON.stringify([postRev[0][1], preRev[2][1]]));
+ok('仍有升序', postRev.every((v, i) => i === 0 || v[0] >= postRev[i - 1][0]));
+
+/* ── 左右镜像 ───────────────────────────────────────────────────────── */
+await pickKf([1]);
+await new Promise((r) => setTimeout(r, 200));
+const preMirror = await page.evaluate(() => JSON.parse(JSON.stringify(window.__track().keys[1].pose || {})));
+await btn('左右镜像');
+await new Promise((r) => setTimeout(r, 250));
+const postMirror = await page.evaluate(() => JSON.parse(JSON.stringify(window.__track().keys[1].pose || {})));
+const SWAP = { rarm: 'larm', larm: 'rarm', rleg: 'lleg', lleg: 'rleg' };
+const SIGN = { ry: -1, rz: -1, tx: -1 };
+let mirrorOk = true, mirrorDetail = '';
+for (const [bone, ch] of Object.entries(preMirror)) {
+  const tgt = SWAP[bone] || bone;
+  for (const [ax, v] of Object.entries(ch)) {
+    const want = Math.round((SIGN[ax] ? -v : v) * 1e4) / 1e4;
+    const got = Math.round(((postMirror[tgt] || {})[ax] || 0) * 1e4) / 1e4;
+    if (Math.abs(got - want) > 1e-3) { mirrorOk = false; mirrorDetail = `${bone}.${ax}=${v} → 期望 ${tgt}.${ax}=${want}，实际 ${got}`; }
+  }
+}
+ok('左右镜像：手臂/腿互换且 ry/rz 反号', mirrorOk, mirrorDetail);
+ok('镜像状态栏说清做了什么', await page.evaluate(() =>
+  (document.querySelector('.status')?.textContent || '').includes('左右镜像')));
+
 await page.screenshot({ path: process.argv[2] ? path.join(process.argv[2], 'timeline-drag.png') : 'out/timeline-drag.png' });
 await browser.close();
 server.close();
