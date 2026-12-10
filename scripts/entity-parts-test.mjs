@@ -2,7 +2,7 @@
 //    GitHub@StarsailsClover
 import { HUMANOID, boxOf, texOf } from '../src/entity/parts.js';
 import { boxUV } from '../src/entity/boxUV.js';
-import { buildRig } from '../src/entity/rig.js';
+import { buildRig, rotateAboutPivot } from '../src/entity/rig.js';
 
 let fail = 0;
 const ok = (c, m) => { console.log(c ? '  ok  ' : '  FAIL', m); if (!c) fail++; };
@@ -33,5 +33,17 @@ const headN = faces.find((f) => f.part === 'head' && f.dir === 'north');
 ok(String(headN.uv) === '8,8,16,16', '静态站姿：头的 north 面 UV = (8,8)-(16,16)');
 const ys = faces.flatMap((f) => f.corners.map((c) => c[1]));
 ok(Math.min(...ys) === -8 && Math.max(...ys) === 24, `模型空间 y ${Math.min(...ys)}..${Math.max(...ys)}（头顶 -8、脚底 24，高 32）`);
+{
+  /* 绕 pivot 转 90°：右臂 pivot (-5,2,0)，盒子底边 -3..1 → 转后应落到 z 方向 */
+  const r = rotateAboutPivot([0, 2, 0], [0, 0, 0], [0, 90, 0]);
+  ok(Math.abs(r[0]) < 1e-9 && Math.abs(r[2] + 0) < 1e-9, 'y 轴 90°：(0,2,0) 不动');
+  const p2 = rotateAboutPivot([1, 0, 0], [0, 0, 0], [0, 90, 0]);
+  ok(Math.abs(p2[0]) < 1e-9 && Math.abs(p2[2] + 1) < 1e-9, 'y 轴 90°：+x → -z（与原版同向）');
+  const posed = buildRig(HUMANOID, { right_arm: [30, 0, 0] });
+  const ra = posed.filter((f) => f.part === 'right_arm');
+  const ys = ra.flatMap((f) => f.corners.map((c) => c[1]));
+  ok(Math.max(...ys) - Math.min(...ys) > 10, `摆臂 30° 后右臂在竖直方向跨度 ${(Math.max(...ys) - Math.min(...ys)).toFixed(1)}`);
+}
+
 console.log(fail ? `\n${fail} 项失败` : '\n全部通过');
 process.exit(fail ? 1 : 0);

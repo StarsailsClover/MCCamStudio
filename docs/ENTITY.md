@@ -79,6 +79,11 @@ sampleTrack([[0,0,0,0],[0.5,-30,0,0],[1,0,0,0]], 0.25)  // → [-15, 0, 0]
 
 `npm run entity:anim` covers endpoints, midpoints, exact keyframes, wrap-around and independent channels.
 
+## Scope: MCCS only
+
+Entity assets (skeleton, textures, animation) are produced and previewed **inside MCCS only**; no Aprism
+mod-side export for now. A separate line can take that up later instead of dragging two asset pipelines.
+
 ## Next
 
 1. Pixel-level comparison with `zombie.png`: map the six faces onto a box and diff against vanilla;

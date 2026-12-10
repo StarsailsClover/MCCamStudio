@@ -18,8 +18,19 @@ const FACES = {
  * 模型空间里 y 向下为正，头顶 -8、脚底 +24，共 32 个单位 = 1.8 格高。 */
 export const RIG_ROOT = { translate: [0, 1.5, 0], scale: 0.9375 / 16 };
 
-/* parts: [{ tex:[u,v], box:[x,y,z,w,h,d], pose:[px,py,pz] }] → 面列表 */
-export function buildRig(parts) {
+/* 绕 pivot 转欧拉角（度，顺序 z→y→x，和原版 ModelPart 一致），返回新角点 */
+export function rotateAboutPivot(c, pivot, [rx, ry, rz]) {
+  let x = c[0] - pivot[0], y = c[1] - pivot[1], z = c[2] - pivot[2];
+  const d = Math.PI / 180;
+  if (rz) { const a = rz * d, cs = Math.cos(a), sn = Math.sin(a); [x, y] = [x * cs - y * sn, x * sn + y * cs]; }
+  if (ry) { const a = ry * d, cs = Math.cos(a), sn = Math.sin(a); [x, z] = [x * cs + z * sn, -x * sn + z * cs]; }
+  if (rx) { const a = rx * d, cs = Math.cos(a), sn = Math.sin(a); [y, z] = [y * cs - z * sn, y * sn + z * cs]; }
+  return [x + pivot[0], y + pivot[1], z + pivot[2]];
+}
+
+/* parts: [{ tex:[u,v], box:[x,y,z,w,h,d], pose:[px,py,pz] }] → 面列表
+ * pose（可选）：{ partName: [rx,ry,rz] }，按 pivot 旋转 */
+export function buildRig(parts, angles = {}) {
   const out = [];
   for (const p of parts) {
     const [u, v] = p.tex;
@@ -27,7 +38,11 @@ export function buildRig(parts) {
     const [px, py, pz] = p.pose;
     const uv = boxUV({ u, v, w, h, d });
     for (const dir of DIRS) {
-      const corners = FACES[dir](x, y, z, w, h, d).map(([cx, cy, cz]) => [cx + px, cy + py, cz + pz]);
+      const rot = angles[p.name];
+      const corners = FACES[dir](x, y, z, w, h, d).map(([cx, cy, cz]) => {
+        const wc = [cx + px, cy + py, cz + pz];
+        return rot ? rotateAboutPivot(wc, [px, py, pz], rot) : wc;
+      });
       out.push({ part: p.name, dir, corners, uv: uv[dir] });
     }
   }
