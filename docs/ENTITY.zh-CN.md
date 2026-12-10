@@ -77,6 +77,14 @@ sampleTrack([[0,0,0,0],[0.5,-30,0,0],[1,0,0,0]], 0.25)  // → [-15, 0, 0]
 
 `npm run entity:anim` 覆盖端点、中点、关键帧命中、循环回绕、多通道互不干扰。
 
+## 走路四帧（E1 打通）
+
+`npm run entity:walk -- <zombie.png>` 把 `poseAt(WALK, t)` 的角度喂给 `buildRig()`，四帧横排：
+
+![walk cycle](../docs/assets/entity-walk.png)
+
+腿在第二帧分开、第三帧交叉、第四帧换步——相位对，左右反相也对。
+
 ## 边界：只做 MCCS
 
 实体资产（骨骼 / 贴图 / 动画）**只在 MCCS 内产出与预览**，不同步做 Aprism mod 侧的导出。

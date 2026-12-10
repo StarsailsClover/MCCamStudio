@@ -79,6 +79,14 @@ sampleTrack([[0,0,0,0],[0.5,-30,0,0],[1,0,0,0]], 0.25)  // → [-15, 0, 0]
 
 `npm run entity:anim` covers endpoints, midpoints, exact keyframes, wrap-around and independent channels.
 
+## Four-frame walk (E1 wired)
+
+`npm run entity:walk -- <zombie.png>` feeds `poseAt(WALK, t)` into `buildRig()` and lays out four frames:
+
+![walk cycle](./assets/entity-walk.png)
+
+Legs split on frame 2, cross on 3, swap on 4 — the phase and left/right anti-phase both read correctly.
+
 ## Scope: MCCS only
 
 Entity assets (skeleton, textures, animation) are produced and previewed **inside MCCS only**; no Aprism
