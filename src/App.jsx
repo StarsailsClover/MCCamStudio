@@ -60,6 +60,9 @@ export default function App() {
   const playerRef = useRef('character');
 
   const [stats, setStats] = useState(null);
+  /* 渲染器起来了 = 可以导出。以前导出的开关挂在 stats 上，而 stats 只有载入世界
+   * 才会填 —— 于是「站在摄影棚地面上导出角色」这条唯一不需要世界的用法被禁掉了。 */
+  const [ready, setReady] = useState(false);
   const [status, setStatus] = useState('未载入');
   const [radius, setRadiusState] = useState(4);
   const [player, setPlayerState] = useState('character');
@@ -102,6 +105,7 @@ export default function App() {
   /* 视频动作追踪：忙碌时的提示文案 / 失败信息 / 左右镜像 */
   const [vidBusy, setVidBusy] = useState(null);
   const vidAbortRef = useRef(null);
+  const exportAbortRef = useRef(null);
   const [vidErr, setVidErr] = useState('');
   const [vidMirror, setVidMirror] = useState(false);
   const vidMirrorRef = useRef(false);
@@ -864,6 +868,7 @@ export default function App() {
         arm();
         /* 不自动拉 region：7.7MB 的 .mca 只在真正要看世界时才值得下载 */
         setStatus('就绪 · 点「载入 / 重载」拉取世界');
+        setReady(true);
       } catch (e) {
         /* WebGPU 初始化失败会把 canvas 绑死，换一张新 canvas 用 WebGL2 重来 */
         if (e.poisoned && prefer !== 'webgl2') {
@@ -903,6 +908,9 @@ export default function App() {
     const scene = sceneRef.current;
     if (!scene || busy) return null;
     setBusy(true); setProgress(0);
+    /* 一次导出最多几十秒，中途没有退路就只能刷新页面（视频追踪已经能取消了） */
+    const ac = new AbortController();
+    exportAbortRef.current = ac;
     const { pos, yaw } = charRef.current;
     const look = [pos[0], pos[1] + lookYRef.current, pos[2]];
     try {
@@ -911,6 +919,7 @@ export default function App() {
       const fixed = pinCamRef.current ? { ...camRef.current } : null;
       const { blob, ms } = await encodeCanvas(scene.canvas, {
         seconds: secs, fps: 30, bitrate: 9e6, blit: scene.backendName === 'webgpu',
+        signal: ac.signal,
         onProgress: (p) => setProgress(p),
         draw: (t) => {
           const k = secs > 0 ? t / secs : 0;
@@ -930,9 +939,13 @@ export default function App() {
       });
       return { blob, ms };
     } catch (e) {
+      if (e && e.name === 'AbortError') { setStatus('导出已取消'); return null; }
       setStatus('导出失败：' + e.message);
       return null;
-    } finally { setBusy(false); setProgress(0); }
+    } finally {
+      if (exportAbortRef.current === ac) exportAbortRef.current = null;
+      setBusy(false); setProgress(0);
+    }
   };
 
   const exportMp4 = async () => {
@@ -1434,7 +1447,12 @@ export default function App() {
             <input type="checkbox" checked={pinCam} onChange={(e) => { pinCamRef.current = e.target.checked; setPinCam(e.target.checked); }} />
             {' '}用当前机位录（不自动运镜）
           </label>
-          <button onClick={exportMp4} disabled={busy || !stats}>导出 MP4</button>
+          <div className="row">
+            <button onClick={exportMp4} disabled={busy || !ready}>导出 MP4</button>
+            {busy && (
+              <button className="stop" onClick={() => exportAbortRef.current?.abort()}>取消</button>
+            )}
+          </div>
         </section>
       </aside>
 

@@ -89,6 +89,38 @@ ok('地面有网格纹理（不是一整块死色）', px.bottom.sd > 0.8, 'sd='
 ok('天空明显比地面亮', px.top.lum - px.bottom.lum > 40, `top=${px.top.lum} bottom=${px.bottom.lum}`);
 ok('地面至少占下半屏一半', px.horizon > px.h * 0.5, `horizon=${px.horizon}/${px.h}`);
 
+/* ── 没有世界也能导出 ────────────────────────────────────────────────────
+ * 「站在摄影棚地面上录一段角色」是唯一不需要下载 7.7 MB 世界就能出片的用法。
+ * 以前导出的开关挂在 stats 上（只有载入世界才填），于是它被静默禁掉了 ——
+ * 按钮是灰的，没人会想到「先载入一个世界才能导出角色」。 */
+ok('没载入世界时导出按钮可用', await page.evaluate(() => {
+  const b = [...document.querySelectorAll('button')].find((x) => x.textContent.includes('导出 MP4'));
+  return !!b && b.disabled === false;
+}));
+
+ok('点导出立刻开工（按钮变灰、出现取消）', await page.evaluate(async () => {
+  const btn = [...document.querySelectorAll('button')].find((x) => x.textContent.includes('导出 MP4'));
+  btn.click();
+  await new Promise((r) => setTimeout(r, 400));
+  const stop = [...document.querySelectorAll('button')].find((x) => x.className === 'stop' && x.textContent.trim() === '取消');
+  return btn.disabled === true && !!stop;
+}));
+
+/* 真浏览器里跑一遍「编码中取消」：这台机器没有 H.264 也会先渲染一帧才轮到判信号，
+ * 所以给足 8 s；成不成不追，只钉「取消真的打断并给了回话」。 */
+ok('导出能取消并回话', await page.evaluate(async () => {
+  const stop = [...document.querySelectorAll('button')].find((x) => x.className === 'stop' && x.textContent.trim() === '取消');
+  if (!stop) return false;
+  stop.click();
+  for (let i = 0; i < 80; i++) {
+    await new Promise((r) => setTimeout(r, 100));
+    const t = document.querySelector('.status')?.textContent || '';
+    if (/导出已取消/.test(t)) return true;
+    if (/导出完成|导出失败/.test(t)) return false;   /* 抢在取消之前跑完了就不算过 */
+  }
+  return false;
+}));
+
 await page.screenshot({ path: process.argv[2] ? path.join(process.argv[2], 'studio.png') : 'out/studio.png' });
 await browser.close();
 server.close();
