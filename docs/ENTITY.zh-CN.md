@@ -57,6 +57,15 @@ boxUV({ u: 16, v: 16, w: 8, h: 12, d: 4 })
 
 ![zombie UV](../docs/assets/entity-uv-zombie.png)
 
+## 站姿预览（E1 起点）
+
+`npm run entity:pose` 用正交投影把 42 个面画成线框（左：前视，右：侧视，颜色按 part 区分），
+用来确认比例：头顶 -8、肩 0、胯 12、脚底 24，手臂 4×12、腿 4×12。
+
+![rig wireframe](../docs/assets/entity-rig-wire.png)
+
+这一步还是线框（不采样贴图）；贴图版要等软件光栅器接上 `boxUV` 的 UV 采样。
+
 ## 下一步
 
 1. 用 `zombie.png` 做逐像素对照：把 `boxUV` 的六个面贴到盒子上，和原版截图/渲染比对；

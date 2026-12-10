@@ -57,6 +57,17 @@ the chest, the arm's on the cuff — matching the known vanilla anchors:
 
 ![zombie UV](./assets/entity-uv-zombie.png)
 
+## Pose preview (E1 start)
+
+`npm run entity:pose` draws the 42 faces as an orthographic wireframe (front on the left, side on the
+right, one colour per part) to check proportions: crown -8, shoulders 0, hips 12, soles 24; arms and
+legs 4×12.
+
+![rig wireframe](./assets/entity-rig-wire.png)
+
+This is still wireframe only (no texture sampling); the textured pass needs the software rasteriser to
+sample through the `boxUV` rects.
+
 ## Next
 
 1. Pixel-level comparison with `zombie.png`: map the six faces onto a box and diff against vanilla;
