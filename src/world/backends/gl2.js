@@ -14,6 +14,7 @@ const FS_TERRAIN = `#version 300 es
 precision highp float;
 in vec2 vUV; in float vShade; in float vAlpha; in vec3 vW; in vec3 vTint; in float vLight;
 uniform sampler2D uTex; uniform vec3 uEye; uniform vec2 uFog; uniform vec3 uFogCol; uniform float uSkyK;
+uniform vec3 uSunDir; uniform float uSunShade;
 out vec4 o;
 /* 天光 / 方块光解包：p = sky*16 + blk，各自走同一条亮度曲线，方块光额外带暖色 */
 vec3 lightMix(float p) {
@@ -36,6 +37,14 @@ void main(){
   float d = length(vW - uEye);
   float fog = smoothstep(uFog.x, uFog.y, d) * (vUV.x < 0.0 ? 0.55 : 0.9);
   vec3 col = c.rgb * vTint * vShade * lightMix(vLight);
+  /* 太阳方向：面朝太阳的一面提亮、背光面压低。法线由世界坐标的屏幕导数求，
+     再按「朝眼睛」定向——地形只画正面，这样不用往顶点里塞法线。 */
+  vec3 n = normalize(cross(dFdx(vW), dFdy(vW)));
+  if (dot(n, uEye - vW) < 0.0) n = -n;
+  /* 只取水平分量：太阳偏东时东墙亮西墙暗，正午太阳在头顶则两侧打平（顶面完全不动，
+     曝光不会因为换时刻整体漂移）。太阳落下由 uSunShade 平滑归零。 */
+  float side = n.x * uSunDir.x + n.z * uSunDir.z;
+  col *= mix(1.0, 1.0 + 0.30 * side, uSunShade);
   col = mix(col, uFogCol, fog);
   o = vec4(col, c.a * vAlpha);
 }`;
@@ -74,6 +83,7 @@ void main(){
 const FS_CHAR = `#version 300 es
 precision highp float;
 uniform sampler2D uTex; uniform vec3 uEye; uniform vec2 uFog; uniform vec2 uCharL; uniform vec3 uFogCol;
+uniform vec3 uSunDir; uniform float uSunShade;
 in vec2 vUV; in float vShade; in float vOverlay; in vec3 vW;
 out vec4 o;
 void main(){
@@ -84,7 +94,12 @@ void main(){
   float fog = smoothstep(uFog.x, uFog.y, length(vW - uEye));
   float lum = max(uCharL.x, uCharL.y);
   vec3 warm = mix(vec3(1.0), vec3(1.0, 0.86, 0.67), clamp((uCharL.y - uCharL.x) / 0.6, 0.0, 1.0) * 0.85);
-  o = vec4(mix(c.rgb * vShade * lum * warm, uFogCol, fog * 0.9), a);
+  /* 和地形同一项：太阳偏东时朝东的一面亮。系数小一点，皮肤别被拉成两截颜色 */
+  vec3 n = normalize(cross(dFdx(vW), dFdy(vW)));
+  if (dot(n, uEye - vW) < 0.0) n = -n;
+  float side = n.x * uSunDir.x + n.z * uSunDir.z;
+  float sunK = mix(1.0, 1.0 + 0.18 * side, uSunShade);
+  o = vec4(mix(c.rgb * vShade * lum * warm * sunK, uFogCol, fog * 0.9), a);
 }`;
 
 /* 眼屏：独立几何、顶点色 + 法线，不采样皮肤。
@@ -525,6 +540,8 @@ export class Gl2Backend {
       gl.uniform2fv(this.u(p, 'uFog'), fog);
       gl.uniform3fv(this.u(p, 'uFogCol'), fogCol);
       gl.uniform1f(this.u(p, 'uSkyK'), skyK);
+      gl.uniform3fv(this.u(p, 'uSunDir'), atm.sun);
+      gl.uniform1f(this.u(p, 'uSunShade'), s.sunShade || 0);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, this.tex);
       gl.uniform1i(this.u(p, 'uTex'), 0);
@@ -544,6 +561,8 @@ export class Gl2Backend {
       gl.uniform2fv(this.u(p, 'uFog'), fog);
       gl.uniform3fv(this.u(p, 'uFogCol'), fogCol);
       gl.uniform1f(this.u(p, 'uSkyK'), skyK);
+      gl.uniform3fv(this.u(p, 'uSunDir'), atm.sun);
+      gl.uniform1f(this.u(p, 'uSunShade'), s.sunShade || 0);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, this.tex);
       gl.uniform1i(this.u(p, 'uTex'), 0);
@@ -599,6 +618,8 @@ export class Gl2Backend {
       gl.uniform2fv(this.u(p, 'uFog'), fog);
       gl.uniform3fv(this.u(p, 'uFogCol'), fogCol);
       gl.uniform2f(this.u(p, 'uCharL'), s.charLight?.[0] ?? 1, s.charLight?.[1] ?? 0);
+      gl.uniform3fv(this.u(p, 'uSunDir'), atm.sun);
+      gl.uniform1f(this.u(p, 'uSunShade'), s.sunShade || 0);
       gl.uniformMatrix4fv(this.u(p, 'uModel'), false, s.model);
       /* 6 个骨矩阵一次传完：uniform 数组从 [0] 起算 */
       gl.uniformMatrix4fv(this.u(p, 'uBones[0]'), false, s.bones);

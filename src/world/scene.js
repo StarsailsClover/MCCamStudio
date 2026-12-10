@@ -46,6 +46,8 @@ export class WorldScene {
      * 时间用相机同一根时钟推进，导出的成片和预览走的是同一条曲线。 */
     this.dayRate = Number(q.get('day') || 0) || 0;
     this.hourBase = this.hour;
+    /* 太阳方向的明暗：正对太阳的面亮、背光面暗。?sunshade=off 关掉做 A/B */
+    this.sunShade = q.get('sunshade') === 'off' ? 0 : 1;
     this.fog = [60, 150];
     this.lastShadow = new Float32Array(30);
   }
@@ -242,6 +244,8 @@ export class WorldScene {
       W, H, vp, eye, fog: this.fog, atm,
       sky: { right, up, fwd: f, tan: Math.tan(fov / 2), aspect },
       chunks: visible, water, shadow, studio, model, bones, bend, charLight, t, clouds: this.clouds, eyes,
+      /* 太阳落下去就把这一项平滑退掉，免得月亮位置还在给方块打方向光 */
+      sunShade: this.sunShade * atm.sunUp,
     });
     this.time = t;
   }

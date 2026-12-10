@@ -110,6 +110,27 @@ lightmap texture, and `tools` that read the mesh (probes, exporters) see it for 
   video; the floor is lifted so caves stay legible.
 - **Cost:** 220 ms for 65 chunks (2.6 M cells); nothing at render time. `?light=off` skips it for A/B.
 
+### Sun direction on the faces
+
+The baked vertex `shade` is per-axis only (top 1.0, sides 0.8/0.6), so a 6:00 frame and a 12:00 frame differ
+in overall sky light but not in *which* wall is lit. `scene.render` now hands the backends
+`sunShade = sunShade * atm.sunUp`, and the terrain/character fragment shaders multiply by
+
+```
+k = 1 + 0.30 * (n.x * sun.x + n.z * sun.z)    // character: 0.18
+```
+
+- The normal comes from `cross(dFdx(w), dFdy(w))` on the interpolated world position, then flipped to face
+  the eye — terrain only draws front faces, so this is the outward normal without a new vertex attribute
+  and without touching either vertex layout.
+- Only the **horizontal** component is used. Top faces stay exactly as baked (`n.xz = 0`), so changing the
+  hour never shifts overall exposure; only east/west/north/south walls trade brightness. At noon the sun is
+  overhead (`sun.xz ≈ 0`) and the term vanishes, at dawn/dusk it is the strongest.
+- `atm.sunUp` fades the whole term to zero once the sun sets, so the moon position cannot light the walls.
+- `?sunshade=off` pins it to zero for A/B stills. WebGPU reads the amount from `u.skyc.w` (the last spare
+  float in the 720-byte UBO), WebGL2 gets it as `uSunShade` / `uSunDir`.
+- Cost measured on the local Iris Xe at the meadow camera: **184 fps** median (was ~175), i.e. inside noise.
+
 ## Fluids are not blocks
 
 `minecraft:water` never made it into `blocks.json`: the baker walks block *models*, and fluids have none.

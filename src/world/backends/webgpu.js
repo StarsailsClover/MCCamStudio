@@ -95,6 +95,14 @@ struct VOut {
   let d = length(i.w - u.eye.xyz);
   let fog = smoothstep(u.fogp.x, u.fogp.y, d) * select(0.9, 0.55, i.uv.x < 0.0);
   var col = c.rgb * i.tint * i.shade * lightMix(i.light);
+  /* 太阳方向：面朝太阳的一面提亮、背光面压低。法线由世界坐标的屏幕导数求，
+     再按「朝眼睛」定向——地形只画正面，这样不用往顶点里塞法线。 */
+  var n = normalize(cross(dpdx(i.w), dpdy(i.w)));
+  if (dot(n, u.eye.xyz - i.w) < 0.0) { n = -n; }
+  /* 只取水平分量：太阳偏东时东墙亮西墙暗，正午太阳在头顶则两侧打平（顶面完全不动，
+     曝光不会因为换时刻整体漂移）。太阳落下由 u.skyc.w 平滑归零。 */
+  let side = n.x * u.sunv.x + n.z * u.sunv.z;
+  col *= mix(1.0, 1.0 + 0.30 * side, u.skyc.w);
   col = mix(col, u.skyh.xyz, fog);
   return vec4f(col, c.a * i.alpha);
 }
@@ -155,7 +163,12 @@ struct VOut {
   let fog = smoothstep(u.fogp.x, u.fogp.y, length(i.w - u.eye.xyz));
   let lum = max(u.charl.x, u.charl.y);
   let warm = mix(vec3f(1.0), vec3f(1.0, 0.86, 0.67), clamp((u.charl.y - u.charl.x) / 0.6, 0.0, 1.0) * 0.85);
-  return vec4f(mix(c.rgb * i.shade * lum * warm, u.skyh.xyz, fog * 0.9), a);
+  /* 和地形同一项：太阳偏东时朝东的一面亮。系数小一点，皮肤别被拉成两截颜色 */
+  var n = normalize(cross(dpdx(i.w), dpdy(i.w)));
+  if (dot(n, u.eye.xyz - i.w) < 0.0) { n = -n; }
+  let side = n.x * u.sunv.x + n.z * u.sunv.z;
+  let sunK = mix(1.0, 1.0 + 0.18 * side, u.skyc.w);
+  return vec4f(mix(c.rgb * i.shade * lum * warm * sunK, u.skyh.xyz, fog * 0.9), a);
 }
 `;
 
@@ -658,7 +671,7 @@ export class WebGpuBackend {
     u[156] = s.charLight?.[0] ?? 1; u[157] = s.charLight?.[1] ?? 0; u[158] = 0; u[159] = 0;
     u[160] = atm.horizon[0]; u[161] = atm.horizon[1]; u[162] = atm.horizon[2]; u[163] = atm.dayL;
     u[164] = atm.zenith[0]; u[165] = atm.zenith[1]; u[166] = atm.zenith[2]; u[167] = atm.dayL;
-    u[168] = atm.cloud[0]; u[169] = atm.cloud[1]; u[170] = atm.cloud[2]; u[171] = 0;
+    u[168] = atm.cloud[0]; u[169] = atm.cloud[1]; u[170] = atm.cloud[2]; u[171] = s.sunShade || 0;
     const bd = s.bend || [0, 0, 0, 0];
     u[172] = bd[0]; u[173] = bd[1]; u[174] = bd[2]; u[175] = bd[3];
     u[176] = BEND_POINT.arm; u[177] = BEND_POINT.leg; u[178] = 0; u[179] = 0;
