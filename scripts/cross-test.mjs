@@ -3,10 +3,11 @@
  */
 //    GitHub@StarsailsClover
 import fs from 'node:fs';
+import { decodeBlocks } from '../src/assets/decode.js';
 import { makePalette } from '../src/assets/blocks.js';
 import { buildStructMesh } from '../src/struct/mesh.js';
 
-const defs = JSON.parse(fs.readFileSync(new URL('../public/world/blocks.json', import.meta.url), 'utf8'));
+const defs = decodeBlocks(JSON.parse(fs.readFileSync(new URL('../public/world/blocks.min.json', import.meta.url), 'utf8')));
 const palette = makePalette(defs);
 let fail = 0;
 const ok = (c, m) => { console.log(c ? '  ok  ' : '  FAIL', m); if (!c) fail++; };

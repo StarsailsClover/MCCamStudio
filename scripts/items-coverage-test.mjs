@@ -4,9 +4,10 @@
  */
 //    GitHub@StarsailsClover
 import fs from 'node:fs';
+import { decodeBlocks } from '../src/assets/decode.js';
 
 const it = JSON.parse(fs.readFileSync(new URL('../public/item/items.json', import.meta.url), 'utf8')).items;
-const bl = JSON.parse(fs.readFileSync(new URL('../public/world/blocks.json', import.meta.url), 'utf8')).blocks;
+const bl = decodeBlocks(JSON.parse(fs.readFileSync(new URL('../public/world/blocks.min.json', import.meta.url), 'utf8'))).blocks;
 
 let fail = 0;
 const ok = (c, m) => { console.log(c ? '  ok  ' : '  FAIL', m); if (!c) fail++; };

@@ -7,6 +7,7 @@
  */
 //    GitHub@StarsailsClover
 import fs from 'node:fs';
+import { decodeBlocks } from '../src/assets/decode.js';
 import zlib from 'node:zlib';
 import { execSync } from 'node:child_process';
 import { parseNBT } from '../src/world/nbt.js';
@@ -14,7 +15,7 @@ import { makePalette } from '../src/assets/blocks.js';
 import { buildStructMesh } from '../src/struct/mesh.js';
 
 const JAR = process.argv[2] || '/home/user/Doubao/chats/38459484614393602/mcworld/dl/client.jar';
-const defs = JSON.parse(fs.readFileSync(new URL('../public/world/blocks.json', import.meta.url), 'utf8'));
+const defs = decodeBlocks(JSON.parse(fs.readFileSync(new URL('../public/world/blocks.min.json', import.meta.url), 'utf8')));
 const palette = makePalette(defs);
 
 const SAMPLES = ['plains_house', 'campsite', 'desert_well', 'end_tower', 'watchtower', 'accessory'];

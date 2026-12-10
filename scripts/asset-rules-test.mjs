@@ -8,9 +8,10 @@
  */
 //    GitHub@StarsailsClover
 import fs from 'node:fs';
+import { decodeBlocks } from '../src/assets/decode.js';
 import { makePalette, isFullCube, occludes } from '../src/world/blocks.js';
 
-const defs = JSON.parse(fs.readFileSync(new URL('../public/world/blocks.json', import.meta.url), 'utf8'));
+const defs = decodeBlocks(JSON.parse(fs.readFileSync(new URL('../public/world/blocks.min.json', import.meta.url), 'utf8')));
 const palette = makePalette(defs);
 
 let fail = 0;

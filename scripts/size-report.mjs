@@ -1,8 +1,9 @@
 /* blocks.json 体积解剖：现状 vs 紧凑编码能省多少（只算，不改文件） */
 //    GitHub@StarsailsClover
 import fs from 'node:fs';
-const raw = fs.readFileSync(new URL('../public/world/blocks.json', import.meta.url), 'utf8');
-const j = JSON.parse(raw);
+import { decodeBlocks } from '../src/assets/decode.js';
+const raw = fs.readFileSync(new URL('../public/world/blocks.min.json', import.meta.url), 'utf8');
+const j = decodeBlocks(JSON.parse(raw));
 const blocks = j.blocks;
 
 const texPool = [];

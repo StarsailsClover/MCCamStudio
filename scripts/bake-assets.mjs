@@ -398,5 +398,6 @@ fs.writeFileSync(`${OUT}/blocks.min.json`, JSON.stringify(packed));
 console.log('blocks.min.json', (fs.statSync(`${OUT}/blocks.min.json`).size / 1024).toFixed(0) + 'KB',
   'geoms', packed.geoms.length, 'tex', packed.tex.length);
 
-fs.writeFileSync(`${OUT}/blocks.json`, JSON.stringify({ tile: TILE, cols: COLS, atlasW: atlas.width, atlasH: atlas.height, uv: atlasUV, blocks }));
+/* v1 只给离线分析用：默认不写进 public，避免 dist 多背 3.9MB */
+if (process.env.BAKE_V1) fs.writeFileSync(`${OUT}/blocks.json`, JSON.stringify({ tile: TILE, cols: COLS, atlasW: atlas.width, atlasH: atlas.height, uv: atlasUV, blocks }));
 console.log('atlas', atlas.width + 'x' + atlas.height, 'blocks.json', (fs.statSync(`${OUT}/blocks.json`).size / 1024).toFixed(0) + 'KB');
