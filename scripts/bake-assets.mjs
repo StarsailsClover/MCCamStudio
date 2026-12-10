@@ -277,6 +277,14 @@ function synthBlock(name) {
     const [t, h] = SKULL_TEX(name);
     return { faces: skullFaces(t, h), synth: 1 };
   }
+  if (/(^|:)shulker_box$|_shulker_box$/.test(name)) {
+    const short = name.replace(/^.*:/, '');
+    const tex = `block/${short === 'shulker_box' ? 'shulker_box' : short}`;
+    return {
+      faces: [...boxFaces([1, 0, 1], [15, 14, 15], tex), ...boxFaces([1, 14, 1], [15, 16, 15], tex, ['down'])],
+      synth: 1,
+    };
+  }
   if (/:decorated_pot$/.test(name)) {
     /* 陶罐：方块实体，几何=罐身 + 罐口；贴图借用陶土色，实体花纹未接 */
     return {
