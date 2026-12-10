@@ -150,6 +150,45 @@ await p.evaluate(() => window.__freeze(1.0));
 await new Promise(r => setTimeout(r, 300));
 ok((await p.evaluate(() => window.__mccam.onion.ghosts())).length === 2, '再暂停又回来两张');
 
+/* ── 步长三档 ── */
+ok(await p.evaluate(() => [...document.querySelectorAll('.row.onion-step button')].map(b => b.textContent.trim()).join('|') === '1 帧|2 帧|3 帧'),
+  '打开后出现 1/2/3 帧三档');
+{
+  const before = await p.evaluate(() => window.__mccam.onion.ghosts().map((g) => +g.t.toFixed(3)));
+  await p.evaluate(() => [...document.querySelectorAll('.row.onion-step button')].find((b) => b.textContent.includes('2')).click());
+  await new Promise(r => setTimeout(r, 300));
+  const after = await p.evaluate(() => window.__mccam.onion.ghosts().map((g) => +g.t.toFixed(3)));
+  const clk2 = await p.evaluate(() => window.__clock());
+  eq(after[0], +(clk2.t - 0.10).toFixed(3), '选 2 帧后前一张退到 0.10s');
+  eq(after[1], +(clk2.t + 0.10).toFixed(3), '选 2 帧后后一张进到 0.10s');
+  ok(Math.abs(after[0] - before[0]) > 1e-6, '和 1 帧时确实不同');
+  await p.evaluate(() => [...document.querySelectorAll('.row.onion-step button')].find((b) => b.textContent.includes('1')).click());
+  await new Promise(r => setTimeout(r, 250));
+}
+
+/* ── 播放中播放头必须留在可视范围（×4 放大） ── */
+{
+  await p.evaluate(() => { const b = [...document.querySelectorAll('.row.ktz button')].find((x) => x.textContent.includes('放大')); b.click(); b.click(); });
+  await new Promise(r => setTimeout(r, 300));
+  await p.evaluate(() => window.__freeze(1.2));
+  await p.evaluate(() => window.__play(true));
+  let seen = 0;
+  for (let i = 0; i < 8; i++) {
+    await new Promise(r => setTimeout(r, 220));
+    const inside = await p.evaluate(() => {
+      const ph = document.querySelector('.kt-ph'), box = document.querySelector('.ktscroll');
+      if (!ph || !box) return false;
+      const a = ph.getBoundingClientRect(), b = box.getBoundingClientRect();
+      return a.left >= b.left - 1 && a.left <= b.right + 1;
+    });
+    if (inside) seen++;
+  }
+  ok(seen >= 7, `播放时播放头一直在可视范围里（${seen}/8 次采样）`);
+  /* 没有别的代码会滚这条轨道：scrollLeft > 0 就是「跟随真的发生了」的铁证 */
+  ok((await p.evaluate(() => document.querySelector('.ktscroll').scrollLeft)) > 20, '轨道确实被跟着滚走了');
+  await p.evaluate(() => window.__freeze(0));
+}
+
 /* ── 冷暖色语义：换一个位移大的动作（跳跃），叠影必须一眼看出方向 ── */
 await p.reload({ waitUntil: 'domcontentloaded' });
 await p.waitForFunction(() => window.__mccam?.scene, { timeout: 60000 });

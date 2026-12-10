@@ -102,6 +102,11 @@ export default function App() {
    * ref 给渲染循环读（每帧都要），state 只负责让勾选框重画 */
   const [onion, setOnion] = useState(false);
   const onionRef = useRef(false);
+  /* 步长按帧算（20 fps）：1 帧看衔接，2~3 帧看慢动作里的走势 */
+  const [onionStep, setOnionStep] = useState(1);
+  const onionStepRef = useRef(1);
+  /* 渲染循环是挂载时建的闭包，读 state 只会读到第一次的值 —— 缩放要走 ref */
+  const zoomRef = useRef(1);
   const ktsRef = useRef(null);
   const ktInnerRef = useRef(null);
   const [ktW, setKTW] = useState(0);
@@ -303,11 +308,14 @@ export default function App() {
     return () => ro.disconnect();
   }, [!!custom, zoom]); // eslint-disable-line
 
+  /* 缩放倍数同时写进 ref：渲染循环里的播放跟随要用它，闭包读 state 会永远读到 1 */
+  useEffect(() => { zoomRef.current = zoom; }, [zoom]);
+
   /* 放大之后轨道比面板宽，点到看不见的帧就把它滚进来。只在「定位」时滚
    * （点空白/点帧列表），拖动中途不滚 —— 边拖边滚会让指针下的时间不断变化。 */
   const revealTime = (t) => {
     const box = ktsRef.current, cur = customRef.current;
-    if (!box || !cur || zoom <= 1) return;
+    if (!box || !cur || zoomRef.current <= 1) return;
     const x = (t / Math.max(cur.duration, 1e-6)) * box.scrollWidth;
     const pad = box.clientWidth * 0.18;
     if (x < box.scrollLeft + pad) box.scrollLeft = Math.max(0, x - pad);
@@ -539,7 +547,7 @@ export default function App() {
               const tr = customRef.current;
               const t = clockRef.current.t;
               if (!onionRef.current || clockRef.current.playing || !tr) return [];
-              return ghostTimes(t, tr.duration).map((g) => ({ t: g.t, side: g.side, tint: g.tint }));
+              return ghostTimes(t, tr.duration, onionStepRef.current / 20).map((g) => ({ t: g.t, side: g.side, tint: g.tint }));
             },
           },
           hist: {
@@ -603,7 +611,7 @@ export default function App() {
             /* 洋葱皮只在暂停时出现：播放中前后帧本来就一闪而过，叠影只会糊成一片 */
             const track = customRef.current;
             const ghosts = onionRef.current && !clk.playing && track
-              ? ghostTimes(t, track.duration).map((g) => ({ pose: buildPose(g.t).pose, tint: g.tint }))
+              ? ghostTimes(t, track.duration, onionStepRef.current / 20).map((g) => ({ pose: buildPose(g.t).pose, tint: g.tint }))
               : null;
             scene.render({ eye, target: look, charPos: pos, charYaw: yaw, pose, face, ghosts, t });
           } catch (err) {
@@ -629,6 +637,9 @@ export default function App() {
             /* 只有**在播**时才取模。暂停时也取模的话，把播放头拖到正好等于
              * duration 会被写成 0 —— 也就是拖到最右端就弹回开头。 */
             setPlayhead(clk.playing && d > 0 ? clk.t % d : Math.min(Math.max(clk.t, 0), d || clk.t));
+            /* 播放中让播放头留在可视范围里：放大到 ×4 以上时，
+             * 4 秒的轨道只有 1 秒在屏幕上，不跟就看着播放头跑出画外 */
+            if (clk.playing) revealTime(d > 0 ? clk.t % d : clk.t);
           }
           ticking = false;
           arm();
@@ -997,9 +1008,21 @@ export default function App() {
                     onChange={(e) => { onionRef.current = e.target.checked; setOnion(e.target.checked); }} />
                   {' '}洋葱皮
                   <span className="mono dim">
-                    {onion ? '前 1 帧冷色 · 后 1 帧暖色（播放时自动隐藏）' : '叠出前后各一帧，看动作接不接得上'}
+                    {onion ? '前冷后暖（播放时自动隐藏）' : '叠出前后各一帧，看动作接不接得上'}
                   </span>
                 </label>
+                {onion && (
+                  <div className="row onion-step">
+                    {[1, 2, 3].map((n) => (
+                      <button key={n} className={onionStep === n ? 'on' : ''}
+                        title={`前后各 ${n} 帧（${(n / 20).toFixed(2)}s）`}
+                        onClick={() => { onionStepRef.current = n; setOnionStep(n); }}>
+                        {n} 帧
+                      </button>
+                    ))}
+                    <span className="mono dim">{(onionStep / 20).toFixed(2)}s</span>
+                  </div>
+                )}
                 <div className="row">
                   <button onClick={addKeyHere}>在 {playhead.toFixed(2)}s 插帧</button>
                   <button disabled={custom.keys.length <= selAll.length}

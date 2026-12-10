@@ -101,6 +101,11 @@ button:disabled { opacity: .45; cursor: default; }
   margin: 8px 0 2px; font-size: 12px; color: var(--ink);
 }
 .editor label.onion .dim { font-size: 10.5px; line-height: 1.35; }
+/* 洋葱皮步长：三个小按钮 + 秒数提示，跟勾选框贴在一起 */
+.editor .row.onion-step { margin: 6px 0 2px; gap: 6px; align-items: center; }
+.editor .row.onion-step button { flex: 0 0 auto; padding: 4px 8px; font-size: 11px; }
+.editor .row.onion-step button.on { border-color: var(--accent); color: #cfe0ff; }
+.editor .row.onion-step .dim { font-size: 10.5px; }
 
 .editor .row.ease { align-items: center; gap: 4px; }
 .editor .row.ease button { flex: 1; padding: 4px 0; font-size: 11px; }

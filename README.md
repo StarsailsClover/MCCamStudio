@@ -81,15 +81,19 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   each block is 9 px wide — they physically overlap, so a drag grabs the neighbour and nothing on screen
   says so. Zoom is what makes 50 frames editable at all. Ruler density comes from real pixels per
   second rather than from the duration, and labels are left-aligned to their tick, because a centred
-  label gets sliced into "50s" the moment it scrolls past the edge.
+  label gets sliced into "50s" the moment it scrolls past the edge. While playing, the track scrolls
+  itself to keep the playhead on screen — above ×4 a four-second track only shows one second at a
+  time, so without following you watch the playhead leave the panel.
 - **Onion skin.** The frame before and the frame after are drawn as flat ghosts — cool for the past,
   warm for the future — so you can see at a glance whether a pose connects to the next one. Two
   decisions matter here. First, the ghosts are drawn **before** the body and never write depth: the
   opaque body then covers them, leaving only the parts that actually moved. Drawing them afterwards
   (the obvious implementation) blends two nearly identical silhouettes and washes the whole torso in
   purple, which is the purple haze you get from every naive onion skin. Second, the step is a real
-  timeline step, not a fixed 0.1 s of wall clock, so ghosts do not depend on frame rate. Ghosts are
-  suppressed while playing — during playback the two neighbours blur together into noise.
+  timeline step, not a fixed 0.1 s of wall clock, so ghosts do not depend on frame rate — and the
+  step is selectable as 1 / 2 / 3 frames (0.05–0.15 s): one frame judges a cut, three judge the
+  arc through a slow move. Ghosts are suppressed while playing — during playback the two neighbours
+  blur together into noise.
 - **Limb bend (elbow / knee).** The rig is six bones, so a limb is one rigid box — but MC limbs fold
   halfway down, the way Mine-imator's *Bending* does. Each arm and leg carries a `bend` angle; the
   vertex shader folds everything below `BEND_POINT` around that height before the bone matrix is
