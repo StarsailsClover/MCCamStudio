@@ -138,6 +138,11 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   `currentTime` far past the end. `report.sample` records which path ran, and the button reads 「实时抽帧」
   when it had to play the clip in real time. `mirror` (for footage shot from behind or the side) is a
   checkbox next to the button.
+  Realtime sampling waits on `requestVideoFrameCallback` when the browser has it (Chrome does), so a
+  frame is grabbed when it is actually presented and its `mediaTime` — not `currentTime` — becomes the
+  timestamp; `rAF` is the fallback. Tracking is **cancellable**: an `AbortSignal` goes down through
+  `sampleVideo` into both sampling loops, and the button turns into 「取消」 while it runs. Twenty
+  seconds of realtime playback with no way out meant one wrong click cost the whole take.
 - **Studio floor.** Before a world is loaded the character stands on a studio floor instead of floating in
   sky: a 240-block ground plane with a 1-block grid out to 16 and a coarse 8-block grid beyond that, the
   two axes drawn in the accent blue. The plane's alpha fades to zero between 34 and 112 blocks, so the

@@ -149,10 +149,11 @@ export async function probeDuration(video) {
 }
 
 /* 快路：逐帧 seek。中途只要有一次 seek 不回话就整体放弃，返回 null 交给实时路 */
-async function sampleSeek(video, { cv, ctx, infer, fps, dur, onProgress }) {
+async function sampleSeek(video, { cv, ctx, infer, fps, dur, onProgress, signal }) {
   const n = Math.max(2, Math.round(dur * fps));
   const frames = [];
   for (let i = 0; i < n; i++) {
+    checkAbort(signal);
     /* 最后一帧别顶到 duration 上：某些容器在片尾 seek 会卡在 'seeked' 前 */
     const t = +(((i / (n - 1)) * dur) * 0.999).toFixed(4);
     if (!(await seekOnce(video, t))) return null;
@@ -167,45 +168,61 @@ async function sampleSeek(video, { cv, ctx, infer, fps, dur, onProgress }) {
 
 /* 慢路：实时播一遍，currentTime 走到采样点就抓一帧。
  * 播放是 1× 速度，所以 20 s 视频要 20 s —— 这是「能出结果」换来的代价。 */
-async function sampleRealtime(video, { cv, ctx, infer, fps, dur, onProgress }) {
+async function sampleRealtime(video, { cv, ctx, infer, fps, dur, onProgress, signal }) {
   const n = Math.max(2, Math.round(dur * fps));
   const step = dur / (n - 1);
   const frames = [];
+  checkAbort(signal);
   try { video.currentTime = 0; } catch { /* 忽略 */ }
 
-  const grab = () => {
+  /* rVFC 在「新的一帧真的被显示」时回调，回调里拿到的 mediaTime 是这一帧的
+   * 呈现时刻；rAF 只保证「下一帧要画了」，两者在解码跟不上时会差出好几帧。
+   * 有就用，没有（Safari 老版本 / 非视频场景）退回 rAF。 */
+  const useVfc = typeof video.requestVideoFrameCallback === 'function';
+
+  const grab = (mediaTime) => {
     ctx.drawImage(video, 0, 0, cv.width, cv.height);
     let lm = null;
     try { lm = infer(cv); } catch { lm = null; }
-    const t = +Math.min(video.currentTime, dur).toFixed(4);
+    const t = +Math.min(typeof mediaTime === 'number' ? mediaTime : video.currentTime, dur).toFixed(4);
     frames.push({ t, landmarks: lm });
     onProgress?.(frames.length / n, t);
   };
 
+  let abortedHere = false;
   await new Promise((res) => {
     let raf = 0;
+    let vfc = 0;
     let done = false;
     let next = 0;
     const fin = () => {
       if (done) return;
       done = true;
       if (raf) cancelAnimationFrame(raf);
+      if (vfc && video.cancelVideoFrameCallback) video.cancelVideoFrameCallback(vfc);
       video.removeEventListener('ended', fin);
       try { video.pause(); } catch { /* 忽略 */ }
       res();
     };
-    const tick = () => {
+    const schedule = () => {
+      if (useVfc) vfc = video.requestVideoFrameCallback((_, meta) => tick(meta));
+      else raf = requestAnimationFrame(() => tick(null));
+    };
+    const tick = (meta) => {
       if (done) return;
-      if (video.readyState >= 2 && video.currentTime >= next - 1e-3) {
-        grab();
+      if (signal && signal.aborted) { abortedHere = true; fin(); return; }
+      const t = meta && typeof meta.mediaTime === 'number' ? meta.mediaTime : video.currentTime;
+      if (video.readyState >= 2 && t >= next - 1e-3) {
+        grab(t);
         next += step;
       }
       if (frames.length >= n) { fin(); return; }
-      raf = requestAnimationFrame(tick);
+      schedule();
     };
     video.addEventListener('ended', fin);
-    video.play().then(() => { raf = requestAnimationFrame(tick); }).catch(fin);
+    video.play().then(schedule).catch(fin);
   });
+  if (abortedHere) throw aborted();
   return frames;
 }
 
@@ -218,8 +235,17 @@ async function sampleRealtime(video, { cv, ctx, infer, fps, dur, onProgress }) {
  *        mode 默认 auto：能 seek 就 seek，不行就实时。测试用来强制走某条路。
  * @returns {Promise<{frames:{t:number,landmarks:any[]}[], mode:'seek'|'play', dur:number}>}
  */
+/* 取消：AbortSignal 一路传下去，采样循环每一帧看一眼。
+ * 20 秒的实时抽帧意味着用户要盯着进度条等 20 秒，点错了也没法退 —— 这不行。 */
+const aborted = () => {
+  const e = new Error('已取消');
+  e.name = 'AbortError';
+  return e;
+};
+const checkAbort = (signal) => { if (signal && signal.aborted) throw aborted(); };
+
 export async function sampleVideo(video, opts = {}) {
-  const { fps = 12, maxSeconds = 20, width = 640, onProgress, onStatus, mode = 'auto' } = opts;
+  const { fps = 12, maxSeconds = 20, width = 640, onProgress, onStatus, mode = 'auto', signal } = opts;
   const infer = opts.infer;
   if (!infer) throw new Error('sampleVideo 需要一个 infer(canvas) 函数');
 
@@ -231,7 +257,7 @@ export async function sampleVideo(video, opts = {}) {
 
   const real = await probeDuration(video);
   const dur = Math.min(maxSeconds, real > 0 ? real : maxSeconds);
-  const plan = { cv, ctx, infer, fps, dur, onProgress };
+  const plan = { cv, ctx, infer, fps, dur, onProgress, signal };
 
   let frames = null;
   let used = 'play';
@@ -278,6 +304,7 @@ export async function trackVideo(file, opts = {}) {
       const det = await loadEngine(onStatus);
       infer = mediaPipeInfer(det);
     }
+    checkAbort(opts.signal);
 
     onStatus('抽帧推理…');
     const { frames, mode, dur } = await sampleVideo(video, {
@@ -285,9 +312,11 @@ export async function trackVideo(file, opts = {}) {
       maxSeconds: opts.maxSeconds ?? 20,
       infer,
       mode: opts.mode,
+      signal: opts.signal,
       onStatus,
       onProgress: (r, t) => onProgress(r, t),
     });
+    checkAbort(opts.signal);
 
     onStatus('合成轨道…');
     /* 轨道固定 20 fps：和时间轴关键帧的吸附网格（0.05 s）对齐。

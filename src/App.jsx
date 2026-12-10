@@ -101,6 +101,7 @@ export default function App() {
   const pinCamRef = useRef(false);
   /* 视频动作追踪：忙碌时的提示文案 / 失败信息 / 左右镜像 */
   const [vidBusy, setVidBusy] = useState(null);
+  const vidAbortRef = useRef(null);
   const [vidErr, setVidErr] = useState('');
   const [vidMirror, setVidMirror] = useState(false);
   const vidMirrorRef = useRef(false);
@@ -233,10 +234,14 @@ export default function App() {
     if (!f) return;
     setVidErr('');
     setVidBusy('准备…');
+    /* 20 秒的实时抽帧是「等 20 秒」，中途没有退路是不行的 */
+    const ac = new AbortController();
+    vidAbortRef.current = ac;
     try {
       const { track, report } = await trackVideo(f, {
         maxSeconds: 20,
         mirror: vidMirrorRef.current,
+        signal: ac.signal,
         onStatus: (s2) => setVidBusy(s2),
         onProgress: (r) => setVidBusy(`推理 ${Math.round(r * 100)}%`),
       });
@@ -250,7 +255,10 @@ export default function App() {
       setTimeout(() => setVidBusy(null), 2600);
     } catch (err) {
       setVidBusy(null);
+      if (err && err.name === 'AbortError') { setStatus('视频追踪已取消'); return; }
       setVidErr(String((err && err.message) || err).slice(0, 100));
+    } finally {
+      if (vidAbortRef.current === ac) vidAbortRef.current = null;
     }
   };
 
@@ -1114,6 +1122,10 @@ export default function App() {
             <button onClick={() => vidRef.current && vidRef.current.click()} disabled={!!vidBusy}>
               {vidBusy || '视频动作追踪'}
             </button>
+            {vidBusy && (
+              <button className="stop" title="停止抽帧（已经抽到的帧不会保留）"
+                onClick={() => vidAbortRef.current?.abort()}>取消</button>
+            )}
             <input ref={vidRef} type="file" accept="video/*" style={{ display: 'none' }} onChange={onVideo} />
           </div>
           <label className="check">

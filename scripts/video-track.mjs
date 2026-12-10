@@ -198,6 +198,52 @@ ok('实时路时间戳单调递增', play.ts.every((v, i) => i === 0 || v >= pla
 ok('实时路一直播到片尾附近', play.ts.at(-1) > 1.4, String(play.ts.at(-1)));
 ok('实时路时长为真实时长', Math.abs(play.dur - 2) < 0.35, String(play.dur));
 
+/* ── 取消：预中止立即返回，中途中止能真的停下来 ────────────────────────
+ * 20 秒的实时抽帧是「等 20 秒」，中途没有退路等于点错了只能重开页面。 */
+const cancel = await page.evaluate(async (b64) => {
+  const api = window.__mccam.video;
+  const bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+  const blob = new Blob([bin], { type: 'video/mp4' });
+  const lm = new Array(33).fill(null).map(() => ({ x: 0, y: 0, z: 0, visibility: 0 }));
+
+  /* ① 一开始就是中止状态：连解码都不该进 */
+  const ac0 = new AbortController();
+  ac0.abort();
+  const t0 = performance.now();
+  let e0 = null;
+  try {
+    await api.trackVideo(blob, { fps: 8, maxSeconds: 2, mode: 'play', signal: ac0.signal, infer: () => lm });
+  } catch (e) { e0 = { name: e.name, ms: performance.now() - t0 }; }
+
+  /* ② 播到一半再中止：推理故意拖慢，保证中止发生时还在抽帧 */
+  const ac1 = new AbortController();
+  const t1 = performance.now();
+  let e1 = null, frames = 0;
+  setTimeout(() => ac1.abort(), 260);
+  try {
+    await api.trackVideo(blob, {
+      fps: 8, maxSeconds: 2, mode: 'play', signal: ac1.signal,
+      infer: () => { frames++; const end = performance.now() + 18; while (performance.now() < end) { /* 拖慢 */ } return lm; },
+    });
+  } catch (e) { e1 = { name: e.name, ms: performance.now() - t1 }; }
+  return { e0, e1, frames };
+}, b64);
+
+ok('预中止直接抛 AbortError', cancel.e0 && cancel.e0.name === 'AbortError', JSON.stringify(cancel.e0));
+ok('预中止是立刻返回（不进解码）', cancel.e0 && cancel.e0.ms < 400, String(cancel.e0 && cancel.e0.ms));
+ok('中途中止也抛 AbortError', cancel.e1 && cancel.e1.name === 'AbortError', JSON.stringify(cancel.e1));
+ok('中途中止不必等它播完（< 1.2s，片长 2s）', cancel.e1 && cancel.e1.ms < 1200, String(cancel.e1 && cancel.e1.ms));
+
+/* 取消按钮只在忙的时候出现 */
+const ui = await page.evaluate(() => {
+  const btnText = [...document.querySelectorAll('button')].map((b) => b.textContent.trim());
+  return { hasCancel: btnText.includes('取消') };
+});
+ok('不忙的时候没有「取消」按钮', ui.hasCancel === false, JSON.stringify(ui));
+
+ok('这个 Chromium 支持 requestVideoFrameCallback（rVFC 路径真的走到了）',
+  await page.evaluate(() => typeof HTMLVideoElement.prototype.requestVideoFrameCallback === 'function'));
+
 await page.screenshot({ path: process.argv[2] ? path.join(process.argv[2], 'video-track.png') : 'out/video-track.png' });
 await browser.close();
 server.close();
