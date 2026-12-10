@@ -32,6 +32,14 @@ boxUV({ u: 16, v: 16, w: 8, h: 12, d: 4 })
 - 面积和 = 盒子表面积 `2(wh + wd + hd)`；
 - 平移后相对布局不变；mirror 只翻 u。
 
+## 对照证据
+
+`npm run entity:shot -- <zombie.png> out/entity-uv.png` 把六面矩形画在贴图上（不同颜色 = 不同朝向）。
+僵尸头的 **north 面正好压在脸上**（眼睛在框内），身体 north 落在胸口，手臂 north 落在袖口——
+和原版的已知锚点一致：
+
+![zombie UV](../docs/assets/entity-uv-zombie.png)
+
 ## 下一步
 
 1. 用 `zombie.png` 做逐像素对照：把 `boxUV` 的六个面贴到盒子上，和原版截图/渲染比对；

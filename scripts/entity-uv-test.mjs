@@ -39,6 +39,16 @@ for (const b of boxes) {
   ok(!overlap, `${b.name}: 六面不重叠`);
 }
 
+/* 原版僵尸的已知锚点：north 面必须落在脸上/胸口上（贴图里就是眼睛和衣服的位置） */
+{
+  const head = boxUV({ u: 0, v: 0, w: 8, h: 8, d: 8 });
+  const body = boxUV({ u: 16, v: 16, w: 8, h: 12, d: 4 });
+  const arm = boxUV({ u: 40, v: 16, w: 4, h: 12, d: 4 });
+  ok(String(head.north) === '8,8,16,16', 'zombie 头 north = (8,8)-(16,16)（脸）');
+  ok(String(body.north) === '20,20,28,32', 'zombie 身 north = (20,20)-(28,32)（胸）');
+  ok(String(arm.north) === '44,20,48,32', 'zombie 臂 north = (44,20)-(48,32)');
+}
+
 /* 平移不变 */
 {
   const a = boxUV({ u: 0, v: 0, w: 8, h: 12, d: 4 });

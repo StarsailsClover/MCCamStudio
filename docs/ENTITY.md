@@ -32,6 +32,14 @@ Layout (texels, origin top-left):
 - total area equals the box surface `2(wh + wd + hd)`;
 - translating the box keeps the relative layout; mirror flips u only.
 
+## Evidence
+
+`npm run entity:shot -- <zombie.png> out/entity-uv.png` paints the six rects onto the texture (one colour
+per direction). The zombie head's **north rect lands exactly on the face** (eyes inside), the body's on
+the chest, the arm's on the cuff — matching the known vanilla anchors:
+
+![zombie UV](./assets/entity-uv-zombie.png)
+
 ## Next
 
 1. Pixel-level comparison with `zombie.png`: map the six faces onto a box and diff against vanilla;
