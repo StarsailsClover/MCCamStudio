@@ -309,6 +309,13 @@ input[type="range"]:hover::-webkit-slider-thumb { background: #e6e6e6; }
 .bone-axes .row > label { min-width: 25px; color: var(--tx-3); font: 10px ui-monospace, monospace; }
 .bone-axes .nf { flex: 1 1 auto; }
 
+/* 曲线视图：和骨骼树同一套 20px 行高 / token 边框，canvas 自己画通道 */
+.curve-wrap { margin: 6px 0 4px; border: 1px solid var(--line-2); border-radius: var(--r); background: var(--c-1); overflow: hidden; }
+.curve-head { padding: 4px 5px; border-bottom: 1px solid var(--line); min-height: 0; }
+.curve-head .sel { height: 20px; font-size: 10.5px; }
+.curve { cursor: crosshair; outline: none; touch-action: none; }
+.curve:focus-visible { box-shadow: inset 0 0 0 1px var(--sel-hi); }
+
 /* ---------- 状态栏 ---------- */
 .chip-btn { background: none; cursor: pointer; }
 .chip-btn:hover { background: #2f2f2f; color: var(--tx); }

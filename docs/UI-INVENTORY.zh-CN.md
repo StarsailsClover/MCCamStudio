@@ -14,6 +14,7 @@
 | 附魔光效 | `29da302` 的 `glint` / `uGlint` / `uTime` 时间脉冲 | 内嵌完整编辑器右栏 | ✅ 开关“附魔光效”，透视/正交都生效；截图 `docs/assets/glint-editor.png` |
 | 盔甲纹饰（物品图标） | `ce1cf76` / `b485651` 的 `TRIM_ARMOR` / `shared/trim.js` / `Sampler.overlay` | 内嵌完整 ItemStudio 右栏 | ✅ 胸甲等盔甲出现“盔甲纹饰”材质+图案两个下拉；同材质用 darker 色板；截图 `docs/assets/armor-trim.png` |
 | 动作预览 / 动作轨道 | `4d12cc2` 的 `preview.js`、`7384625` 的 `anim.js` | 动画工作区 → 属性 → 物体 | ✅ “动作预览”可选内置动作；“复制为可编辑”后长 9 帧轨道，`BoneTree` 6 组骨骼/数字字段可拖；截图 `docs/assets/anim-track.png` |
+| 曲线视图 / 帧操作 | `b0d613c` 的 `curveView.js` + `Curve.jsx`、`28ea677` 的插帧/删帧 | 动画工作区 → 属性 → 动作预览下方 | ✅ 按通道画曲线、拖方块改值、拖两端小圆改切线；双击空白插帧、选中后 Delete 删帧；canvas 颜色走 `--c-*/--line/--sel-hi/--warn` token，外壳不再硬编码蓝灰 |
 | 旗帜图案 / 图案颜色 / 20×40 布面 | `bf61e05` / `bc52582` / `456eca0` 的 `bannerPattern` / `bannerTint` / 全分辨率 quad | 随完整编辑器接入 | ✅ 全分辨率；20×40 布面不再被 16³ 裁切；全分辨率图案按染料色乘 RGB 上屏，状态行标记「全分辨率（体素编辑不可用）」 |
 | 画笔 / 层片 / 取色 / 撤销 / 作品库 | `ItemStudio` 的 `tool / layer / library` | 随完整编辑器接入 | ✅ |
 | 物品目录（1,686 条） | `src/item/catalog.js` + `catalog.json` | 完整编辑器左栏 | ✅ |
@@ -41,7 +42,7 @@
 9. **旗帜图案 / 图案颜色**：`bf61e05` 增加“旗帜图案”下拉，`bc52582` 补了 16 色染料“图案颜色”，`456eca0` 把旗帜切到全分辨率 quad 通路；嵌入后两个下拉都由 `item-embed.css` 统一成深色 select，断言切到 `red + creeper` 并检查状态行「全分辨率」；全分辨率时体素工具置灰并显示「体素工具已停用」。
 10. **世界工作区（过渡）**：顶栏第七页签“世界”把旧 WorldApp 装进同源 iframe；`?embed=1` 隐藏旧页标题和跨页链接，外壳保留区域头和“新窗口打开”。嵌入态把旧页面板压到 300px、圆角和控件密度对齐 Blender 皮肤，视口改为满幅；文件选择按钮、复选框、`select` 箭头和语音行换行已按外壳灰阶收紧，冻结竖排的语音提示重新变成两行；上游新增的追踪精度档、对齐整循环按钮随 iframe 自动出现，`ui:assert` 会检查它们存在，并核对文件按钮灰度 `rgb(56,56,56)` 与语音行 `white-space: normal`；alpha.15 的洋葱皮预设（1/3/6/12 帧，默认 3，localStorage 记忆）也在 iframe 内自动生效；`2c5b394` 的日出扇面/星场、`4662eb0` 的原版太阳/八相月盘都随 iframe 自动可见，无需外壳再加控件。
 11. **附魔光效**：`29da302` 给完整编辑器加“附魔光效”开关，紫色脉冲按时间和位置滚动；UI 把它纳入右栏“体素 AO / 正交”同一行，断言检查开关存在。
-12. **动作轨道**：`BoneTree` 取代浏览器原生 `<details><input type=range>`，6 组骨骼、每轴 20px 行高、`NumberField` 拖动改选中帧；`ui:assert` 新增“动作轨道”区域，验证复制 `wave` 后 9 帧、6 组骨骼、状态行“正在编辑第”。
+12. **动作轨道**：`BoneTree` 取代浏览器原生 `<details><input type=range>`，6 组骨骼、每轴 20px 行高、`NumberField` 拖动改选中帧；`ui:assert` 新增“动作轨道”区域，验证复制 `wave` 后 9 帧、6 组骨骼、曲线视图、状态行“正在编辑第”。
 13. **盔甲纹饰**：`ce1cf76` 的纹饰控件随完整 ItemStudio 自动进入外壳；`b485651` 把 8 段材料色收到 `shared/trim.js`，同材质走 darker 色板。断言选 `diamond_chestplate`，确认“盔甲纹饰”两个下拉和 `gold/coast` 选项。
 14. **旗帜图案回归修复**：`ce1cf76` 往 `Sampler.compose()` 塞了未定义的 `pal/LEVELS`，导致任何图案合成抛 `ReferenceError`；已恢复 `compose()` 只做 tint，调色板只走 `overlay()`。
 15. **验收**：`ui:assert` 检查内嵌编辑器（宿主、目录行数、标题、自动选中、画布宽/像素、右栏宽、返回预览卸载、陶罐花纹 `blade`、旗帜 `red + creeper`、告示牌 `oak_sign` + 文字层、全分辨率状态）、世界 iframe 面板（宽 300、旧标题隐藏、视口铺满、追踪档、整循环、文件按钮灰度、语音行换行）、大纲漏斗与 F3 搜索（类别图标/键盘提示栏）；现在 14 个区域全绿（新增大纲过滤、动作轨道、盔甲纹饰）。

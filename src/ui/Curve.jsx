@@ -43,8 +43,21 @@ export default function Curve({ track, sel, onValue, onTangent, onPick, onInsert
     cv.height = Math.round(h * dpr);
     const g = cv.getContext('2d');
     if (!g) return;
+    /* 画布颜色也走外壳 token；不要在组件里再写一套蓝灰主题 */
+    const cs = getComputedStyle(cv);
+    const tok = (name, fallback) => cs.getPropertyValue(name).trim() || fallback;
+    const C = {
+      bg: tok('--c-1', '#222222'),
+      grid: tok('--line', '#333333'),
+      curve: tok('--sel-hi', '#5c8ad4'),
+      handle: tok('--tx-3', '#8b8b8b'),
+      handleFill: tok('--c-2', '#2d2d2d'),
+      pin: tok('--warn', '#e6a23c'),
+      key: tok('--tx-2', '#c8c8c8'),
+      keyOn: tok('--tx', '#f2f2f2'),
+    };
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    g.fillStyle = '#0b0e14';
+    g.fillStyle = C.bg;
     g.fillRect(0, 0, w, h);
     layRef.current = null;
     if (!track || !ch) return;
@@ -53,14 +66,14 @@ export default function Curve({ track, sel, onValue, onTangent, onPick, onInsert
     layRef.current = lay;
 
     /* 网格：上下界两条虚线，中间一条零位（有零就画） */
-    g.strokeStyle = '#1b2130';
+    g.strokeStyle = C.grid;
     g.lineWidth = 1;
     g.beginPath();
     for (const f of [0, 0.5, 1]) { const y = 8 + f * (h - 16); g.moveTo(7, y); g.lineTo(w - 7, y); }
     g.stroke();
 
     /* 曲线 */
-    g.strokeStyle = '#79a9f7';
+    g.strokeStyle = C.curve;
     g.lineWidth = 1.4;
     g.beginPath();
     lay.pts.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)));
@@ -69,25 +82,25 @@ export default function Curve({ track, sel, onValue, onTangent, onPick, onInsert
     for (const k of lay.keys) {
       /* 手柄：两条短线 + 两个圈，钉住的实心、自动的空心 */
       if (k.hIn) {
-        g.strokeStyle = '#4a5468';
+        g.strokeStyle = C.handle;
         g.beginPath(); g.moveTo(k.x, k.y); g.lineTo(k.hIn.x, k.hIn.y); g.stroke();
         g.beginPath(); g.arc(k.hIn.x, k.hIn.y, 3.5, 0, Math.PI * 2);
-        g.fillStyle = k.pinnedIn ? '#e3d76a' : '#20283a'; g.fill();
-        g.strokeStyle = '#e3d76a'; g.stroke();
+        g.fillStyle = k.pinnedIn ? C.pin : C.handleFill; g.fill();
+        g.strokeStyle = C.pin; g.stroke();
       }
       if (k.hOut) {
-        g.strokeStyle = '#4a5468';
+        g.strokeStyle = C.handle;
         g.beginPath(); g.moveTo(k.x, k.y); g.lineTo(k.hOut.x, k.hOut.y); g.stroke();
         g.beginPath(); g.arc(k.hOut.x, k.hOut.y, 3.5, 0, Math.PI * 2);
-        g.fillStyle = k.pinnedOut ? '#e3d76a' : '#20283a'; g.fill();
-        g.strokeStyle = '#e3d76a'; g.stroke();
+        g.fillStyle = k.pinnedOut ? C.pin : C.handleFill; g.fill();
+        g.strokeStyle = C.pin; g.stroke();
       }
     }
     for (const k of lay.keys) {
       const on = k.i === sel;
-      g.fillStyle = on ? '#ffffff' : '#8b96ad';
+      g.fillStyle = on ? C.keyOn : C.key;
       g.fillRect(k.x - 3.5, k.y - 3.5, 7, 7);
-      if (on) { g.strokeStyle = '#79a9f7'; g.lineWidth = 2; g.strokeRect(k.x - 5, k.y - 5, 10, 10); }
+      if (on) { g.strokeStyle = C.curve; g.lineWidth = 2; g.strokeRect(k.x - 5, k.y - 5, 10, 10); }
     }
   }, [track, ch, w, sel, height]);
 

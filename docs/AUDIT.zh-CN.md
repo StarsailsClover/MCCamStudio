@@ -28,7 +28,8 @@
 - **陶罐花纹**：`decorated_pot` 是 `special` 但有方块面，方块目录筛选补上 `catalog.blocks[id].faces` 条件；花纹下拉补深色控件样式，断言里真的切到 `blade`。
 - **alpha.17 UI 组件**：F3 搜索加 Lucide 类别图标、键盘提示栏和 token 选中色；大纲漏斗改为真相机/物体过滤并加行内清除；`ui:assert` 由 12 区扩到 13 区。
 - **alpha.17 增量**：`c02aac5` 悬挂牌文字随 16 档 22.5° 旋转；`29da302` 完整编辑器加附魔光效脉冲（UI 右栏开关，断言检查）；`4662eb0` 世界页改画原版太阳与八相月盘（iframe 内自动生效）；`ea32829` 骨架回到六根骨，动画 UI 的通道表仍是 Camera/Character，不受影响。
-- **动作预览 / 动作轨道**：`4d12cc2` 给统一外壳加“动作预览”，`7384625` 让内置动作可复制成可编辑轨道。UI 用 `BoneTree` 取代浏览器原生 `<details>/<input type=range>`：6 组骨骼、每轴 20px、`NumberField` 拖动改选中帧；`ui:assert` 新增“动作轨道”，验证复制 `wave` 后 9 帧、6 组和状态行。截图 `docs/assets/anim-track.png`。
+- **动作预览 / 动作轨道**：`4d12cc2` 给统一外壳加“动作预览”，`7384625` 让内置动作可复制成可编辑轨道。UI 用 `BoneTree` 取代浏览器原生 `<details>/<input type=range>`：6 组骨骼、每轴 20px、`NumberField` 拖动改选中帧；`ui:assert` 新增“动作轨道”，验证复制 `wave` 后 9 帧、6 组、曲线视图和状态行。截图 `docs/assets/anim-track.png`。
+- **曲线视图**：`b0d613c` 给动作预览下方加按通道曲线，`28ea677` 支持双击空白插帧、选中后 Delete 删帧。UI 把 canvas 的硬编码蓝灰换成 `--c-*/--line/--sel-hi/--warn` token，`curve-wrap/curve-head` 采用 20px 行高；`ui:assert` 同时检查 `.curve` 与 `window.__curve().keys`。
 - **盔甲纹饰（物品）**：`ce1cf76` 的纹饰控件随完整 ItemStudio 自动进入外壳；`b485651` 把材料色收到 `shared/trim.js`，同材质走 darker 色板。断言选 `diamond_chestplate`，确认“盔甲纹饰”两个下拉与 `gold/coast`；截图 `docs/assets/armor-trim.png`。
 - **旗帜图案回归**：`ce1cf76` 给 `Sampler.compose()` 插入了未定义的 `pal / LEVELS`，任何图案合成都会 `ReferenceError`，表现是状态行不再更新、布面仍白/灰。已恢复 `compose()` 只做 tint；8 段调色板只走 `overlay()`。这是 UI 跟进里必须修的引擎回归，否则纹饰提交会连带打坏旗帜/陶罐。
 - **实体盔甲仍缺统一 UI**：`b1ada25` / `b485651` / `cad2aa4` 的盔甲、纹饰、皮革染色、盔甲架只在 `EntityStudio.js` + `entity.html`；`EntityView` 没有 `setGear`，统一实体工作区仍是裸人形。没有只加空控件；接它需要搬 `armorFaces` / `overlayTex`，属于引擎工作。
@@ -59,7 +60,7 @@
 
 - `npm run ui:assert`（`out/ui-assert-alpha21.log`）：**14 区全绿**（含动作轨道、盔甲纹饰）；`npm run ui:audit`（`out/ui-audit-alpha21.log`）全部合规。
 - `npm run check` 的旧 alpha.17 记录仍在 `out/ui-alpha17-check.log` + `out/ui-alpha17-export.log`：资源包 CRC、动画最大偏离 3.2px、H.264 60 帧 / 2.0s / 2.12 MB、RMSE 12.7 / 13.4 / 15.1；这些数字尚未在 alpha.21 重跑，不能当作当前 HEAD 的完整验收。
-- 新增断言：动作轨道复制 `wave` 后 9 帧、6 组骨骼、`NumberField` 可改选中帧；`diamond_chestplate` 的“盔甲纹饰”两个下拉与 `gold/coast` 选项；全分辨率旗帜 `red + creeper` 必须真的有红像素上屏；告示牌文字改 `red` 必须真的有红像素；告示牌必须有正面/背面两个文字框；悬挂牌旋转姿态必须保留正/背文字框，且不再显示 pose 0 说明；附魔光效开关必须存在。
+- 新增断言：动作轨道复制 `wave` 后 9 帧、6 组骨骼、曲线视图、`NumberField` 可改选中帧；`diamond_chestplate` 的“盔甲纹饰”两个下拉与 `gold/coast` 选项；全分辨率旗帜 `red + creeper` 必须真的有红像素上屏；告示牌文字改 `red` 必须真的有红像素；告示牌必须有正面/背面两个文字框；悬挂牌旋转姿态必须保留正/背文字框，且不再显示 pose 0 说明；附魔光效开关必须存在。
 
 ## 未完成项
 
