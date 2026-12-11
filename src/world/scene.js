@@ -370,7 +370,7 @@ export class WorldScene {
       const ap = mobAnimPose(m.kind, m.anim, t);
       let pose = ap ? { ...ap, ...m.pose } : m.pose;
       /* 动作片段叠在走路上：片段有的骨覆盖，没有的骨继续走 */
-      let tip = 0, hurt = false, sc = 1;
+      let tip = 0, hurt = false, sc = 1, scY = null, overlay = 1;
       if (m.clip) {
         /* phase 有值就按「片段进度 0..1」定格，截图/比对时不怕时钟漂 */
         const ct = m.clip.phase != null
@@ -389,14 +389,32 @@ export class WorldScene {
           /* 原版 hasRedOverlay = hurtTime > 0 || deathTime > 0：死亡全程也是红的 */
           if (m.clip.name === 'death') hurt = true;
           if (cp.scale) sc = cp.scale;
+          /* 苦力怕膨胀，照 CreeperRenderer.scale 原样：
+           *   wobble = 1 + sin(swelling·100)·swelling·0.01
+           *   g = clamp(swelling,0,1)⁴
+           *   x/z = (1 + 0.4g)·wobble，y = (1 + 0.1g)/wobble  ← 各向异性
+           * 闪白照 getWhiteOverlayProgress：每 0.1 格进度翻一次，亮的时候取 clamp(swelling,0.5,1)。
+           * overlay 是 entity.fsh 的 mix 系数（1 = 原色，越小越白）。 */
+          if (cp.swell != null) {
+            const raw = cp.swell;
+            const wob = 1 + Math.sin(raw * 100) * raw * 0.01;
+            const g = Math.min(1, Math.max(0, raw));
+            const g4 = g * g * g * g;
+            sc = (1 + g4 * 0.4) * wob;
+            scY = (1 + g4 * 0.1) / wob;
+            const white = Math.floor(raw * 10) % 2 === 0 ? 0 : Math.min(1, Math.max(0.5, raw));
+            if (white > 0) overlay = 1 - 0.75 * white;
+          }
         }
       }
+      const scale3 = scY == null ? sc : [sc, scY, sc];
       return {
         kind: m.kind,
         hurt,
+        overlay,
         model: tip
-          ? mat.mul(mat.trs([m.x, m.y, m.z], m.yaw, sc), mat.pivotTrs([0, 0, 0], 0, 0, tip))
-          : mat.trs([m.x, m.y, m.z], m.yaw, sc),
+          ? mat.mul(mat.trs([m.x, m.y, m.z], m.yaw, scale3), mat.pivotTrs([0, 0, 0], 0, 0, tip))
+          : mat.trs([m.x, m.y, m.z], m.yaw, scale3),
         bones: mobBones(m.kind, pose),
         light: [lightFactor(ms) * atm.skyK, lightFactor(mb)],
       };

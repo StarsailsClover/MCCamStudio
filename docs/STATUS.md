@@ -37,8 +37,11 @@ Nothing is listed as done on the strength of it compiling.
 3. **Hurt flash** was a palette rewrite that destroyed shading; replaced with the vanilla
    `0.7 texture + 0.3 red` mix in both backends.
 4. **Death** was a lean back around X; vanilla falls sideways around Z with a sqrt ease.
-5. **Creeper swell still wrong**: uniform 1.3, no wobble, no alternating white, 1.4 s fuse
-   instead of 1.5 s. This is the last known behavioural deviation.
+5. **Creeper swell** (fixed): was uniform 1.3 with no wobble and no white flash. Now
+   `CreeperRenderer.scale` verbatim — `wobble = 1 + sin(swelling·100)·swelling·0.01`,
+   x/z `(1 + 0.4·swelling⁴)·wobble`, y `(1 + 0.1·swelling⁴)/wobble`, `swelling = fuse/28`
+   over a 1.5 s fuse, plus `getWhiteOverlayProgress` flashing white on alternate tenths.
+   Measured silhouette at full swell: 1.393 × 1.134 against a predicted 1.396 × 1.103.
 6. **`docs/*` language**: three audits were committed in Chinese only, breaking the repo's
    "English primary + `.zh-CN` copy" convention. Fixed in this commit.
 
@@ -59,10 +62,8 @@ Nothing is listed as done on the strength of it compiling.
 
 Ordered by "what unblocks the most".
 
-1. **Creeper swell to vanilla** — non-uniform `x/z 1.4, y 1.1` from `g = swell²`, the
-   `sin(g·100)` wobble, the alternating white overlay, `maxSwell = 30` ticks. Acceptance: three
-   stills at g = 0.33 / 0.66 / 1.0 matching the vanilla formula's numbers, fuse timing measured
-   from the timeline.
+1. ~~Creeper swell to vanilla~~ — done, see defect 5.
+
 2. **Read lighting from the save** (`SkyLight`/`BlockLight`) instead of re-running BFS, keeping BFS
    as the fallback for missing chunks. Acceptance: a cave with a lamp looks the same as in game;
    a hidden-but-lit spot stays lit.

@@ -272,15 +272,10 @@ export const WORLD_CLIPS = {
       larm: [[0, 0, 0, 0], [0.08, -14, 0, 0], [0.45, 0, 0, 0]],
     },
   },
-  /* 苦力怕点火：整只模型等比胀大。scale 不进骨骼，直接乘在模型矩阵上，
-   * 所以是「绕脚底原地长大」，脚不会跟着漂。 */
-  swell: {
-    length: 1.4, loop: false,
-    scale: [[0, 1], [0.5, 1.1], [0.95, 1.3], [1.4, 1.3]],
-    bones: {
-      head: [[0, 0, 0, 0], [0.95, -4, 0, 0], [1.4, -4, 0, 0]],
-    },
-  },
+  /* 苦力怕点火。原版不摆骨骼，只有两个数字在动：
+   * fuse 走满 maxSwell=30 tick（1.5 s），swelling = fuse / (maxSwell - 2) = fuse / 28；
+   * 真正的变形在 CreeperRenderer.scale 里，见 scene 的 swell 分支。 */
+  swell: { length: 1.5, loop: false, fuse: [[0, 0], [1.5, 30]] },
   /* 死亡完全交给 fall：26.4 的 LivingEntityRenderer.setupRotations 里
    * fall = sqrt((deathTime - 1) / 20 * 1.6) clamp 1，再绕 Z 轴转 90°——
    * 是「侧着栽倒」加 sqrt 缓动，没有骨骼动作、没有预备下沉。 */
@@ -322,5 +317,8 @@ export function mobClipPose(name, time) {
   const push = c.push ? sampleHold(c.push, tt)[0] : 0;
   const flash = c.flash ? sampleHold(c.flash, tt)[0] : 0;
   const scale = c.scale ? sampleHold(c.scale, tt)[0] : 1;
-  return { pose, tip, push, flash, scale };
+  /* 原版 getSwelling：lerp(oldSwell, swell, partial) / (maxSwell - 2)，
+   * 分母是 28 不是 30——所以 fuse 走到 28 tick 就已经是「满胀」了。 */
+  const swell = c.fuse ? sampleHold(c.fuse, tt)[0] / 28 : null;
+  return { pose, tip, push, flash, scale, swell };
 }
