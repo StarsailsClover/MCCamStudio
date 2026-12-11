@@ -186,7 +186,9 @@ export function buildGlyphData(tables, time, uvOf, eye) {
   if (!sga && !spell.length) return new Float32Array(0);
   /* 银河文字：每条符文从外圈生成，一边绕轴加速旋转，一边沿螺旋线被吸进书里；
    * 每条再拖 2 个残影，形成向内收束的星流，而不是原地向上飘。 */
-  const COUNT = 28;
+  /* 原版附魔台同一时刻没有满屏字；28 条主字 + 每条 3 段残影太密，
+   * 压到 9 条主字（总片数约为原来的 1/3），保留向内吸收的星流。 */
+  const COUNT = 9;
   const LIFE = 2.8;
   const TRAIL = 3;
   for (const tb of tables) {
