@@ -641,11 +641,11 @@ export class WorldScene {
       const brow = face ? (face.brow || 0) : 0;
       const browH = face ? (face.browH || 0) : 0;
       if (face) {
-        this.lastSkin = paintFaceBase(this.faceRig, mouth, open, brow, browH);
+        this.lastSkin = paintFaceBase(this.faceRig, mouth, open, brow, browH, { holeEyes: true });
         this.backend.updateSkin(this.lastSkin);
         this.lastFaceLayers = buildFaceLayers(
           this.faceRig, face.gaze, face.blinkL || 0, face.blinkR || 0,
-          { mode: face.lashMode || 'brow', irisMode: face.irisMode || 'skin', irisDark: face.irisDark || 0 },
+          { mode: face.lashMode || 'brow', irisMode: face.irisMode || 'skin', irisDark: face.irisDark || 0, irisAlign: face.irisAlign || 0 },
         );
         this.backend.setFaceDecalGeometry(this.lastFaceLayers);
         const lid = face.lidColor || this.faceRig.lid || [220, 220, 220];
@@ -966,3 +966,5 @@ export class WorldScene {
 
   dispose() { this.backend.dispose?.(); }
 }
+
+

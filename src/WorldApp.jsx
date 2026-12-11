@@ -222,8 +222,8 @@ export default function App() {
    * 这样调眼位时不会把正在编辑的关键帧改脏。 */
   const faceTuneRef = useRef({ on: false, gazeX: 0, gazeY: 0, blinkL: 0, blinkR: 0 });
   const [faceTune, setFaceTune] = useState({ on: false, gazeX: 0, gazeY: 0, blinkL: 0, blinkR: 0 });
-  const faceStyleRef = useRef({ lashMode: 'brow', lidHex: '#e8cdba', lidOn: false, irisMode: 'skin', irisDark: 0 });
-  const [faceStyle, setFaceStyle] = useState({ lashMode: 'brow', lidHex: '#e8cdba', lidOn: false, irisMode: 'skin', irisDark: 0 });
+  const faceStyleRef = useRef({ lashMode: 'brow', lidHex: '#e8cdba', lidOn: false, irisMode: 'skin', irisDark: 0, irisAlign: 0 });
+  const [faceStyle, setFaceStyle] = useState({ lashMode: 'brow', lidHex: '#e8cdba', lidOn: false, irisMode: 'skin', irisDark: 0, irisAlign: 0 });
   const facePrevRef = useRef(null);
   const facePrevTmpRef = useRef(null);
   const faceRawTmpRef = useRef(null);
@@ -1031,7 +1031,7 @@ export default function App() {
     }
     if (faceRef.current.on) {
       const st = faceStyleRef.current;
-      face = { ...face, lashMode: st.lashMode, irisMode: st.irisMode, irisDark: st.irisDark };
+      face = { ...face, lashMode: st.lashMode, irisMode: st.irisMode, irisDark: st.irisDark, irisAlign: st.irisAlign || 0 };
       if (st.lidOn) {
         const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(st.lidHex);
         if (m) face.lidColor = [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)];
@@ -1101,7 +1101,7 @@ export default function App() {
       if (darkK < 0.999) c.filter = `brightness(${darkK})`;
       for (let i = 0; i < 2; i++) {
         const socketX = i === 0 ? 9 : 13;
-        const baseX = i === 0 ? 10 : 13;
+        const baseX = (i === 0 ? 10 : 14) + (Number(st.irisAlign) || 0);
         const srcX = (i === 1 && mirror) ? 10 : baseX;
         const destX = baseX + gx;
         const destY = rig.iris.y + gy;
@@ -1153,6 +1153,24 @@ export default function App() {
     const next = { ...faceStyleRef.current, ...patch };
     faceStyleRef.current = next;
     setFaceStyle(next);
+  };
+  /* 把面板当前眼动/眨眼写进选中关键帧。TNPmeme 面板是「调完直接生效」，
+   * 工作台需要能落盘，所以这里显式写当前帧，不偷偷改整条轨。 */
+  const writeFaceKey = () => {
+    const tr = customRef.current;
+    if (!tr || !tr.keys.length) {
+      setStatus('先在动作面板复制一个动作，再写眼部关键帧');
+      return;
+    }
+    const i = Math.max(0, Math.min(selKey, tr.keys.length - 1));
+    const f = faceTuneRef.current;
+    let next = tr;
+    next = setFace(next, i, 'gazeX', f.gazeX);
+    next = setFace(next, i, 'gazeY', f.gazeY);
+    next = setFace(next, i, 'blinkL', f.blinkL);
+    next = setFace(next, i, 'blinkR', f.blinkR);
+    applyCustom(next, 'face');
+    setStatus(`眼部关键帧已写入第 ${i + 1} 帧`);
   };
 
   /* 时刻滑杆：只改场景里的 hour，下一帧就生效，不用重载世界。
@@ -1837,6 +1855,9 @@ export default function App() {
                   onChange={(e) => setTune({ blinkR: +e.target.value })} />
                 <output>{faceTune.blinkR.toFixed(2)}</output>
               </div>
+              <button className="face-key" onClick={writeFaceKey} title="把当前视线/眨眼写进选中的动作关键帧">
+                写入当前关键帧
+              </button>
             </div>
 
             <div className="face-block">
@@ -1868,7 +1889,12 @@ export default function App() {
                   onChange={(e) => applyFaceStyle({ irisDark: +e.target.value })} />
                 <output>{faceStyle.irisDark.toFixed(2)}</output>
               </div>
-              <p className="mono dim">镜像会把 UV 水平翻转，高光不会反着指。</p>
+              <div className="face-sl"><b>对齐</b>
+                <input type="range" min="-0.5" max="0.5" step="0.01" value={faceStyle.irisAlign}
+                  onChange={(e) => applyFaceStyle({ irisAlign: +e.target.value })} />
+                <output>{faceStyle.irisAlign.toFixed(2)}</output>
+              </div>
+              <p className="mono dim">对齐调虹膜在 2×2 眼窝里的静止位置；视线仍独立。</p>
             </div>
           </section>
           <label className="check" title="MC 的脸只有 8×8，嘴表达不了「在说话」；动画圈的做法是每个音节点一下头">
@@ -2393,3 +2419,4 @@ async function loadSkin(name) {
   if (!r.ok) throw new Error('皮肤 HTTP ' + r.status);
   return decodeSkin(await blobToImage(await r.blob()));
 }
+

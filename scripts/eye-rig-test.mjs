@@ -70,17 +70,17 @@ ok('左看时左眼虹膜能到 u9（外眼角）', !same(at(gl, 9, 13), at(rig.
 const skinLayers = buildFaceLayers(rig, { x: 0, y: 0 }, 0, 0);
 const mirrorLayers = buildFaceLayers(rig, { x: 0, y: 0 }, 0, 0, { irisMode: 'mirror' });
 const darkLayers = buildFaceLayers(rig, { x: 0, y: 0 }, 0, 0, { irisDark: 1 });
-ok('decal 默认右眼虹膜采 u13', Math.abs(skinLayers[6 * 8 + 3] - (13 + 0.06) / 64) < 1e-6, String(skinLayers[6 * 8 + 3]));
-const mu0 = mirrorLayers[6 * 8 + 3], mu1 = mirrorLayers[6 * 8 + 8 + 3];
+ok('decal 默认右眼虹膜采 u13', Math.abs(skinLayers[18 * 8 + 3] - (13 + 0.06) / 64) < 1e-6, String(skinLayers[18 * 8 + 3]));
+const mu0 = mirrorLayers[18 * 8 + 3], mu1 = mirrorLayers[20 * 8 + 3];
 ok('decal 镜像后右眼虹膜 UV 水平翻转', mu0 > mu1 && Math.abs(mu1 - (10 - 0.06) / 64) < 1e-6, `${mu0} > ${mu1}`);
-ok('睁眼没有眼皮 quad（不能盖刘海）', skinLayers.length === 96, String(skinLayers.length));
+ok('睁眼没有眼皮 quad（不能盖刘海）', skinLayers.length === 192, String(skinLayers.length));
 const halfLayers = buildFaceLayers(rig, { x: 0, y: 0 }, 0.5, 0.5);
-ok('半闭时眼皮从原睫毛行 12 起压（盖住旧眉）', halfLayers[12 * 8 + 1] > 27.5, String(halfLayers[12 * 8 + 1]));
+ok('半闭时眼皮从原睫毛行 12 起压（盖住旧眉）', halfLayers[24 * 8 + 1] > 27.5, String(halfLayers[24 * 8 + 1]));
 const gazeL = buildFaceLayers(rig, { x: -1, y: 0 }, 0, 0);
 const gazeM = buildFaceLayers(rig, { x: -1, y: 0 }, 0, 0, { irisMode: 'mirror' });
-ok('左右眼同向：左看时两只虹膜都向左', gazeL[0] < skinLayers[0] && gazeL[6 * 8] < skinLayers[6 * 8], `${gazeL[0]} / ${gazeL[6 * 8]}`);
-ok('镜像只翻 UV，不反转眼动方向', Math.abs(gazeM[0] - gazeL[0]) < 1e-6 && Math.abs(gazeM[6 * 8] - gazeL[6 * 8]) < 1e-6);
-ok('decal 加深后 iris shade 变小', darkLayers[5] < skinLayers[5] - 0.1, `${darkLayers[5]} / ${skinLayers[5]}`);
+ok('左右眼同向：左看时两只虹膜都向左', gazeL[12 * 8] < skinLayers[12 * 8] && gazeL[18 * 8] < skinLayers[18 * 8], `${gazeL[12 * 8]} / ${gazeL[18 * 8]}`);
+ok('镜像只翻 UV，不反转眼动方向', Math.abs(gazeM[12 * 8] - gazeL[12 * 8]) < 1e-6 && Math.abs(gazeM[18 * 8] - gazeL[18 * 8]) < 1e-6);
+ok('decal 加深后 iris shade 变小', darkLayers[12 * 8 + 5] < skinLayers[12 * 8 + 5] - 0.1, `${darkLayers[12 * 8 + 5]} / ${skinLayers[12 * 8 + 5]}`);
 
 /* 3D 眼屏是可选实验，不再进主脸；这里只钉住它的落点，防止以后误接 */
 const pair = buildEyePair({ sclera: rig.sclera, lid: rig.lid, iris: [181, 133, 152], eyeRect: rig.eye, irisRect: rig.iris });
@@ -98,3 +98,7 @@ ok('Steve 眼睛上一行（额头）没动', same(at(steve, 9, 11), at(sr.blank
 
 console.log(`\n${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
+
+
+
+

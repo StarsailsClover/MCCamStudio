@@ -241,6 +241,8 @@ main { display: flex; align-items: center; justify-content: center; padding: 16p
 .face-sl b { font-size: 10px; color: var(--dim); font-weight: 500; }
 .face-sl input[type="range"] { width: 100%; min-width: 0; margin: 0; }
 .face-sl output { font: 10px/1 ui-monospace, monospace; color: var(--dim); text-align: right; }
+.face-key { width: 100%; margin: 6px 0 2px; font-size: 10px; padding: 4px 6px; border: 1px solid var(--line); background: #141a22; color: var(--fg); border-radius: 4px; }
+.face-key:hover { border-color: var(--hot); color: var(--hot); }
 .face-seg { display: flex; gap: 4px; margin: 3px 0 6px; }
 .face-seg button { flex: 1; font-size: 10px; padding: 4px 5px; border: 1px solid var(--line); background: #141a22; color: var(--dim); border-radius: 4px; }
 .face-seg button.on { border-color: var(--accent); color: #cfe0ff; background: #1b2537; }
