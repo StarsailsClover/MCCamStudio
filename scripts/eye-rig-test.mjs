@@ -71,7 +71,9 @@ const skinLayers = buildFaceLayers(rig, { x: 0, y: 0 }, 0, 0);
 const mirrorLayers = buildFaceLayers(rig, { x: 0, y: 0 }, 0, 0, { irisMode: 'mirror' });
 const darkLayers = buildFaceLayers(rig, { x: 0, y: 0 }, 0, 0, { irisDark: 1 });
 ok('decal 默认右眼虹膜采 u13', Math.abs(skinLayers[6 * 8 + 3] - (13 + 0.06) / 64) < 1e-6, String(skinLayers[6 * 8 + 3]));
-ok('decal 镜像后右眼虹膜采 u10', Math.abs(mirrorLayers[6 * 8 + 3] - (10 + 0.06) / 64) < 1e-6, String(mirrorLayers[6 * 8 + 3]));
+const mu0 = mirrorLayers[6 * 8 + 3], mu1 = mirrorLayers[6 * 8 + 8 + 3];
+ok('decal 镜像后右眼虹膜 UV 水平翻转', mu0 > mu1 && Math.abs(mu1 - (10 - 0.06) / 64) < 1e-6, `${mu0} > ${mu1}`);
+ok('睁眼没有眼皮 quad（不能盖刘海）', skinLayers.length === 96, String(skinLayers.length));
 ok('decal 加深后 iris shade 变小', darkLayers[5] < skinLayers[5] - 0.1, `${darkLayers[5]} / ${skinLayers[5]}`);
 
 /* 3D 眼屏是可选实验，不再进主脸；这里只钉住它的落点，防止以后误接 */

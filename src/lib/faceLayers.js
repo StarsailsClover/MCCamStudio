@@ -12,10 +12,11 @@ import { BONE_INDEX } from './charGeom.js';
 const S = 64;
 const HEAD = BONE_INDEX.head;
 const SHADE = 0.8;
-/* 头正面 z=4；头发外壳在 4.52。TNPmeme 的做法是眼睛层贴在
- * 4.53（外壳外 0.01），虹膜最低、眼睑压在上面、睫毛再前一点。
- * 不要贴在 4.03——外壳的体素侧壁会插进眼窝，近距离看着没事，
- * 退远后深度精度不够就变成白块/闪面。 */
+/* 头正面 z=4；头发外壳在 4.52。眼睛层贴在 4.53（外壳外 0.01），
+ * 虹膜最低、眼睑压在上面、睫毛再前一点——这是 TNPmeme 的读脸做法。
+ * 不要贴在 4.03：外壳体素侧壁会插进眼窝，远处变白块。
+ * 眼皮从 eyeY（眼窝顶）起算，睁眼高度为 0，闭眼也只压眼窝，
+ * 不会铺到眉毛/刘海那一行。 */
 const Z_IRIS = 4.530;
 const Z_LID = 4.531;
 const Z_LASH = 4.532;
@@ -64,7 +65,6 @@ function lidQuad(out, x0, x1, vTop, vBot) {
  */
 export function buildFaceLayers(rig, gaze, blinkL = 0, blinkR = 0, opts = {}) {
   if (!rig) return new Float32Array(0);
-  const mode = opts.mode === 'merged' ? 'merged' : 'brow';
   const mirrorIris = opts.irisMode === 'mirror';
   const irisDark = clamp(Number(opts.irisDark) || 0, 0, 1);
   const irisShade = SHADE * (1 - 0.45 * irisDark);
@@ -80,7 +80,9 @@ export function buildFaceLayers(rig, gaze, blinkL = 0, blinkR = 0, opts = {}) {
   const eyeW = 2;
   const lashY = clamp(rig.row - 1, 8, 15);
   const lashH = 1;
-  const home = mode === 'merged' ? eyeY : lashY;
+  /* 睁眼时眼皮高度必须为 0：home 取眼窝顶（eyeY），不能取睫毛行。
+   * 取 lashY=12 会让睁眼也铺一条 1 texel 高的眼皮，正好压在眉毛/刘海上。 */
+  const home = eyeY;
   const vEnd = eyeY + eyeH - lashH;
 
   /* 虹膜：base 放在眼窝中心（9.5 / 13.5），±0.5 texel 亚像素平移。
@@ -90,9 +92,10 @@ export function buildFaceLayers(rig, gaze, blinkL = 0, blinkR = 0, opts = {}) {
   const dyL = clamp(((g.y || 0) + (g.L?.y || 0)) * 0.5, -0.275, 0.275);
   const dyR = clamp(((g.y || 0) + (g.R?.y || 0)) * 0.5, -0.275, 0.275);
   const uL = leftIrisX / S;
-  /* 镜像模式只换右眼采样的列，不换右眼的落点：Dissociate 的右眼虹膜本身
-   * 接近眼白，镜像左眼后两只眼的对比才一致。默认仍是原皮肤各采各的。 */
-  const uR = (mirrorIris ? leftIrisX : rightIrisX) / S;
+  /* 镜像模式：右眼采样左眼那一列，并且水平翻转 UV——不翻的话虹膜内部的
+   * 高光/明暗会反着指，两只眼会像各看各的。默认仍是原皮肤各采各的。 */
+  const uR0 = (mirrorIris ? leftIrisX + irisW : rightIrisX) / S;
+  const uR1 = (mirrorIris ? leftIrisX : rightIrisX + irisW) / S;
   const v0 = eyeY / S, v1 = (eyeY + eyeH) / S;
   /* base 必须落在原始虹膜 u10/u13 上，不是眼窝中心：
    * 左眼虹膜占 [10,11]，静止时 quad 就是 [10,11]；±0.5 时到 [9.5,10.5]/[10.5,11.5]，
@@ -106,11 +109,11 @@ export function buildFaceLayers(rig, gaze, blinkL = 0, blinkR = 0, opts = {}) {
   quad(out,
     rightBase - irisW / 2, rightBase + irisW / 2,
     eyeY + dyR, eyeY + dyR + eyeH,
-    Z_IRIS, uR, uR + irisW / S, v0, v1, irisShade);
+    Z_IRIS, uR0, uR1, v0, v1, irisShade);
 
   const sides = [
     { x: leftEyeX, p: clamp(blinkL, 0, 1), dx: dxL, dy: dyL, u: uL },
-    { x: rightEyeX, p: clamp(blinkR, 0, 1), dx: dxR, dy: dyR, u: uR },
+    { x: rightEyeX, p: clamp(blinkR, 0, 1), dx: dxR, dy: dyR, u: rightIrisX / S },
   ];
   for (const s of sides) {
     const lashTop = home + (vEnd - home) * s.p;
