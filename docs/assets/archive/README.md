@@ -13,6 +13,8 @@ without losing earlier visual states.
   BVH / output and screenshot refresh.
 - `alpha.45/` — the twenty-three screenshots from before the legacy-entry removal:
   the `world-*` shots still showed the “旧版对照” link.
+- `alpha.46/` — the twenty-three screenshots from before the `alpha.48` entity-gear /
+  world-motion merge.
 - `alpha.36/` — the seventeen screenshots from `26.2.0-alpha.36`, kept before the
   `26.2.0-alpha.38` screenshot refresh.
 - `alpha.34/` — the ten main screenshots from `26.2.0-alpha.34`, kept before the

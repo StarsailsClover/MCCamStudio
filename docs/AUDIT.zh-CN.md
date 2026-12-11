@@ -1,6 +1,6 @@
-# 项目完成度审计 · `26.2.0-alpha.46`
+# 项目完成度审计 · `26.2.0-alpha.48`
 
-审计时间：2026-12-12 · 分支 `v26.1`（新外壳已合并）· 基线 `dad4e46`（alpha.25） · 版本 `26.2.0-alpha.46`
+审计时间：2026-12-12 · 分支 `v26.1`（新外壳已合并）· 基线 `dad4e46`（alpha.25） · 版本 `26.2.0-alpha.48`
 
 ## 结论
 
@@ -17,7 +17,7 @@
 | 结构工作区 | 95% | 6 样本、缩略图、分组、批量图；无编辑能力（按设计） |
 | 动画工作区 | 90% | 曲线 / 时间线 / 小地图 / 导出闭环 |
 | 验收链 | 96% | 14 区断言（含动作轨道、盔甲纹饰）+ 尺寸审计；动画居中 / 导出 RMSE 仍是 alpha.17 基线 |
-| 发布 / 分支收口 | 94% | 已并入 `v26.1`（26.2.0-alpha.46），BVH / 60fps 已原生化，旧页已停止支持 |
+| 发布 / 分支收口 | 94% | 已并入 `v26.1`（26.2.0-alpha.48），BVH / 60fps 已原生化，旧页已停止支持 |
 
 ## 本轮 UI 跟进：其他线新增界面
 
@@ -44,7 +44,7 @@
 - **世界工作区（原生）**：顶栏第七页签“世界”挂 `WorldNative`，舞台直接持 `WorldScene`；BVH 导入、视频追踪、语音驱动、60fps 导出都在原生右栏，旧 WorldApp 已停止支持，只作冻结夹具，不再用 iframe，也不再提供入口。
 - **原生 BVH 导入**：右栏“动作”区接 `parseBVH()` + `retarget()`，上传 `.bvh` 后直接生成六骨轨道并打开 `WorldTrack`；`ui:assert` 真实上传 `wave.bvh` 并检查轨道打开、帧数 ≥2；截图 `docs/assets/world-bvh.png`。
 - **世界载入回归**：`a4c2948` 的月相取样在 `WorldScene.load()` 里引用了构造器作用域的 `q`，整页抛 `q is not defined`，表现是 65 区块一个都不载入。改成就地 `new URLSearchParams(location.search)`，世界恢复 65 区块 / 182,171 面；`world-workspace.png`、`world-track.png` 重拍。
-- **alpha.46 截图批次**：23 张界面截图全部重拍到 `26.2.0-alpha.46`，覆盖上游眼层/面部面板、头颅方块实体、世界雾与伪造存档；`archive/alpha.45/` 保存上一批，根目录只留当前图。
+- **alpha.48 截图批次**：24 张界面截图全部重拍到 `26.2.0-alpha.48`，覆盖上游眼层/面部面板、头颅方块实体、世界雾与伪造存档、马铠与操控角色；`archive/alpha.46/` 保存上一批，根目录只留当前图。
 - **验收**：`ui:assert` 新增“内嵌编辑器”（宿主、目录行、标题、自动选中、画布像素、右栏宽、返回预览卸载、陶罐花纹、旗帜全分辨率）和“世界”（原生 scene / 252px 右栏 / 6 个工具区 / BVH 上传），现 **14 区全绿**（新增大纲过滤、动作轨道、盔甲纹饰、头颅状态）。
 - **截图归档**：旧的 UI 截图存到 `docs/assets/archive/pre-alpha22/`（`39c89c8^`）、`docs/assets/archive/alpha.22/`、`alpha.23/`、`alpha.24/`、`alpha.25/`、`alpha.26/`、`alpha.28/`、`alpha.29/`、`alpha.31/`、`alpha.32/`、`alpha.33/`、`alpha.34/`、`alpha.36/` 和 `alpha.38/`，根目录只保留当前 `alpha.40` 截图；`docs/UI.zh-CN.md` 记录了“先归档再覆盖”的流程。`ui-shot` 新增 `--kind` 分类参数与 `--face` 面部树展开，旗帜等方块类 ItemStudio 截图可直接打开对应目录。
 - 详细矩阵见 `docs/UI-INVENTORY.zh-CN.md`。
@@ -95,7 +95,7 @@
 6. **实体 AI 成本**：`simulate(mob, t)` 每帧从 0 重算到 `aiT`（最长 24s × 30Hz），属于演示级实现；应换 `advance()` 增量推进。
 7. **实体状态同步**：右栏 180ms 轮询 `setState`；AI 切片段已同步，但没有逐帧性能钩子 / URL 状态回写。
 8. ✅ **WebGPU 真机已复验**：`e4498c6` 记录了 Iris Xe 的第一次真机通过（21/21）；云端 SwiftShader 的回归仍保留。
-9. ✅ `package.json` / `package-lock.json` 已同步到 `26.2.0-alpha.46`；`src/app/version.js` 直接从 `package.json` 派生版本，避免其他线 bump 后标题滞后（含 `lucide-react` 与 `pngjs`）。
+9. ✅ `package.json` / `package-lock.json` 已同步到 `26.2.0-alpha.48`；`src/app/version.js` 直接从 `package.json` 派生版本，避免其他线 bump 后标题滞后（含 `lucide-react` 与 `pngjs`）。
 10. **`public/entity/atlas.json` 不在仓库**：远端说明从 client.jar 解出、不入库；本分支的 `EntityView` 不依赖它，但文档仍提到。
 
 ### P2 · 体验/整洁
@@ -120,7 +120,7 @@
 - 新增 `src/ui/WorldTrack.jsx`：复用 `Curve`，左侧 `channelsOf()` 通道表，右侧曲线 + 舞台播放头 + scrub；拖动关键帧、切线、双击插帧、Delete、框选和滚轮缩放都走动画线同一套回调。
 - `WorldNative` 增加 `trackData / trackOpen / playing / stageTime`，视频追踪完成自动打开轨道并播放，`Space` 播放暂停，世界区域头“轨道”按钮可重复开合；`__worldNative()` 暴露 `setTrack()`。
 - 抽屉 190px，通道行 18px，8 个演示通道正好落在状态栏上方；`ui:assert` 覆盖通道数、曲线尺寸、scrub、播放和 `bottom <= statusbar.top`。
-- 截图与版本：`alpha.40` 的 18 张截图归档到 `docs/assets/archive/alpha.40/`，`alpha.42` 的 20 张归档到 `docs/assets/archive/alpha.42/`；当前 23 张全部刷新到 `alpha.46`；新增 `world-track.png`、`world-bvh.png`、`world-output.png`、`entity-villager-baby.png` 与 `skull-editor.png`，上一批归档到 `docs/assets/archive/alpha.45/`。
+- 截图与版本：`alpha.40` 的 18 张截图归档到 `docs/assets/archive/alpha.40/`，`alpha.42` 的 20 张归档到 `docs/assets/archive/alpha.42/`；当前 24 张全部刷新到 `alpha.48`；新增 `world-track.png`、`world-bvh.png`、`world-output.png`、`entity-villager-baby.png`、`skull-editor.png` 与 `entity-horse.png`，上一批归档到 `docs/assets/archive/alpha.46/`。
 - 头颅状态 UI：上游 `54bdacd` 的地面 16 档 / 墙挂四朝向控件已随宿主进入外壳；预览从正交改为透视，`ui:assert` 覆盖墙挂 east。
 
 ## 本轮验收记录
