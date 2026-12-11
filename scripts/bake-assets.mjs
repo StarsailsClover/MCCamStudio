@@ -224,7 +224,7 @@ function bakeBlock(stateJson, used) {
 
   /* 十字模型（花草、火把、作物）：两张 45° 平面，单独标记，交给渲染端按 cross 画 */
   const rotEl = model.elements.find((el) => el.rotation && el.rotation.axis === 'y');
-  if (rotEl) {
+  if (rotEl && model.elements.length <= 1) {   /* 悬挂告示牌的链条也带 45° 旋转，不能当十字模型 */
     const faceRef = Object.values(rotEl.faces || {})[0];
     const t = texName(model.textures, (faceRef && faceRef.texture) || model.textures.particle || model.textures.cross);
     if (!t) return null;
@@ -292,6 +292,19 @@ function synthBlock(name) {
         if (r) return { faces: r.faces, synth: 1 };
       } catch { /* 掉回通用流程 */ }
     }
+  }
+  /* 悬挂告示牌：pose 在 <wood>_hanging_sign_rot_0 / _attached_rot_0 / <wood>_wall_hanging_sign，
+   * 板 14×10×2、链条上伸到 y=16，贴图是 32×32 的 *_hanging_sign。 */
+  if (/(^|:)\w+_hanging_sign$/.test(name)) {
+    const wood = name.replace(/^.*:/, '').replace(/_wall_hanging_sign$/, '').replace(/_hanging_sign$/, '');
+    const tpl = /_wall_hanging_sign$/.test(name) ? `${wood}_wall_hanging_sign` : `${wood}_hanging_sign_rot_0`;
+    try {
+      const model = loadModel(`models/block/${tpl}`);
+      if (model) {
+        const r = modelFaces(model, 0, false, used);
+        if (r) return { faces: r.faces, synth: 1 };
+      }
+    } catch { /* 掉回通用流程 */ }
   }
   /* 流体：blockstate 里没有 elements，原版靠流体渲染器；全方块近似 */
   if (/:(skeleton|wither_skeleton|zombie|creeper|dragon|player|piglin)_(wall_)?skull$|:(skeleton|wither_skeleton|zombie|creeper|dragon|player|piglin)_(wall_)?head$/.test(name)) {

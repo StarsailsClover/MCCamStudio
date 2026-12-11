@@ -54,9 +54,10 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   (`loop-align-test`, 12 cases).
 - **Brows as a channel.** An 8×8 face has two information sources (eyes and mouth), and "angry" and
   "sad" are the *same* mouth arc — only the brows separate them. `brow` (−1 angry · +1 worried) and
-  `browH` (0..1 raised) paint into the row above the eyes: angry drops the inner end and lifts the outer,
+  `browH` (0..1 raised) paint one row of skin above the eyes (not touching them — a bar glued to the
+  eyeball reads as an eye socket): angry drops the inner end and lifts the outer,
   worried does the opposite, `browH` lifts the whole line one row. Colour is derived from the skin
-  (45% skin average + 55% outline) rather than hardcoded. At 0/0 nothing is painted, so a skin that
+  (15% skin average + 85% of the outline, itself at 85%) rather than hardcoded. At 0/0 nothing is painted, so a skin that
   already has brows keeps them (`brow-test`, 21 cases, incl. "never touch the eye row"). Two new
   presets — 生气 and 惊讶 — come with it.
 - **Two tracking tiers.** `pose_landmarker_lite` (5.6 MB) stays the default; `pose_landmarker_full`
