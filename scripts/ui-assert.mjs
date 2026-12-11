@@ -71,6 +71,11 @@ const CASES = [
     ready: 'window.__struct && window.__struct.ready',
     need: ['.struct-stage canvas', '.struct-item', '.struct-gen'],
   },
+  {
+    ws: '实体',
+    ready: 'window.__entity && document.querySelector(".entity-stage canvas")',
+    need: ['.entity-panel', '.entity-stage canvas', '.entity-rail', '.entity-scrub input'],
+  },
 ];
 
 let bad = 0;
@@ -101,6 +106,22 @@ for (const c of CASES) {
     };
     /* 画布像素：不直接 readPixels。WebGL 默认不保留绘制缓冲，合成之后读到的是空的；
        WebGPU 更是没有 readPixels。createImageBitmap 拿的是「屏幕上那一帧」，两种后端都适用。 */
+    const pixelsOf = async (sel) => {
+      const cv = one(sel);
+      if (!cv || !cv.width) return -1;
+      try {
+        const bmp = await createImageBitmap(cv);
+        const c = document.createElement('canvas');
+        c.width = 64; c.height = 64;
+        const g = c.getContext('2d');
+        g.drawImage(bmp, 0, 0, 64, 64);
+        bmp.close?.();
+        const d = g.getImageData(0, 0, 64, 64).data;
+        let n = 0;
+        for (let i = 3; i < d.length; i += 4) if (d[i] > 8) n++;
+        return n;
+      } catch { return -1; }
+    };
     const glPixels = async () => {
       const cv = one('.vp canvas');
       if (!cv || !cv.width) return -1;
@@ -144,6 +165,11 @@ for (const c of CASES) {
       structItems: document.querySelectorAll('.struct-item').length,
       structCanvasH: h('.struct-stage canvas'),
       structStats: window.__struct && window.__struct.stats ? window.__struct.stats() : null,
+      entityRailW: w('.entity-rail'),
+      entityRows: document.querySelectorAll('.entity-row').length,
+      entityCanvasH: h('.entity-stage canvas'),
+      entityPixels: await pixelsOf('.entity-stage canvas'),
+      entityStats: (() => { const s = window.__entity?.(); if (!s) return null; const { view, ...rest } = s; return rest; })(),
       frameCount: document.querySelectorAll('.vp-frame').length,
       glPixels: await glPixels(),
     };
@@ -183,6 +209,14 @@ for (const c of CASES) {
     if (!res.structStats || !(res.structStats.quads > 100)) fails.push(`结构面数 ${res.structStats?.quads}`);
     if (!res.structStats || !(res.structStats.blocks > 20)) fails.push(`结构方块 ${res.structStats?.blocks}`);
     if (res.structCanvasH < 200) fails.push(`结构画布高 ${res.structCanvasH}<200`);
+  }
+  if (c.ws === '实体') {
+    if (res.entityRailW !== 252) fails.push(`实体右栏 ${res.entityRailW}≠252`);
+    if (res.entityRows < 11) fails.push(`实体列表行 ${res.entityRows}<11`);
+    if (res.entityCanvasH < 300) fails.push(`实体画布高 ${res.entityCanvasH}<300`);
+    if (res.entityPixels <= 200) fails.push(`实体画布像素 ${res.entityPixels}≤200`);
+    if (!res.entityStats || res.entityStats.faces !== 42) fails.push(`实体面数 ${res.entityStats?.faces}≠42`);
+    if (!res.entityStats || res.entityStats.texOk !== true) fails.push(`实体贴图未就绪 ${res.entityStats?.texOk}`);
   }
 
   rows.push({ ws: c.ws, fails });

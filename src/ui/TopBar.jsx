@@ -7,7 +7,7 @@ import { Popover, MenuItem, MenuSep, MenuCat } from './widgets.jsx';
 import { ChevronDown, Search, Command, CircleHelp } from './icons.jsx';
 import { VERSION } from '../app/version.js';
 
-const WORKSPACES = ['布局', '动画', '渲染', '物品', '结构'];
+const WORKSPACES = ['布局', '动画', '渲染', '物品', '结构', '实体'];
 
 export default function TopBar({ ctx }) {
   const { ui, patchUi, engine } = ctx;

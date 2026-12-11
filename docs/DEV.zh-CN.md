@@ -45,7 +45,7 @@ SWIFTSHADER=1 node scripts/ui-shot.mjs out/x.png 1440 900 --workspace=动画
 
 ```bash
 npm run ui:audit                      # 量区域头控件 / 图标 / 圆角，不合规退出码 1
-npm run ui:assert                     # 9 个区域冒烟：五工作区 + 性能/操作表/物品选择器/结构样本条
+npm run ui:assert                     # 10 个区域冒烟：六工作区 + 性能/操作表/物品选择器/结构样本条
 npm run perf:check                    # 播放 4s，比对时间轴推进率与帧时间分位
 npm run struct:sheet                  # 六个结构样本 → out/struct-sheet.png（1152×820）
 npm run item:sheet                    # 47 个物品 → out/item-sheet.png（1024×996）
@@ -54,7 +54,8 @@ npm run check                         # 上面四层一条命令全过（约 3 �
 SWIFTSHADER=1 node scripts/ui-audit.mjs --workspace=结构
 ```
 
-`--workspace=` 接受顶栏那五个名字（`布局` / `动画` / `渲染` / `物品` / `结构`），走页面里的 `window.__ws(w)`。
+`--workspace=` 接受顶栏那六个名字（`布局` / `动画` / `渲染` / `物品` / `结构` / `实体`），走页面里的 `window.__ws(w)`。
+`--query=` 追加查询串，例如 `--query="mob=skeleton&clip=wave&yaw=3.4"` 可直接拍实体视角。
 注意后端 auto → webgl2 回退时会换 URL 重载一次，脚本必须等 `__world().stats && __backend().name`
 同时就绪再切工作区，否则状态会被重载冲掉。
 
@@ -66,6 +67,7 @@ SWIFTSHADER=1 node scripts/ui-audit.mjs --workspace=结构
 | `__frameNow()` | 播放头当前帧（播放中会带小数） |
 | `__ws(name)` | 切工作区 |
 | `__cam / __char / __freeze / __hud` | 钉机位、朝向、时间、HUD |
+| `__entity()` / `__entitySet({mob,clip,time,ai})` | 实体工作区读数 / 切模型片段 |
 
 ## 曲线编辑器的验收清单
 

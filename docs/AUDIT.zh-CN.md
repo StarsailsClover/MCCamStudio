@@ -1,0 +1,71 @@
+# 项目完成度审计 · `26.1.0-alpha.42`
+
+审计时间：2026-12-11 · 分支 `ui/workbench` · 基线 `57b660c` + 本轮 C 阶段改动
+
+## 结论
+
+统一外壳的 **六个工作区已经能一起跑**：布局 / 动画 / 渲染 / 物品 / 结构 / 实体。
+按 `docs/MERGE-PLAN.zh-CN.md` 的 A→E 主线，**A、B、C 已完成，D、E 未开始**；
+当前整体完成度约 **78%**，剩余工作集中在物品引擎升级与分支收口，不是 UI 返工。
+
+| 模块 | 完成度 | 状态 |
+| --- | --- | --- |
+| 统一外壳 / 布局 / 操作表 | 100% | 六工作区、区域拆分、F3、尺寸规范全绿 |
+| 世界引擎（A + B） | 100% | 压缩资产、摄影棚、天空、云、光照、道具、水面 |
+| 实体工作区（C） | 90% | 真骨架 / 片段 / AI / 四张皮肤已接；细节见 C 残留 |
+| 物品工作区 | 60% | UI 与图标导出可用，渲染仍是旧 `createItemView` |
+| 结构工作区 | 95% | 6 样本、缩略图、分组、批量图；无编辑能力（按设计） |
+| 动画工作区 | 90% | 曲线 / 时间线 / 小地图 / 导出闭环 |
+| 验收链 | 85% | 10 区断言 + 尺寸审计 + 动画居中 + 导出 RMSE；缺实体深链回归 |
+| 发布 / 分支收口 | 40% | 未 merge，版本线与远端 alpha.68 分叉 |
+
+## 本轮已补齐（C）
+
+- `src/entity/*` 从远端移植，`EntityStudio.js` 的 `#cv` 单页脚本抽成 `EntityView` 类。
+- 第六工作区接进 `layout` / `AREA_KINDS` / `App` / `TopBar`，右栏：模型 / 片段 / 时间 / 贴图 / 骨骼。
+- `public/entity/{zombie,skeleton,villager}.png` 三张 64×64 皮肤；玩家仍用 `public/skins/character.png`。
+- 深链 `?mob=skeleton&clip=shoot&yaw=3.6`；AI 状态与距离显示；贴图缺失回退提示。
+- `ui:assert` 新增实体区（面数 42、贴图就绪、画布像素）；`ui:audit` 新增 `.entity-row` 20px。
+- 文档图 `docs/assets/entity.png`；`README` / `UI` / `DEV` / `MERGE-PLAN` 同步 alpha.42。
+
+## 未完成项
+
+### P0 · 阻断“单一产品”收口
+
+1. **D · 物品引擎升级（未开始）**
+   - 远端有 `catalog / grid / voxelize / mesh / pick / pack` 六个模块（约 1,247 行），本分支只有 `src/item/render.js`。
+   - 缺：真 3D 体素道具、`?block=` 深链、特殊物品按方块打开、资源包烘焙导出。
+   - 本分支 `ItemStudio.jsx` 的 47 物品 / 分组 / 批量拼图不回退；升级应走适配层，不重写页面。
+2. **E · 分支收口（未开始）**
+   - `ui/workbench` 与 `origin/v26.1` 已分叉：本分支 40+ 提交，远端 96 提交（alpha.68）。
+   - 剩余冲突预计只剩 README / package / lock；但**合并方向需要产品决策**，不能直接 merge / force push。
+
+### P1 · 影响完成度与可信度
+
+3. **实体贴图不是 jar 原图**：三张皮肤是按 64×64 皮肤布局手绘的近似图；骷髅原版是 64×32，苦力怕没有对应 `rigFor`，当前不列。
+4. **实体 AI 成本**：`simulate(mob, t)` 每帧从 0 重算到 `aiT`（最长 24s × 30Hz），属于演示级实现；应换 `advance()` 增量推进。
+5. **实体状态同步**：右栏 180ms 轮询 `setState`；AI 切片段已同步，但没有逐帧性能钩子 / URL 状态回写。
+6. **WebGPU 真机未复验**：B2 的 11 float 光照、水透明 pass、云层代码只过了构建与 SwiftShader；真机在用户本地 Windows（ZC / STRIKE6）。
+7. **`package-lock.json` 版本仍是 `alpha.4`**：与 `package.json` 的 alpha.42 不一致，发布前应 `npm install` 重新生成。
+8. **`public/entity/atlas.json` 不在仓库**：远端说明从 client.jar 解出、不入库；本分支的 `EntityView` 不依赖它，但文档仍提到。
+
+### P2 · 体验/整洁
+
+9. `EntityView` 的 `setInterval` 会持续触发 React 重渲染；可改为 `requestAnimationFrame` + 节流，或只在 AI/时间变化时推。
+10. `player` 在 AI 演示里回退 `MOBS.zombie`；语义上应单独给玩家一条行为或禁用 AI。
+11. 实体深链只读一次 URL，切换模型不会写回地址栏；分享视角可以再加。
+12. 中文 README 的正文仍停在 alpha.14，增量和版本号已更新，但历史章节没有逐节重写。
+13. ✅ 本轮已顺手修：`MERGE-PLAN` 的 B 段标题与水面说明不再写“B2 待做”。
+
+## 建议顺序
+
+1. **D**：先移植 `grid / voxelize / mesh / catalog / pick`，给 `createItemView` 写适配层；`ItemStudio` 现有 47 物品与批量图作为回归基线。
+2. **E**：D 验收后只处理 README / package / lock，版本统一到 `26.2.0-alpha.1`，跑全量 `check` 再推送。
+3. **C 收尾**（可并行）：真机 WebGPU 复验、实体 AI 增量、苦力怕/玩家行为决策、真实皮肤替换。
+4. 每步单独提交、单独跑 `npm run check`；不 force push，不动 `origin/v26.1`。
+
+## 本轮验收记录
+
+- `npm run check`：构建 + 尺寸审计 + **10 区断言** + 动画居中（最大 2.8px）+ 导出 60 帧 / 2.0s / H.264 High，RMSE 11.9 / 12.3 / 13.6，全部通过。
+- `npm run ui:audit`：六工作区全部合规。
+- 实体：42 面、`texOk=true`、画布有像素；僵尸 / 骷髅 / 村民三张皮肤均能加载。

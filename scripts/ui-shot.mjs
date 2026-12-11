@@ -23,6 +23,7 @@ const CLICK = kv('click');
 const PAUSE = Number(kv('pause') || 900);
 const KEY = kv('key');
 const TYPE = kv('type');
+const QUERY = kv('query');          // 额外查询串，例：mob=skeleton&clip=wave
 
 const MIME = {
   '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png',
@@ -62,7 +63,7 @@ await page.setViewport({ width: WIDTH, height: HEIGHT, deviceScaleFactor: 1 });
 page.on('pageerror', (e) => console.log('PAGEERR', e.message));
 page.on('console', (m) => { if (m.type() === 'error') console.log('CONSOLE', m.text().slice(0, 400)); });
 
-await page.goto(`http://127.0.0.1:${server.address().port}/?gpu=${process.env.GPU || 'auto'}${STUDIO ? '&world=off' : ''}${TIME ? `&time=${TIME}` : ''}`, { waitUntil: 'load' });
+await page.goto(`http://127.0.0.1:${server.address().port}/?gpu=${process.env.GPU || 'auto'}${STUDIO ? '&world=off' : ''}${TIME ? `&time=${TIME}` : ''}${QUERY ? `&${QUERY}` : ''}`, { waitUntil: 'load' });
 await page.waitForFunction('window.__ready && window.__ready()', { timeout: 240000 });
 if (WS) {
   await page.evaluate((w) => window.__ws(w), WS);

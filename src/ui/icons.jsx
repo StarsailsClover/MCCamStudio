@@ -8,5 +8,5 @@ export {
   Settings, Shapes, SkipBack, SkipForward, SlidersHorizontal, Sparkles, Square, SquareDashedMousePointer,
   Sun, Terminal, Timer, Trash2, TriangleAlert, Upload, Video, Wand2, X, Zap, RefreshCw, Minus,
   FileVideo, AudioLines, CameraOff, Lock, Rows3, ZoomIn, SplitSquareHorizontal, SplitSquareVertical,
-  Activity, Repeat, TimerReset, TreePine, Boxes as BoxesIcon,
+  Activity, Repeat, TimerReset, TreePine, Boxes as BoxesIcon, Bone, PersonStanding,
 } from 'lucide-react';

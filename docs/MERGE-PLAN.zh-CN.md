@@ -7,7 +7,7 @@
 | --- | --- | --- |
 | 预演时的 HEAD | `7a4d51d` · alpha.34（后续 `3187e49` 只补了本文与结构十字修） | `6a334ac` · alpha.68 |
 | 基点数 | 32 个提交 | 96 个提交 |
-| 形态 | 一个统一外壳，五个工作区 | 世界页 + 三个独立工作室页（`item.html` / `struct.html` / `entity.html`） |
+| 形态 | 一个统一外壳，六个工作区 | 世界页 + 三个独立工作室页（`item.html` / `struct.html` / `entity.html`） |
 | 目录 | `src/ui` 16 个、`src/state` 2 个、`src/app` 2 个、`src/brand` 2 个 | `src/item` 9 个、`src/entity` 8 个、`src/lib` 11 个、`src/world/{sky,clouds,light,props}.js` |
 | 没有的 | 没有 `src/entity`、没有独立工作室页 | 没有 `src/ui`、没有 `src/state/layout.js`、没有统一工作区 |
 
@@ -56,7 +56,7 @@ git -C /tmp/mccs-merge diff --name-only --diff-filter=U
   + `src/assets/decode.js`；`assets/blocks.js` 走 `fetchBlocks('blocks.min.json')`；
   `src/world/blocks.js` 改成转发垫片，材质口径只剩一份。
   资产从 4.35 MB 降到 1.08 MB（blocks 3.9 MB → 624 KB），解码后 1,303 个方块；
-  世界面数仍 180,621（水面/岩浆暂时跳过，等远端 mesher 的透明 pass 在 B 阶段接上）。
+  当时世界面数仍 180,621（水面/岩浆暂时跳过，透明 pass 在 B2 已补上，水面 5,598 面；岩浆保持跳过）。
   `ui:assert` 9 区全绿、`struct-sheet` 1152×820 不变、布局截图与 alpha.36 观感一致。
 - ✅ **B · 摄影棚 + 天空云（B1/B2 全部完成）**：`studio.js`（方环地面 + 渐隐网格 + 中轴）与 `sky.js`
   （`sunDir(hour)` / `skyAt(hour)`，9.5 时与原 `palette.js` 常量一致）已移植；`scene.js` 加 `studio` 模式
@@ -67,7 +67,9 @@ git -C /tmp/mccs-merge diff --name-only --diff-filter=U
   **B2 光照/道具/水面已完成**：`light.js` 天光+方块光 BFS（0.16 s）、`props.js` 树/火把、
   11 float 顶点光照属性、GL2/WebGPU 双后端解包；水拆到单独透明 pass（5,598 面），岩浆保持跳过。
   `?light=off`、`?props=off`、`?clouds=off` 可做对照。
-- ⏳ C · EntityStudio 第六工作区
+- ✅ **C · EntityStudio 第六工作区（alpha.42）**：`src/entity/*` 已移植，`EntityView` 从远端 `#cv` 单页脚本抽成可挂载类；
+  实体区域接进布局 / `AREA_KINDS` / 顶栏，右栏模型 / 片段 / 时间 / 贴图 / 骨骼；四张 64×64 皮肤进 `public/entity/`；
+  `ui:assert` 增加实体区（面数 42、贴图就绪、画布像素），`ui:audit` 增加 `.entity-row` 20px。
 - ⏳ D · 物品引擎升级
 - ⏳ E · 收口合并
 
@@ -78,7 +80,7 @@ git -C /tmp/mccs-merge diff --name-only --diff-filter=U
 - 保留本分支 `Struct.jsx` / `ItemStudio.jsx`，只换数据层
 - 验收：`npm run ui:assert`、`npm run struct:sheet`、布局/结构截图各一张
 
-**B. 摄影棚地面 + 天空云（1 天，B1 已完成 / B2 待做）**
+**B. 摄影棚地面 + 天空云（1 天，已完成）**
 - ✅ B1：`src/lib/studio.js`、`world/sky.js`、`scene.js` 的 studio 模式与接地阴影；GL2 / WebGPU studio 管线；
   `useEngine` 读 `?world=off`；视图菜单「摄影棚（无世界）」；`ui-shot --studio [--time=18]`
 - ✅ 验收：`out/studio.png`、`out/studio-sunset.png`，`npm run check` 全绿（9 区 / 居中 2.6px / RMSE 11.2）

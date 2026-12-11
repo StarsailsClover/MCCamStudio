@@ -21,7 +21,7 @@ npm run build          # static bundle in dist/
 Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x, y, z, yaw)`,
 `window.__fog(near, far)`, `window.__world()`, `window.__sec(s)`, `window.__exportB64()`.
 
-## What works today (v26.1.0-alpha.41)
+## What works today (v26.1.0-alpha.42)
 
 - **Real save → real geometry.** Region files are parsed (header table, zlib chunk, NBT), sections become a
   6-face-culled mesh with per-corner AO, one VAO per chunk. Radius 4 on the bundled save:
@@ -51,6 +51,9 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   geometry-free and never clip at the far plane. `?clouds=off` disables them; View → Overlay → Clouds toggles them live.
 - **Studio mode.** View → 摄影棚（无世界） (or `?world=off`) skips the save and draws a 1-unit ring floor
   with eight fading grid lines and a centre accent, keeping the contact shadow under the feet.
+- **Entity workspace.** A sixth workspace renders the real humanoid rig (head / body / arms / legs, 42 quads)
+  with box UVs, seven animation clips, a scrubber and an AI demo; zombie / skeleton / villager / player
+  have their own 64×64 skins. Drag to orbit, wheel to zoom.
 - **Frame budget on the status bar.** Clicking `帧 P50 / P95 ms` opens the last 240 raw frame intervals,
   with 16.7 / 33.3 ms budget lines, a P50 rule and max — spikes are visible, not averaged away.
   `npm run perf:check` plays 4 s and compares timeline advance (29.1 fps of 30) against frame timing.
@@ -318,7 +321,7 @@ See [`docs/DEV.md`](docs/DEV.md) for the full workflow, the mdl command surface 
 
 ## Checks
 
-- `npm run ui:assert` — 9 个区域的冒烟断言：五个工作区 + 性能 / 操作表 / 物品选择器 / 结构样本条
+- `npm run ui:assert` — 10 个区域的冒烟断言：六个工作区 + 性能 / 操作表 / 物品选择器 / 结构样本条
 - `npm run check` — 先 `vite build`，再 ui:audit → ui:assert → anim:center → export-check，任一不合格退出码 1
 - `npm run ui:audit` — 按 `docs/UI.zh-CN.md` 的尺寸表量真实 DOM，偏差即退出码 1
 - `npm run anim:check` — 0–180 帧运镜端到端校验：曲线姿态 vs 渲染姿态、逐帧遮幅对照图

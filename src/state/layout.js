@@ -91,6 +91,10 @@ export function workspaceTree(name) {
   if (name === '物品') {
     return area('item');
   }
+  /* 实体：整块给 EntityStudio，模型/片段/时间/骨骼都在它自己的侧栏里 */
+  if (name === '实体') {
+    return area('entity');
+  }
   return split('v',
     split('h', area('view3d'), size(rightColumn(), 336)),
     size(area('timeline'), 196));
