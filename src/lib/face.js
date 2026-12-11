@@ -147,7 +147,9 @@ export function createFaceRig(base) {
   /* 眉毛的颜色：按眉毛那一行的平均肤色压暗，再混一点描边色。
    * 不能直接用 mouthLine —— 有的皮肤描边是纯黑，两根黑条压在额头上像贴了胶布；
    * 也不能用原皮肤那一格的颜色 —— 那正是我们要盖掉的「没有眉毛」。 */
-  const browRow = Math.max(FACE_Y0, row - 1);
+  /* 眉毛和眼睛之间留一行皮：贴着眼球画的两道条会看成「眼窝」，不是眉毛。
+   * 眼睛本身占 iris.h 行，再留 1 行间隙 */
+  const browRow = Math.max(FACE_Y0, row - (iris.h || 1) - 1);
   let acc = [0, 0, 0], n = 0;
   for (let x = 8; x <= 15; x++) {
     const i = px(x, browRow);
@@ -155,7 +157,9 @@ export function createFaceRig(base) {
     acc = [acc[0] + base[i], acc[1] + base[i + 1], acc[2] + base[i + 2]]; n++;
   }
   const skinAvg = n ? acc.map((v) => v / n) : [200, 200, 200];
-  const browColor = skinAvg.map((v, i) => Math.round(v * 0.45 + mouthLine[i] * 0.55));
+  /* 15% 肤色 + 85% 描边色再压暗两成：既要压得住额头，又不能是纯黑的两条杠。
+   * 只用肤色会「看不见」，只抄描边色在红/蓝描边的皮肤上会像贴了胶带 */
+  const browColor = skinAvg.map((v, i) => Math.round(v * 0.15 + mouthLine[i] * 0.8 * 0.85));
 
   return {
     base: new Uint8Array(base),

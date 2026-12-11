@@ -125,6 +125,14 @@ const frames = [
   ['mouth: open', null, 0, 0, 0, 1],
   ['mouth: laugh', null, 0, 0, 1, 0.8],
   ['mouth: oh!', null, 0, 0, 0, 0.5],
+  ['brow: angry', null, 0, 0, -0.5, 0.2, -1, 0],
+  ['brow: worried', null, 0, 0, -1, 0, 1, 0],
+  ['brow: raised', null, 0, 0, 0, 0.7, 0, 1],
+  ['brow: angry + raised', null, 0, 0, -0.3, 0.3, -1, 1],
+  ['smile + raised', null, 0, 0, 1, 0, 0, 1],
+  ['laugh + brows', null, 0, 0, 1, 0.8, 0.15, 0.3],
+  ['blink + angry', null, 1, 1, -0.5, 0.2, -1, 0],
+  ['gaze up + worried', { x: 0, y: -1 }, 0, 0, -1, 0, 1, 0],
 ];
 
 /* 只裁脸：整张皮肤放大到 6 倍也看不清 1 texel 的眼睛，直接取 UV (8,7)-(16,16) 这 8×9 */
@@ -136,8 +144,8 @@ const W = COLS * (cellW + PAD) + PAD;
 const H = ROWS * (cellH + PAD) + PAD;
 const canvas = new Uint8Array(W * H * 4).fill(24);
 
-frames.forEach(([name, gaze, bl, br, mo, op], i) => {
-  const tex = paintFace(rig, gaze, bl, br, mo || 0, op || 0);
+frames.forEach(([name, gaze, bl, br, mo, op, br2, bh], i) => {
+  const tex = paintFace(rig, gaze, bl, br, mo || 0, op || 0, br2 || 0, bh || 0);
   const cx = PAD + (i % COLS) * (cellW + PAD);
   const cy = PAD + Math.floor(i / COLS) * (cellH + PAD);
   for (let y = 0; y < cellH; y++) {
