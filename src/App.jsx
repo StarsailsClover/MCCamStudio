@@ -76,6 +76,8 @@ export default function App() {
   const [progress, setProgress] = useState(0);
   /* 传送到指定坐标：世界页看不到远处的楼梯朝向，靠它把相机挪过去 */
   const [tp, setTp] = useState({ x: 0, y: 70, z: 0 });
+  /* 粘贴结构：存档里没有楼梯，靠这一步把带属性的方块摆进世界做真实验证 */
+  const [pasteName, setPasteName] = useState('plains_house');
   const [head, setHead] = useState(0.08);
   const [dayCycle, setDayCycle] = useState(false);
   const [hour, setHour] = useState(() => {
@@ -1323,6 +1325,7 @@ export default function App() {
 
   useEffect(() => {
     window.__cam = (az, el, dist) => { pinRef.current.cam = true; camRef.current.az = az; camRef.current.el = el; camRef.current.dist = dist; };
+    window.__paste = (n, x, y, z) => sceneRef.current?.paste(n, x, y, z);
     window.__char = (x, y, z, yaw) => { pinRef.current.char = true; charRef.current.pos = [x, y, z]; charRef.current.yaw = yaw; };
     window.__charState = () => ({ ...charRef.current, cam: { ...camRef.current } });
     window.__world = () => ({ stats, scene: sceneRef.current });
@@ -1503,6 +1506,19 @@ export default function App() {
               const c = charRef.current;
               if (c) c.pos = [tp.x, tp.y, tp.z];
             }}>传送</button>
+          </div>
+          <div className="tp">
+            <select value={pasteName} onChange={(e) => setPasteName(e.target.value)} aria-label="结构">
+              {['plains_house', 'campsite', 'desert_well', 'end_tower', 'watchtower', 'accessory'].map((n) => (
+                <option key={n} value={n}>{n}</option>
+              ))}
+            </select>
+            <button onClick={async () => {
+              const c = charRef.current;
+              if (!c) return;
+              const [x, y, z] = c.pos;
+              await sceneRef.current?.paste(pasteName, Math.round(x) + 4, Math.round(y), Math.round(z) + 4);
+            }}>贴到面前</button>
           </div>
           <label className="check">
             <input type="checkbox" checked={dayCycle} onChange={(e) => setCycle(e.target.checked)} />

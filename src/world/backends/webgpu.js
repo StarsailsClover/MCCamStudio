@@ -584,6 +584,8 @@ export class WebGpuBackend {
     return { buf, n: data.length / 11, bytes: data.byteLength };
   }
 
+  freeChunk(h) { h?.buf?.destroy?.(); }
+
   uploadWater(data) {
     const buf = this.device.createBuffer({
       size: data.byteLength,

@@ -396,6 +396,13 @@ export class Gl2Backend {
     return { vao, n: data.length / 11, bytes: data.byteLength };
   }
 
+  /* 粘贴结构后整批重建网格，旧缓冲必须显式删，否则每贴一次漏一份显存 */
+  freeChunk(h) {
+    if (!h) return;
+    if (h.vao) this.gl.deleteVertexArray(h.vao);
+    if (h.vbo) this.gl.deleteBuffer(h.vbo);
+  }
+
   uploadWater(data) {
     const gl = this.gl;
     const prog = this.progT;

@@ -4,6 +4,7 @@
 //    GitHub@StarsailsClover
 import { loadAssets } from '../assets/blocks.js';
 import { loadWorld } from './world.js';
+import { parseStructure } from '../struct/nbtStruct.js';
 import { meshChunk } from './mesher.js';
 import { buildLight, lightFactor } from './light.js';
 import { buildCharGeometry, BONE_COUNT, BONE_INDEX, BONES } from '../lib/charGeom.js';
@@ -110,6 +111,34 @@ export class WorldScene {
     this.fog = [far * 0.30, far * 0.88];
     this.stats = { chunks: list.length, quads: this.quads, waterQuads: wq, props: this.props, loadMs, meshMs: this.meshMs, mb: this.vertBytes / 1048576, lightMs: world.light?.ms || 0, backend: this.backendName };
     return this.stats;
+  }
+
+
+  /* 把 public/struct/<name>.nbt 贴到世界坐标；返回受影响的区块数。
+   * 粘贴是低频操作，直接整批重建网格——按区块增量替换要维护「旧缓冲清理 +
+   * 邻接区块边界重算」，收益不抵复杂度。
+   */
+  async paste(name, ox, oy, oz) {
+    const res = await fetch(`struct/${name}.nbt`);
+    if (!res.ok) throw new Error(`no struct ${name} (${res.status})`);
+    const st = await parseStructure(await res.arrayBuffer());
+    const touched = this.world.stamp(st, ox, oy, oz);
+    for (const h of this.chunks) this.backend.freeChunk?.(h);
+    for (const h of this.water) this.backend.freeChunk?.(h);
+    this.chunks = [];
+    this.water = [];
+    let q = 0, wq = 0;
+    for (const c of this.world.chunks.values()) {
+      const m = meshChunk(c, this.world);
+      if (m.data.length) this.chunks.push(this.uploadChunk(m.data));
+      if (m.water.length) this.water.push(this.uploadChunk(m.water, true));
+      q += m.quads;
+      wq += m.wquads;
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    this.quads = q;
+    this.stats = { ...this.stats, quads: q, waterQuads: wq, chunks: this.chunks.length };
+    return { touched: touched.length, size: st.size, blocks: st.blocks.length };
   }
 
   uploadChunk(data, isWater = false) {

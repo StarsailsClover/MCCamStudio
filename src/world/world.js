@@ -50,6 +50,40 @@ export class WorldModel {
     return this.blockNameAt(p, ((wx % 16) + 16) % 16, wy, ((wz % 16) + 16) % 16);
   }
 
+  /* 把一个结构写进世界（palette/blocks 来自 parseStructure）。
+   * 只写非空气格；section 不存在就建，palette 逐格复用同名同属性条目。
+   * 返回被改动的区块键，调用方据此重算网格。
+   */
+  stamp({ palette, blocks, size }, ox, oy, oz) {
+    const [sx, sy, sz] = size;
+    const touched = new Set();
+    for (let y = 0; y < sy; y++) {
+      for (let z = 0; z < sz; z++) {
+        for (let x = 0; x < sx; x++) {
+          const v = blocks[(y * sz + z) * sx + x];
+          if (!v) continue;
+          const e = palette[v - 1];
+          if (!e) continue;
+          const wx = ox + x, wy = oy + y, wz = oz + z;
+          const cx = Math.floor(wx / 16), cz = Math.floor(wz / 16), cy = wy >> 4;
+          const key = `${cx},${cz}`;
+          let c = this.chunks.get(key);
+          if (!c) { c = { cx, cz, secs: new Map() }; this.chunks.set(key, c); }
+          let sec = c.secs.get(cy);
+          if (!sec) { sec = { Y: cy, pal: ['minecraft:air'], props: [null], ids: new Uint16Array(4096) }; c.secs.set(cy, sec); }
+          let idx = -1;
+          for (let i = 0; i < sec.pal.length; i++) {
+            if (sec.pal[i] === e.name && JSON.stringify(sec.props[i] || null) === JSON.stringify(e.props || null)) { idx = i; break; }
+          }
+          if (idx < 0) { idx = sec.pal.length; sec.pal.push(e.name); sec.props.push(e.props || null); }
+          sec.ids[(((wy & 15) * 16) + (((wz % 16) + 16) % 16)) * 16 + (((wx % 16) + 16) % 16)] = idx;
+          touched.add(key);
+        }
+      }
+    }
+    return [...touched];
+  }
+
   /* 该格的 palette 属性（楼梯朝向、门上下半）；没有就是 null */
   propsAtWorld(wx, wy, wz) {
     const c = this.chunks.get(`${Math.floor(wx / 16)},${Math.floor(wz / 16)}`);
