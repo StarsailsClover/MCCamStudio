@@ -53,7 +53,7 @@ const errs = [];
 page.on('pageerror', (e) => errs.push(e.message));
 page.on('console', (m) => { if (m.type() === 'error') errs.push(m.text().slice(0, 100)); });
 await page.setViewport({ width: W, height: H });
-await page.goto(`http://127.0.0.1:${srv.address().port}/world.html`, { waitUntil: 'load' });
+await page.goto(`http://127.0.0.1:${srv.address().port}/`, { waitUntil: 'load' });
 await page.waitForFunction('window.__ws && window.__world().stats', { timeout: 180000 });
 await page.evaluate(() => window.__ws('动画'));
 await new Promise((r) => setTimeout(r, 1200));

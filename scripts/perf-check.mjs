@@ -42,7 +42,7 @@ const page = await browser.newPage();
 const errs = [];
 page.on('pageerror', (e) => errs.push(e.message));
 await page.setViewport({ width: 1440, height: 900 });
-await page.goto(`http://127.0.0.1:${srv.address().port}/world.html`, { waitUntil: 'load' });
+await page.goto(`http://127.0.0.1:${srv.address().port}/`, { waitUntil: 'load' });
 await page.waitForFunction('window.__ready && window.__ready()', { timeout: 240000 });
 await page.evaluate(() => window.__ws('动画'));
 await new Promise((r) => setTimeout(r, 800));

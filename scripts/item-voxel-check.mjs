@@ -34,7 +34,7 @@ const page = await browser.newPage();
 const errs = [];
 page.on('pageerror', (e) => errs.push(e.message));
 await page.setViewport({ width: 1440, height: 900 });
-await page.goto(`http://127.0.0.1:${srv.address().port}/world.html?gpu=webgl2`, { waitUntil: 'load' });
+await page.goto(`http://127.0.0.1:${srv.address().port}/?gpu=webgl2`, { waitUntil: 'load' });
 await page.waitForFunction('window.__ready && window.__ready()', { timeout: 240000 });
 await page.evaluate(() => window.__ws('物品'));
 await page.waitForFunction('window.__item && window.__item.voxel()', { timeout: 120000 });

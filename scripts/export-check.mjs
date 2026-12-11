@@ -56,7 +56,7 @@ page.on('console', (m) => { if (m.type() === 'error') errs.push(m.text().slice(0
 await page.setViewport({ width: 1440, height: 900 });
 const cdp = await page.createCDPSession();
 await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: path.dirname(DL), eventsEnabled: true });
-await page.goto(`http://127.0.0.1:${srv.address().port}/world.html`, { waitUntil: 'load' });
+await page.goto(`http://127.0.0.1:${srv.address().port}/`, { waitUntil: 'load' });
 await page.waitForFunction('window.__ws && window.__world().stats', { timeout: 180000 });
 await page.evaluate(() => window.__ws('动画'));
 await new Promise((r) => setTimeout(r, 1200));
