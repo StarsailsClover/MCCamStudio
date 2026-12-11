@@ -1,10 +1,10 @@
-# 项目完成度审计 · `26.2.0-alpha.40`
+# 项目完成度审计 · `26.2.0-alpha.42`
 
-审计时间：2026-12-11 · 分支 `v26.1`（新外壳已合并）· 基线 `dad4e46`（alpha.25） · 版本 `26.2.0-alpha.40`
+审计时间：2026-12-11 · 分支 `v26.1`（新外壳已合并）· 基线 `dad4e46`（alpha.25） · 版本 `26.2.0-alpha.42`
 
 ## 结论
 
-统一外壳的 **七个工作区已经能一起跑**：布局 / 动画 / 渲染 / 物品 / 结构 / 实体 / 世界。世界页已经换成原生 `WorldNative` 舞台，直接持有 `WorldScene`；完整 WorldApp 仍保留 `/world.html` 作为曲线/轨道编辑和 60fps 导出的入口；视频追踪、语音驱动、结构粘贴与 MP4 导出已在原生右栏。
+统一外壳的 **七个工作区已经能一起跑**：布局 / 动画 / 渲染 / 物品 / 结构 / 实体 / 世界。世界页已经换成原生 `WorldNative` 舞台，直接持有 `WorldScene`；完整 WorldApp 仍保留 `/world.html` 作为 BVH 与 60fps 导出的入口；曲线/轨道编辑已原生化到 `WorldTrack`，视频追踪、语音驱动、结构粘贴与 MP4 导出也在原生右栏。
 按 `docs/MERGE-PLAN.zh-CN.md` 的 A→E 主线，**A–E 已全部完成**；新外壳已并入 `v26.1`，
 当前整体完成度约 **96%**，剩余工作是主线新能力逐步搬进外壳与真机验收。
 
@@ -17,7 +17,7 @@
 | 结构工作区 | 95% | 6 样本、缩略图、分组、批量图；无编辑能力（按设计） |
 | 动画工作区 | 90% | 曲线 / 时间线 / 小地图 / 导出闭环 |
 | 验收链 | 96% | 14 区断言（含动作轨道、盔甲纹饰）+ 尺寸审计；动画居中 / 导出 RMSE 仍是 alpha.17 基线 |
-| 发布 / 分支收口 | 92% | 已并入 `v26.1`（26.2.0-alpha.40），旧世界页保留 `/world.html` |
+| 发布 / 分支收口 | 92% | 已并入 `v26.1`（26.2.0-alpha.42），旧世界页保留 `/world.html` |
 
 ## 本轮 UI 跟进：其他线新增界面
 
@@ -92,7 +92,7 @@
 6. **实体 AI 成本**：`simulate(mob, t)` 每帧从 0 重算到 `aiT`（最长 24s × 30Hz），属于演示级实现；应换 `advance()` 增量推进。
 7. **实体状态同步**：右栏 180ms 轮询 `setState`；AI 切片段已同步，但没有逐帧性能钩子 / URL 状态回写。
 8. ✅ **WebGPU 真机已复验**：`e4498c6` 记录了 Iris Xe 的第一次真机通过（21/21）；云端 SwiftShader 的回归仍保留。
-9. ✅ `package.json` / `package-lock.json` 已同步到 `26.2.0-alpha.40`；`src/app/version.js` 直接从 `package.json` 派生版本，避免其他线 bump 后标题滞后（含 `lucide-react` 与 `pngjs`）。
+9. ✅ `package.json` / `package-lock.json` 已同步到 `26.2.0-alpha.42`；`src/app/version.js` 直接从 `package.json` 派生版本，避免其他线 bump 后标题滞后（含 `lucide-react` 与 `pngjs`）。
 10. **`public/entity/atlas.json` 不在仓库**：远端说明从 client.jar 解出、不入库；本分支的 `EntityView` 不依赖它，但文档仍提到。
 
 ### P2 · 体验/整洁
@@ -105,12 +105,19 @@
 
 ## 合并后的遗留与规划
 
-1. **主线能力回迁外壳**（P0）：`/world.html` 目前保留曲线/轨道编辑、BVH、60fps 导出等完整能力；世界工作区已原生化到舞台/传送/时刻/皮肤/相机/PNG/结构粘贴/MP4 导出，并接入视频追踪/语音驱动/说话点头。视频追踪的重模型推理仍需本地真机验证。
+1. **主线能力回迁外壳**（P0）：`/world.html` 目前保留 BVH、60fps 导出等完整能力；世界工作区已原生化到舞台/传送/时刻/皮肤/相机/PNG/结构粘贴/MP4 导出，并接入视频追踪/语音驱动/说话点头和曲线/轨道编辑。视频追踪的重模型推理仍需本地真机验证。
 2. **两套 ItemStudio 收口**（P0，界面已通）：`src/item/ItemStudio.jsx` 的完整编辑器已通过“物品编辑 / 方块编辑”接进外壳，状态选择、花纹、画笔、层片、作品库都可直接用；剩下的是组件层去重（保留预览版还是让独立页只做宿主），不是 UI 缺口。
 3. **真机 WebGPU 复验**（P1）：云端只有 SwiftShader；在本地 Windows（ZC / STRIKE6）跑 WebGPU 首帧、光照、水面、云层与 60fps 导出。
 4. **提交信息语言**（P1）：`.githooks/commit-msg` 已拒中文主题；历史 `ui/workbench` 线仍有非英文提交，重写需要 force-push，未执行。新提交一律英文，合并提交已按此执行；`npm run commit:lint` 最近 60 条仍有 29 条中文，均来自已推送的 UI 历史线，未改写。
 5. **实体/结构收尾**（P1）：实体 AI 增量推进、真实皮肤替换；结构组 id 兜底已加，后续把分组写回样本元数据。
 6. 每步单独提交、单独跑 `npm run check`；不 force push，不覆盖其他 agent 的在线提交。
+
+## 本轮 UI 跟进：世界动作轨道
+
+- 新增 `src/ui/WorldTrack.jsx`：复用 `Curve`，左侧 `channelsOf()` 通道表，右侧曲线 + 舞台播放头 + scrub；拖动关键帧、切线、双击插帧、Delete、框选和滚轮缩放都走动画线同一套回调。
+- `WorldNative` 增加 `trackData / trackOpen / playing / stageTime`，视频追踪完成自动打开轨道并播放，`Space` 播放暂停，世界区域头“轨道”按钮可重复开合；`__worldNative()` 暴露 `setTrack()`。
+- 抽屉 190px，通道行 18px，8 个演示通道正好落在状态栏上方；`ui:assert` 覆盖通道数、曲线尺寸、scrub、播放和 `bottom <= statusbar.top`。
+- 截图与版本：`alpha.40` 的 18 张截图归档到 `docs/assets/archive/alpha.40/`，当前 20 张刷新到 `alpha.42`，新增 `world-track.png` 与 `entity-villager-baby.png`。
 
 ## 本轮验收记录
 

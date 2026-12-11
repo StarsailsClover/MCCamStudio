@@ -21,7 +21,7 @@ npm run build          # static bundle in dist/
 Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x, y, z, yaw)`,
 `window.__fog(near, far)`, `window.__world()`, `window.__sec(s)`, `window.__exportB64()`.
 
-## What works today (v26.2.0-alpha.40)
+## What works today (v26.2.0-alpha.42)
 
 - **Real save → real geometry.** Region files are parsed (header table, zlib chunk, NBT), sections become a
   6-face-culled mesh with per-corner AO, one VAO per chunk. Radius 4 on the bundled save:
@@ -83,6 +83,9 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   `PoseLandmarker` (`track-tier-test`, 13 cases + 6 UI assertions in `pose-video`).
 - **Contact shadow.** A per-frame quad that follows the ground under the feet, clamped across step-downs so
   it does not hang off a cliff.
+- **Native action track.** A tracked video becomes a keyframe track on the world stage: a native dock reuses
+  the same curve editor as the animation workspace, with a channel list, stage playhead, scrubbing and Space
+  playback. `ui:assert` guards the dock height, channel count and seek behaviour.
 - **Sky + fog.** Full-screen gradient rebuilt from the camera basis (horizon → zenith + sun glow); fog is
   tied to the load radius so the world edge never shows up as a cut plane. As of alpha.40 the sun direction
   and both endpoint colours come from one `skyAt(hour)` table, so `?time=18` gives a sunset and the studio

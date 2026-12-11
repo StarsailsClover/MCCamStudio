@@ -5,6 +5,8 @@ without losing earlier visual states.
 
 - `alpha.38/` — the seventeen screenshots from `26.2.0-alpha.38`, kept before
   the `26.2.0-alpha.39` upstream rebase and `alpha.40` refresh.
+- `alpha.40/` — the eighteen screenshots from `26.2.0-alpha.40`, kept before
+  the `alpha.42` native world-track refresh.
 - `alpha.36/` — the seventeen screenshots from `26.2.0-alpha.36`, kept before the
   `26.2.0-alpha.38` screenshot refresh.
 - `alpha.34/` — the ten main screenshots from `26.2.0-alpha.34`, kept before the
