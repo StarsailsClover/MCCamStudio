@@ -363,8 +363,6 @@ export default function ItemStudio({ mode = 'item' } = {}) {
             const rotN = Number((variantRef.current.match(/rotation=(\d+)/) || [])[1] || 0);
             for (const [tag, txt, colName, glow, cz] of sides) {
               if (!txt.trim()) continue;
-              /* 16 档 22.5° 旋转姿态的板面已经转了，文字层还没跟，先不画免得浮在板外 */
-              if (hang && rotN) continue;
               const hex = BANNER_DYE[colName] || BANNER_DYE.black;
               const px = signTextPixels(txt, hex, glow, W, LH);
               c.sampler.raw[`sign__text_${tag}`] = { ...px, uv: [0, 0, 1, 1, px.W, px.H] };
@@ -378,7 +376,9 @@ export default function ItemStudio({ mode = 'item' } = {}) {
                   ? [[8 + wk / 2, cy - hk / 2, cz], [8 + wk / 2, cy + hk / 2, cz], [8 - wk / 2, cy + hk / 2, cz], [8 - wk / 2, cy - hk / 2, cz]]
                   : [[8 - wk / 2, cy - hk / 2, cz], [8 - wk / 2, cy + hk / 2, cz], [8 + wk / 2, cy + hk / 2, cz], [8 + wk / 2, cy - hk / 2, cz]],
               }];
-              const qt = quadsFromFaces(spinFaces(fake, facingRef.current), c.sampler);
+              /* 悬挂牌 rotation 是 22.5° 一档；文字和模型一样按 +angle 转，和 blockstate 的 y 同向 */
+              const turned = hang && rotN ? spinDeg(fake, rotN * 22.5) : fake;
+              const qt = quadsFromFaces(spinFaces(turned, facingRef.current), c.sampler);
               for (const L of qt.layers) layers.push({ data: L.data, tex: c.sampler.crop(L.tex) });
             }
           }

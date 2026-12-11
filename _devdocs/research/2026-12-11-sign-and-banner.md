@@ -97,4 +97,6 @@ scale(0.0140625, -0.0140625, 0.0140625)
 
 blockstate 的 `rotation=0..15` 是 22.5° 一档：`rotation%4` 选 `rot_0..3` 模型，`y=90*(rotation//4)`。烘焙改为遍历全部 variants，32 个 `attached × rotation` 组合都进 `shapes`。
 
-文字层只接 `rotation=0`：22.5° 姿态的板面已转、文字变换还没按角度跟（`textTransformation` 用 `rotateY(-angle)`，和模型 `y` 方向相反，需要单独校验），先不画，避免文字浮在板外。
+文字层跟着 `rotation` 一起转：角点绕 (8, 8) 旋转 `+rotation*22.5°`，和烘焙时 blockstate 的 `y` 同向。实测 `rotation=1`（22.5°）文字随板倾斜、`rotation=4`（y=90°）把相机转到西侧后文字落在板面上，不是镜像也不是浮空。
+
+（`HangingSignRenderer.textTransformation` 里写的是 `rotateY(-angle)`，但那是渲染器自己的局部姿态；我们的文字角点是直接按烘焙后的世界朝向摆的，用正角才对。）
