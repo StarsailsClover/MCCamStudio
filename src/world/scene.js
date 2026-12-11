@@ -306,17 +306,27 @@ export class WorldScene {
       const ap = mobAnimPose(m.kind, m.anim, t);
       let pose = ap ? { ...ap, ...m.pose } : m.pose;
       /* 动作片段叠在走路上：片段有的骨覆盖，没有的骨继续走 */
-      let tip = 0;
+      let tip = 0, hurt = false;
       if (m.clip) {
         /* phase 有值就按「片段进度 0..1」定格，截图/比对时不怕时钟漂 */
         const ct = m.clip.phase != null
           ? m.clip.phase * clipLength(m.clip.name)
           : t - m.clip.at;
         const cp = mobClipPose(m.clip.name, ct);
-        if (cp) { pose = { ...pose, ...cp.pose }; tip = cp.tip; }
+        if (cp) {
+          pose = { ...pose, ...cp.pose };
+          tip = cp.tip;
+          /* 击退：沿「身后」推一段，写回这一帧的坐标，影子才跟着动 */
+          if (cp.push) {
+            m.x += Math.sin(m.yaw) * cp.push;
+            m.z += Math.cos(m.yaw) * cp.push;
+          }
+          if (cp.flash > 0.5) hurt = true;
+        }
       }
       return {
         kind: m.kind,
+        hurt,
         model: tip
           ? mat.mul(mat.trs([m.x, m.y, m.z], m.yaw, 1), mat.pivotTrs([0, 0, 0], tip))
           : mat.trs([m.x, m.y, m.z], m.yaw, 1),

@@ -292,7 +292,7 @@ struct VOut { @builtin(position) clip: vec4f, @location(0) uv: vec2f };
 
 @fragment fn fs(i: VOut) -> @location(0) vec4f {
   let r = length(i.uv);
-  let a = (1.0 - smoothstep(0.05, 0.98, r)) * 0.52;
+  let a = (1.0 - smoothstep(0.28, 1.0, r)) * 0.66;
   if (a < 0.004) { discard; }
   return vec4f(0.03, 0.04, 0.06, a);
 }
@@ -675,19 +675,43 @@ export class WebGpuBackend {
     device.queue.writeTexture({ texture: tex }, bytes, { bytesPerRow: w * 4, rowsPerImage: h }, [w, h, 1]);
     this.mobTex?.destroy();
     this.mobTex = tex;
+    /* 受伤红闪：另烘一张偏红的图集，闪的时候换 bind group 里的贴图 */
+    const red = new Uint8Array(bytes.length);
+    for (let i = 0; i < bytes.length; i += 4) {
+      red[i] = Math.min(255, bytes[i] * 0.8 + 92);
+      red[i + 1] = bytes[i + 1] * 0.55;
+      red[i + 2] = bytes[i + 2] * 0.55;
+      red[i + 3] = bytes[i + 3];
+    }
+    const texRed = device.createTexture({
+      size: [w, h, 1], format: 'rgba8unorm',
+      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+    });
+    device.queue.writeTexture({ texture: texRed }, red, { bytesPerRow: w * 4, rowsPerImage: h }, [w, h, 1]);
+    this.mobTexRed?.destroy();
+    this.mobTexRed = texRed;
     this.mobVao?.forEach((g) => g.buf.destroy());
     this.mobVao = new Map();
     this.mobSlots = [];
     for (let i = 0; i < 8; i++) {
       const buf = device.createBuffer({ size: UBO_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+      const layout = this.pipeChar.getBindGroupLayout(0);
       this.mobSlots.push({
         ubo: buf,
         data: new Float32Array(UBO_BYTES / 4),
         bg: device.createBindGroup({
-          layout: this.pipeChar.getBindGroupLayout(0),
+          layout,
           entries: [
             { binding: 0, resource: { buffer: buf } },
             { binding: 1, resource: tex.createView() },
+            { binding: 2, resource: this.sampler },
+          ],
+        }),
+        bgRed: device.createBindGroup({
+          layout,
+          entries: [
+            { binding: 0, resource: { buffer: buf } },
+            { binding: 1, resource: texRed.createView() },
             { binding: 2, resource: this.sampler },
           ],
         }),
@@ -926,7 +950,7 @@ export class WebGpuBackend {
           if (!g || slot >= this.mobSlots.length) break;
           const S = this.mobSlots[slot++];
           this.writeMobUniform(S, m, common);
-          pass.setBindGroup(0, S.bg);
+          pass.setBindGroup(0, m.hurt && S.bgRed ? S.bgRed : S.bg);
           pass.setVertexBuffer(0, g.buf);
           pass.draw(g.n);
         }

@@ -189,7 +189,9 @@ function samplePath(mt, d) {
 export function MOBS_SAMPLE(mobs, t, world) {
   return mobs.map((m) => {
     const mt = m.motion;
-    if (!mt) return m;
+    /* 没有路径也要返回副本：场景会往这一帧的 x/z 上叠击退位移，
+       直接复用原对象的话，静止的生物每帧都会再被推一段。 */
+    if (!mt) return { ...m };
     prepPath(mt);
     const raw = (mt.speed || 0) * (t - (mt.start || 0));
     let d = 0;
@@ -234,13 +236,16 @@ export const WORLD_CLIPS = {
       larm: [[0, 0, 0, 0], [0.16, 6, 0, 0], [0.55, 0, 0, 0]],
     },
   },
+  /* 受伤要有「被推了一下」的感觉，所以除姿态外还带一条位移轨道（格）。 */
   hurt: {
-    length: 0.4, loop: false,
+    length: 0.45, loop: false,
+    push: [[0, 0], [0.08, 0.13], [0.3, 0.24], [0.45, 0.24]],
+    flash: [[0, 1], [0.18, 1], [0.34, 0], [0.45, 0]],
     bones: {
-      body: [[0, 0, 0, 0], [0.08, 14, 0, 0], [0.4, 0, 0, 0]],
-      head: [[0, 0, 0, 0], [0.08, 18, 0, 0], [0.4, 0, 0, 0]],
-      rarm: [[0, 0, 0, 0], [0.08, -22, 0, 0], [0.4, 0, 0, 0]],
-      larm: [[0, 0, 0, 0], [0.08, -22, 0, 0], [0.4, 0, 0, 0]],
+      body: [[0, 0, 0, 0], [0.08, 14, 0, 0], [0.45, 0, 0, 0]],
+      head: [[0, 0, 0, 0], [0.08, 12, 0, 0], [0.45, 0, 0, 0]],
+      rarm: [[0, 0, 0, 0], [0.08, -14, 0, 0], [0.45, 0, 0, 0]],
+      larm: [[0, 0, 0, 0], [0.08, -14, 0, 0], [0.45, 0, 0, 0]],
     },
   },
   death: {
@@ -276,7 +281,7 @@ export function clipLength(name) {
   return WORLD_CLIPS[name]?.length || 0;
 }
 
-/* 某个时刻的片段姿态：{ pose: {bone: [rx,ry,rz]}, tip: 弧度 } */
+/* 某个时刻的片段：{ pose, tip(弧度), push(格，沿身后方向), flash(0..1) } */
 export function mobClipPose(name, time) {
   const c = WORLD_CLIPS[name];
   if (!c) return null;
@@ -285,5 +290,7 @@ export function mobClipPose(name, time) {
   const pose = {};
   for (const [bone, track] of Object.entries(c.bones || {})) pose[bone] = sampleHold(track, tt);
   const tip = c.tip ? sampleHold(c.tip, tt)[0] * D : 0;
-  return { pose, tip };
+  const push = c.push ? sampleHold(c.push, tt)[0] : 0;
+  const flash = c.flash ? sampleHold(c.flash, tt)[0] : 0;
+  return { pose, tip, push, flash };
 }

@@ -189,7 +189,7 @@ precision highp float;
 in vec2 vUv; out vec4 o;
 void main(){
   float r = length(vUv);
-  float a = (1.0 - smoothstep(0.05, 0.98, r)) * 0.52;
+  float a = (1.0 - smoothstep(0.28, 1.0, r)) * 0.66;
   if (a < 0.004) discard;
   o = vec4(0.03, 0.04, 0.06, a);
 }`;
@@ -468,6 +468,24 @@ export class Gl2Backend {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     this.mobTex = tex;
+    /* 受伤红闪：不改着色器，另外烘一张「偏红」的图集，闪的时候直接换贴图。
+       原版是往 (1,0,0) 混 40%，这里做个等效的压绿压蓝 + 抬红。 */
+    if (this.mobTexRed) gl.deleteTexture(this.mobTexRed);
+    const red = new Uint8Array(bytes.length);
+    for (let i = 0; i < bytes.length; i += 4) {
+      red[i] = Math.min(255, bytes[i] * 0.8 + 92);
+      red[i + 1] = bytes[i + 1] * 0.55;
+      red[i + 2] = bytes[i + 2] * 0.55;
+      red[i + 3] = bytes[i + 3];
+    }
+    const texRed = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texRed);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, red);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    this.mobTexRed = texRed;
     this.mobVao = new Map();
   }
 
@@ -705,13 +723,16 @@ export class Gl2Backend {
       /* 生物：同一套程序与顶点布局，只换几何 / 骨矩阵 / 贴图。
          图集只有一张，循环里不用再 bindTexture。 */
       if (s.mobs && this.mobTex && this.mobVao && this.mobVao.size) {
-        gl.bindTexture(gl.TEXTURE_2D, this.mobTex);
+        let curTex = this.mobTex;
+        gl.bindTexture(gl.TEXTURE_2D, curTex);
         /* 角色的弯折角是上一轮留下的，生物不能继承：清零，免得整条手臂被折一次 */
         gl.uniform4f(this.u(p, 'uBend'), 0, 0, 0, 0);
         gl.uniform4f(this.u(p, 'uGhost'), 0, 0, 0, 1);
         for (const m of s.mobs) {
           const g = this.mobVao.get(m.kind);
           if (!g) continue;
+          const want = m.hurt && this.mobTexRed ? this.mobTexRed : this.mobTex;
+          if (want !== curTex) { gl.bindTexture(gl.TEXTURE_2D, want); curTex = want; }
           gl.uniformMatrix4fv(this.u(p, 'uModel'), false, m.model);
           gl.uniformMatrix4fv(this.u(p, 'uBones[0]'), false, m.bones);
           gl.uniform2f(this.u(p, 'uCharL'), m.light?.[0] ?? 1, m.light?.[1] ?? 0);

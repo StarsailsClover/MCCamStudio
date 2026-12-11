@@ -331,4 +331,15 @@ the origin at the feet, so the body really falls over its own feet instead of le
 local time), or `phase` (0..1) to pin one exact moment — that is what makes a still verifiable, since the
 same phase always renders the same frame. `__clip(i, name, at, phase)` is the debug entry point.
 
-Still open: shadow strength — 0.52 alpha is honest but faint on grass.
+Hurt also carries two tracks that never touch a bone: `push` (blocks) and `flash` (0..1). `push` shoves the
+mob 0.24 blocks backwards and is written back into the frame the sampler just produced — shadows read that
+same `mobFrame`, so the shadow retreats with the body instead of needing a second code path. That write
+had a trap: `MOBS_SAMPLE` used to `return m` unchanged for a mob with no path, so every frame pushed the
+same object again and a standing mob drifted away. It now returns a shallow copy.
+
+`flash` needs no shader change. A reddened copy of the atlas is baked at upload (`r*0.8+92`, green and blue
+scaled to 0.55); while a mob flashes, WebGL2 just swaps `bindTexture` and WebGPU swaps in `bgRed` — same
+slot, same UBO, different texture view. Zero uniform changes, the UBO stays at 720 B.
+
+Shadows went from 0.52 to 0.66 alpha with the edge tightened from `smoothstep(0.05, 0.98, r)` to
+`(0.28, 1.0)`: enough contrast to read on grass without turning into a black disc.
