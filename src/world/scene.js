@@ -16,7 +16,7 @@ import { buildMobGeometry, mobBones, mobAnimPose, MOBS_SAMPLE, mobClipPose, clip
 import { BRAIN_SAMPLE, brainHit } from './brain.js';
 import { mat } from '../lib/mat4.js';
 import { buildBoneMatrices, poseFromHead } from '../lib/pose.js';
-import { createFaceRig, paintFace, paintMouthInto } from '../lib/face.js';
+import { createFaceRig, paintFace, paintMouthInto, paintBrowsInto } from '../lib/face.js';
 import { buildEyePair, irisOffset } from '../lib/eyePair.js';
 import { buildStudio } from '../lib/studio.js';
 import { createBackend } from './backends/index.js';
@@ -317,19 +317,24 @@ export class WorldScene {
     if (this.faceRig) {
       const mouth = face ? (face.mouth || 0) : 0;
       const open = face ? (face.open || 0) : 0;
+      const brow = face ? (face.brow || 0) : 0;
+      const browH = face ? (face.browH || 0) : 0;
       const wantBlank = !!(face && this.eyePair);
       if (wantBlank) {
         /* 眼屏模式下脸上只有眼白 + 嘴：嘴不是每帧都在变，参数没动就不用重传
          * （16 KB 上传不贵，但一帧一次是白给的） */
-        const key = `b|${mouth.toFixed(2)}|${open.toFixed(2)}`;
+        const key = `b|${mouth.toFixed(2)}|${open.toFixed(2)}|${brow.toFixed(2)}|${browH.toFixed(2)}`;
         if (key !== this.skinKey) {
           /* lastSkin 只给无头验证看：贴图内容不能靠截图猜，直接读像素 */
-          this.lastSkin = paintMouthInto(new Uint8Array(this.faceRig.blank), this.faceRig, mouth, open);
+          this.lastSkin = paintBrowsInto(
+            paintMouthInto(new Uint8Array(this.faceRig.blank), this.faceRig, mouth, open),
+            this.faceRig, brow, browH,
+          );
           this.backend.updateSkin(this.lastSkin);
           this.skinKey = key;
         }
       } else if (face) {
-        this.lastSkin = paintFace(this.faceRig, face.gaze, face.blinkL || 0, face.blinkR || 0, mouth, open);
+        this.lastSkin = paintFace(this.faceRig, face.gaze, face.blinkL || 0, face.blinkR || 0, mouth, open, brow, browH);
         this.backend.updateSkin(this.lastSkin);
         this.skinKey = 'paint';
       } else if (this.skinKey !== 'base') {

@@ -106,7 +106,7 @@ const texRow = (y) => page.evaluate((yy) => {
 const faceAt = () => page.evaluate(() => {
   const k = window.__track()?.keys?.[0] || {};
   /* setFace 写 0 时会把通道删掉（不留一堆 0 在文件里），所以「归零」= undefined */
-  return { mouth: k.face?.mouth || 0, open: k.face?.open || 0 };
+  return { mouth: k.face?.mouth || 0, open: k.face?.open || 0, brow: k.face?.brow || 0, browH: k.face?.browH || 0 };
 });
 
 await btn('微笑');
@@ -124,7 +124,8 @@ ok('「嘴形」滑杆跟着到 1', await page.evaluate(() => {
 const smilePng = await shot('expr-smile.png');
 const row13 = await texRow(13);
 const skinKey = await page.evaluate(() => window.__world().scene.skinKey);
-ok('上传的贴图真的变了（skinKey 跟着 mouth 走）', /\|1\.00\|0\.00$/.test(skinKey), String(skinKey));
+/* skinKey 现在是 b|嘴形|张嘴|眉毛|抬眉：四个通道都进缓存键 */
+ok('上传的贴图真的变了（skinKey 跟着 mouth 走）', /^b\|1\.00\|0\.00\|0\.00\|0\.00$/.test(skinKey), String(skinKey));
 ok('贴图第 13 行的嘴角是嘴色', !!row13 && row13[2] === '138,93,112' && row13[5] === '138,93,112', JSON.stringify(row13));
 
 await btn('大笑');
@@ -135,9 +136,37 @@ const laughPng = await shot('expr-laugh.png');
 await btn('难过');
 await new Promise((r) => setTimeout(r, 400));
 ok('点「难过」把嘴形压到 -1', (await faceAt()).mouth === -1, JSON.stringify(await faceAt()));
+ok('「难过」同时把眉毛抬成担心的方向', (await faceAt()).brow > 0.5, JSON.stringify(await faceAt()));
 const sadPng = await shot('expr-sad.png');
 
-/* 撤销一次回到大笑（写表情是一步） */
+/* 生气：嘴角和难过是同一类弧线，区别只在眉毛 —— 这才是加眉毛的理由 */
+await btn('生气');
+await new Promise((r) => setTimeout(r, 400));
+const angryFace = await faceAt();
+ok('「生气」把眉毛压到 -1', angryFace.brow === -1, JSON.stringify(angryFace));
+ok('「生气」的渲染数据里也带着眉毛', (await page.evaluate(() => window.__faceNow()?.brow)) === -1);
+const browPaint = await page.evaluate(() => {
+  const sc = window.__world().scene;
+  const rig = sc.faceRig;
+  const buf = sc.lastSkin;
+  const c = rig.browColor;
+  let n = 0;
+  for (let y = rig.browRow - 1; y <= rig.browRow; y++) {
+    for (let x = 8; x <= 15; x++) {
+      const i = (y * 64 + x) * 4;
+      if (buf[i] === c[0] && buf[i + 1] === c[1] && buf[i + 2] === c[2]) n++;
+    }
+  }
+  return { n, row: rig.browRow, color: c };
+});
+ok('贴图上真的画出了眉色像素（不是只改数据）', browPaint.n >= 2, JSON.stringify(browPaint));
+ok('生气时 skinKey 里眉毛那一栏是 -1', /^b\|-[\d.]+\|[\d.]+\|-1\.00\|0\.00$/.test(await page.evaluate(() => window.__world().scene.skinKey)),
+  await page.evaluate(() => window.__world().scene.skinKey));
+await btn('撤销');
+await new Promise((r) => setTimeout(r, 300));
+ok('撤销一步回到难过', (await faceAt()).mouth === -1 && (await faceAt()).brow > 0.5, JSON.stringify(await faceAt()));
+
+/* 再退一步：从难过退回大笑（写表情一次只吃一步撤销） */
 await btn('撤销');
 await new Promise((r) => setTimeout(r, 300));
 ok('撤销回到大笑（表情是一步，不是两步）', (await faceAt()).mouth === 1 && (await faceAt()).open > 0.5, JSON.stringify(await faceAt()));

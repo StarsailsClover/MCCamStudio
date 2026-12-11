@@ -23,16 +23,21 @@ export const FACE_CHANNELS = [
    * 连续量插出来就是「慢慢笑开」，而且能叠（笑着张嘴）。 */
   { id: 'mouth', name: '嘴形', min: -1, max: 1, step: 0.01 },
   { id: 'open', name: '张嘴', min: 0, max: 1, step: 0.01 },
+  /* 眉毛：8×8 的脸上「生气」和「难过」的嘴角是同一条弧，只有眉毛分得开 */
+  { id: 'brow', name: '眉毛', min: -1, max: 1, step: 0.01 },
+  { id: 'browH', name: '抬眉', min: 0, max: 1, step: 0.01 },
 ];
 
 /* 表情预设：一组 (mouth, open) 常数。只是把两个通道一起写进某一帧，
  * 所以关键帧之间照样插值、照样能撤销。 */
 export const EXPR_PRESETS = [
-  { id: 'neutral', name: '自然', mouth: 0, open: 0 },
-  { id: 'smile', name: '微笑', mouth: 1, open: 0 },
-  { id: 'laugh', name: '大笑', mouth: 1, open: 0.8 },
-  { id: 'open', name: '张嘴', mouth: 0, open: 0.8 },
-  { id: 'sad', name: '难过', mouth: -1, open: 0 },
+  { id: 'neutral', name: '自然', mouth: 0, open: 0, brow: 0, browH: 0 },
+  { id: 'smile', name: '微笑', mouth: 1, open: 0, brow: 0, browH: 0 },
+  { id: 'laugh', name: '大笑', mouth: 1, open: 0.8, brow: 0.15, browH: 0.3 },
+  { id: 'open', name: '张嘴', mouth: 0, open: 0.8, brow: 0, browH: 0.6 },
+  { id: 'sad', name: '难过', mouth: -1, open: 0, brow: 0.9, browH: 0 },
+  { id: 'angry', name: '生气', mouth: -0.5, open: 0.2, brow: -1, browH: 0 },
+  { id: 'surprise', name: '惊讶', mouth: 0, open: 0.7, brow: 0, browH: 1 },
 ];
 
 const clone = (o) => JSON.parse(JSON.stringify(o));

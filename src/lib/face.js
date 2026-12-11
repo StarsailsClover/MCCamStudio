@@ -144,9 +144,24 @@ export function createFaceRig(base) {
   const spanL = lx.length ? [Math.min(...lx), Math.max(...lx)] : [iris.x, midX - 1];
   const spanR = rx.length ? [Math.min(...rx), Math.max(...rx)] : [midX, iris.x + iris.w - 1];
 
+  /* 眉毛的颜色：按眉毛那一行的平均肤色压暗，再混一点描边色。
+   * 不能直接用 mouthLine —— 有的皮肤描边是纯黑，两根黑条压在额头上像贴了胶布；
+   * 也不能用原皮肤那一格的颜色 —— 那正是我们要盖掉的「没有眉毛」。 */
+  const browRow = Math.max(FACE_Y0, row - 1);
+  let acc = [0, 0, 0], n = 0;
+  for (let x = 8; x <= 15; x++) {
+    const i = px(x, browRow);
+    if (base[i + 3] < 24) continue;
+    acc = [acc[0] + base[i], acc[1] + base[i + 1], acc[2] + base[i + 2]]; n++;
+  }
+  const skinAvg = n ? acc.map((v) => v / n) : [200, 200, 200];
+  const browColor = skinAvg.map((v, i) => Math.round(v * 0.45 + mouthLine[i] * 0.55));
+
   return {
     base: new Uint8Array(base),
     blank,
+    browColor,
+    browRow,
     buf: new Uint8Array(base.length),
     row,
     eye: { x: 8, y: y0, w: 8, h: y1 - y0 + 1 },
@@ -222,7 +237,7 @@ export function paintMouthInto(buf, rig, mouth = 0, open = 0) {
   return buf;
 }
 
-export function paintFace(rig, gaze, blinkL, blinkR, mouth = 0, open = 0) {
+export function paintFace(rig, gaze, blinkL, blinkR, mouth = 0, open = 0, brow = 0, browH = 0) {
   const { blank, buf, row, irises, midX, lid } = rig;
   buf.set(blank);   /* 底图本来就不含虹膜，不用再补白 */
 
@@ -269,5 +284,57 @@ export function paintFace(rig, gaze, blinkL, blinkR, mouth = 0, open = 0) {
   /* 3. 嘴：最后画，盖在眼皮/虹膜之上都对（它们不在一行上） */
   paintMouthInto(buf, rig, mouth, open);
 
+  paintBrowsInto(buf, rig, brow, browH);
   return buf;
 }
+
+/**
+ * 把眉毛画进一张 64×64 的脸贴图（原地改，返回同一个 buf）。
+ *
+ * 为什么值得单独做：8×8 的脸只有眼睛和嘴两个信息源，嘴角一动就是「笑/哭」，
+ * 但「生气」和「难过」在嘴角上是同一条弧 —— 只有眉毛能把它们分开。
+ * 两个连续量：
+ * @param {number} brow  -1 生气（内端压低、外端抬高）· 0 平 · 1 担心（内端抬高）
+ * @param {number} browH  0 正常 · 1 抬眉（惊讶）。抬到第二行就够，再高进了发际线
+ *
+ * 画在眼睛上面那一行（rig.browRow）。默认 0/0 时**一格都不动** ——
+ * 原版皮肤上已经有眉毛的人不该被我们重画一遍。
+ */
+export function paintBrowsInto(buf, rig, brow = 0, browH = 0) {
+  const b = Math.max(-1, Math.min(1, Number(brow) || 0));
+  const h = Math.max(0, Math.min(1, Number(browH) || 0));
+  if (Math.abs(b) < 0.25 && h < 0.25) return buf;
+  const lift = h >= 0.25 ? 1 : 0;
+  const baseY = rig.browRow - lift;
+  const c = rig.browColor;
+  const put = (x, y) => {
+    if (x < 8 || x > 15 || y < 8 || y > 15) return;
+    const i = px(x, y);
+    if (buf[i + 3] < 24) return;   /* 脸外面的透明格子不画 */
+    buf[i] = c[0]; buf[i + 1] = c[1]; buf[i + 2] = c[2];
+  };
+  const spanOf = (sp) => {
+    const [a0, a1] = sp;
+    /* 单像素的眼睛给外扩一格，否则眉毛只有一个点，读不出角度 */
+    return a1 - a0 >= 1 ? [a0, a1] : [Math.max(8, a0 - 1), Math.min(15, a1 + 1)];
+  };
+  const draw = (x0, x1, innerLeft) => {
+    const inner = innerLeft ? x1 : x0;
+    const outer = innerLeft ? x0 : x1;
+    const mid = Math.round((x0 + x1) / 2);
+    /* 生气：内端低一行、外端高一行；担心反过来。中间那格跟着内端走 */
+    const low = b <= -0.25 ? inner : b >= 0.25 ? outer : mid;
+    const high = b <= -0.25 ? outer : b >= 0.25 ? inner : mid;
+    /* 眉毛永远只占 browRow 和它上面那一行：往下就是眼睛了，一格都不能踩。
+     * 平的眉毛不许出现斜边 —— 只有真的在生气/担心时才分高低两行 */
+    const angled = Math.abs(b) >= 0.25;
+    for (let x = x0; x <= x1; x++) {
+      const y = angled && x === high ? baseY - 1 : baseY;
+      put(x, y);
+    }
+  };
+  draw(...spanOf(rig.spanL), true);
+  draw(...spanOf(rig.spanR), false);
+  return buf;
+}
+
