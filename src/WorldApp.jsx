@@ -1109,8 +1109,17 @@ export default function App() {
         if (p > 0.02) {
           c.filter = 'none';
           const lid = rig.lid || [232, 205, 186];
-          c.fillStyle = `rgba(${lid.map((q) => Math.round(q)).join(',')},${p})`;
-          c.fillRect(u(socketX), v(13), u(socketX + 2) - u(socketX), v(15) - v(13));
+          const lashY = Math.max(8, rig.row - 1);
+          /* TNPmeme 的 brow 模式：睫毛行就是眉毛行，眼皮必须从原行
+           * 实心盖到新睫毛位；用半透明会透出旧眉，看起来像两条眉毛。 */
+          const home = st.lashMode === 'merged' ? 13 : lashY;
+          const lashTop = home + (14 - home) * p;
+          c.fillStyle = `rgb(${lid.map((q) => Math.round(q)).join(',')})`;
+          c.fillRect(u(socketX), v(home), u(socketX + 2) - u(socketX), v(lashTop) - v(home));
+          c.imageSmoothingEnabled = false;
+          c.drawImage(raw, socketX, lashY, 2, 1,
+            u(socketX), v(lashTop), u(socketX + 2) - u(socketX), v(lashTop + 1) - v(lashTop));
+          c.imageSmoothingEnabled = true;
         }
       }
       c.filter = 'none';
