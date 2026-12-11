@@ -119,23 +119,28 @@ function bookState(time, open, flip) {
   };
 }
 
-export function buildBookData(tables, time, uvOf, lightOf) {
+export function buildBookData(tables, time, uvOf, lightOf, charPos = null) {
   const out = [];
   if (!tables.length) return new Float32Array(0);
   const atlas = uvOf(BOOK_TEX);
   if (!atlas) return new Float32Array(0);
-  const yRot = time * 0.18;
   const bob = Math.sin(time * 0.1) * 0.01;
-  const state = bookState(time, 0.8, (time * 0.07) % 1);
-  const base = {
-    tx: 0.5, ty: 0.78 + bob, tz: 0.5,
-    rotZ: (x, y) => {
-      const c = Math.cos(80 * Math.PI / 180), s = Math.sin(80 * Math.PI / 180);
-      return [c * x - s * y, s * x + c * y];
-    },
-    rotY: (x, z) => rotY(x, z, -yRot),
-  };
   for (const tb of tables) {
+    /* 只有玩家角色能让书转过来；charPos 是角色脚底，不是相机，也不是附近的生物。 */
+    const dx = charPos ? charPos[0] - (tb.x + 0.5) : 0;
+    const dz = charPos ? charPos[2] - (tb.z + 0.5) : 0;
+    const near = !!charPos && Math.hypot(dx, dz) < 8;
+    const yRot = near ? Math.atan2(dx, dz) : time * 0.18;
+    /* 没人时翻页更快，有人时保持原版的慢翻页。 */
+    const state = bookState(time, 0.8, (time * (near ? 0.07 : 0.11)) % 1);
+    const base = {
+      tx: 0.5, ty: 0.78 + bob, tz: 0.5,
+      rotZ: (x, y) => {
+        const c = Math.cos(80 * Math.PI / 180), s = Math.sin(80 * Math.PI / 180);
+        return [c * x - s * y, s * x + c * y];
+      },
+      rotY: (x, z) => rotY(x, z, -yRot),
+    };
     const light = lightOf ? lightOf(tb) : 15 * 16;
     const parts = {
       left_lid: { x: 0, y: 0, z: -1, yaw: state.leftLid },
@@ -154,19 +159,35 @@ export function buildBookData(tables, time, uvOf, lightOf) {
   return new Float32Array(out);
 }
 
+/* 原版银河文字是 SGA 字体，不是 spell 粒子。ascii_sga.png 是 16×16 的 8×8 字格：
+ * 第 4 行 col1..15 = A..O，第 5 行 col0..10 = P..Z。 */
+function sgaGlyphRect(uvOf, index) {
+  const base = uvOf('font/ascii_sga');
+  if (!base) return null;
+  const i = ((index % 26) + 26) % 26;
+  const col = i < 15 ? i + 1 : i - 15;
+  const row = i < 15 ? 4 : 5;
+  const sx = (base[2] - base[0]) / 16;
+  const sy = (base[3] - base[1]) / 16;
+  return [base[0] + col * sx, base[1] + row * sy, base[0] + (col + 1) * sx, base[1] + (row + 1) * sy];
+}
+
 export function buildGlyphData(tables, time, uvOf, eye) {
   const out = [];
   if (!tables.length) return new Float32Array(0);
+  const sga = sgaGlyphRect(uvOf, 0);
   const spell = [];
-  for (let i = 0; i < 8; i++) {
-    const r = uvOf(`particle/spell_${i}`);
-    if (r) spell.push(r);
+  if (!sga) {
+    for (let i = 0; i < 8; i++) {
+      const r = uvOf(`particle/spell_${i}`);
+      if (r) spell.push(r);
+    }
   }
-  if (!spell.length) return new Float32Array(0);
+  if (!sga && !spell.length) return new Float32Array(0);
   /* 银河文字：每条符文从外圈生成，一边绕轴加速旋转，一边沿螺旋线被吸进书里；
    * 每条再拖 2 个残影，形成向内收束的星流，而不是原地向上飘。 */
-  const COUNT = 36;
-  const LIFE = 2.6;
+  const COUNT = 28;
+  const LIFE = 2.8;
   const TRAIL = 3;
   for (const tb of tables) {
     const cx = tb.x + 0.5, cz = tb.z + 0.5;
@@ -180,13 +201,13 @@ export function buildGlyphData(tables, time, uvOf, eye) {
         const r = 1.15 * Math.pow(1 - ph, 1.25);
         const x = cx + Math.cos(ang) * r;
         const z = cz + Math.sin(ang) * r;
-        const y = bookY + 0.12 + (1 - ph) * 0.62 + Math.sin(Math.PI * ph) * 0.12;
-        const size = (0.07 - 0.045 * ph) * (1 - k * 0.26);
+        const y = bookY + 0.2 + (1 - ph) * 0.62 + Math.sin(Math.PI * ph) * 0.1;
+        const size = (0.135 - 0.06 * ph) * (1 - k * 0.2);
         const n = [eye[0] - x, 0, eye[2] - z];
         const nl = Math.hypot(n[0], n[2]) || 1;
         n[0] /= nl; n[2] /= nl;
         const right = [n[2], 0, -n[0]];
-        const rect = spell[i % spell.length];
+        const rect = sga ? sgaGlyphRect(uvOf, i * 7 + 3) : spell[i % spell.length];
         const alpha = Math.pow(Math.sin(Math.PI * ph), 0.65) * (1 - ph * 0.55) * (k === 0 ? 0.9 : 0.3 / k);
         if (alpha <= 0.005) continue;
         const corners = [

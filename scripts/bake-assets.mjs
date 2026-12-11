@@ -584,6 +584,8 @@ try {
 
 console.log('blocks baked', Object.keys(blocks).length, 'textures used', used.size, 'pot patterns', potPatterns.length);
 for (const t of EXTRA_TEX) used.add(t);
+/* 银河文字用原版 SGA 字体图，不再拿 8×8 的 spell 粒子冒充。 */
+used.add('font/ascii_sga');
 
 /* ---- 打包图集 ---- */
 const TILE = 16, COLS = 32;

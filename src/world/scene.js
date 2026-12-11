@@ -377,7 +377,7 @@ export class WorldScene {
     const right = r0.map((v) => v / rl);
     const up = cross(right, f);
 
-    this.updateAnim(t, eye);
+    this.updateAnim(t, eye, charPos);
 
     /* 视锥剔除后只提交可见区块 */
     const visible = [];
@@ -634,7 +634,7 @@ export class WorldScene {
 
 
   /* L4 动画层：贴图帧动画 + 附魔台的书/符文，最多 20Hz 重建，静态区块不动 */
-  updateAnim(t, eye) {
+  updateAnim(t, eye, charPos) {
     const stamp = Math.floor(t * 20);
     if (stamp === this.animStamp) return;
     this.animStamp = stamp;
@@ -643,7 +643,7 @@ export class WorldScene {
     const uvOf = (name) => this.assets?.defs?.uv?.[name];
     /* 书是普通受光模型，只有符文才走满亮；书跟着桌面所在格的光照走，避免整本发白 */
     const bookLight = (tb) => (this.world ? this.world.lightPacked(tb.x, tb.y + 1, tb.z) : 15 * 16);
-    const book = buildBookData(this.animTables, t, uvOf, bookLight);
+    const book = buildBookData(this.animTables, t, uvOf, bookLight, charPos);
     const glyph = buildGlyphData(this.animTables, t, uvOf, eye);
     if (!book.length && !glyph.length) return;
     const data = new Float32Array(book.length + glyph.length);
