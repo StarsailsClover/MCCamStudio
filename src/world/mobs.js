@@ -196,7 +196,10 @@ export function MOBS_SAMPLE(mobs, t, world) {
        直接复用原对象的话，静止的生物每帧都会再被推一段。 */
     if (!mt) return { ...m };
     prepPath(mt);
-    const raw = (mt.speed || 0) * (t - (mt.start || 0));
+    /* 死掉的生物要停在原地：路径距离按「死的那一刻」封顶，
+       这样仍是场景时钟的纯函数，同一个 time 拍出来永远是同一帧。 */
+    const tc = mt.freeze != null ? Math.min(t, mt.freeze) : t;
+    const raw = (mt.speed || 0) * (tc - (mt.start || 0));
     let d = 0;
     if (mt._len > 0) {
       d = mt.loop === false ? Math.max(0, Math.min(mt._len, raw)) : ((raw % mt._len) + mt._len) % mt._len;
@@ -251,6 +254,15 @@ export const WORLD_CLIPS = {
       larm: [[0, 0, 0, 0], [0.08, -14, 0, 0], [0.45, 0, 0, 0]],
     },
   },
+  /* 苦力怕点火：整只模型等比胀大。scale 不进骨骼，直接乘在模型矩阵上，
+   * 所以是「绕脚底原地长大」，脚不会跟着漂。 */
+  swell: {
+    length: 1.4, loop: false,
+    scale: [[0, 1], [0.5, 1.1], [0.95, 1.3], [1.4, 1.3]],
+    bones: {
+      head: [[0, 0, 0, 0], [0.95, -4, 0, 0], [1.4, -4, 0, 0]],
+    },
+  },
   death: {
     length: 0.9, loop: false,
     tip: [[0, 0], [0.12, -6], [0.35, 12], [0.9, 88]],
@@ -284,7 +296,7 @@ export function clipLength(name) {
   return WORLD_CLIPS[name]?.length || 0;
 }
 
-/* 某个时刻的片段：{ pose, tip(弧度), push(格，沿身后方向), flash(0..1) } */
+/* 某个时刻的片段：{ pose, tip(弧度), push(格，沿身后方向), flash(0..1), scale } */
 export function mobClipPose(name, time) {
   const c = WORLD_CLIPS[name];
   if (!c) return null;
@@ -295,5 +307,6 @@ export function mobClipPose(name, time) {
   const tip = c.tip ? sampleHold(c.tip, tt)[0] * D : 0;
   const push = c.push ? sampleHold(c.push, tt)[0] : 0;
   const flash = c.flash ? sampleHold(c.flash, tt)[0] : 0;
-  return { pose, tip, push, flash };
+  const scale = c.scale ? sampleHold(c.scale, tt)[0] : 1;
+  return { pose, tip, push, flash, scale };
 }

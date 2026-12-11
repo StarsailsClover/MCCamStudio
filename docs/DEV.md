@@ -341,6 +341,17 @@ same object again and a standing mob drifted away. It now returns a shallow copy
 scaled to 0.55); while a mob flashes, WebGL2 just swaps `bindTexture` and WebGPU swaps in `bgRed` — same
 slot, same UBO, different texture view. Zero uniform changes, the UBO stays at 720 B.
 
+## The dead stop walking, the creeper swells
+
+Path distance and clips are two independent timelines, so a dead mob kept walking. `MOBS_SAMPLE` now
+honours `mt.freeze` and computes distance from `min(t, freeze)`. Before sampling, the scene sets `freeze`
+to `clip.at` for every mob whose `clip.name === 'death'` and whose phase is not pinned — the corpse stops
+on the block where it died and everything stays a pure function of `t`, so a still never drifts.
+
+`swell` is a creeper priming: a `scale` track from 1 to 1.3 that never touches a bone but multiplies the
+model matrix (`trs(pos, yaw, s)`). It grows about the feet, so the model cannot lift off the ground, and it
+composes with `tip` for free.
+
 ## Face UVs come from a projection, not from the vertex order
 
 `buildRig` hands each face four corners in the order top-right → bottom-right → bottom-left → top-left,

@@ -215,6 +215,10 @@ export class WorldScene {
     for (const c of this.water) if (this.inView(c.box, vp)) water.push(c);
 
     /* 先解出这一帧每只生物在哪、朝哪、腿摆到哪，影子、绘制、光照都读同一份 */
+    /* 死亡片段一开始，路径时钟就停在那一点（见 MOBS_SAMPLE 的 mt.freeze） */
+    for (const m of this.mobs) {
+      if (m.clip?.name === 'death' && m.motion && m.clip.phase == null) m.motion.freeze = m.clip.at;
+    }
     this.mobFrame = MOBS_SAMPLE(this.mobs, t, this.world);
     const shadow = this.shadowData(charPos);
     /* 没有世界时给一块摄影棚地面，角色才有个可以站的地方 */
@@ -306,7 +310,7 @@ export class WorldScene {
       const ap = mobAnimPose(m.kind, m.anim, t);
       let pose = ap ? { ...ap, ...m.pose } : m.pose;
       /* 动作片段叠在走路上：片段有的骨覆盖，没有的骨继续走 */
-      let tip = 0, hurt = false;
+      let tip = 0, hurt = false, sc = 1;
       if (m.clip) {
         /* phase 有值就按「片段进度 0..1」定格，截图/比对时不怕时钟漂 */
         const ct = m.clip.phase != null
@@ -322,14 +326,15 @@ export class WorldScene {
             m.z += Math.cos(m.yaw) * cp.push;
           }
           if (cp.flash > 0.5) hurt = true;
+          if (cp.scale) sc = cp.scale;
         }
       }
       return {
         kind: m.kind,
         hurt,
         model: tip
-          ? mat.mul(mat.trs([m.x, m.y, m.z], m.yaw, 1), mat.pivotTrs([0, 0, 0], tip))
-          : mat.trs([m.x, m.y, m.z], m.yaw, 1),
+          ? mat.mul(mat.trs([m.x, m.y, m.z], m.yaw, sc), mat.pivotTrs([0, 0, 0], tip))
+          : mat.trs([m.x, m.y, m.z], m.yaw, sc),
         bones: mobBones(m.kind, pose),
         light: [lightFactor(ms) * atm.skyK, lightFactor(mb)],
       };
