@@ -271,6 +271,11 @@ vec3 lightColour(float p) {
 }
 void main(){
   vec4 c = texture(uTex, vUV) * vec4(1.0, 1.0, 1.0, vA);
+  if (uRainFlat > 3.5) {
+    vec2 q = floor(vW.xz);
+    float h = fract(dot(q, vec2(0.6180339, 0.3770339)));
+    o = vec4(h, 1.0 - h, 0.6, 1.0); return;
+  }
   if (uRainFlat > 2.5) { o = vec4(texture(uTex, vUV).rgb, 1.0); return; }
   if (uRainFlat > 1.5) { o = vec4(1.0, 1.0, 1.0, 0.5); return; }
   if (uRainFlat > 0.5) { o = vec4(0.0, 0.0, 0.0, 1.0); return; }
@@ -324,7 +329,7 @@ export class Gl2Backend {
     /* 调试：?raindbg=flat 把雨柱涂成不透明黑，用来把「几何/覆盖」和「着色」分开 */
     /* flat=不透明黑（只看覆盖）/ solid=半透明白（只看混合）/ texonly=只取贴图（只看采样） */
     const rd = new URLSearchParams(location.search).get('raindbg');
-    this.rainFlat = rd === 'flat' ? 1 : rd === 'solid' ? 2 : rd === 'texonly' ? 3 : 0;
+    this.rainFlat = rd === 'flat' ? 1 : rd === 'solid' ? 2 : rd === 'texonly' ? 3 : rd === 'index' ? 4 : 0;
     this.loc = new WeakMap();
 
     /* 雨 / 雪：两张 64×256 的竖直条带纹理，T 方向必须能重复（v = y*0.25 + offset） */

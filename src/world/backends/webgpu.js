@@ -387,6 +387,12 @@ struct VOut {
 }
 
 @fragment fn fs(i: VOut) -> @location(0) vec4f {
+  if (u.lmf.w > 3.5) {
+    /* 按列上色：同一根柱子同一个色，缺片/少层一眼看出来 */
+    let q = floor(i.w.xz);
+    let h = fract(dot(q, vec2f(0.6180339, 0.3770339)));
+    return vec4f(h, 1.0 - h, 0.6, 1.0);
+  }
   if (u.lmf.w > 2.5) { return vec4f(textureSample(tex, samp, i.uv).rgb, 1.0); }
   if (u.lmf.w > 1.5) { return vec4f(1.0, 1.0, 1.0, 0.5); }
   if (u.lmf.w > 0.5) { return vec4f(0.0, 0.0, 0.0, 1.0); }
@@ -490,7 +496,7 @@ export class WebGpuBackend {
     /* 调试：?raindbg=flat 把雨柱涂成不透明黑，用来把「几何/覆盖」和「着色」分开 */
     /* flat=不透明黑（只看覆盖）/ solid=半透明白（只看混合）/ texonly=只取贴图（只看采样） */
     const rd = new URLSearchParams(location.search).get('raindbg');
-    this.rainFlat = rd === 'flat' ? 1 : rd === 'solid' ? 2 : rd === 'texonly' ? 3 : 0;
+    this.rainFlat = rd === 'flat' ? 1 : rd === 'solid' ? 2 : rd === 'texonly' ? 3 : rd === 'index' ? 4 : 0;
     this.chunks = [];
     this.uboData = new Float32Array(UBO_BYTES / 4);
     this.size = [0, 0];
