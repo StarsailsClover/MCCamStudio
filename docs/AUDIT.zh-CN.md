@@ -66,7 +66,7 @@
 
 ## 本轮验证
 
-- `npm run ui:assert`（`out/ui-assert-alpha24.log`）：**14 区全绿**，新增实体盔甲控件和原生世界 scene / 右栏检查；`npm run ui:audit`（`out/ui-audit-alpha24.log`）全部合规。
+- `npm run ui:assert`（`out/ui-assert-alpha25.log`）：**14 区全绿**，新增实体盔甲控件和原生世界 scene / 右栏检查；`npm run ui:audit`（`out/ui-audit-alpha25.log`）全部合规。
 - `npm run check` 的旧 alpha.17 记录仍在 `out/ui-alpha17-check.log` + `out/ui-alpha17-export.log`：资源包 CRC、动画最大偏离 3.2px、H.264 60 帧 / 2.0s / 2.12 MB、RMSE 12.7 / 13.4 / 15.1；这些数字尚未在 alpha.21 重跑，不能当作当前 HEAD 的完整验收。
 - 新增断言：动作轨道复制 `wave` 后 9 帧、6 组骨骼、曲线视图、`NumberField` 可改选中帧；`diamond_chestplate` 的“盔甲纹饰”两个下拉与 `gold/coast` 选项；全分辨率旗帜 `red + creeper` 必须真的有红像素上屏；告示牌文字改 `red` 必须真的有红像素；告示牌必须有正面/背面两个文字框；悬挂牌旋转姿态必须保留正/背文字框，且不再显示 pose 0 说明；附魔光效开关必须存在。
 
