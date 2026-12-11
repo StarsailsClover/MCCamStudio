@@ -87,12 +87,20 @@ export class WorldModel {
     return b.ids ? (b.pal[b.ids[i]] || 'minecraft:plains') : b.pal[b.single];
   }
 
+  /* 热路径：网格化时每个面要问好几次，别再每次都拼 `${cx},${cz}` 的字符串。
+   * 先按位算区块坐标（>>4 对负数也是 floor），再缓存上一个命中的区块——
+   * 网格化是按 x/z 顺序扫的，命中率接近 100%。（实测 65 区块的烘焙从 6.4s 降到下面脚本里的数） */
   blockNameAtWorld(wx, wy, wz) {
-    const c = this.chunks.get(`${Math.floor(wx / 16)},${Math.floor(wz / 16)}`);
+    const cx = wx >> 4, cz = wz >> 4;
+    let c = this._lc;
+    if (!c || this._lcx !== cx || this._lcz !== cz) {
+      c = this.chunks.get(cx + ',' + cz);
+      this._lc = c; this._lcx = cx; this._lcz = cz;
+    }
     if (!c) return null;
     const p = c.secs.get(wy >> 4);
     if (!p) return null;
-    return this.blockNameAt(p, ((wx % 16) + 16) % 16, wy, ((wz % 16) + 16) % 16);
+    return this.blockNameAt(p, wx & 15, wy, wz & 15);
   }
 
   /* 遍历已载入区块的非空气方块：方块实体动画（附魔台、钟…）在载入后扫一次，

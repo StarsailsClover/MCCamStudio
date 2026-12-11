@@ -1205,7 +1205,10 @@ export default function App() {
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    canvas.width = W; canvas.height = H;
+    /* 分辨率缩放：`?scale=0.75` 让画布 backing store 小一圈，CSS 再拉满 —— 填充率吃紧时最划算的一刀 */
+    const sc = Math.max(0.4, Math.min(1, Number(new URLSearchParams(location.search).get('scale')) || 1));
+    canvas.width = Math.round(W * sc); canvas.height = Math.round(H * sc);
+    canvas.style.width = '100%'; canvas.style.height = '100%';
     let scene = null, raf = 0, timer = 0, disposed = false;
     sceneRef.current = null;
 
@@ -1524,6 +1527,13 @@ export default function App() {
       window.__pad = padRef.current;
     }
     window.__charState = () => ({ ...charRef.current, cam: { ...camRef.current } });
+    window.__prof = () => {
+      const p = sceneRef.current?.prof;
+      if (!p || !p.n) return null;
+      const r = (v) => +(v / p.n).toFixed(2);
+      return { frames: p.n, preMs: r(p.pre), drawMs: r(p.draw), totalMs: r(p.total), face: r(p.face), mobs: r(p.mobs), shad: r(p.shad), sky: r(p.sky) };
+    };
+    window.__profReset = () => { const sc = sceneRef.current; if (sc?.prof) sc.prof = null; };
     window.__pickLook = (reach = 4.5) => {
       const s = sceneRef.current;
       if (!s) return null;

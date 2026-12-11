@@ -529,6 +529,8 @@ export class WorldScene {
    * face：{ gaze, blinkL, blinkR }；给了就先烘一帧表情贴图再上传，否则用静态皮肤。
    */
   render({ eye, target, fov = 0.9, charPos = [0.5, 64, 0.5], charYaw = Math.PI, pose = null, headPitch, headYaw, face = null, ghosts: ghostIn = null, t = 0 }) {
+    const prof = this.prof || (this.prof = { n: 0, pre: 0, draw: 0, total: 0, lastPre: 0, lastDraw: 0, face: 0, mobs: 0, shad: 0, sky: 0, mesh: 0 });
+    const _t0 = performance.now();
     const W = this.canvas.width, H = this.canvas.height;
     /* 时刻必须由这一帧的 t 算出，不能写回 this.hour：预览循环和导出循环是两根时钟，
      * 共用一个字段会互相覆盖，成片就会卡在某一时刻（踩过一次）。 */
@@ -582,7 +584,9 @@ export class WorldScene {
     }
     /* 炸掉的/消失的生物不画也不投影 */
     this.mobFrame = this.mobFrame.filter((m) => m && !m.gone);
+    const _sA = performance.now();
     const shadow = this.shadowData(charPos, eye);
+    const _sB = performance.now(); prof.shad += _sB - _sA;
     /* 没有世界时给一块摄影棚地面，角色才有个可以站的地方 */
     const studio = this.world ? null : this.studioFor(charPos);
     /* 角色也吃环境光：站在洞口/洞里会跟着暗，别变成自发光 */
@@ -604,6 +608,7 @@ export class WorldScene {
     this.rainFogMul = updateRainFog(this.rainFogMul, {
       rain: wx.rain, skyLight: camSky, hasPrecip: camPrecip, dtTicks,
     });
+    const _kA = performance.now();
     const atm = this.atmosphere(hour, eye, wx);
     /* 日出日落扇形只在 SUNRISE_SUNSET_COLOR 的 alpha > 0 时存在（曲线外一圈是 0） */
     const sunA = sunAngleOf(hour);
@@ -612,6 +617,7 @@ export class WorldScene {
       : null;
     const fanOn = this.skyExt && atm.sunrise[3] > 0.002;
     const skyFan = fanOn ? placeSunriseFan(this.skyFan, atm.sun, atm.sunrise[3]) : null;
+    prof.sky += performance.now() - _kA;
     const charLight = [lightFactor(cSky) * atm.skyK, lightFactor(cBlk)];
     /* 玩家 0.9375（AvatarRenderer.scale），怪物在 mobs.js 里用 1/16 */
     const model = mat.trs(charPos, charYaw, 0.9375 / 16);
@@ -628,6 +634,7 @@ export class WorldScene {
     /* 脸部：底图只烘嘴/眉，虹膜和眨眼的眼睑/睫毛走独立 decal quad。
      * 底图仍是 eraseIris 后的原皮肤，眼睛不重画；decal 采样原始皮肤的
      * u10/u13 两列，和 TNPmeme 的 irisQuads/lashStrip 同源。 */
+    const _fA = performance.now();
     if (this.faceRig) {
       const mouth = face ? (face.mouth || 0) : 0;
       const open = face ? (face.open || 0) : 0;
@@ -659,6 +666,7 @@ export class WorldScene {
       }
     }
 
+    const _fB = performance.now(); prof.face += _fB - _fA;
     /* 生物：每只一份 model × 骨矩阵，光照取脚下 +1 格（和角色同一条曲线） */
     const mobs = this.mobMeta && this.mobFrame.length ? this.mobFrame.map((m) => {
       if (!this.mobGeo.has(m.kind)) {
@@ -804,6 +812,7 @@ export class WorldScene {
 
     /* 给无头验证留一份：叠了哪些部位是「看不见的配置」，只能这样确认生效 */
     this.lastGhostParts = ghostList ? ghostList.map((g) => (g.parts ? g.parts.slice() : null)) : null;
+    const _t1 = performance.now();
     this.backend.render({
       W, H, vp, eye, fog: atm.fogRange, atm,
       celestialAlpha: atm.rainBrightness,
@@ -827,6 +836,9 @@ export class WorldScene {
       skyFan,
       fanColor: atm.sunrise,
     });
+    const _t2 = performance.now();
+    prof.n++; prof.pre += _t1 - _t0; prof.draw += _t2 - _t1; prof.total += _t2 - _t0;
+    prof.lastPre = _t1 - _t0; prof.lastDraw = _t2 - _t1;
     this.lastFace = face;
     this.time = t;
   }
