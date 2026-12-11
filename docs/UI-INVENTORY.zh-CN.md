@@ -10,14 +10,14 @@
 | CubeStudio | 同一内核 `mode="cube"`；`src/cube/main.jsx` | 物品工作区 → “方块编辑” | ✅ 已原生挂载 |
 | 方块状态选择 | `ItemStudio` 右栏 `variant / facing` | 随 CubeStudio 一起接入 | ✅ |
 | 陶罐花纹 / cube compose | `bad7d41` 起的 `shapes` / 花纹控制 | 随 CubeStudio 一起接入 | ✅ |
-| 旗帜图案 / 20×40 布面 | `bf61e05` 的 `bannerPattern` / `compose` | 随完整编辑器接入 | ✅ 控件可用；16³ 体素预览会裁超尺寸模型 |
+| 旗帜图案 / 图案颜色 / 20×40 布面 | `bf61e05` + `bc52582` 的 `bannerPattern` / `bannerTint` / `compose` | 随完整编辑器接入 | ✅ 控件可用；状态行提示「超出 16³（编辑器会裁切）」 |
 | 画笔 / 层片 / 取色 / 撤销 / 作品库 | `ItemStudio` 的 `tool / layer / library` | 随完整编辑器接入 | ✅ |
 | 物品目录（1,686 条） | `src/item/catalog.js` + `catalog.json` | 完整编辑器左栏 | ✅ |
 | 方块目录（837 条） | 同上，`mode=cube` 过滤 | CubeStudio 左栏 | ✅ |
 | 资源包导出 | `src/item/pack.js` | 完整编辑器右栏 + 原预览顶栏 | ✅ |
 | StructStudio 独立页 | `src/struct/StructStudio.jsx`（209 行） | 结构工作区 `src/ui/Struct.jsx`（365 行） | ✅ 外壳为超集：样本轨、分组、批量图、生成器 |
 | EntityStudio 独立页 | `src/entity/EntityStudio.js`（270 行，非 React） | 实体工作区 `src/ui/Entity.jsx` + 时间线 | ✅ 外壳为超集：模型/片段/骨骼/贴图/AI |
-| WorldApp 旧世界页 | `src/WorldApp.jsx`（2,039 行） | 第七工作区“世界”同源 iframe | ◐ 过渡宿主，未原生化 |
+| WorldApp 旧世界页 | `src/WorldApp.jsx`（2,039 行） | 第七工作区“世界”同源 iframe | ◐ 过渡宿主；旧页内工具全可达，未原生化 |
 | gltest | `gltest.html` | 不进入产品外壳 | — 开发页 |
 
 ## 这轮做了什么
@@ -29,13 +29,13 @@
 5. **陶罐花纹入口**：`decorated_pot` 在目录里是 `special`，但有方块面；方块筛选不再只认 `k==='block'`，否则新加的花纹 UI 搜不到。花纹下拉也补了深色控件样式，并在断言里真的切到 `blade`。
 6. **命令表接入**：`物品` 菜单和 F3 可搜“完整 ItemStudio”“CubeStudio”“返回物品预览”，不用记按钮位置。
 7. **旧世界页入口**：`帮助 → 打开旧世界页`，保留其他线的世界工具，不把功能线的工作丢掉。
-8. **旗帜图案**：`bf61e05` 的完整编辑器新增“旗帜图案”下拉，选项来自 `catalog.uv`；嵌入后由 `item-embed.css` 统一成深色 select。
+8. **旗帜图案 / 图案颜色**：`bf61e05` 增加“旗帜图案”下拉，`bc52582` 又补了 16 色染料“图案颜色”和超尺寸提示；嵌入后两个下拉都由 `item-embed.css` 统一成深色 select，断言切到 `red + creeper` 并检查「超出 16³」提示。
 9. **世界工作区（过渡）**：顶栏第七页签“世界”把旧 WorldApp 装进同源 iframe；`?embed=1` 隐藏旧页标题和跨页链接，外壳保留区域头和“新窗口打开”。
-10. **验收**：`ui:assert` 检查内嵌编辑器（宿主、目录行数、标题、自动选中、画布宽/像素、右栏宽、返回预览卸载、陶罐花纹 `blade`、旗帜图案 `creeper`）和世界 iframe 面板；现在 12 个区域全绿。
+10. **验收**：`ui:assert` 检查内嵌编辑器（宿主、目录行数、标题、自动选中、画布宽/像素、右栏宽、返回预览卸载、陶罐花纹 `blade`、旗帜 `red + creeper`、超尺寸提示）和世界 iframe 面板；现在 12 个区域全绿。
 
 ## 未跟进 / 下一步
 
-- **WorldApp 原生化**：旧页 2,039 行里有贴结构、60fps 导出、语音驱动等外壳没有的工具面板。现在有“世界”过渡宿主，下一步按“面板”逐个搬成原生区域（先渲染后端 / 世界传送 / 贴结构），搬一个删一个；不要为了 UI 重写引擎。
+- **WorldApp 原生化**：旧页 2,039 行里有贴结构、60fps 导出、语音驱动等外壳没有的工具面板。现在有“世界”过渡宿主，下一步按“面板”逐个搬成原生区域（先渲染后端 / 世界传送 / 贴结构），搬一个删一个；不要为了 UI 重写引擎。过渡期旧页的 `?embed=1` 还会请求可选的 `/entity/atlas.png`，断言已忽略这条资源 404。
 - **两套 ItemStudio 去留**：现在外壳通过宿主复用独立页，代码仍有两套入口（`src/ui/ItemStudio.jsx` 预览版、`src/item/ItemStudio.jsx` 完整版）。UI 线先保证两套视觉与入口一致；是否合并组件由后续架构决定。
 - **样式 token 深化**：目前完整编辑器用独立变量（`--bg/--panel/--line`），外壳用 `--c-* / --tx-*`；世界页仍用它自己的 `world.css`。已做作用域/文档隔离，下一步把三套变量映射到外壳 token。
 - **截图**：`docs/assets/item-editor.png`、`docs/assets/cube-editor.png` 为当前内嵌效果；独立页截图仍在 `out/page-*.png`。

@@ -498,15 +498,28 @@ try {
   await new Promise((r) => setTimeout(r, 1000));
   const banner = await page.evaluate(() => ({
     label: [...document.querySelectorAll('.mccs-studio .is-right label')].map((x) => x.textContent).find((x) => x.includes('旗帜')) || '',
+    tintLabel: [...document.querySelectorAll('.mccs-studio .is-right label')].map((x) => x.textContent).find((x) => x.includes('图案颜色')) || '',
     opts: [...document.querySelectorAll('.mccs-studio .is-right select option')].map((o) => o.value),
   }));
   if (!banner.label.includes('旗帜图案')) embedFails.push('旗帜图案控件没出现');
+  if (!banner.tintLabel.includes('图案颜色')) embedFails.push('图案颜色控件没出现');
   if (!banner.opts.includes('creeper')) embedFails.push(`旗帜图案选项缺 creeper（${banner.opts.length}）`);
+  if (!banner.opts.includes('red')) embedFails.push('图案颜色缺 red');
+  /* 图案颜色和旗帜图案各有一个下拉，不能直接按顺序取第一个 */
+  const setSelectByLabel = (part, value) => page.evaluate((p, v) => {
+    const label = [...document.querySelectorAll('.mccs-studio .is-right label')].find((x) => x.textContent.includes(p));
+    const sel = label && label.nextElementSibling && label.nextElementSibling.querySelector('select');
+    if (!sel) return false;
+    sel.value = v; sel.dispatchEvent(new Event('change', { bubbles: true })); return true;
+  }, part, value);
   if (banner.opts.includes('creeper')) {
-    await page.select('.mccs-studio .is-right select', 'creeper');
+    await setSelectByLabel('图案颜色', 'red');
+    await new Promise((r) => setTimeout(r, 500));
+    await setSelectByLabel('旗帜图案', 'creeper');
     await new Promise((r) => setTimeout(r, 700));
     const bs = await page.evaluate(() => document.querySelector('.mccs-studio .statusline')?.textContent || '');
     if (!bs.includes('creeper')) embedFails.push(`旗帜图案没换（${bs}）`);
+    if (!bs.includes('超出 16³')) embedFails.push(`横幅裁切提示没出现（${bs}）`);
   }
 
   await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent.includes('返回预览'))?.click());
