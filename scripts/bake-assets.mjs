@@ -401,7 +401,17 @@ for (const f of blockstates) {
   blocks[name] = baked.cross ? { cross: true, tex: baked.tex }
     : { faces: baked.faces, ...(baked.shapes ? { shapes: baked.shapes } : {}), ...(baked.parts ? { parts: baked.parts } : {}), ...(baked.translucent ? { t: 1 } : {}) };
 }
-console.log('blocks baked', Object.keys(blocks).length, 'textures used', used.size);
+/* 陶片花纹：物品/方块本身不带花纹，但挑花纹时要在运行时叠在侧面上，
+ * 所以这些 16x16 的小图也要进图集，否则采样器拿不到像素。 */
+let potPatterns = [];
+try {
+  potPatterns = fs.readdirSync(`${A}/textures/entity/decorated_pot`)
+    .filter((f) => /_pottery_pattern\.png$/.test(f))
+    .map((f) => 'entity/decorated_pot/' + f.replace(/\.png$/, ''));
+  for (const t of potPatterns) used.add(t);
+} catch { /* 资源里没有就跳过 */ }
+
+console.log('blocks baked', Object.keys(blocks).length, 'textures used', used.size, 'pot patterns', potPatterns.length);
 
 /* ---- 打包图集 ---- */
 const TILE = 16, COLS = 32;
