@@ -62,7 +62,7 @@ export default function App() {
   const clockRef = useRef({ t: 0, playing: true });
   const durRef = useRef(4);
   const radiusRef = useRef(4);
-  const playerRef = useRef('character');
+  const playerRef = useRef(new URLSearchParams(location.search).get('skin') || 'character');
 
   const [stats, setStats] = useState(null);
   /* 渲染器起来了 = 可以导出。以前导出的开关挂在 stats 上，而 stats 只有载入世界
@@ -1998,6 +1998,9 @@ const LOCAL_SKINS = {
   character: 'skins/character.png',
   steve: 'skins/default.png',
   default: 'skins/default.png',
+  /* 两张用户上传的皮肤，留着验「左右肢是不是各用各的贴图区」 */
+  a: 'skins/test_a.png',
+  b: 'skins/test_b.png',
 };
 
 async function loadSkin(name) {
