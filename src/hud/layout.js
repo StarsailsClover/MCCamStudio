@@ -200,7 +200,8 @@ export function statusLayout(guiWidth, guiHeight, {
   const healthRows = Math.max(1, Math.ceil((Math.max(Number(maxHealth) || 0, Number(health) || 0) + Math.max(0, Number(absorption) || 0)) / 2 / 10));
   const rowHeight = Math.max(10 - (healthRows - 2), 3);
   const armorY = heartsY - (healthRows - 1) * rowHeight - STATUS.armorOffsetY;
-  const airY = heartsY - STATUS.airOffsetY;
+  /* 氧气和护甲都在心/饥饿上一行；多行生命时一起上移，保持同行。 */
+  const airY = heartsY - (healthRows - 1) * rowHeight - STATUS.airOffsetY;
   const xpX = intDiv2(guiWidth - STATUS.xpW);
   const xpY = guiHeight - STATUS.xpMarginBottom - STATUS.xpH;
   const crossX = intDiv2(guiWidth - STATUS.crosshairSize);
