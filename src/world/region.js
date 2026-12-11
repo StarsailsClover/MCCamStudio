@@ -42,3 +42,26 @@ export function paletteOf(section) {
   }
   return { pal, props, ids, single: -1, nonAir };
 }
+
+/* 群系：26.4 起每个 section 存 16×16×16（Strategy.createForBiomes 的 bitsPerAxis = 4），
+ * 不再是老的 4×4×4。位宽 = ceillog2(palette)，1 项时没有 data。
+ * 索引 (y<<4|z)<<4|x，与 Strategy.getIndex 一致。 */
+export const BIO = 16 * 16 * 16;
+
+export function biomeOfSection(section) {
+  const b = section.biomes;
+  if (!b) return null;
+  const pal = (b.palette || []).map((p) => (typeof p === 'string' ? p : p.Name));
+  if (!pal.length) return null;
+  if (!b.data || pal.length === 1) return { pal, ids: null, single: 0 };
+  const bits = Math.max(1, Math.ceil(Math.log2(Math.max(2, pal.length))));
+  const longs = b.data;
+  const per = Math.floor(64 / bits);
+  const mask = (1n << BigInt(bits)) - 1n;
+  const ids = new Uint8Array(BIO);
+  for (let i = 0; i < BIO; i++) {
+    const li = (i / per) | 0, sh = BigInt((i % per) * bits);
+    ids[i] = Number((longs[li] >> sh) & mask);
+  }
+  return { pal, ids, single: -1 };
+}

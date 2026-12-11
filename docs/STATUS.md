@@ -71,9 +71,33 @@ Ordered by "what unblocks the most".
    arrays and 30 block-light arrays, and the arrays that exist are stale (a section at Y=4 reports
    full skylight 15 underground). Forcing `?lightsrc=save` turns the world almost black — which is
    the proof the gate is doing its job. Need a save from a played session to validate for real.
-3. **Biome tints** — parse the section `biomes` palette, sample per (x,z), swap the model
-   constants for the biome table. Acceptance: snow plains grass is white-green, swamp water murky,
-   cherry leaves pink.
+3. ~~Biome tints~~ — **done**. Values come from the shipped data, not from memory:
+   - 26.4 stores biomes **per block** (16×16×16 per section, `Strategy.createForBiomes` uses
+     `bitsPerAxis = 4`), not the old 4×4×4. `region.js:biomeOfSection` decodes that, and
+     `ChunkAccess.getBiome` reads it back at block coordinates.
+   - Grass/foliage/dry-foliage colours are colormap lookups —
+     `rain *= temp; x = ⌊(1-temp)·255⌋; y = ⌊(1-rain)·255⌋; pixels[y<<8|x]` — from
+     `ColorMapColorUtil`, with the biome overrides and the `dark_forest` / `swamp` modifiers taken
+     verbatim from `BiomeSpecialEffects.GrassColorModifier`. Swamp needs
+     `Biome.BIOME_INFO_NOISE` (legacy simplex, seed 2345); `src/world/noise.js` ports
+     `LegacyRandomSource` + `GradientNoise`/`SimplexNoise` and matches the real class to 1e-7 on
+     five probe points run against `client.jar`.
+   - Averaging is `ClientLevel.calculateBlockTint`: a square window of radius
+     `Options.biomeBlendRadius`, default **2** → 5×5, averaged per column.
+   - Which blocks get tinted at all is `BlockColors.createDefault()` copied row by row
+     (`blocks.js:TINT_LAYERS`); `tintindex` now survives the bake, so grass_block tints its top
+     **and** its four side overlays while the dirt below stays untinted.
+   - The pickaxe-side constants (`spruce_leaves` 0xFF619961, `birch_leaves` 0xFF80A755, lily pad
+     0xFF206030 …) are the same numbers as vanilla, not approximations.
+   - Regression: `scripts/biome-tint-test.mjs` (29 assertions) — colormap values for
+     plains/forest/jungle/taiga/desert, swamp both branches, water colours, the 5×5 average,
+     noise against Java output, tintindex in the baked face table, and a real section's biome
+     palette. `?tint=flat` keeps the old constant pipeline for before/after stills.
+   **Still open on the same axis:** sky and fog colour. 26.4 moved them to
+   `EnvironmentAttributes` (`minecraft:visual/sky_color|fog_color|water_fog_color`, default from
+   `dimension_type/overworld.json`) modulated by the `timelines` keyframe system — `SkyRenderer`
+   reads a probe, not a hardcoded gradient. That is the next piece; the biome table already bakes
+   the three colours per biome.
 4. **Dimension abstraction + Nether** — see `NETHER.md`. Acceptance: the three stills listed there.
 5. **WebGPU on real hardware** — the backend is unverified. Needs the local Windows box with Edge
    and a 60–98 fps check, plus a numeric probe that GL2 and WebGPU produce the same pixels for the

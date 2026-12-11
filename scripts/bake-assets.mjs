@@ -138,7 +138,10 @@ function modelFaces(model, ry, flip, used) {
       if (sc !== 1) uv = uv.map((x) => x * sc);
       used.add(t);
       if (isForceTranslucent(model.textures[f.texture.slice(1)]) || isForceTranslucent(f.texture)) translucent = true;
-      faces.push({ dir: d2, corners, uv, tex: t, cull });
+      /* tintindex：26.4 的模型里一层一个下标，原版按 BlockColors 注册的图层取色。
+       * 只留下标，不在这里判色——色是运行时按生物群系算的。 */
+      const ti = typeof f.tintindex === 'number' ? f.tintindex : -1;
+      faces.push({ dir: d2, corners, uv, tex: t, cull, ti });
     }
   }
   return faces.length ? { faces, translucent } : null;
@@ -226,7 +229,7 @@ function bakeBlock(stateJson, used) {
     const t = texName(model.textures, (faceRef && faceRef.texture) || model.textures.particle || model.textures.cross);
     if (!t) return null;
     used.add(t);
-    return { cross: true, tex: t };
+    return { cross: true, tex: t, ti: typeof faceRef.tintindex === 'number' ? faceRef.tintindex : -1 };
   }
 
   if (stateJson.multipart) {
@@ -488,7 +491,7 @@ for (const f of blockstates) {
   if (syn) { for (const fa of syn.faces) used.add(fa.tex); blocks[name] = syn; continue; }
   const baked = bakeBlock(readJ(`${A}/blockstates/${f}`), used);
   if (!baked) continue;
-  blocks[name] = baked.cross ? { cross: true, tex: baked.tex }
+  blocks[name] = baked.cross ? { cross: true, tex: baked.tex, ...(baked.ti >= 0 ? { ti: baked.ti } : {}) }
     : { faces: baked.faces, ...(baked.shapes ? { shapes: baked.shapes } : {}), ...(baked.parts ? { parts: baked.parts } : {}), ...(baked.translucent ? { t: 1 } : {}) };
 }
 /* 陶片花纹：物品/方块本身不带花纹，但挑花纹时要在运行时叠在侧面上，
@@ -602,7 +605,9 @@ function packV2(blocks) {
     const key = JSON.stringify([DIRNUM[f.dir], ...f.corners.flat(), ...f.uv]);
     if (!gid.has(key)) { gid.set(key, geoms.length); geoms.push([DIRNUM[f.dir], ...f.corners.flat(), ...f.uv]); }
     if (!tid.has(f.tex)) { tid.set(f.tex, tex.length); tex.push(f.tex); }
-    return [gid.get(key), tid.get(f.tex)];
+    const pair = [gid.get(key), tid.get(f.tex)];
+    if (f.ti >= 0) pair.push(f.ti);
+    return pair;
   };
   const out = {};
   for (const [name, b] of Object.entries(blocks)) {
@@ -611,6 +616,7 @@ function packV2(blocks) {
     if (b.shapes) { o.s = {}; for (const [k, list] of Object.entries(b.shapes)) o.s[k] = list.map(geo); }
     if (b.parts) o.p = b.parts.map((pt) => ({ when: pt.when, faces: pt.faces.map(geo) }));
     if (b.cross) o.cross = 1;
+    if (b.cross && b.ti >= 0) o.i = b.ti;
     if (b.synth) o.synth = 1;
     if (b.t) o.t = 1;
     /* 十字/合成方块没有面表，网格靠这一条默认贴图采样；不带就是整个图集的乱纹 */

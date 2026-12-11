@@ -4,9 +4,10 @@
 //    GitHub@StarsailsClover
 const DIRS = ['up', 'down', 'west', 'north', 'east', 'south'];
 
+/* pair = [几何, 贴图] 或 [几何, 贴图, tintindex]；-1 表示这层不吃色 */
 function faceOf(geoms, tex, pair) {
   const g = geoms[pair[0]];
-  return { dir: DIRS[g[0]], corners: [g.slice(1, 4), g.slice(4, 7), g.slice(7, 10), g.slice(10, 13)], uv: g.slice(13, 17), tex: tex[pair[1]], cull: null };
+  return { dir: DIRS[g[0]], corners: [g.slice(1, 4), g.slice(4, 7), g.slice(7, 10), g.slice(10, 13)], uv: g.slice(13, 17), tex: tex[pair[1]], cull: null, ti: pair.length > 2 ? pair[2] : -1 };
 }
 
 export function decodeBlocks(defs) {
@@ -22,6 +23,7 @@ export function decodeBlocks(defs) {
     }
     if (b.p) o.parts = b.p.map((pt) => ({ when: pt.when, faces: pt.faces.map((p) => faceOf(geoms, tex, p)) }));
     if (b.cross) o.cross = true;
+    if (b.i != null) o.crossTint = b.i;
     if (b.synth) o.synth = 1;
     if (b.t) o.t = 1;
     /* v2 把「整块的默认贴图」存成贴图索引；漏了它，十字植被会拿不到 uv → 整张图集糊上去 */
