@@ -8,7 +8,7 @@
 | 需求 | 现在的状态 | 结论 |
 |---|---|---|
 | 陶罐花纹 | **本轮已做**：CubeStudio 出现「陶片花纹」下拉，23 种图案，选完侧面立刻变 | 机制成立，可复用 |
-| 盔甲纹饰（armor trim） | 没有 | 同属「底材 + 图案」，但多一层**调色板**（金/铜/红石…） |
+| 盔甲纹饰（armor trim） | **本轮已做物品图标**：`select(trim_material)` 走 fallback 基础模型，运行时用 `trims/items/<slot>_trim` 灰阶蒙版 + 材料 8 色 palette 叠色 | 穿戴时的图案层还没做 |
 | 旗帜 | 只有一块羊毛盒子，没有旗杆、没有图案 | 需要模型 + 图案层 + 染色 |
 | 旗帜染色 | 没有 | 底色由羊毛决定，图案可再染，属于 L2 |
 | 附魔光效（glint） | **本轮已做编辑器近似**：ItemStudio「附魔光效」开关，顶点色叠滚动紫色脉冲，RAF 每帧重画 | 世界侧仍是静态，需要时再上真 shader |
@@ -89,3 +89,9 @@ glint 的本质是**与贴图无关的滚动噪声**，做法：
 4. **L5 自发光**：熔炉、萤石一类，改一个顶点属性。
 5. **L4 几何动画**：附魔台、钟、旗帜飘动，复用实体骨骼。
 6. **L4 贴图帧动画**：最后做，因为要改图集格式，会牵动所有资产测试。
+
+## 盔甲纹饰（物品形态）
+
+- 26.4 的盔甲 item definition 是 `select(trim_material)`，每个材料一个模型（`item/diamond_chestplate_gold_trim` 等），fallback 是素甲。build-items 取 fallback 当基础形态，纹饰在运行时合成。
+- 合成用的蒙版是 `textures/trims/items/<helmet|chestplate|leggings|boots>_trim.png`（16×16 灰阶，8 级灰 #e0e0e0… #000000），材料色来自 `textures/palettes/trim/<material>.png`（8×1）。把灰阶按最近档映射到 8 色板，再按 alpha 盖到底图上；不能走 `compose()`，它会补透明洞，物品图标必须保留透明边。
+- 图案（bolt/coast/…）只影响穿戴模型的 overlay，物品图标在 26.4 只有材料色差异，所以下拉先作为元数据保留。

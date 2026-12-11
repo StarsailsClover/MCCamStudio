@@ -74,7 +74,11 @@ export class Sampler {
       for (let x = 0; x < W; x++) {
         const cb = this.at(b, x + 0.5, y + 0.5), co = this.at(o, x + 0.5, y + 0.5);
         /* 原版的图案是白色蒙版，真正的颜色来自 NBT 里的染料色，所以蒙版本身要乘一次 tint */
-        if (tint) { co[0] *= tint[0]; co[1] *= tint[1]; co[2] *= tint[2]; }
+        if (pal) {
+          let bi = 0, bd = 1e9;
+          for (let k = 0; k < 8; k++) { const d = Math.abs(co[0] - LEVELS[k]); if (d < bd) { bd = d; bi = k; } }
+          co[0] = pal[bi][0] * 255; co[1] = pal[bi][1] * 255; co[2] = pal[bi][2] * 255;
+        } else if (tint) { co[0] *= tint[0]; co[1] *= tint[1]; co[2] *= tint[2]; }
         const a = co[3] / 255;
         const i = (y * W + x) * 4;
         data[i] = cb[0] * (1 - a) + co[0] * a;
@@ -95,6 +99,37 @@ export class Sampler {
       for (let i = 0; i < data.length; i += 4) {
         if (data[i + 3] >= 8) continue;
         data[i] = ar; data[i + 1] = ag; data[i + 2] = ab; data[i + 3] = 255;
+      }
+    }
+    this.raw[name] = { data, W, H, uv: [0, 0, 1, 1, W, H] };
+    return name;
+  }
+
+  /* 叠加层（不做「透明补洞」）：盔甲纹饰是灰阶蒙版，按材料色乘上去再盖到底图上。
+   * compose() 会把全透明像素补成平均色（那是给方块墙面用的），物品图标必须保留透明边。 */
+  overlay(name, baseTex, overTex, tint) {
+    /* tint 可以是 [r,g,b]（乘色），也可以是 8 段调色板（trim_base 的灰阶梯子 → 材料色） */
+    const pal = Array.isArray(tint) && Array.isArray(tint[0]) ? tint : null;
+    const LEVELS = [224, 192, 160, 128, 96, 64, 32, 0];
+    if (this.raw[name]) return name;
+    const b = this.get(baseTex), o = this.get(overTex);
+    if (!b || !o) return null;
+    const W = b.uv[4] || 16, H = b.uv[5] || 16;
+    const data = new Uint8ClampedArray(W * H * 4);
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const cb = this.at(b, x + 0.5, y + 0.5), co = this.at(o, x + 0.5, y + 0.5);
+        if (pal) {
+          let bi = 0, bd = 1e9;
+          for (let k = 0; k < 8; k++) { const d = Math.abs(co[0] - LEVELS[k]); if (d < bd) { bd = d; bi = k; } }
+          co[0] = pal[bi][0] * 255; co[1] = pal[bi][1] * 255; co[2] = pal[bi][2] * 255;
+        } else if (tint) { co[0] *= tint[0]; co[1] *= tint[1]; co[2] *= tint[2]; }
+        const a = co[3] / 255;
+        const i = (y * W + x) * 4;
+        data[i] = cb[0] * (1 - a) + co[0] * a;
+        data[i + 1] = cb[1] * (1 - a) + co[1] * a;
+        data[i + 2] = cb[2] * (1 - a) + co[2] * a;
+        data[i + 3] = Math.max(cb[3], co[3]);
       }
     }
     this.raw[name] = { data, W, H, uv: [0, 0, 1, 1, W, H] };

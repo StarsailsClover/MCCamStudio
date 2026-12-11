@@ -37,6 +37,27 @@ function tintTexture(tex, hex) {
  *   translate(0.5,0.5,0.5) → TEXT_OFFSET(0, 1/3, 7/150) → scale(1/96, -1/96, 1/96)
  * 也就是文字平面 15×6.67 texel（90×40 字体像素），中心 x=8 / y=13.33 / z=8.747，
  * 每行居中、行高 10 字体像素。位图字 8px、Unifont 16px，画在同一张 90×40 画布上。 */
+/* 盔甲纹饰：材料色来自 26.4 的 trim_material 定义，物品图标用对应部位的通用灰阶蒙版 */
+const TRIM_ARMOR = /_(helmet|chestplate|leggings|boots)$/;
+const TRIM_HEX = {
+  amethyst: ['c98ff3', '9a5cc6', '6c49aa', '523687', '422776', '361c6a', '240c53', '17063b'],
+  copper: ['e3826c', 'b4684d', '9a472c', '793c28', '6d3420', '5f2b18', '4c2010', '3d180b'],
+  diamond: ['cbfff5', '6eecd2', '2cbaa8', '1d969a', '0c788d', '076578', '04515f', '013c47'],
+  emerald: ['82f6ad', '0ec754', '11a036', '107b24', '0e7222', '09631b', '035013', '023d0e'],
+  gold: ['fffd90', 'ecd93f', 'deb12d', 'b16712', 'a0450a', '803503', '712d00', '572300'],
+  iron: ['c5d2d4', 'bfc9c8', '9daaaa', '7b8989', '717d7d', '657070', '576363', '465151'],
+  lapis: ['416e97', '1c4d9c', '21497b', '123365', '112e63', '0c285a', '091e45', '051636'],
+  netherite: ['5a575a', '443a3b', '312e31', '2f2727', '231e1e', '1a1616', '100c0c', '090707'],
+  quartz: ['f2efed', 'f6eadf', 'e3dbc4', 'b6ad96', '908e80', '656156', '45433c', '2a2822'],
+  redstone: ['e62008', 'bd2008', '971607', '781101', '650b01', '520d06', '360803', '1d0502'],
+  resin: ['ffc354', 'f69f3b', 'f0852a', 'ec7214', 'db5f10', 'c7490a', 'a53b11', '802a1a'],
+};
+const TRIM_MAT = Object.fromEntries(Object.entries(TRIM_HEX).map(([k, list]) => [
+  k, list.map((h) => [parseInt(h.slice(0, 2), 16) / 255, parseInt(h.slice(2, 4), 16) / 255, parseInt(h.slice(4, 6), 16) / 255]),
+]));
+const TRIM_PATTERNS = ['bolt', 'coast', 'dune', 'eye', 'flow', 'host', 'raiser', 'rib', 'sentry', 'shaper', 'silence',
+  'snout', 'spire', 'tide', 'vex', 'ward', 'wayfinder', 'wild'];
+
 /* 绕方块中心 (8,8) 把角点转任意角度，悬挂牌的 22.5° 档用得上 */
 function spinDeg(faces, deg) {
   const a = (deg * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
@@ -110,6 +131,10 @@ export default function ItemStudio({ mode = 'item' } = {}) {
   const [ao, setAo] = useState(false);
   const [glint, setGlint] = useState(false);
   const glintRef = useRef(false);
+  const [trimMat, setTrimMat] = useState('');
+  const trimMatRef = useRef('');
+  const [trimPat, setTrimPat] = useState('coast');
+  const trimPatRef = useRef('coast');
   const [name, setName] = useState('new_item');
   /* 方块状态：楼梯/门/台阶同一 id 有很多变体，CubeStudio 要能挑 */
   const [variant, setVariant] = useState('');
@@ -287,7 +312,20 @@ export default function ItemStudio({ mode = 'item' } = {}) {
     /* 告示牌/旗帜既是道具也是方块：有烘好的几何就优先按方块画，别退化成图标 */
     const forcedBlock = /(_wall_sign|_sign|_wall_banner|_banner)$/.test(id) && c.blocks[id] && c.blocks[id].faces;
     if ((rec.k === 'generated' || rec.k === 'handheld') && !forcedBlock) {
-      g = voxelizeItem(rec, c.sampler);
+      /* 盔甲纹饰：底图 + 对应部位的通用灰阶蒙版 × 材料色 */
+      let rc = rec;
+      if (TRIM_ARMOR.test(id) && trimMatRef.current) {
+        const slot = id.match(TRIM_ARMOR)[1];
+        const pal = TRIM_MAT[trimMatRef.current];
+        if (pal) {
+          const tex = c.sampler.overlay(
+            `trim__${trimMatRef.current}__${rec.t[0]}`,
+            rec.t[0], `trims/items/${slot}_trim`, pal,
+          );
+          if (tex) rc = { ...rec, t: [tex, ...rec.t.slice(1)] };
+        }
+      }
+      g = voxelizeItem(rc, c.sampler);
     } else if (rec.k === 'block' || (c.blocks[id] && c.blocks[id].faces)) {
       /* 方块实体的头颅/陶罐现在有烘好的 faces，按方块走 */
       const src = c.blocks[id] || (rec.b ? c.blocks[rec.b] : { faces: rec.f });
@@ -449,6 +487,7 @@ export default function ItemStudio({ mode = 'item' } = {}) {
     window.__signBackText = (t) => { signBackTextRef.current = t; setSignBackText(t); return load(itemIdRef.current); };
     window.__signBackColor = (n) => { signBackColorRef.current = n; setSignBackColor(n); return load(itemIdRef.current); };
     window.__itemGlint = (b) => { glintRef.current = !!b; setGlint(!!b); return 0; };
+    window.__trim = (m, p) => { trimMatRef.current = m || ''; setTrimMat(m || ''); if (p !== undefined) { trimPatRef.current = p; setTrimPat(p); } return load(itemIdRef.current); };
     window.__signBackGlow = (b) => { signBackGlowRef.current = !!b; setSignBackGlow(!!b); return load(itemIdRef.current); };
     window.__itemBannerTint = (t) => { bannerTintRef.current = t; setBannerTint(t); return load(itemIdRef.current); };
     window.__itemBannerPattern = (p) => { bannerPatternRef.current = p; setBannerPattern(p); return load(itemIdRef.current); };
@@ -1015,6 +1054,22 @@ export default function ItemStudio({ mode = 'item' } = {}) {
                     .filter((k) => /^entity\/banner\//.test(k) && !/banner_base$|\/cloth_/.test(k))
                     .map((k) => k.replace(/^.*\//, '').replace(/\.png$/, ''))
                     .map((n) => <option key={n} value={n}>{n}</option>)}
+                </select>
+              </div>
+            </>
+          )}
+          {catalog && itemId && TRIM_ARMOR.test(itemId) && (
+            <>
+              <label className="dim">盔甲纹饰 · {trimMat || '无'}</label>
+              <div className="row2">
+                <select value={trimMat} onChange={(e) => {
+                  trimMatRef.current = e.target.value; setTrimMat(e.target.value); load(itemId);
+                }}>
+                  <option value="">（无）</option>
+                  {Object.keys(TRIM_MAT).map((n) => <option key={n} value={n}>{n}</option>)}
+                </select>
+                <select value={trimPat} onChange={(e) => { trimPatRef.current = e.target.value; setTrimPat(e.target.value); load(itemId); }}>
+                  {TRIM_PATTERNS.map((n) => <option key={n} value={n}>{n}</option>)}
                 </select>
               </div>
             </>

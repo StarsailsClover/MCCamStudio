@@ -155,8 +155,12 @@ const layerStats = {};
 for (const f of itemFiles) {
   const def = readJson(f);
   const id = 'minecraft:' + f.split('/').pop().replace('.json', '');
-  const m = def && def.model;
+  let m = def && def.model;
   if (!m) continue;
+  /* 26.4 盔甲是 select(trim_material)：默认形态取 fallback 模型，纹饰在运行时按材料叠 */
+  if (m.type === 'minecraft:select' && m.property === 'minecraft:trim_material' && m.fallback && m.fallback.model) {
+    m = m.fallback;
+  }
 
   if (m.type && m.type !== 'minecraft:model') {
     const k = m.type.replace('minecraft:', '');
@@ -211,6 +215,11 @@ for (const f of itemFiles) {
   }
   items[id] = rec;
   kinds[rec.k] = (kinds[rec.k] || 0) + 1;
+}
+
+/* 盔甲纹饰的物品蒙版（16×16 灰度，按材料染色的通用 trim）也要进图集 */
+for (const t of ['trims/items/helmet_trim', 'trims/items/chestplate_trim', 'trims/items/leggings_trim', 'trims/items/boots_trim']) {
+  if (zip.has(`assets/minecraft/textures/${t}.png`)) needTex.add(t);
 }
 
 /* ── 贴图图集：原生尺寸，按高度排序，1024 宽货架打包 ── */
