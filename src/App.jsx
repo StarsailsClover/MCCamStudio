@@ -63,6 +63,7 @@ export default function App() {
     /* 曲线编辑器：当前通道 + 各通道显隐 */
     graphCh: 'az',
     graphShown: { az: true, el: true, dist: true, yaw: true },
+    graphList: true,
     sidebar: false,
     toolbar: true,
     olFilter: { eye: true, obj: false, cam: false },
@@ -452,6 +453,7 @@ export default function App() {
     { id: 'anim.loop', label: '循环播放', menu: '动画', cat: '播放', checked: !!ui.loop, run: () => patchUi({ loop: !ui.loop }) },
     { id: 'anim.autoclamp', label: '贝塞尔 · 自动切线', menu: '动画', cat: '曲线', checked: shot.autoClamp !== false, run: () => setShot((s) => ({ ...s, autoClamp: s.autoClamp === false })) },
     { id: 'anim.chall', label: '显示全部通道', menu: '动画', run: () => patchUi({ graphShown: { az: true, el: true, dist: true, yaw: true } }) },
+    { id: 'anim.chlist', label: '通道列表', menu: '动画', checked: ui.graphList !== false, run: () => patchUi({ graphList: !(ui.graphList !== false) }) },
 
     { id: 'help.github', label: '打开仓库', menu: '帮助', run: () => window.open('https://github.com/StarsailsClover/MCCamStudio', '_blank') },
     { id: 'help.world', label: '打开旧世界页（全部世界工具）', menu: '帮助', run: () => window.open('world.html', '_blank') },

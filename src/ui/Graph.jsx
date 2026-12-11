@@ -10,6 +10,7 @@
  */
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AreaHeader } from './AreaTree.jsx';
+import { Eye, EyeOff, ListTree } from './icons.jsx';
 import { CHANNELS, evalTrack, handlesOf, autoHandle } from '../state/shot.js';
 
 const PAD = { l: 40, r: 22, t: 10, b: 20 };
@@ -29,6 +30,16 @@ export default function Graph({ node, ctx }) {
   const ease = shot.easings?.[active] || 'smooth';
   const shown = ui.graphShown || { az: true, el: true, dist: true, yaw: true };
   const isSel = (ch, f) => sel.some((s) => s.ch === ch && s.f === f);
+  const listOpen = ui.graphList !== false;
+
+  /* 隐藏当前通道时自动切到下一条可见通道，避免坐标轴和读数停在一个看不见的通道上 */
+  const setShown = (id, on) => {
+    const next = { ...shown, [id]: on };
+    if (!next[active] && on === false) {
+      const pick = CHANNELS.find((c) => c.id !== active && next[c.id]);
+      patchUi(pick ? { graphShown: next, graphCh: pick.id } : { graphShown: next });
+    } else patchUi({ graphShown: next });
+  };
 
   /* Delete 删掉整组选中；Ctrl+C / Ctrl+V 复制粘贴到播放头；Esc 取消选择 */
   useEffect(() => {
@@ -284,13 +295,19 @@ export default function Graph({ node, ctx }) {
       >
         <span className="ttl">曲线</span>
         <span className="divider" />
+        <button
+          className={`area-icon ${listOpen ? 'on' : ''}`}
+          title="通道列表（Blender 左侧通道区）"
+          aria-pressed={listOpen}
+          onClick={() => patchUi({ graphList: !listOpen })}
+        ><ListTree size={13} strokeWidth={1.7} /></button>
         {CHANNELS.map((c) => (
           <button
             key={c.id}
             className={`ch-chip ${shown[c.id] ? 'on' : ''} ${active === c.id ? 'act' : ''}`}
             title={`${c.label}：点一下设为当前通道，Alt+点 隐藏/显示`}
             onClick={(e) => {
-              if (e.altKey) patchUi({ graphShown: { ...shown, [c.id]: !shown[c.id] } });
+              if (e.altKey) setShown(c.id, !shown[c.id]);
               else patchUi({ graphCh: c.id, graphShown: { ...shown, [c.id]: true } });
             }}
           >
@@ -321,15 +338,43 @@ export default function Graph({ node, ctx }) {
         </button>
       </AreaHeader>
 
-      <div
-        className="area-body graph-body"
-        ref={wrapRef}
-        onPointerDown={onDown}
-        onDoubleClick={onDouble}
-        onPointerMove={onMove}
-        onPointerUp={onUp}
-        onPointerCancel={onUp}
-      >
+      <div className="area-body graph-shell">
+        {listOpen ? (
+          <aside className="graph-list" aria-label="曲线通道">
+            <div className="gl-head"><ListTree size={11} strokeWidth={1.8} /><span>通道</span><span className="mono">{CHANNELS.length}</span></div>
+            {CHANNELS.map((c) => {
+              const on = shown[c.id] !== false;
+              return (
+                <div
+                  key={c.id}
+                  className={`gl-row ${active === c.id ? 'act' : ''} ${on ? '' : 'off'}`}
+                  onClick={() => patchUi({ graphCh: c.id, graphShown: { ...shown, [c.id]: true } })}
+                  title={`${c.label}：点击设为当前通道`}
+                >
+                  <i className="gl-color" style={{ background: c.color }} />
+                  <span className="gl-name">{c.label}</span>
+                  <span className="mono gl-count">{shot.keys[c.id].length}</span>
+                  <button
+                    type="button"
+                    className="gl-eye"
+                    title={on ? '隐藏通道（曲线和关键帧）' : '显示通道'}
+                    aria-pressed={on}
+                    onClick={(e) => { e.stopPropagation(); setShown(c.id, !on); }}
+                  >{on ? <Eye size={11} /> : <EyeOff size={11} />}</button>
+                </div>
+              );
+            })}
+          </aside>
+        ) : null}
+        <div
+          className="graph-body"
+          ref={wrapRef}
+          onPointerDown={onDown}
+          onDoubleClick={onDouble}
+          onPointerMove={onMove}
+          onPointerUp={onUp}
+          onPointerCancel={onUp}
+        >
         <svg width="100%" height="100%" style={{ display: 'block', touchAction: 'none' }}>
           {/* 横向：量程刻度（当前通道） */}
           {vTicks.map((v, i) => (
@@ -361,11 +406,11 @@ export default function Graph({ node, ctx }) {
             );
           })}
           {/* 当前通道 */}
-          <path d={curvePath(active)} fill="none" stroke={color(active)} strokeWidth="1.6" pointerEvents="none" />
+          {shown[active] ? <path d={curvePath(active)} fill="none" stroke={color(active)} strokeWidth="1.6" pointerEvents="none" /> : null}
 
           {/* 预览：虚线是「落键后的曲线」，和实线差多少一眼就看得出 */}
           {(() => {
-            const gh = ghost(active);
+            const gh = shown[active] ? ghost(active) : null;
             if (!gh) return null;
             return (
               <g pointerEvents="none">
@@ -508,6 +553,7 @@ export default function Graph({ node, ctx }) {
           <circle cx={X(frame)} cy={PAD.t - 4} r="2.4" fill="var(--graph-playhead)" pointerEvents="none" />
         </svg>
         <div className="g-hint">双击补键 · 拖点改帧与值 · Shift 框选 · F 聚焦 · 贝塞尔拖白点 · Ctrl+C/V</div>
+        </div>
       </div>
     </>
   );

@@ -29,15 +29,17 @@
 - **alpha.17 UI 组件**：F3 搜索加 Lucide 类别图标、键盘提示栏和 token 选中色；大纲漏斗改为真相机/物体过滤并加行内清除；`ui:assert` 由 12 区扩到 13 区。
 - **alpha.17 增量**：`c02aac5` 悬挂牌文字随 16 档 22.5° 旋转；`29da302` 完整编辑器加附魔光效脉冲（UI 右栏开关，断言检查）；`4662eb0` 世界页改画原版太阳与八相月盘（iframe 内自动生效）；`ea32829` 骨架回到六根骨，动画 UI 的通道表仍是 Camera/Character，不受影响。
 - **动作预览 / 动作轨道**：`4d12cc2` 给统一外壳加“动作预览”，`7384625` 让内置动作可复制成可编辑轨道。UI 用 `BoneTree` 取代浏览器原生 `<details>/<input type=range>`：6 组骨骼、每轴 20px、`NumberField` 拖动改选中帧；`ui:assert` 新增“动作轨道”，验证复制 `wave` 后 9 帧、6 组、曲线视图和状态行。截图 `docs/assets/anim-track.png`。
+- **曲线通道列表**：`Graph.jsx` 左侧新增 112px 通道区，4 行通道带颜色条、关键帧计数和 Eye/EyeOff 显隐；点行切换当前通道，隐藏当前通道会自动切到下一条可见通道。`ui:assert` 动画区新增列表宽度/行数/显隐按钮检查，截图 `docs/assets/anim.png`。
 - **曲线视图**：`b0d613c` 给动作预览下方加按通道曲线，`28ea677` 支持双击空白插帧、选中后 Delete 删帧。UI 把 canvas 的硬编码蓝灰换成 `--c-*/--line/--sel-hi/--warn` token，`curve-wrap/curve-head` 采用 20px 行高；`ui:assert` 同时检查 `.curve` 与 `window.__curve().keys`。
 - **上游 L4/L5 跟进**：`b64f8fe` 加入贴图帧动画与自发光，目前是渲染层能力、没有新增面板/控件；UI 侧只把版本对齐到 `alpha.22`，并把世界嵌入态变量显式对齐外壳 token，避免 iframe 里出现另一套灰阶。`ui-shot` 新增 `--load-world`，世界工作区截图会先在 iframe 里点「载入/重载」再拍真实场景。
-曲线头部补 `Spline` Lucide 图标、通道计数和图标化操作提示；`Graph` 的网格/零线/播放头/框选、`Timeline` 自动关键帧红点收进 `--graph-* / --red / --tx-3` token，避免同一套深色界面里再出现散落色值。
+- **曲线头部规范化**：补 `Spline` Lucide 图标、通道计数和图标化操作提示；`Graph` 的网格/零线/播放头/框选、`Timeline` 自动关键帧红点收进 `--graph-* / --red / --tx-3` token，避免同一套深色界面里再出现散落色值。
 - **盔甲纹饰（物品）**：`ce1cf76` 的纹饰控件随完整 ItemStudio 自动进入外壳；`b485651` 把材料色收到 `shared/trim.js`，同材质走 darker 色板。断言选 `diamond_chestplate`，确认“盔甲纹饰”两个下拉与 `gold/coast`；截图 `docs/assets/armor-trim.png`。
 - **旗帜图案回归**：`ce1cf76` 给 `Sampler.compose()` 插入了未定义的 `pal / LEVELS`，任何图案合成都会 `ReferenceError`，表现是状态行不再更新、布面仍白/灰。已恢复 `compose()` 只做 tint；8 段调色板只走 `overlay()`。这是 UI 跟进里必须修的引擎回归，否则纹饰提交会连带打坏旗帜/陶罐。
 - **实体盔甲仍缺统一 UI**：`b1ada25` / `b485651` / `cad2aa4` 的盔甲、纹饰、皮革染色、盔甲架只在 `EntityStudio.js` + `entity.html`；`EntityView` 没有 `setGear`，统一实体工作区仍是裸人形。没有只加空控件；接它需要搬 `armorFaces` / `overlayTex`，属于引擎工作。
 - **旗帜图案**：`bf61e05` 给 ItemStudio 加了 44 张旗帜花纹和 20×40 布面；`456eca0` 又把旗帜切到全分辨率 quad，布面不再被 16³ 裁切；断言会切到 `red + creeper` 并检查「全分辨率」；告示牌还会写入 4 行文字并确认文字层；全分辨率时体素工具置灰，厚度滑杆禁用。**已修**：全分辨率旗帜的「图案颜色」现在会对图案蒙版乘 RGB（之前只改状态、布面仍是白/灰）；告示牌文字改色/改字会让 `sign__text_front/back` 的 Sampler 缓存失效并重传。alpha.13 把 CJK 字距改到 11px（对齐位图拉丁 8px 视觉高度），并补齐正面/背面、普通/悬挂告示牌文字；UI 现在是两个 textarea + 两套颜色/发光。alpha.15 烘了悬挂牌全部 22.5° 旋转姿态；alpha.17 的 `c02aac5` 让文字层随板面旋转，UI 已撤掉 `rotation>0` 的说明和输入框门控，正/背文字在任意档位都可编辑。洋葱皮预设改为 1/3/6/12 帧、默认 3 帧并记在 localStorage（旧世界页 iframe 内自动生效）。
 - **世界工作区（过渡）**：顶栏第七页签“世界”用同源 iframe 挂旧 WorldApp，嵌入参数隐藏旧页标题；不复制世界引擎，区域头保留“新窗口打开”。
 - **验收**：`ui:assert` 新增“内嵌编辑器”（宿主、目录行、标题、自动选中、画布像素、右栏宽、返回预览卸载、陶罐花纹、旗帜全分辨率）和“世界”（iframe 面板挂载），现 **14 区全绿**（新增大纲过滤、动作轨道、盔甲纹饰）。
+- **截图归档**：旧的 UI 截图存到 `docs/assets/archive/pre-alpha22/`（快照点 `39c89c8^`），根目录只保留当前 `alpha.22` 截图；`docs/UI.zh-CN.md` 记录了“先归档再覆盖”的流程。`ui-shot` 新增 `--kind` 分类参数，旗帜等方块类 ItemStudio 截图可直接打开对应目录。
 - 详细矩阵见 `docs/UI-INVENTORY.zh-CN.md`。
 
 ## 本轮已补齐（D）

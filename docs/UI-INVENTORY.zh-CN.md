@@ -15,6 +15,7 @@
 | 盔甲纹饰（物品图标） | `ce1cf76` / `b485651` 的 `TRIM_ARMOR` / `shared/trim.js` / `Sampler.overlay` | 内嵌完整 ItemStudio 右栏 | ✅ 胸甲等盔甲出现“盔甲纹饰”材质+图案两个下拉；同材质用 darker 色板；截图 `docs/assets/armor-trim.png` |
 | 动作预览 / 动作轨道 | `4d12cc2` 的 `preview.js`、`7384625` 的 `anim.js` | 动画工作区 → 属性 → 物体 | ✅ “动作预览”可选内置动作；“复制为可编辑”后长 9 帧轨道，`BoneTree` 6 组骨骼/数字字段可拖；截图 `docs/assets/anim-track.png` |
 | 曲线视图 / 帧操作 | `b0d613c` 的 `curveView.js` + `Curve.jsx`、`28ea677` 的插帧/删帧 | 动画工作区 → 属性 → 动作预览下方 | ✅ 按通道画曲线、拖方块改值、拖两端小圆改切线；双击空白插帧、选中后 Delete 删帧；`Spline` 通道图标 + 通道数 + 图标化操作提示；canvas 颜色走 `--c-*/--line/--sel-hi/--warn` token |
+| 曲线通道列表 | `Graph.jsx` 左侧 `.graph-list` | 动画工作区 → 曲线区左侧 | ✅ Blender 式通道区：4 行通道、颜色条、关键帧数、Eye/EyeOff 显隐；点行切换当前通道，隐藏当前通道自动落到下一条可见通道；列表可折叠。通道行 22px、列表宽 112px |
 | 旗帜图案 / 图案颜色 / 20×40 布面 | `bf61e05` / `bc52582` / `456eca0` 的 `bannerPattern` / `bannerTint` / 全分辨率 quad | 随完整编辑器接入 | ✅ 全分辨率；20×40 布面不再被 16³ 裁切；全分辨率图案按染料色乘 RGB 上屏，状态行标记「全分辨率（体素编辑不可用）」 |
 | 画笔 / 层片 / 取色 / 撤销 / 作品库 | `ItemStudio` 的 `tool / layer / library` | 随完整编辑器接入 | ✅ |
 | 物品目录（1,686 条） | `src/item/catalog.js` + `catalog.json` | 完整编辑器左栏 | ✅ |
@@ -24,7 +25,7 @@
 | 物品编辑器主题 token | `src/item/item-embed.css` | `.mccs-studio` 的 `--bg/--panel/--line/--ink/--dim/--accent` 已映射外壳 `--c-*/--line-2/--tx*` | ✅ 深色控件/选中态/文本域已换灰阶，独立页不受影响 |
 | F3 操作搜索 | `src/ui/SearchMenu.jsx` | 全局 F3 / 顶栏“搜索” | ✅ Blender 式分组、类别 Lucide 图标、↑↓/Enter/Esc、最近操作；选中行/高亮色走 token |
 | 世界嵌入皮肤 | `WorldHost.jsx` + `src/world.css` 的 `.app.embedded` | 世界工作区 | ✅ iframe 不能继承外壳变量，`.app.embedded` 显式对齐 `--c-0 / --c-1 / --line-2 / --tx-*`；旧 WorldApp 仍保留自己的变量名，避免整页重写 |
- `Graph.jsx` / `Timeline.jsx` | 动画工作区 | ✅ 网格、零线、播放头、框选、自动关键帧红点改走 `--graph-*` / `--red` / `--tx-3`，不在 UI 里散落十六进制 |
+| 动画曲线 / 时间线 token | `Graph.jsx` / `Timeline.jsx` | 动画工作区 | ✅ 网格、零线、播放头、框选、自动关键帧红点改走 `--graph-*` / `--red` / `--tx-3`，不在 UI 里散落十六进制 |
 | 大纲漏斗与搜索 | `src/ui/Outliner.jsx` | 大纲区域头 | ✅ 相机/物体漏斗真过滤（不再只调暗）、行内清除搜索、空态图标 |
 | StructStudio 独立页 | `src/struct/StructStudio.jsx`（209 行） | 结构工作区 `src/ui/Struct.jsx`（365 行） | ✅ 外壳为超集：样本轨、分组、批量图、生成器 |
 | EntityStudio 独立页（盔甲/纹饰/染皮） | `src/entity/EntityStudio.js`（496 行，非 React） | 实体工作区 `src/ui/Entity.jsx` + 时间线 | ◐ 模型/片段/骨骼/贴图/AI 已原生；盔甲、纹饰、皮革染色、盔甲架仍只在独立页，`EntityView` 没有 `setGear` |
@@ -48,6 +49,7 @@
 13. **盔甲纹饰**：`ce1cf76` 的纹饰控件随完整 ItemStudio 自动进入外壳；`b485651` 把 8 段材料色收到 `shared/trim.js`，同材质走 darker 色板。断言选 `diamond_chestplate`，确认“盔甲纹饰”两个下拉和 `gold/coast` 选项。
 14. **旗帜图案回归修复**：`ce1cf76` 往 `Sampler.compose()` 塞了未定义的 `pal/LEVELS`，导致任何图案合成抛 `ReferenceError`；已恢复 `compose()` 只做 tint，调色板只走 `overlay()`。
 15. **验收**：`ui:assert` 检查内嵌编辑器（宿主、目录行数、标题、自动选中、画布宽/像素、右栏宽、返回预览卸载、陶罐花纹 `blade`、旗帜 `red + creeper`、告示牌 `oak_sign` + 文字层、全分辨率状态）、世界 iframe 面板（宽 300、旧标题隐藏、视口铺满、追踪档、整循环、文件按钮灰度、语音行换行）、大纲漏斗与 F3 搜索（类别图标/键盘提示栏）；现在 14 个区域全绿（新增大纲过滤、动作轨道、盔甲纹饰）。
+16. **曲线通道列表**：`Graph.jsx` 左侧新增 112px 通道区，4 条通道带颜色条、关键帧计数和 Eye/EyeOff 显隐；隐藏当前通道时自动切到下一条可见通道，避免坐标轴/读数停在一个看不见的通道上。`ui:assert` 动画区新增通道列表宽度、行数、显隐按钮检查。
 
 ## 未跟进 / 下一步
 
@@ -56,4 +58,4 @@
 - **实体盔甲/纹饰未进统一外壳**：`b1ada25` / `b485651` / `cad2aa4` 的盔甲材质、8 段纹饰、皮革染色、盔甲架只在 `src/entity/EntityStudio.js` + `entity.html`；统一 `EntityView` 仍是裸人形。UI 线没有只加空控件；要接必须先把 `armorFaces` / `overlayTex` / `setGear` 搬进 `EntityView`，这属于引擎工作，不能在 UI 提交里假装完成。
 - **盔甲架贴图缺失**：`cad2aa4` 期望 `public/entity/armorstand.png`，仓库里没有；因此统一实体下拉也暂不列“盔甲架”，避免回退成玩家皮肤。
 - **样式 token 深化**：物品/方块编辑器已把 `--bg/--panel/--line/--ink/--dim/--accent` 映射到外壳 `--c-* / --line-2 / --tx*`；世界 iframe 仍用它自己的 `world.css`，但嵌入态色值已与外壳同灰阶，文件/复选/语音/`select` 控件皮肤已对齐。下一步只清旧页残留硬编码。
-- **截图**：`docs/assets/command-search.png`（F3 搜索）、`docs/assets/outliner-filter.png`（只显示相机）、`docs/assets/item-editor.png`、`docs/assets/cube-editor.png`、`docs/assets/banner-editor.png`、`docs/assets/sign-editor.png`、`docs/assets/hanging-sign.png`（`rotation=4` + 白字）、`docs/assets/glint-editor.png`（附魔光效）为当前内嵌效果；`docs/assets/world-workspace.png` 是第七工作区；独立页截图仍在 `out/page-*.png`。
+- **截图**：`docs/assets/` 根目录是当前 `alpha.22` 截图：`ui.png`、`anim.png`、`anim-track.png`、`item-editor.png`、`cube-editor.png`、`banner-editor.png`、`sign-editor.png`、`hanging-sign.png`、`glint-editor.png`、`entity.png`、`command-search.png`、`outliner-filter.png`、`struct.png`、`armor-trim.png`、`world-workspace.png`。旧的 UI 截图归档在 `docs/assets/archive/pre-alpha22/`，只作对照，文档不引用；独立页截图仍在 `out/page-*.png`。

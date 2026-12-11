@@ -1,6 +1,7 @@
 /* UI 截图：起静态服务 → 载入世界 → 按视口尺寸截一张整页图
  *   node scripts/ui-shot.mjs out/ui.png [宽] [高] [--workspace=动画] [--world] [--click=.status-perf] [--key=F3] [--type=遮幅] [--pause=900]
  *   摆设内嵌编辑器：--workspace=物品 --item=oak_hanging_sign --variant='attached=false,rotation=4' --text='你好 ROT'
+ *   方块类目录先切分类：--kind=方块（可编辑/平板/方块/其他）；世界工作区要真实场景加 --load-world
  * 只给开发时看版式用，不进产品包。
  */
 import http from 'node:http';
@@ -26,6 +27,7 @@ const KEY = kv('key');
 const TYPE = kv('type');
 const QUERY = kv('query');          // 额外查询串，例：mob=skeleton&clip=wave
 const ITEM = kv('item');            // 打开某个方块/物品（自动进内嵌完整编辑器）
+const KIND = kv('kind');            // 内嵌 ItemStudio 的分类：可编辑/平板/方块/其他
 const VARIANT = kv('variant');      // 方块状态，例：attached=false,rotation=4
 const TEXT = kv('text');            // 告示牌文字，例：你好 ROT
 const DRAG = Number(kv('drag') || 0);  // 在内嵌编辑器画布上横向拖多少像素
@@ -105,6 +107,12 @@ if (ITEM) {
   const btn = await page.$(CUBE ? 'button[title^="打开 CubeStudio"]' : 'button[title^="打开其他线的完整 ItemStudio"]');
   if (btn) await btn.click();
   await page.waitForSelector('.mccs-studio .row', { timeout: 60000 });
+  if (KIND) {
+    await page.evaluate((label) => {
+      [...document.querySelectorAll('.mccs-studio .chips button')].find((b) => b.textContent.trim() === label)?.click();
+    }, KIND);
+    await new Promise((r) => setTimeout(r, 350));
+  }
   /* 目录是虚拟列表，先按名字过滤，别在一屏里硬找 */
   await page.evaluate((id) => {
     const i = document.querySelector('.mccs-studio .search');

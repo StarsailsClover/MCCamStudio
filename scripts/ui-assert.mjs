@@ -177,6 +177,9 @@ for (const c of CASES) {
       olRowH: h('.ol-row'),
       panelHdH: h('.panel-hd'),
       graphH: h('.graph-body'),
+      graphListW: w('.graph-list'),
+      graphRows: document.querySelectorAll('.graph-list .gl-row').length,
+      graphEyes: document.querySelectorAll('.graph-list .gl-eye').length,
       graphPaths: document.querySelectorAll('.graph-body path').length,
       mapPainted: painted('.vp-path canvas'),
       itemW: w('.item-panel'),
@@ -240,6 +243,22 @@ for (const c of CASES) {
     if (res.graphPaths < 4) fails.push(`曲线路径 ${res.graphPaths}<4`);
     if (res.mapPainted <= 400) fails.push(`小地图像素 ${res.mapPainted}≤400`);
     if (res.graphH < 260) fails.push(`曲线区高 ${res.graphH}<260`);
+    if (res.graphListW !== 112) fails.push(`通道列表宽 ${res.graphListW}≠112`);
+    if (res.graphRows !== 4) fails.push(`通道行 ${res.graphRows}≠4`);
+    if (res.graphEyes !== 4) fails.push(`通道显隐按钮 ${res.graphEyes}≠4`);
+    const toggle = await page.evaluate(async () => {
+      const row = document.querySelector('.gl-row.act');
+      const name = row?.querySelector('.gl-name')?.textContent || '';
+      row?.querySelector('.gl-eye')?.click();
+      await new Promise((r) => setTimeout(r, 120));
+      const after = document.querySelector('.gl-row.act .gl-name')?.textContent || '';
+      const off = !!row?.classList.contains('off');
+      [...document.querySelectorAll('.gl-row')].find((r) => r.querySelector('.gl-name')?.textContent === name)?.click();
+      await new Promise((r) => setTimeout(r, 120));
+      return { name, after, off };
+    });
+    if (toggle.after === toggle.name) fails.push(`隐藏当前通道后仍停在同一通道（${toggle.name}）`);
+    if (!toggle.off) fails.push('隐藏通道没有置灰');
   }
   if (c.ws === '渲染' && res.frameCount !== 1) fails.push(`相机遮幅 ${res.frameCount} 个`);
   if (c.ws === '物品') {

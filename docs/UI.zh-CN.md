@@ -77,6 +77,8 @@
 6. 提供调试钩子（`window.__xxx`），至少暴露 `ready` 与一个 `stats()`，截图脚本靠它等就绪。
 7. 用 `SWIFTSHADER=1 node scripts/ui-shot.mjs out/x.png 1440 900 --workspace=<名字>` 出图，贴进 `docs/assets/`。ui-shot 默认拍统一外壳；要拍旧世界页（动画/皮肤线自己的入口）加 `--world`。
    空世界看摄影棚加 `--studio`，再钉时刻加 `--time=18`（等价于 URL 的 `?world=off&time=18`）。
+   世界工作区要真实场景加 `--load-world`；内嵌 ItemStudio 要指定分类加 `--kind=方块`（可编辑 / 平板 / 方块 / 其他）；展开动作轨道加 `--anim-track`。
+   更新前先把旧图复制到 `docs/assets/archive/<version>/`，再覆盖 `docs/assets/<name>.png`；根目录只放当前版本，归档目录不进入文档引用。
    改完跑 `npm run ui:audit`：它按本文的尺寸表量真实 DOM，有偏差就退出码 1。
 8. 在 `docs/DEV.zh-CN.md` 的验收清单里加一条可自动化的检查。
 
