@@ -2,7 +2,7 @@
  * 1) ghostTimes 的边界（片头/片尾/中间）
  * 2) 浏览器里真的多画了两张 —— 用截图哈希比对，不靠肉眼
  */
-import { ghostTimes, ONION_STEP, ONION_TINTS, ONION_PARTS, partsOf } from '../src/lib/onion.js';
+import { ghostTimes, ONION_STEP, ONION_TINTS, ONION_PARTS, partsOf, ONION_STEPS_FRAMES, ONION_DEFAULT_FRAMES, onionStepSec } from '../src/lib/onion.js';
 import puppeteer from 'puppeteer-core';
 import http from 'node:http';
 import fs from 'node:fs';
@@ -48,6 +48,19 @@ console.log('部位');
   ok(partsOf('nope') === null, '未知部位当全身（宁可多画，不画空）');
   ok(ONION_PARTS.every((p) => p.bones === null || p.bones.every((b) => ['head', 'body', 'rarm', 'larm', 'rleg', 'lleg'].includes(b))),
     '部位里的骨名都对得上骨骼表');
+}
+
+console.log('步长');
+{
+  ok(ONION_DEFAULT_FRAMES === 3 && ONION_STEPS_FRAMES[1] === 3, '默认 3 帧，且在预设里');
+  ok(ONION_STEPS_FRAMES.join(',') === '1,3,6,12', '四档是 1/3/6/12 帧');
+  eq(onionStepSec(1), 0.05, '1 帧 = 0.05s');
+  eq(onionStepSec(12), 0.6, '12 帧 = 0.6s');
+  eq(onionStepSec(-3), 0.15, '负数取绝对值（别把步长搞反方向）');
+  eq(onionStepSec('abc'), 0, '非数字当 0（ghostTimes 会因此不画，而不是画错）');
+  const g = ghostTimes(2, 4, onionStepSec(6));
+  eq(g.length, 2, '6 帧步长在轨道中段还是两张');
+  eq(+g[0].t.toFixed(2), 1.7, '6 帧 = 0.30s，前一张 1.70');
 }
 
 /* 极简 PNG 解码：只认 8 位 RGB/RGBA、非隔行 —— puppeteer 截的就是这种。
@@ -140,8 +153,10 @@ await new Promise(r => setTimeout(r, 350));
 const onGhosts = await p.evaluate(() => window.__mccam.onion.ghosts());
 ok(onGhosts.length === 2, '打开后有前后两张');
 const clk = await p.evaluate(() => window.__clock());
-eq(onGhosts[0].t, clk.t - ONION_STEP, '前一张就在播放头前一步');
-eq(onGhosts[1].t, clk.t + ONION_STEP, '后一张就在播放头后一步');
+/* 默认 3 帧（0.15s）：1 帧在快动作上会与本体完全重合，看不出是洋葱皮 */
+eq(ONION_DEFAULT_FRAMES, 3, '默认步长是 3 帧');
+eq(onGhosts[0].t, clk.t - ONION_STEP * ONION_DEFAULT_FRAMES, '前一张在播放头前 3 帧');
+eq(onGhosts[1].t, clk.t + ONION_STEP * ONION_DEFAULT_FRAMES, '后一张在播放头后 3 帧');
 const on1 = await shot();
 ok(on1 !== off1, '画面确实变了（截图哈希不同）');
 
@@ -161,19 +176,22 @@ await p.evaluate(() => window.__freeze(1.0));
 await new Promise(r => setTimeout(r, 300));
 ok((await p.evaluate(() => window.__mccam.onion.ghosts())).length === 2, '再暂停又回来两张');
 
-/* ── 步长三档 ── */
-ok(await p.evaluate(() => [...document.querySelectorAll('.row.onion-step button')].map(b => b.textContent.trim()).join('|') === '1 帧|2 帧|3 帧'),
-  '打开后出现 1/2/3 帧三档');
+/* ── 步长四档 ── */
+ok(await p.evaluate(() => [...document.querySelectorAll('.row.onion-step button')].map(b => b.textContent.trim()).join('|') === '1 帧|3 帧|6 帧|12 帧'),
+  '打开后出现 1/3/6/12 帧四档');
+ok(await p.evaluate(() => document.querySelector('.row.onion-step button.on')?.textContent.trim()) === '3 帧',
+  '默认高亮 3 帧');
 {
   const before = await p.evaluate(() => window.__mccam.onion.ghosts().map((g) => +g.t.toFixed(3)));
-  await p.evaluate(() => [...document.querySelectorAll('.row.onion-step button')].find((b) => b.textContent.includes('2')).click());
+  await p.evaluate(() => [...document.querySelectorAll('.row.onion-step button')].find((b) => b.textContent.trim() === '6 帧').click());
   await new Promise(r => setTimeout(r, 300));
   const after = await p.evaluate(() => window.__mccam.onion.ghosts().map((g) => +g.t.toFixed(3)));
   const clk2 = await p.evaluate(() => window.__clock());
-  eq(after[0], +(clk2.t - 0.10).toFixed(3), '选 2 帧后前一张退到 0.10s');
-  eq(after[1], +(clk2.t + 0.10).toFixed(3), '选 2 帧后后一张进到 0.10s');
-  ok(Math.abs(after[0] - before[0]) > 1e-6, '和 1 帧时确实不同');
-  await p.evaluate(() => [...document.querySelectorAll('.row.onion-step button')].find((b) => b.textContent.includes('1')).click());
+  eq(after[0], +(clk2.t - 0.30).toFixed(3), '选 6 帧后前一张退到 0.30s');
+  eq(after[1], +(clk2.t + 0.30).toFixed(3), '选 6 帧后后一张进到 0.30s');
+  ok(Math.abs(after[0] - before[0]) > 1e-6, '和默认 3 帧时确实不同');
+  eq(await p.evaluate(() => localStorage.getItem('mccam.onionStep')), '6', '步长记进 localStorage');
+  await p.evaluate(() => [...document.querySelectorAll('.row.onion-step button')].find((b) => b.textContent.trim() === '1 帧').click());
   await new Promise(r => setTimeout(r, 250));
 }
 
