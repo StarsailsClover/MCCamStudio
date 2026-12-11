@@ -34,12 +34,12 @@ await page.setViewport({ width: 1440, height: 900 });
 await page.goto(`http://127.0.0.1:${srv.address().port}/?gpu=webgl2`, { waitUntil: 'load' });
 await page.waitForFunction('window.__ready && window.__ready()', { timeout: 240000 });
 await page.evaluate(() => window.__ws('物品'));
-await page.waitForFunction('window.__item && window.__item.voxel()', { timeout: 120000 });
-await page.evaluate(() => window.__item.show('grass_block'));
-await page.waitForFunction(() => window.__item.voxel()?.id?.endsWith('grass_block'), { timeout: 60000 });
+await page.waitForFunction('window.__itemHost && window.__itemHost.voxel()', { timeout: 120000 });
+await page.evaluate(() => window.__itemHost.show('grass_block'));
+await page.waitForFunction(() => window.__itemHost.voxel()?.id?.endsWith('grass_block'), { timeout: 60000 });
 await new Promise((r) => setTimeout(r, 220));
 
-const p = await page.evaluate(() => window.__item.pack());
+const p = await page.evaluate(() => window.__itemHost.pack());
 if (!p) throw new Error('pack 返回空');
 fs.mkdirSync(path.dirname(OUT), { recursive: true });
 fs.writeFileSync(OUT, Buffer.from(p.b64, 'base64'));

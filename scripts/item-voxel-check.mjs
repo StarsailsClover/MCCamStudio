@@ -37,7 +37,7 @@ await page.setViewport({ width: 1440, height: 900 });
 await page.goto(`http://127.0.0.1:${srv.address().port}/?gpu=webgl2`, { waitUntil: 'load' });
 await page.waitForFunction('window.__ready && window.__ready()', { timeout: 240000 });
 await page.evaluate(() => window.__ws('物品'));
-await page.waitForFunction('window.__item && window.__item.voxel()', { timeout: 120000 });
+await page.waitForFunction('window.__itemHost && window.__itemHost.voxel()', { timeout: 120000 });
 
 const compare = (a, b) => page.evaluate(async ([ua, ub]) => {
   const read = async (url) => {
@@ -62,13 +62,13 @@ const compare = (a, b) => page.evaluate(async ([ua, ub]) => {
 
 const rows = [];
 for (const name of BLOCKS) {
-  await page.evaluate((n) => window.__item.show(n), name);
-  await page.waitForFunction((n) => window.__item.voxel()?.id?.endsWith(n), { timeout: 60000 }, name);
+  await page.evaluate((n) => window.__itemHost.show(n), name);
+  await page.waitForFunction((n) => window.__itemHost.voxel()?.id?.endsWith(n), { timeout: 60000 }, name);
   await new Promise((r) => setTimeout(r, 220));
-  const vox = await page.evaluate(() => window.__item.png(128));
+  const vox = await page.evaluate(() => window.__itemHost.png(128));
   await page.evaluate(() => window.__op('item.voxel'));
   await new Promise((r) => setTimeout(r, 260));
-  const old = await page.evaluate(() => window.__item.png(128));
+  const old = await page.evaluate(() => window.__itemHost.png(128));
   await page.evaluate(() => window.__op('item.voxel'));
   const m = await compare(vox, old);
   rows.push({ name, ...m, size: vox.length, vox, old });

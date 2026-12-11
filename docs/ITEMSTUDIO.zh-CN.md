@@ -123,7 +123,7 @@ WebGL 里 `v=0` 是图片首行，所以最后除以 16 直接用，不再翻一
 - 左键旋转、滚轮缩放；预览（自由视角）与图标（MC 机位）两种模式；方块自动走体素，顶栏「体素」可切回旧模型。
 - 体素方块悬停显示 `x,y,z` 与进入面；`?block=` 打开任意方块。
 - 导出 PNG：透明底、`readPixels` 原图，不是截图。
-- 调试钩子：`__item.names() / show(name) / state() / png(size) / voxel() / block(id)`。
+- 调试钩子分两层：外壳预览用 `window.__itemHost`（`names() / show(name) / state() / png(size) / sheet(cell) / voxel() / block(id)`）；点“物品编辑”挂完整编辑器后，`window.__item` 提供 `load / grid / paint / pack / icon` 等编辑 API。`scripts/item-pack-test.mjs` 会自动切到物品工作区并点“物品编辑”。
 
 ## 物品选择器（47 个）
 

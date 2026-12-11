@@ -67,7 +67,7 @@
     "anim:check": "node scripts/anim-check.mjs out/anim-sheet.png && python3 scripts/anim-sheet.py out/anim-sheet.png",
     "export:check": "node scripts/export-check.mjs",
     "anim:center": "node scripts/anim-check.mjs out/anim-sheet.png --center && python3 scripts/anim-center.py \"[0,45,90,135,180]\"",
-    "check": "npm run ui:audit && npm run ui:assert && npm run hud:test && node scripts/legacy-entry-check.mjs && npm run item:voxel && npm run item:pack && npm run anim:center && node scripts/export-check.mjs --range=0,60",
+    "check": "npm run ui:audit && npm run ui:assert && npm run hud:test && node scripts/legacy-entry-check.mjs && npm run item:voxel && npm run item:pack && npm run item:pack:studio && npm run anim:center && node scripts/export-check.mjs --range=0,60",
     "precheck": "vite build",
     "ui:assert": "node scripts/ui-assert.mjs",
     "perf:check": "node scripts/perf-check.mjs 4",

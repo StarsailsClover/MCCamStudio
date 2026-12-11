@@ -50,10 +50,10 @@ await page.waitForFunction('window.__ws && window.__world && window.__world().st
 await new Promise((r) => setTimeout(r, 800));
 await page.evaluate(() => window.__ws('物品'));
 try {
-  await page.waitForFunction('window.__item && window.__item.names().length > 0', { timeout: 60000 });
+  await page.waitForFunction('window.__itemHost && window.__itemHost.names().length > 0', { timeout: 60000 });
 } catch (e) {
   console.log('page errors:', errs.slice(0, 5));
-  console.log('has __item:', await page.evaluate(() => typeof window.__item));
+  console.log('has __item:', await page.evaluate(() => typeof window.__itemHost));
   console.log('tabs:', await page.evaluate(() => [...document.querySelectorAll('.ws-tab')].map((b) => b.textContent + (b.className.includes('on') ? '*' : ''))));
   throw e;
 }
@@ -61,10 +61,10 @@ try {
 const names = ITEMS.split(',').map((s) => s.trim()).filter(Boolean);
 const shots = [];
 for (const n of names) {
-  await page.evaluate((name) => window.__item.show(name), n);
+  await page.evaluate((name) => window.__itemHost.show(name), n);
   await new Promise((r) => setTimeout(r, 220));
   const b64 = await page.evaluate(async (px) => {
-    const url = await window.__item.png(px);
+    const url = await window.__itemHost.png(px);
     return url ? url.split(',')[1] : null;
   }, PX);
   if (!b64) { console.warn('no png for', n); continue; }

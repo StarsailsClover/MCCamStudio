@@ -46,6 +46,12 @@ pg.on('console', (m) => { if (m.type() === 'error') console.log('CONSOLE:', m.te
 await pg.goto(`http://127.0.0.1:${port}/?gpu=webgl2`, { waitUntil: 'load' });
 await pg.waitForFunction('window.__ready && window.__ready()', { timeout: 240000 });
 await pg.evaluate(() => window.__ws('物品'));
+/* 统一外壳默认只开预览；点“物品编辑”才会挂完整 ItemStudio（__catalog / __item.load 的真源）。 */
+await pg.evaluate(() => {
+  const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === '物品编辑');
+  b?.click();
+  return !!b;
+});
 await pg.waitForFunction('window.__item && window.__catalog', { timeout: 120000 });
 
 const BLANK = process.env.BLANK === '1';

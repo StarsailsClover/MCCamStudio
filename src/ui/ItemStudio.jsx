@@ -344,10 +344,12 @@ export default function ItemStudio({ node, ctx }) {
   };
 
   useEffect(() => {
-    window.__item = {
+    window.__itemHost = {
       names: () => Object.keys(data?.items || {}),
       show: (n) => { setBlockLink(''); patchUi({ item: { ...ui.item, name: n } }); },
       state: () => viewRef.current?.state,
+      dataCount: () => (data?.items ? Object.keys(data.items).length : -1),
+      dataErr: () => err,
       png: (px) => (voxelActiveRef.current ? voxelRef.current : viewRef.current)?.exportPng(px || st.size),
       sheet: (cell) => buildSheet(cell),
       voxel: () => voxelRef.current?.stats,
