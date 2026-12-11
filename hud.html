@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HUDStudio · MCCamStudio</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./font/fonts.css" />
+  <link rel="stylesheet" href="./src/hud/hud.css" />
+</head>
+<body>
+  <div class="hud-shell">
+    <header class="hud-top">
+      <div class="hud-brand">
+        <span class="hud-mark"></span>
+        <strong>HUDStudio</strong>
+        <span class="hud-tag">H2 · 26.4 GUI</span>
+      </div>
+      <div class="hud-top-meta">
+        <span id="asset-count">assets…</span>
+        <span>GUI 320×240</span>
+      </div>
+    </header>
+
+    <main class="hud-main">
+      <aside class="hud-side">
+        <section class="hud-block">
+          <h2>预览</h2>
+          <div class="hud-seg" role="group" aria-label="预览类型">
+            <button type="button" data-mode="hotbar">快捷栏</button>
+            <button type="button" data-mode="inventory">物品栏</button>
+          </div>
+        </section>
+
+        <section class="hud-block" id="hotbar-controls">
+          <h2>快捷栏</h2>
+          <label class="hud-row" for="slot">
+            <span>选中槽</span>
+            <output id="slot-out">0</output>
+          </label>
+          <input id="slot" type="range" min="0" max="8" step="1" value="0" />
+          <p class="hud-hint">原版：x = guiWidth/2 − 92 + slot×20，y = guiHeight − 23。</p>
+        </section>
+
+        <section class="hud-block">
+          <h2>缩放</h2>
+          <label class="hud-row" for="scale">
+            <span>整数倍</span>
+            <select id="scale">
+              <option value="2">2×</option>
+              <option value="3" selected>3×</option>
+              <option value="4">4×</option>
+            </select>
+          </label>
+        </section>
+
+        <section class="hud-block hud-notes">
+          <h2>边界</h2>
+          <p>H2 只交付快捷栏与玩家物品栏的背景/槽位/空槽图标；物品图标与玩家 3D 预览留给玩法线和实体线。</p>
+          <p>资产：<code>public/hud/assets.json</code>；绘制：<code>src/hud/draw.js</code>。</p>
+        </section>
+      </aside>
+
+      <section class="hud-stage" aria-label="HUD 预览">
+        <div class="hud-canvas-wrap">
+          <canvas id="hud-canvas" width="960" height="720"></canvas>
+        </div>
+      </section>
+    </main>
+
+    <footer class="hud-foot">
+      <span id="hud-status">加载中…</span>
+      <span>nearest neighbour · 原版 26.4 资源 · GUI 像素</span>
+    </footer>
+  </div>
+  <script type="module" src="./src/hud/main.js"></script>
+</body>
+</html>

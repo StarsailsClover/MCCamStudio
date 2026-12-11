@@ -1,0 +1,79 @@
+/* HUD 资产加载：manifest 是唯一入口，图片按需懒加载。
+ *
+ * public/hud/assets.json 由 scripts/bake-hud.mjs 生成；浏览器不碰 client.jar。
+ * 路径使用 base 相对解析，部署到子目录也不会写死 /hud/。
+ */
+//    GitHub@StarsailsClover
+
+/* 应用根目录（hud.html 所在目录）；manifest 路径本身带 hud/。 */
+const DEFAULT_BASE = () => new URL('./', document.baseURI).href;
+
+function loadImage(url) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error(`HUD image failed: ${url}`));
+    img.src = url;
+  });
+}
+
+export class HudAssets {
+  constructor(manifest, base) {
+    this.manifest = manifest;
+    this.base = base;
+    this.byId = new Map(manifest.assets.map((a) => [a.id, a]));
+    this.images = new Map();
+  }
+
+  asset(id) {
+    return this.byId.get(id) || null;
+  }
+
+  /** 同步取已加载图片；未预加载会抛错，避免悄悄画空。 */
+  get(id) {
+    const img = this.images.get(id);
+    if (!img) throw new Error(`HUD image not loaded: ${id}`);
+    return img;
+  }
+
+  has(id) {
+    return this.images.has(id);
+  }
+
+  async load(id) {
+    if (this.images.has(id)) return this.images.get(id);
+    const a = this.asset(id);
+    if (!a) throw new Error(`HUD asset not in manifest: ${id}`);
+    const img = await loadImage(new URL(a.path, this.base).href);
+    this.images.set(id, img);
+    return img;
+  }
+
+  async preload(ids) {
+    await Promise.all([...new Set(ids)].map((id) => this.load(id)));
+    return this;
+  }
+}
+
+export async function loadHudAssets(base = DEFAULT_BASE()) {
+  const url = new URL('hud/assets.json', base).href;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`HUD manifest failed: ${url} (${res.status})`);
+  const manifest = await res.json();
+  if (!Array.isArray(manifest.assets)) throw new Error('HUD manifest missing assets[]');
+  return new HudAssets(manifest, base);
+}
+
+/** H2 预览需要的固定资产；drawInventory 用空盔甲槽图标，drawHotbar 用底部条。 */
+export const H2_ASSETS = Object.freeze([
+  'minecraft:hud/hotbar',
+  'minecraft:hud/hotbar_selection',
+  'minecraft:hud/hotbar_offhand_left',
+  'minecraft:hud/hotbar_offhand_right',
+  'mccs:gui/container/inventory',
+  'minecraft:container/slot/helmet',
+  'minecraft:container/slot/chestplate',
+  'minecraft:container/slot/leggings',
+  'minecraft:container/slot/boots',
+  'minecraft:container/slot/shield',
+]);

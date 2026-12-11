@@ -1,8 +1,8 @@
 # HUDStudio 锚点
 
-状态：**H1 资产真值完成，H2 快捷栏组合 + 全量资产浏览器切片已开工**。写于 2026-12-12，基线 `26.2.0-alpha.50`。
+状态：**H1 资产真值、H2 快捷栏 + 玩家物品栏布局完成，H3 未开工**。写于 2026-12-12，基线 `26.2.0-alpha.51`。
 
-当前已落地：`public/hud/gui/**`（572 PNG / 55 mcmeta / 48 个九宫格）、`public/hud/assets.json`、`src/hud/catalog.js`（29 条人工命名）、`public/hud/curated.json`、`src/ui/HudStudio.jsx`。未落地：`layout.js`、`compose.js`、`pack.js`、九宫格拉伸编辑器、容器槽位与导出。
+当前已落地：`public/hud/gui/**`（572 PNG / 55 mcmeta / 48 个九宫格）、`public/hud/assets.json`、`src/hud/catalog.js`（29 条人工命名）、`public/hud/curated.json`、`src/ui/HudStudio.jsx`（UI 线第八工作区），以及 H2 的 `src/hud/layout.js` / `assets.js` / `draw.js` 与独立验收页 `hud.html`。H3 的完整 HUD 与容器族未开工。
 
 HUDStudio 是第四条资产线：把 26.4 的 HUD、物品栏/容器界面、原版控件从客户端资源里取出，
 做成可预览、可组合、可导出的 2D GUI 资产。**不是玩法线**，也不接管 UI 线的外壳与交互。
@@ -104,9 +104,13 @@ public/hud/gui/**           # 26.4 原版 PNG 与 .mcmeta，未重编码
 public/hud/curated.json     # catalog → 精选清单，供文档/测试消费
 scripts/bake-hud.mjs        # jar → gui/** + assets.json
 scripts/hud-manifest.mjs    # catalog.js → curated.json
+src/hud/layout.js           # 快捷栏 / 物品栏原版坐标
+src/hud/assets.js           # manifest + 懒加载
+src/hud/draw.js             # drawHotbar / drawInventory
+hud.html                    # H2 独立资产/坐标验收页（不是统一外壳）
 ```
 
-未建 `hud.html`：HUDStudio 作为统一外壳的第八工作区运行，不另起独立页。
+统一外壳的第八工作区仍由 `src/ui/HudStudio.jsx` 承担；`hud.html` 只是 H2 布局层的独立验收页，避免把预览样式带进外壳。
 
 全量清单片段：
 
@@ -134,8 +138,8 @@ scripts/hud-manifest.mjs    # catalog.js → curated.json
 组合层只暴露纯函数：
 
 ```js
-drawHud(ctx, state, { scale })
-drawContainer(ctx, screenId, state, { scale })
+drawHotbar(ctx, { assets, guiWidth, guiHeight, selectedSlot, hotbar, offhand })
+drawInventory(ctx, { assets, guiWidth, guiHeight, items, playerPreview })
 ```
 
 ## 6. 里程碑
@@ -157,12 +161,30 @@ drawContainer(ctx, screenId, state, { scale })
   容器/标题用项目 id（如 `mccs:gui/container/inventory`）。
 - 不画替代图；缺图就是缺图。
 
-### H2 快捷栏与玩家物品栏（组合预览已做雏形）
+### H2 快捷栏与玩家物品栏（布局层完成，alpha.51）
 
-- 快捷栏 + 选中框 + 心/饥饿/经验条组合预览已在右栏渲染；仍是样例状态，不是可拖拽物品栏。
+- UI 切片：快捷栏 + 选中框 + 心/饥饿/经验条组合预览已在统一外壳右栏渲染；这是样例状态，不是可拖拽物品栏。
 - 全量资产浏览器已接 `assets.json`：HUD 84 / 容器 155 / 控件 135 / 其他 198，支持搜索和整数倍预览。
-- 玩家物品栏：176×166 可见区、2×2 合成、盔甲槽、副手槽、背包区尚未做槽位布局。
-- 槽位坐标、标题位置、玩家背包区从原版类抄，不从截图量；物品图标复用 ItemStudio 的图标输出。
+- H2 布局层新增 `hud.html` + `src/hud/`：`layout.js`、`assets.js`、`draw.js`、`main.js`、`hud.css`；独立页只做资产/坐标验收，不接管统一外壳。
+- 快捷栏：182×22、9 槽、selection 24×23、副手左右框；坐标来自 `Hud#extractItemHotbar`。
+- 玩家物品栏：176×166、46 槽（result / 2×2 craft / 4 armor / 27 main / 9 hotbar / offhand），
+  空盔甲和副手槽画 `container/slot/*` 图标；坐标来自 `InventoryMenu` 与 `AbstractContainerMenu`。
+- `InventoryScreen.extractLabels` 只画 `Crafting`；H2 不画通用 `Inventory` 标题，避免压住靴子槽。
+- 绘制 API：`drawHotbar(ctx, { assets, guiWidth, guiHeight, selectedSlot, hotbar, offhand })`、
+  `drawInventory(ctx, { assets, guiWidth, guiHeight, items, playerPreview })`；只画 GUI 像素，
+  调用方负责 `ctx.scale(scale)`。
+- `npm run hud:layout` 校验 9 / 46 槽与全部坐标；截图 `out/hud-hotbar.png`、`out/hud-inventory.png`。
+- 玩家 3D 预览不在 H2：`drawInventory` 留了可选 `playerPreview`，由实体/玩法线注入；没有时保留原版黑色区域。
+- 物品图标也不在本层生成；`hotbar` / `items` 接受调用方传入的 CanvasImageSource。
+- 用法：
+
+```js
+const assets = await loadHudAssets(); // 默认解析 ./hud/assets.json
+await assets.preload(H2_ASSETS);
+ctx.scale(scale, scale);
+drawHotbar(ctx, { assets, guiWidth: 320, guiHeight: 240, selectedSlot: 2 });
+```
+
 
 ### H3 完整 HUD 与容器族
 
@@ -192,7 +214,7 @@ drawContainer(ctx, screenId, state, { scale })
 
 ## 8. 风险与边界
 
-- **资产已落盘但坐标未落盘**：`public/hud/` 与 `assets.json` 已可用；`layout.js` 未完成前只能按 sprite 原尺寸预览，不能按容器槽位布局。
+- **坐标已落盘**：`public/hud/`、`assets.json` 与 `src/hud/layout.js` 已可用；H2 只覆盖快捷栏与玩家物品栏，其他容器仍按 sprite 原尺寸预览。
 - **GUI 缩放**：窗口尺寸、GUI scale、设备像素比三者混用会得到「看起来差不多但差 1 px」的结果；
   统一在 GUI 像素层算，最后只做整数放大。
 - **容器不只是贴图**：槽位、标题、玩家背包区、按钮都有原版坐标；只抽 PNG 不做布局等于没做。
@@ -214,7 +236,7 @@ drawContainer(ctx, screenId, state, { scale })
 UI 线需要 HUD 时，按这个顺序接：
 
 1. 直接读 `public/hud/assets.json` 确认 sprite id、尺寸、nine-slice 与动画；`npm run hud:assets` 可重建。
-2. H2 完成后接 `drawHud(ctx, state, { scale })`；state 由玩法线或样例提供。
+2. H2 已可接 `drawHotbar` / `drawInventory`；state 由玩法线或样例提供，玩家预览与物品图标由实体/玩法线注入。
 3. H3 完成后接 `drawContainer(ctx, screenId, state, { scale })`；物品图标走 ItemStudio 已有输出。
 4. 需要新界面时先加 manifest 条目，不在 UI 组件里手画原版贴图。
 5. UI 线自己的外壳样式继续走 `docs/UI.zh-CN.md` 的 token，不把 HUDStudio 的预览样式带进外壳。

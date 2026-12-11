@@ -362,15 +362,17 @@ GLSL 是照着 `#version 330 compatibility` 写的。现在的向前渲染器装
 最便宜且诚实的下一步是自己做一遍阴影 pass，并标明这是对原版的刻意偏离，而不是包装成「支持光影包」。
 这一轮没有落地任何代码。
 
-## 十、HUDStudio H1 资产（已落盘）
+## 十、HUDStudio H1/H2（已落盘）
 
 新开一条 2D GUI 资产线：HUD、物品栏/容器、原版控件。H1 已把 26.4 的
 `textures/gui/**` 原样落盘：`public/hud/gui/**` + `public/hud/assets.json`，共 **572 PNG / 55 mcmeta /
 6 动画 / 48 九宫格**；`npm run hud:assets` 可重抽，`npm run hud:test` 逐张校验字节与尺寸。
 
-入口数字：HUD 84、Boss 条 22、容器背景 26、容器 sprite 129、原版控件 37；快捷栏 182×22、选中框
-24×23、心/饥饿/护甲 9×9、经验条 182×5、容器图集 256×256（可见区 176×166）。H2 才做快捷栏和玩家
-物品栏；外壳与交互仍归 UI 线，HUDStudio 只交付资产、布局常量和 `drawHud` / `drawContainer`。
+H2 已接快捷栏与玩家物品栏：`hud.html` 独立预览页、`src/hud/layout.js` 原版坐标、`drawHotbar` /
+`drawInventory`。快捷栏 182×22 / 9 槽 / 选中框 24×23；物品栏 176×166 / 46 槽 / 空盔甲与副手图标。
+`npm run hud:layout` 校验坐标，`hud:shot` 出截图；物品图标与玩家 3D 预览留给玩法/实体线。
+
+外壳与交互仍归 UI 线，HUDStudio 只交付资产、布局常量与绘制函数。
 
 UI 线已把这份清单接成第八工作区「界面」：`src/ui/HudStudio.jsx` 直接读 `public/hud/assets.json`，按 HUD / 容器 / 控件 / 其他四类浏览 572 项资产，支持搜索、整数倍预览、九宫格/动画元数据和快捷栏组合；`ui:assert` 已覆盖 4 分类、≥80 行和 236/286 双栏。布局常量 `src/hud/layout.js` 与 `drawHud` / `drawContainer` 仍未做。
 

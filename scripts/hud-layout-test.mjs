@@ -1,0 +1,75 @@
+/* HUD H2 布局回归：对着 26.4 的 Gui / AbstractContainerScreen / InventoryMenu 常量。
+ * 纯 node；不依赖浏览器或图片解码。
+ */
+//    GitHub@StarsailsClover
+import assert from 'node:assert/strict';
+import { hotbarLayout, inventoryLayout, INVENTORY } from '../src/hud/layout.js';
+
+const h0 = hotbarLayout(320, 240, 0);
+assert.equal(h0.x, 69, 'hotbar x = 160 - 91');
+assert.equal(h0.y, 218, 'hotbar y = 240 - 22');
+assert.equal(h0.w, 182);
+assert.equal(h0.h, 22);
+assert.deepEqual(h0.selection, { x: 68, y: 217, w: 24, h: 23 }, 'slot 0 selection');
+assert.equal(h0.slots.length, 9, 'hotbar 9 slots');
+assert.deepEqual(h0.slots[0], { id: 'hotbar.0', x: 72, y: 221, w: 16, h: 16 }, 'slot 0 item');
+assert.deepEqual(h0.slots[8], { id: 'hotbar.8', x: 232, y: 221, w: 16, h: 16 }, 'slot 8 item');
+assert.equal(h0.offhand.side, 'left', 'right main hand -> left offhand');
+assert.deepEqual(h0.offhand.frame, { x: 40, y: 217, w: 29, h: 24 });
+assert.deepEqual(h0.offhand.item, { x: 43, y: 221, w: 16, h: 16 });
+
+const h8 = hotbarLayout(320, 240, 8);
+assert.deepEqual(h8.selection, { x: 228, y: 217, w: 24, h: 23 }, 'slot 8 selection');
+assert.equal(h8.selectedSlot, 8);
+assert.equal(hotbarLayout(320, 240, 99).selectedSlot, 8, 'slot clamp high');
+assert.equal(hotbarLayout(320, 240, -3).selectedSlot, 0, 'slot clamp low');
+assert.equal(hotbarLayout(320, 240, 0, 'left').offhand.side, 'right', 'left main hand -> right offhand');
+
+const inv = inventoryLayout(320, 240);
+assert.equal(inv.x, 72, 'inventory centered x');
+assert.equal(inv.y, 37, 'inventory centered y');
+assert.equal(inv.w, 176);
+assert.equal(inv.h, 166);
+assert.equal(inv.all.length, 46, 'InventoryMenu has 46 slots');
+assert.deepEqual(inv.slots.result, { id: 'result', x: 226, y: 65, w: 16, h: 16 });
+assert.deepEqual(inv.slots.crafting[0], { id: 'craft.0.0', x: 170, y: 55, w: 16, h: 16 });
+assert.deepEqual(inv.slots.crafting[3], { id: 'craft.1.1', x: 188, y: 73, w: 16, h: 16 });
+assert.deepEqual(inv.slots.armor[0], { id: 'armor.helmet', x: 80, y: 45, w: 16, h: 16 });
+assert.deepEqual(inv.slots.armor[3], { id: 'armor.boots', x: 80, y: 99, w: 16, h: 16 });
+assert.deepEqual(inv.slots.main[0], { id: 'main.0.0', x: 80, y: 121, w: 16, h: 16 });
+assert.deepEqual(inv.slots.main[26], { id: 'main.2.8', x: 224, y: 157, w: 16, h: 16 });
+assert.deepEqual(inv.slots.hotbar[0], { id: 'hotbar.0', x: 80, y: 179, w: 16, h: 16 });
+assert.deepEqual(inv.slots.hotbar[8], { id: 'hotbar.8', x: 224, y: 179, w: 16, h: 16 });
+assert.deepEqual(inv.slots.offhand, { id: 'offhand', x: 149, y: 99, w: 16, h: 16 });
+assert.deepEqual(inv.title, [169, 43]);
+assert.deepEqual(inv.inventoryTitle, [80, 109]);
+assert.equal(inv.emptyIcons['armor.helmet'], 'minecraft:container/slot/helmet');
+assert.equal(inv.emptyIcons.offhand, 'minecraft:container/slot/shield');
+assert.equal(INVENTORY.imageW, 176);
+assert.equal(INVENTORY.imageH, 166);
+
+/* 绘制顺序：背景先画，槽位/空图标后画。用假 ctx 记录 drawImage。 */
+const { drawHotbar, drawInventory } = await import('../src/hud/draw.js');
+const calls = [];
+const labels = [];
+const ctx = {
+  save() {}, restore() {}, imageSmoothingEnabled: true, font: '', textBaseline: '', fillStyle: '',
+  drawImage(img, ...args) { calls.push([img.id, ...args]); },
+  fillText(text, x, y) { labels.push([text, x, y]); },
+};
+const fake = (id) => ({ id, width: 16, height: 16 });
+const assets = { get: fake };
+const hl = drawHotbar(ctx, { assets, guiWidth: 320, guiHeight: 240, selectedSlot: 0 });
+assert.deepEqual(calls[0], ['minecraft:hud/hotbar', 69, 218, 182, 22], 'hotbar draw first');
+assert.deepEqual(calls[1], ['minecraft:hud/hotbar_selection', 68, 217, 24, 23], 'selection draw second');
+assert.equal(calls.length, 2, 'empty hotbar has no item/frame');
+assert.equal(hl.slots.length, 9);
+
+calls.length = 0;
+const il = drawInventory(ctx, { assets, guiWidth: 320, guiHeight: 240 });
+assert.deepEqual(calls[0], ['mccs:gui/container/inventory', 0, 0, 176, 166, 72, 37, 176, 166], 'inventory crop');
+assert.equal(calls.length, 6, 'background + 4 armor + offhand empty icons');
+assert.deepEqual(labels, [['Crafting', 169, 43]], 'InventoryScreen 只画 Crafting 标题');
+assert.equal(il.all.length, 46);
+
+console.log(`hud layout: hotbar 9 / inventory 46 / selection 24×23 / 176×166 · 坐标通过`);
