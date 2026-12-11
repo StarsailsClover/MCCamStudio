@@ -12,6 +12,7 @@ import { buildRig } from '../entity/rig.js';
 import { faceUV } from '../entity/boxUV.js';
 import { rigFor } from '../entity/parts.js';
 import { BONE_INDEX } from '../lib/charGeom.js';
+import { ANIMAL_PARTS, SHEEP_WOOL_PARTS } from '../entity/animalParts.js';
 import { mat } from '../lib/mat4.js';
 
 /* 每种生物：骨架表、手臂静止角（26.4 原版：僵尸 -π/2.25 = -80°，骷髅垂手 0°）。
@@ -23,6 +24,14 @@ export const MOB_KINDS = {
   skeleton: { rig: 'skeleton', arms: 0 },
   /* 苦力怕：四条腿各有自己的枢轴，正好借用 rarm/larm/rleg/lleg 四个骨槽
    * （骨索引本来就没有语义，只要枢轴对得上）。 */
+  /* 存档里的四足动物：盒子全在 animalParts.js，骨架就是根骨一层（没有可动骨），
+   * 所以它们只会站着——原版的四腿摆动是 setupAnim 的动画，不该由「读存档」这一段伪造。 */
+  pig: { parts: ANIMAL_PARTS.pig, arms: 0 },
+  cow: { parts: ANIMAL_PARTS.cow, arms: 0 },
+  /* 羊的毛层：Sheared=0 时是同一只羊的第二层几何，图集在另一格 */
+  sheep: { parts: [...ANIMAL_PARTS.sheep, ...SHEEP_WOOL_PARTS], arms: 0 },
+  chicken: { parts: ANIMAL_PARTS.chicken, arms: 0 },
+  armor_stand: { parts: rigFor('armor_stand'), arms: 0 },
   creeper: {
     rig: 'creeper', arms: 0, fourLegs: true,
     pivot: {
@@ -61,9 +70,9 @@ const SHADE = { up: 1.0, down: 0.5, north: 0.8, south: 0.8, east: 0.62, west: 0.
 export function buildMobGeometry(kind, meta) {
   const spec = MOB_KINDS[kind];
   if (!spec) throw new Error(`未知生物：${kind}`);
-  const cell = meta?.kinds?.[kind]?.cell || [0, 0];
-  const AW = meta?.width || 64, AH = meta?.height || 64, CELL = meta?.cell || 64;
-  const rig = buildRig(spec.rig === 'creeper' ? CREEPER_PARTS : rigFor(spec.rig));
+  const cell0 = meta?.kinds?.[kind]?.cell || [0, 0];
+  const AW = meta?.width || 64, AH = meta?.height || 64;
+  const rig = buildRig(spec.parts || (spec.rig === 'creeper' ? CREEPER_PARTS : rigFor(spec.rig)));
   /* 手臂的静止角（僵尸平举）直接烘进角点：绕肩枢轴转一次，骨矩阵里就不再带这个角。
    * 这样手臂的朝向完全由这里的 CPU 数学决定，不再依赖骨矩阵在 GPU 上的解释。 */
   const armA = spec.arms * Math.PI / 180;
@@ -75,11 +84,11 @@ export function buildMobGeometry(kind, meta) {
   const out = new Float32Array(rig.length * 6 * 8);
   let o = 0;
   for (const f of rig) {
+    /* 一个部位可以指到另一格图集（羊毛层），没有就落在本生物自己的格子 */
+    const cell = f.cellKind ? (meta?.kinds?.[f.cellKind]?.cell || cell0) : cell0;
     const [u0, v0, u1, v1] = f.uv;
-    const ua = (u0 + cell[0]) / AW, ub = (u1 + cell[0]) / AW;
-    const va = (v0 + cell[1]) / AH, vb = (v1 + cell[1]) / AH;
     /* 六个面各自「贴图往哪边走」——统一走 faceUV，别按角点顺序硬套 */
-    const uv = faceUV(f.dir, f.corners, [ua * AW - cell[0], va * AH - cell[1], ub * AW - cell[0], vb * AH - cell[1]])
+    const uv = faceUV(f.dir, f.corners, [u0, v0, u1, v1])
       .map(([u, v]) => [(u + cell[0]) / AW, (v + cell[1]) / AH]);
     const bone = BONE_OF[f.part] ?? BONE_INDEX.body;
     const sh = SHADE[f.dir] ?? 0.8;

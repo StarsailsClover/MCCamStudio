@@ -5,8 +5,8 @@ two backends' shading. Baseline: **Minecraft Java 26.4**, read off the decompile
 shipped data — every number below either comes from a vanilla class or from a baked asset, and each
 row names where.
 
-Verdict: **the block world is done to the reverse-engineered baseline, clouds, lightmap and
-weather included; the missing feature families are save entities and block-entity detail.**
+Verdict: **the block world, weather and the save's animals are done to the reverse-engineered
+baseline; block-entity detail is the last missing family (chest lid, sign text, bed merge).**
 Nothing on the block path is a "looks about right" constant any more except the knobs listed in
 section 2, each of which names the vanilla field it stands in for.
 
@@ -43,6 +43,8 @@ Regression cover: `scripts/test-all.mjs --node` (28 groups), `wgsl-layout-test` 
 | Rain ramp | `ServerLevel.advanceWeatherCycle` ±0.01/tick clamped, `oRainLevel` = previous tick, `getRainLevel(a) = lerp(a,o,cur)`, `getThunderLevel = lerp×rainLevel` | `ServerLevel`, `Level` |
 | Weather attributes | `WeatherAttributes.RAIN` / `THUNDER` applied as `FloatModifier.ALPHA_BLEND` then mixed by the level: full rain `skyK 0.7625`, `skyLightLevel 11.5625`, fog ×(0.5,0.5,0.6), stars 0; full thunder `skyK 0.599` | `WeatherAttributes`, `FloatModifier` |
 | Rain fog | `AtmosphericFogEnvironment`: `m += (target−m)·dt·0.2`, `target = rain·clamp((skyLight−8)/7)·(precip?1:0.5)`, `start −160m`, `end = max(min(96,end), end−256m)`, plus `applyWeatherDarken` | `AtmosphericFogEnvironment` |
+| Save entities | `entities.js` reads the separate `entities/r.x.z.mca` region (`EntityStorage`'s `Position` + `Entities` list), maps `id` → rig, `Rotation[0]` → scene yaw by `180 − yaw`, and keeps the raw tag for `NoAI` / `Sheared` / variants | `EntityStorage`, `LivingEntityRenderer` |
+| Animal models | `entity/animalParts.js`: every `addBox` of `CowModel` / `PigModel` / `SheepModel` + `SheepFurModel` / `AdultChickenModel`, including the two `CubeDeformation` wool layers and the mirrored legs `QuadrupedModel.createLegs` picks per animal | `client/model/animal/*` |
 | Snow line | `biomeTemperature` with `temperature_modifier` and the `TEMPERATURE_NOISE` lapse above `seaLevel+17`, `warmEnoughToRain = t ≥ 0.15` | `Biome#getHeightAdjustedTemperature` |
 
 ## 2. What is still approximate on the block path
@@ -123,8 +125,10 @@ leaves and ice. Vanilla's `LevelLightEngine` propagates 16 levels with per-block
 
 Ordered by how often a shot would notice it.
 
-1. **Save entities** — `Entities/*.mcs` is never read. Villagers, item frames, paintings, armor
-   stands and mobs in the save do not appear. Costs an entity-type → model/texture registry.
+1. **Save entities, the decorative kinds** — the animals (pig / cow / sheep / chicken) and armor
+   stands come out of the save now, but villagers, item frames and paintings still have no rig, so
+   `SAVE_KINDS` filters them out instead of drawing them wrong. They also have no animation: the
+   models are static poses, which is what a save gives you.
 2. **Block entities** — chests are always closed, signs are blank, beds are four separate blocks,
    furnaces have no lit state; banners, skulls, shulker boxes and decorated pots are static.
    `bookmesh.js` is the only bespoke block-entity mesh so far.
@@ -156,7 +160,8 @@ eye.
 1. ~~Lightmap ported from `LightTexture`; emission table baked from the jar; no `pow(l/15, 1.8)` left.~~
 2. ~~Clouds from `clouds.png` with scroll and dimension height.~~
 3. ~~Weather pass (rain/snow particles, sky darkening, lightmap desaturation).~~
-4. Save entities for at least the static kinds (armor stand, item frame, painting, villager).
+4. ~~Save entities for at least the static kinds (armor stand, item frame, painting, villager).~~
+   Armor stand and the four farm animals are in; item frame / painting / villager are not.
 5. Block-entity visuals for chest / sign / bed / furnace.
 6. Moon phase read from the level's day time.
 7. A save with swamp, cherry grove, a cave and rain to validate all of the above by eye.

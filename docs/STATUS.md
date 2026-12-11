@@ -274,7 +274,42 @@ Known gaps kept on purpose: `blockLightFlicker` is pinned to 0 (the flicker is a
 term, not a timeline attribute), and `?weather=` is still the only entry point — nothing reads
 `level.dat`'s `raining` / `rainTime`, because the shipped save has no level data at all.
 
-## 8. Open questions for the owner
+## 8. Save entities (this pass)
+
+The save was never read for entities because nothing had a model. This pass closes the loop for the
+four farm animals plus armor stands, and ships a save that actually contains them.
+
+- **Entities live in their own region.** `EntityStorage` writes `entities/r.x.z.mca` with
+  `Position` + `Entities`; it is *not* inside the chunk NBT. So `loadWorld` now loads the same region
+  names twice — once for blocks, once for entities — and a missing entity region is a normal, empty
+  answer, not an error.
+- **Orientation.** The scene's mob matrix uses a model that faces `−Z`, vanilla's yaw 0 faces `+Z`
+  and `LivingEntityRenderer` renders with `rotateY(180 − yaw)`. Copying that one line is the whole
+  conversion; deriving it from `atan2` again would have been a second, subtly different convention.
+- **Boxes, not vibes.** `entity/animalParts.js` is a literal transcription of the `addBox` calls in
+  `CowModel`, `PigModel`, `SheepModel`/`SheepFurModel` and `AdultChickenModel`, including the two
+  `CubeDeformation` values on the sheep's wool and the per-animal mirroring that
+  `QuadrupedModel.createLegs` chooses. Multi-box parts (the cow's snout and two horns) needed
+  `buildRig` to take a box list and a static `PartPose.rotation`.
+- **`CubeDeformation` inflates geometry but not UVs.** The wool texture is laid out for the
+  *uninflated* 8×16×6 body; using the inflated 11.5×19.5×9.5 to compute the cube's UV layout pushes
+  it off the 64×32 texture and the sheep's coat comes out with transparent holes. Each box may now
+  carry its own `uv` dims.
+- **A save to look at.** The demo save has zero entities, so `public/world_srv` ships one region from
+  a real 26.4 server (`/summon` through the console) with a row of animals, an armor stand, a
+  villager, an item frame, a painting, a chest, a written sign, a lit furnace and a bed.
+  `?base=world_srv` loads it; assets still come from `world/`.
+
+Known gaps, deliberately left: villagers, item frames and paintings are filtered out of
+`SAVE_KINDS` instead of being drawn wrong; the animals are static (no `setupAnim` walk cycle, since a
+save only gives you a pose); `NoAI` is stored but not interpreted; climate variants
+(`pig_cold`, `cow_warm`, …) all read the temperate texture.
+
+Verification: `scripts/entity-test.mjs` (47 assertions) reads the shipped `.mca` byte-for-byte and
+checks counts, positions, yaw conversion, every model's bounding box against the vanilla numbers, and
+that the sheep's vertices really land in two different atlas cells. Six frames in `out/ent_*.png`.
+
+## 9. Open questions for the owner
 
 - Do we rewrite the four Chinese commit messages from this pass? Their hashes are interleaved with
   commits from the other machine, so rewording rewrites other people's hashes. Current decision:
