@@ -1,0 +1,154 @@
+/* 曲线视图（外壳版）
+ *
+ * 世界的同类视图是写在 WorldApp 的 effect 里的；这里把「布局 / 命中 / 拖拽换算」
+ * 放到 lib/curveView.js（有单测），组件只负责画和收指针事件。
+ * 一个通道一屏：下拉里只列轨道里真正动过的通道（channelsOf）。
+ */
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { channelsOf } from '../lib/curve.js';
+import { layoutChannel, hitTest, dragKeyValue, dragTangent } from '../lib/curveView.js';
+
+const H = 110;
+
+export default function Curve({ track, sel, onValue, onTangent, onPick, height = H }) {
+  const cvRef = useRef(null);
+  const [w, setW] = useState(280);
+  const [ch, setCh] = useState(null);
+  const drag = useRef(null);
+  const layRef = useRef(null);
+  const channels = channelsOf(track);
+
+  /* 通道被删光或换了轨道时回到第一个；不然会停在已经不存在的那条上 */
+  useEffect(() => {
+    if (!channels.length) { setCh(null); return; }
+    if (!ch || !channels.some((c) => c.id === ch.id)) setCh(channels[0]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [track, channels.length]);
+
+  useLayoutEffect(() => {
+    const el = cvRef.current;
+    if (!el) return undefined;
+    const ro = new ResizeObserver(() => setW(el.clientWidth || 280));
+    ro.observe(el);
+    setW(el.clientWidth || 280);
+    return () => ro.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const cv = cvRef.current;
+    if (!cv) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const h = height;
+    cv.width = Math.max(1, Math.round(w * dpr));
+    cv.height = Math.round(h * dpr);
+    const g = cv.getContext('2d');
+    if (!g) return;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.fillStyle = '#0b0e14';
+    g.fillRect(0, 0, w, h);
+    layRef.current = null;
+    if (!track || !ch) return;
+
+    const lay = layoutChannel(track, ch.bone, ch.axis, w, h);
+    layRef.current = lay;
+
+    /* 网格：上下界两条虚线，中间一条零位（有零就画） */
+    g.strokeStyle = '#1b2130';
+    g.lineWidth = 1;
+    g.beginPath();
+    for (const f of [0, 0.5, 1]) { const y = 8 + f * (h - 16); g.moveTo(7, y); g.lineTo(w - 7, y); }
+    g.stroke();
+
+    /* 曲线 */
+    g.strokeStyle = '#79a9f7';
+    g.lineWidth = 1.4;
+    g.beginPath();
+    lay.pts.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)));
+    g.stroke();
+
+    for (const k of lay.keys) {
+      /* 手柄：两条短线 + 两个圈，钉住的实心、自动的空心 */
+      if (k.hIn) {
+        g.strokeStyle = '#4a5468';
+        g.beginPath(); g.moveTo(k.x, k.y); g.lineTo(k.hIn.x, k.hIn.y); g.stroke();
+        g.beginPath(); g.arc(k.hIn.x, k.hIn.y, 3.5, 0, Math.PI * 2);
+        g.fillStyle = k.pinnedIn ? '#e3d76a' : '#20283a'; g.fill();
+        g.strokeStyle = '#e3d76a'; g.stroke();
+      }
+      if (k.hOut) {
+        g.strokeStyle = '#4a5468';
+        g.beginPath(); g.moveTo(k.x, k.y); g.lineTo(k.hOut.x, k.hOut.y); g.stroke();
+        g.beginPath(); g.arc(k.hOut.x, k.hOut.y, 3.5, 0, Math.PI * 2);
+        g.fillStyle = k.pinnedOut ? '#e3d76a' : '#20283a'; g.fill();
+        g.strokeStyle = '#e3d76a'; g.stroke();
+      }
+    }
+    for (const k of lay.keys) {
+      const on = k.i === sel;
+      g.fillStyle = on ? '#ffffff' : '#8b96ad';
+      g.fillRect(k.x - 3.5, k.y - 3.5, 7, 7);
+      if (on) { g.strokeStyle = '#79a9f7'; g.lineWidth = 2; g.strokeRect(k.x - 5, k.y - 5, 10, 10); }
+    }
+  }, [track, ch, w, sel, height]);
+
+  /* 无头测试要能点到某个关键帧：把画布坐标系里的落点递出去 */
+  useEffect(() => {
+    window.__curve = () => ({
+      w, ch: ch && ch.id,
+      lo: layRef.current?.lo, hi: layRef.current?.hi,
+      keys: (layRef.current?.keys || []).map((k) => ({ i: k.i, x: k.x, y: k.y, t: k.t, v: k.v, hIn: k.hIn, hOut: k.hOut })),
+    });
+  }, [w, ch, track, sel]);
+
+  const at = (e) => {
+    const r = cvRef.current.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  };
+
+  const down = (e) => {
+    const lay = layRef.current;
+    if (!lay || !ch) return;
+    const { x, y } = at(e);
+    const hit = hitTest(lay, x, y);
+    if (!hit) return;
+    cvRef.current.setPointerCapture?.(e.pointerId);
+    drag.current = { ...hit, x0: x };
+    if (hit.kind === 'key') onPick?.(hit.i);
+  };
+
+  const move = (e) => {
+    const d = drag.current, lay = layRef.current;
+    if (!d || !lay || !ch) return;
+    const { x, y } = at(e);
+    if (d.kind === 'key') onValue?.(ch.bone, ch.axis, d.i, dragKeyValue(lay, y));
+    else onTangent?.(ch.bone, ch.axis, d.i, dragTangent(lay, d.i, d.side, x, y), d.side);
+  };
+
+  const up = () => { drag.current = null; };
+
+  return (
+    <div className="curve-wrap">
+      <div className="row tight curve-head">
+        <select
+          className="sel fill"
+          value={ch ? ch.id : ''}
+          onChange={(e) => setCh(channels.find((c) => c.id === e.target.value) || null)}
+          title="只列轨道里真正动过的通道"
+        >
+          {!channels.length && <option value="">这个动作没有可看的通道</option>}
+          {channels.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+        </select>
+      </div>
+      <canvas
+        ref={cvRef}
+        className="curve"
+        style={{ height, width: '100%', display: 'block' }}
+        onPointerDown={down}
+        onPointerMove={move}
+        onPointerUp={up}
+        onPointerCancel={up}
+        title="拖方块改这一帧的值 · 拖两端小圆改切线（左圈管进来、右圈管出去）"
+      />
+    </div>
+  );
+}

@@ -6,7 +6,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useEngine, W, H } from './app/useEngine.js';
 import { camPose } from './lib/camPath.js';
 import { previewAt, ACTION_OPTIONS, actionDuration } from './lib/preview.js';
-import { initialAnim, poseFor, copyAction, dropTrack, keyAt, setBone, nearestKey, selectedKey, boneValue } from './state/anim.js';
+import { initialAnim, poseFor, copyAction, dropTrack, keyAt, setBone, setValueAt, setTangentAt, nearestKey, selectedKey, boneValue } from './state/anim.js';
 import { initialShot, evalShot, setKey, removeKey, moveKey, editKey, moveKeys, setHandle, hasKey, FPS, shotSeconds } from './state/shot.js';
 import { workspaceTree, setKind, splitArea, joinArea, findArea, resizeSplit, countKind } from './state/layout.js';
 import { encodeCanvas } from './lib/encode.js';
@@ -658,6 +658,10 @@ export default function App() {
     animDrop: () => setAnimState(dropTrack),
     animKey: () => setAnimState((a) => keyAt(a, frameRef.current / FPS)),
     animSetBone: (b, ax, v) => setAnimState((a) => setBone(a, b, ax, v)),
+    /* 曲线视图：按帧号写值 / 写切线（拖方块、拖手柄） */
+    animSetValue: (b, ax, i, v) => setAnimState((a) => setValueAt(a, i, b, ax, v)),
+    animSetTangent: (b, ax, i, m, side) => setAnimState((a) => setTangentAt(a, i, b, ax, m, side)),
+    animPickKey: (i) => setAnimState((a) => ({ ...a, sel: i })),
     animBone: (b, ax) => boneValue(animRef.current, b, ax),
     ...areaCtx,
   };

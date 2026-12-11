@@ -6,6 +6,7 @@
  */
 import { ACTION_BY_ID } from '../lib/actions.js';
 import { cloneTrack, insertKey, setChannel } from '../lib/editor.js';
+import { setTangent, clearTangent } from '../lib/curve.js';
 import { applyTrack } from '../lib/timeline.js';
 import { idlePose } from '../lib/pose.js';
 import { blinkAt } from '../lib/blink.js';
@@ -46,6 +47,24 @@ export function keyAt(anim, t) {
 export function setBone(anim, bone, axis, v) {
   if (!anim.track || anim.sel < 0 || anim.sel >= anim.track.keys.length) return anim;
   return { ...anim, track: setChannel(anim.track, anim.sel, bone, axis, v) };
+}
+
+/** 直接改第 i 帧的某个骨/轴（曲线视图拖方块用） */
+export function setValueAt(anim, i, bone, axis, v) {
+  if (!anim.track || !anim.track.keys[i]) return anim;
+  return { ...anim, track: setChannel(anim.track, i, bone, axis, v), sel: i };
+}
+
+/** 改第 i 帧某通道的切线；side = 'in' | 'out' | 'both' */
+export function setTangentAt(anim, i, bone, axis, m, side = 'out') {
+  if (!anim.track || !anim.track.keys[i]) return anim;
+  return { ...anim, track: setTangent(anim.track, i, bone, axis, m, side), sel: i };
+}
+
+/** 把第 i 帧该通道的切线恢复自动 */
+export function clearTangentAt(anim, i, bone, axis) {
+  if (!anim.track || !anim.track.keys[i]) return anim;
+  return { ...anim, track: clearTangent(anim.track, i, bone, axis) };
 }
 
 /** 离 t 最近的一帧（拖时间轴时用来决定「现在在编辑哪一帧」） */

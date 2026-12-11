@@ -7,6 +7,7 @@ import { Panel, NumberField, Slider, Toggle, Popover, MenuItem, IconButton } fro
 import { Aperture, FileVideo, Layers, Sun, Box, Camera, Download, Upload, RefreshCw, Info, Cpu, Film, Lock, Play } from './icons.jsx';
 import { ACTION_OPTIONS, actionDuration } from '../lib/preview.js';
 import { EDIT_BONES, EDIT_AXES, BEND_BONES } from '../lib/editor.js';
+import Curve from './Curve.jsx';
 import { shotSeconds } from '../state/shot.js';
 
 const TABS = [
@@ -257,6 +258,15 @@ function ObjectTab({ ctx, fileRef }) {
               ? '不编排：只有待机呼吸'
               : `按帧求值 · ${actionDuration(ui.animAction).toFixed(2)}s 一循环`}
         </div>
+        {anim.track && (
+          <Curve
+            track={anim.track}
+            sel={anim.sel}
+            onPick={ctx.animPickKey}
+            onValue={ctx.animSetValue}
+            onTangent={ctx.animSetTangent}
+          />
+        )}
         {anim.track && (
           <details className="anim-bones">
             <summary>骨骼</summary>

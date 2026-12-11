@@ -136,6 +136,48 @@ ok('换一帧手臂角度不一样', Math.abs(f30.pose.rarm.rz - wave.pose.rarm.
   ok('第 50 帧有姿态（不是空帧）', Number.isFinite(at50), String(at50));
 }
 
+/* ── 曲线视图：拖方块改值、拖手柄改切线 ── */
+{
+  const cv = await page.evaluate(() => window.__curve?.());
+  ok('曲线视图挂出来了', !!cv && cv.keys.length >= 3, JSON.stringify({ ch: cv?.ch, n: cv?.keys.length }));
+  const box = await page.evaluate(() => {
+    const c = document.querySelector('canvas.curve');
+    const r = c.getBoundingClientRect();
+    return { x: r.x, y: r.y, w: r.width, h: r.height };
+  });
+  ok('画布有尺寸', box.w > 100 && box.h > 60, JSON.stringify(box));
+
+  const ch = cv.ch.split('.');
+  const [bone, axis] = ch;
+  const mid = cv.keys[Math.floor(cv.keys.length / 2)];
+  const before = mid.v;
+  await page.mouse.move(box.x + mid.x, box.y + mid.y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + mid.x, box.y + mid.y - 22, { steps: 6 });
+  await page.mouse.up();
+  await new Promise((r) => setTimeout(r, 400));
+  const a = await page.evaluate(() => window.__anim());
+  const got = (a.track.keys[mid.i].pose?.[bone]?.[axis]) || 0;
+  const span = Math.abs(cv.hi - cv.lo) || 1;
+  ok('拖方块真的改了那一帧的值', Math.abs(got - before) > span * 0.08, `${before.toFixed(3)} → ${got.toFixed(3)} (span ${span.toFixed(2)})`);
+
+  const after = await page.evaluate(() => window.__curve());
+  const k2 = after.keys.find((k) => k.i === mid.i);
+  ok('拖完关键帧落在新的位置', Math.abs(k2.v - before) > span * 0.08, `${k2.v.toFixed(3)}`);
+
+  /* 拖右手柄：切线被钉住（pinnedOut = true） */
+  await page.mouse.move(box.x + k2.hOut.x, box.y + k2.hOut.y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + k2.hOut.x, box.y + k2.hOut.y - 16, { steps: 6 });
+  await page.mouse.up();
+  await new Promise((r) => setTimeout(r, 400));
+  const a3 = await page.evaluate(() => window.__anim());
+  const key3 = a3.track.keys[mid.i];
+  const pinned = key3.tanOut && key3.tanOut[bone] && typeof key3.tanOut[bone][axis] === 'number';
+  ok('拖手柄把切线钉住了', !!pinned, JSON.stringify(key3.tanOut));
+  await page.screenshot({ path: 'out/shell-curve.png' });
+}
+
 const shot = async (name) => {
   await new Promise((r) => setTimeout(r, 900));
   const b = await page.screenshot();
