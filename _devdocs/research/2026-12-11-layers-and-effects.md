@@ -95,3 +95,34 @@ glint 的本质是**与贴图无关的滚动噪声**，做法：
 - 26.4 的盔甲 item definition 是 `select(trim_material)`，每个材料一个模型（`item/diamond_chestplate_gold_trim` 等），fallback 是素甲。build-items 取 fallback 当基础形态，纹饰在运行时合成。
 - 合成用的蒙版是 `textures/trims/items/<helmet|chestplate|leggings|boots>_trim.png`（16×16 灰阶，8 级灰 #e0e0e0… #000000），材料色来自 `textures/palettes/trim/<material>.png`（8×1）。把灰阶按最近档映射到 8 色板，再按 alpha 盖到底图上；不能走 `compose()`，它会补透明洞，物品图标必须保留透明边。
 - 图案（bolt/coast/…）只影响穿戴模型的 overlay，物品图标在 26.4 只有材料色差异，所以下拉先作为元数据保留。
+
+## L4/L5 落地状态（2026-12-11 本轮）
+
+### L4 贴图帧动画
+
+- **图集只放首帧**：原版动画条是 16×320（20 帧竖排），直接当 tile 会让普通方块 UV 把 20 帧压进一格。
+  `bake-assets` 现在对 `ANIM_TEX` 里有 `.mcmeta` 的贴图只把首帧 16×16 放进图集，整条另存 `public/world/anim/<name>.png`。
+- **运行时 `AnimAtlas`**：复制图集 canvas，按 20 TPS、`frametime`、`frames` 取当前帧，画回同一个 16×16 tile；
+  有变化才 `backend.updateAtlas()`，静态网格和 UV 不动。更新频率上限 20Hz。
+- **ping-pong**：`frames` 有 38 项时循环长度按 38 算，不能按 `count`（原图 20 帧）取模；岩浆的回程帧现在能播到。
+- 当前白名单 12 项：`lava_still`、`fire_0`、`soul_fire_0`、`campfire_fire`、`campfire_log_lit`、
+  `soul_campfire_fire`、`soul_campfire_log_lit`、`magma`、`sea_lantern`、`blast_furnace_front_on`、
+  `smoker_front_on`、`nether_portal`。
+- **未做**：植被摆动、钟摆、潮涌核心旋转、幽匿传感器触须、箱子开合、旗帜飘动。
+
+### L5 自发光
+
+- 没有重建光照，先走 `light = 1000` 哨兵：`emissive.js` 维护常亮集合与按状态判断的
+  `lit`（熔炉/高炉/烟熏炉/红石灯/铜灯）、`charges`（重生锚）。
+- `mesher` 对自发光方块写 `lit=1000`，并把顶点 `shade` 强制为 1；两个后端的 `lightMix()` 开头
+  `if (p >= 1000.0) return vec3(1.0)`，所以自发光面不吃天光/方块光，也不需要局部光照重建。
+- **未做**：熔炉点亮/熄灭导致周围真变亮；当前只保证方块自身满亮。
+
+### L4 几何：附魔台
+
+- 书是**平摊近似**：两片封面 + 书脊 + 两叠书页 + 一张翻页纸，共 5 个盒子、216 顶点；
+  贴图仍取 `entity/enchantment/enchanting_table_book` 的 cover/page 区域，整体绕 Y 缓慢转。
+  不是 26.4 `BookModel` 的 7 盒竖立姿态。
+- 符文是 20 个 billboard，贴图 `particle/spell_0..7`，围绕桌子半径 0.45–0.9、随时间上升，
+  `light=1000`、紫色 tint、alpha 淡入淡出；和书共用同一地形顶点格式与 draw call。
+- 验证：`npm run world:anim`（取帧、ping-pong、自发光、书本/符文几何）；近景 `out/book-close6.png`、演示区 `out/anim-world5.png`。

@@ -43,6 +43,8 @@ struct U {
 
 const LIGHT_FN = `
 fn lightMix(p: f32) -> vec3f {
+  /* L5 自发光：p >= 1000 是「满亮」标记，不参与天光/方块光混合 */
+  if (p >= 1000.0) { return vec3f(1.0); }
   let s15 = floor(p / 16.0);
   let b15 = p - s15 * 16.0;
   /* sky 那一路乘天光系数（skyh.w = dayL，夜里接近 0），火把那一路不动 */
@@ -677,6 +679,11 @@ export class WebGpuBackend {
         { binding: 2, resource: this.sampler },
       ],
     });
+  }
+
+  /* L4 帧动画：只更新图集纹理内容，保留 bind group 与采样器 */
+  updateAtlas(img) {
+    this.device.queue.copyExternalImageToTexture({ source: img }, { texture: this.atlas }, [img.width, img.height]);
   }
 
   /* 云贴图：单独一张 REPEAT 纹理，跟图集分开，免得重复采样被 clamp 到边 */

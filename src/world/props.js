@@ -80,3 +80,33 @@ export function applyProps(world, { wishTree = true, wishTorch = true } = {}) {
   }
   return n;
 }
+
+/* 调试用：在出生点旁边摆一张附魔台和一支营火，用来验证 L4 书/符文与 L5 自发光。
+ * 只在 ?animdemo=1 时调用，不污染正常场景。 */
+export function placeAnimDemo(world) {
+  const spawn = world.findSpawn({ near: [-38, 16], range: 28 });
+  if (!spawn) return 0;
+  let n = 0;
+  const put = (x, y, z, name) => { if (setBlock(world, x, y, z, name)) n++; };
+  const at = (dx, dz) => {
+    const x = spawn.x + dx, z = spawn.z + dz;
+    const y = world.topSolid(x, z);
+    if (y == null) return null;
+    if (world.blockNameAtWorld(x, y + 1, z) || world.blockNameAtWorld(x, y + 2, z)) return null;
+    return [x, y, z];
+  };
+  const table = at(3, 0);
+  if (table) {
+    put(table[0], table[1], table[2], 'minecraft:polished_andesite');
+    put(table[0], table[1] + 1, table[2], 'minecraft:enchanting_table');
+  }
+  const fire = at(3, 2);
+  if (fire) {
+    put(fire[0], fire[1], fire[2], 'minecraft:polished_andesite');
+    put(fire[0], fire[1] + 1, fire[2], 'minecraft:campfire');
+  }
+  /* L5 自发光对照：旁边放一块萤石，夜里/阴影里也应该满亮 */
+  const glow = at(5, 0);
+  if (glow) put(glow[0], glow[1] + 1, glow[2], 'minecraft:glowstone');
+  return n;
+}

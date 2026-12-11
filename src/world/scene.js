@@ -10,7 +10,7 @@ import { meshChunk } from './mesher.js';
 import { buildLight, lightFactor } from './light.js';
 import { buildCharGeometry, BONE_COUNT, BONE_INDEX, BONES } from '../lib/charGeom.js';
 import { makeCloudTexture } from './clouds.js';
-import { applyProps } from './props.js';
+import { applyProps, placeAnimDemo } from './props.js';
 import { loadTimelines, tickFromHour, atmosphericFog, renderDistanceFog, rgbOf } from './env.js';
 import { sunDir } from './sky.js';
 import { buildStars, buildSunriseFan, placeSunriseFan, starRotation, buildSunQuad, buildMoonQuad, sunAngleOf } from './skymesh.js';
@@ -22,6 +22,8 @@ import { createFaceRig, paintFace, paintMouthInto, paintBrowsInto } from '../lib
 import { buildEyePair, irisOffset } from '../lib/eyePair.js';
 import { buildStudio } from '../lib/studio.js';
 import { createBackend } from './backends/index.js';
+import { AnimAtlas } from './animtex.js';
+import { buildBookData, buildGlyphData } from './bookmesh.js';
 
 /* ── 矩阵 ──
  * mat 已抽到 ../lib/mat4.js，pose.js 与这里共用；场景仍从这里 re-export，
@@ -102,6 +104,7 @@ export class WorldScene {
     /* 道具要在烘焙前塞进去：树冠投影、火把暖光都靠这一步 */
     const pm = new URLSearchParams(location.search).get('props');
     this.props = this.props === false ? 0 : applyProps(world, { wishTree: pm !== 'torches', wishTorch: pm !== 'tree' });
+    if (new URLSearchParams(location.search).get('animdemo') === '1') placeAnimDemo(world);
     /* ?lightsrc=save|bake|auto：默认 auto —— 存档里两套光齐全就用存档的，缺一处就重算 */
     buildLight(world, { src: new URLSearchParams(location.search).get('lightsrc') || 'auto' });
     this.world = world;
@@ -128,7 +131,20 @@ export class WorldScene {
     }
     this.meshMs = performance.now() - t1;
     this.loadMs = loadMs;
-    this.backend.setAtlas(assets.atlas);
+    /* L4：先把动画条加载出来，再把图集换成可写 canvas；之后每帧只改动画 tile */
+    this.animAtlas = null;
+    if (assets.defs.anim && Object.keys(assets.defs.anim).length) {
+      this.animAtlas = new AnimAtlas(assets.atlas, assets.defs.anim, base);
+      this.backend.setAtlas(this.animAtlas.canvas);
+      await this.animAtlas.load();
+      this.animTables = world.findBlocks(new Set(['minecraft:enchanting_table']));
+    } else {
+      this.backend.setAtlas(assets.atlas);
+      this.animTables = [];
+    }
+    this.animHandle = null;
+    this.animStamp = -1;
+    this.animVerts = 0;
     if (this.clouds !== false) this.backend.setClouds(this.cloudTex || (this.cloudTex = makeCloudTexture()));
     /* 视距边缘要藏进雾里，否则会看到世界的「切面」。距离按 FogRenderer.setupFog 的
      * 渲染距离项算（rd - clamp(rd/10,4,64) .. rd），不是手挑的比例。 */
@@ -316,6 +332,8 @@ export class WorldScene {
     const rl = Math.hypot(...r0) || 1;
     const right = r0.map((v) => v / rl);
     const up = cross(right, f);
+
+    this.updateAnim(t, eye);
 
     /* 视锥剔除后只提交可见区块 */
     const visible = [];
@@ -526,7 +544,7 @@ export class WorldScene {
     this.backend.render({
       W, H, vp, eye, fog: this.fog, atm,
       sky: { right, up, fwd: f, tan: Math.tan(fov / 2), aspect },
-      chunks: visible, water, shadow, studio, model, bones, bend, charLight, t, clouds: this.clouds, eyes,
+      chunks: this.animHandle ? [...visible, this.animHandle] : visible, water, shadow, studio, model, bones, bend, charLight, t, clouds: this.clouds, eyes,
       ghosts: ghostList,
       mobs,
       /* 太阳落下去就把这一项平滑退掉，免得月亮位置还在给方块打方向光 */
@@ -539,6 +557,27 @@ export class WorldScene {
       fanColor: atm.sunrise,
     });
     this.time = t;
+  }
+
+
+  /* L4 动画层：贴图帧动画 + 附魔台的书/符文，最多 20Hz 重建，静态区块不动 */
+  updateAnim(t, eye) {
+    const stamp = Math.floor(t * 20);
+    if (stamp === this.animStamp) return;
+    this.animStamp = stamp;
+    if (this.animAtlas && this.animAtlas.draw(t)) this.backend.updateAtlas(this.animAtlas.canvas);
+    if (!this.animTables || !this.animTables.length) return;
+    const uvOf = (name) => this.assets?.defs?.uv?.[name];
+    const book = buildBookData(this.animTables, t, uvOf);
+    const glyph = buildGlyphData(this.animTables, t, uvOf, eye);
+    if (!book.length && !glyph.length) return;
+    const data = new Float32Array(book.length + glyph.length);
+    data.set(book, 0);
+    data.set(glyph, book.length);
+    const h = this.backend.uploadChunk(data);
+    this.backend.freeChunk?.(this.animHandle);
+    this.animHandle = h;
+    this.animVerts = data.length / 11;
   }
 
   /* 摄影棚几何只在角色挪位时重算：498 个顶点，每帧重建纯属浪费 */

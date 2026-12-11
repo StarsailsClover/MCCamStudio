@@ -19,6 +19,23 @@ const OUT = process.argv[2] || 'public/world';
 const readJ = (p) => JSON.parse(fs.readFileSync(p, 'utf8'));
 const exists = (p) => fs.existsSync(p);
 
+/* 非方块资产：附魔台的书是 BlockEntityRenderer 的独立模型，但 UV 需要进图集。
+ * 只加这一张，图集仍按原有方块贴图为主。 */
+const EXTRA_TEX = ['entity/enchantment/enchanting_table_book', ...Array.from({ length: 8 }, (_, i) => `particle/spell_${i}`)];
+
+/* L4 贴图帧动画：只挑场景里最常见的几张，避免把 100 多张植被摆动条全塞进图集。
+ * 运行时只改图集里这些 tile 的像素，静态 UV 不变。 */
+const ANIM_TEX = new Set([
+  'block/lava_still', 'block/lava_flow',
+  'block/fire_0', 'block/fire_1',
+  'block/soul_fire_0', 'block/soul_fire_1',
+  'block/campfire_fire', 'block/campfire_log_lit',
+  'block/soul_campfire_fire', 'block/soul_campfire_log_lit',
+  'block/magma', 'block/sea_lantern',
+  'block/blast_furnace_front_on', 'block/smoker_front_on',
+  'block/nether_portal',
+]);
+
 const blockstates = fs.readdirSync(`${A}/blockstates`).filter((f) => f.endsWith('.json'));
 const modelCache = new Map();
 
@@ -562,6 +579,7 @@ try {
 } catch { /* 资源里没有就跳过 */ }
 
 console.log('blocks baked', Object.keys(blocks).length, 'textures used', used.size, 'pot patterns', potPatterns.length);
+for (const t of EXTRA_TEX) used.add(t);
 
 /* ---- 打包图集 ---- */
 const TILE = 16, COLS = 32;
@@ -586,35 +604,34 @@ const blank16 = new PNG({ width: 16, height: 16 });
 blank16.data.fill(0);
 for (const t of texList) if (!info.has(t)) info.set(t, { img: blank16, w: 16, h: 16 });
 
-const groups = new Map();
-for (const [t, v] of info) {
-  /* 只有「正方形且不超过 64」的才是真正的展开图；水的 16x512 是动画条，
-   * 仍按 16x16 取首帧，否则图集会瞬间涨到几千像素高。 */
-  const s = (v.w === v.h && v.w <= 64) ? v.w : 16;
-  if (!groups.has(s)) groups.set(s, []);
-  groups.get(s).push(t);
-}
-/* 货架式：16 的按 32 列排，其余尺寸各自成行，互不混排 */
+/* 货架式：宽高都按原图尺寸放（64x64 旗帜、64x32 的书、32x32 陶罐）。
+ * 超过图集宽度的动画条仍只取首帧 16x16。 */
 const placed = new Map();
-let cursorY = 0;
-const placeGroup = (list, size) => {
-  if (!list.length) return;
-  const cols = Math.max(1, Math.floor(ATLAS_W / size));
-  const rows = Math.ceil(list.length / cols);
-  list.forEach((t, i) => {
-    placed.set(t, { x: (i % cols) * size, y: cursorY + Math.floor(i / cols) * size, s: size });
-  });
-  cursorY += rows * size;
-};
-placeGroup(groups.get(16) || [], 16);
-for (const size of [...groups.keys()].filter((x) => x !== 16).sort((a, b) => a - b)) placeGroup(groups.get(size), size);
+let cursorY = 0, cursorX = 0, rowH = 0;
+const order = [...info.keys()].sort((a, b) => {
+  const A = info.get(a), B = info.get(b);
+  return Math.min(B.h, 512) - Math.min(A.h, 512) || B.w - A.w;
+});
+for (const t of order) {
+  const v = info.get(t);
+  let w = v.w, h = v.h;
+  /* 动画条只把首帧放进图集：整条 16×320 放进 tile 会让普通方块 UV 把 20 帧压进一格。
+   * 完整条另存 public/world/anim/，运行时再逐帧画回这个 16×16 tile。 */
+  if (ANIM_TEX.has(t) && exists(`${A}/textures/${t}.png.mcmeta`)) h = w;
+  if (w > ATLAS_W || h > 4096) { w = 16; h = 16; }
+  if (cursorX + w > ATLAS_W) { cursorX = 0; cursorY += rowH; rowH = 0; }
+  placed.set(t, { x: cursorX, y: cursorY, w, h });
+  cursorX += w;
+  rowH = Math.max(rowH, h);
+}
+cursorY += rowH;
 
 const atlas = new PNG({ width: ATLAS_W, height: Math.max(1, cursorY) });
 atlas.data.fill(0);
 for (const [t, spot] of placed) {
   const { img } = info.get(t);
-  for (let y = 0; y < Math.min(spot.s, img.height); y++) {
-    for (let x = 0; x < Math.min(spot.s, img.width); x++) {
+  for (let y = 0; y < Math.min(spot.h, img.height); y++) {
+    for (let x = 0; x < Math.min(spot.w, img.width); x++) {
       const s = (y * img.width + x) * 4;
       const d = ((spot.y + y) * atlas.width + (spot.x + x)) * 4;
       atlas.data[d] = img.data[s]; atlas.data[d + 1] = img.data[s + 1];
@@ -632,9 +649,29 @@ for (const [t, spot] of placed) {
   const ix = 0.5 / atlas.width, iy = 0.5 / atlas.height;
   atlasUV[t] = [
     spot.x / atlas.width + ix, spot.y / atlas.height + iy,
-    (spot.x + spot.s) / atlas.width - ix, (spot.y + spot.s) / atlas.height - iy,
-    spot.s, spot.s,
+    (spot.x + spot.w) / atlas.width - ix, (spot.y + spot.h) / atlas.height - iy,
+    spot.w, spot.h,
   ];
+}
+
+/* L4 帧动画资产：把原版垂直动画条复制到 public/world/anim/，并记录它占据的图集 tile。
+ * 运行时不改 UV，只把当前帧画回 tile，所以静态网格完全不用重建。 */
+const anim = {};
+fs.mkdirSync(`${OUT}/anim`, { recursive: true });
+for (const t of ANIM_TEX) {
+  const spot = placed.get(t);
+  if (!spot) continue;
+  const png = `${A}/textures/${t}.png`;
+  const metaP = `${png}.mcmeta`;
+  if (!exists(png) || !exists(metaP)) continue;
+  const meta = readJ(metaP).animation || {};
+  const count = Math.max(1, Math.floor(info.get(t).h / info.get(t).w));
+  const raw = Array.isArray(meta.frames) ? meta.frames : null;
+  const frames = raw ? raw.map((f) => (typeof f === 'object' ? f.index : f)).filter((i) => Number.isInteger(i) && i >= 0 && i < count) : null;
+  const frametime = Math.max(1, meta.frametime || 1);
+  const file = 'anim/' + t.replace(/[^a-z0-9]+/gi, '__') + '.png';
+  fs.copyFileSync(png, `${OUT}/${file}`);
+  anim[t] = { file, x: spot.x, y: spot.y, w: spot.w, h: spot.h, count, frames, frametime };
 }
 /* 花盆里的植物：原版是「陶盆模型 + 十字植被」两层，我们的面表只能表达一层，
  * 所以把十字摊成两片真实的面，和盆体合并成一个纯面表方块——读端不用改。
@@ -687,7 +724,7 @@ function packV2(blocks) {
   return { v: 2, dirs: Object.keys(DIRNUM), geoms, tex, blocks: out };
 }
 const DIRNUM = { up: 0, down: 1, west: 2, north: 3, east: 4, south: 5 };
-const packed = { ...packV2(blocks), uv: atlasUV };
+const packed = { ...packV2(blocks), uv: atlasUV, anim, atlasW: atlas.width, atlasH: atlas.height };
 fs.writeFileSync(`${OUT}/blocks.min.json`, JSON.stringify(packed));
 console.log('blocks.min.json', (fs.statSync(`${OUT}/blocks.min.json`).size / 1024).toFixed(0) + 'KB',
   'geoms', packed.geoms.length, 'tex', packed.tex.length);

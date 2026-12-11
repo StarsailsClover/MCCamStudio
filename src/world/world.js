@@ -80,6 +80,34 @@ export class WorldModel {
     return this.blockNameAt(p, ((wx % 16) + 16) % 16, wy, ((wz % 16) + 16) % 16);
   }
 
+  /* 遍历已载入区块的非空气方块：方块实体动画（附魔台、钟…）在载入后扫一次，
+   * 之后每帧只算这几个位置，不再全图搜。 */
+  forEachBlock(fn) {
+    for (const c of this.chunks.values()) {
+      const bx = c.cx * 16, bz = c.cz * 16;
+      for (const [Y, p] of c.secs) {
+        for (let ly = 0; ly < 16; ly++) {
+          const wy = Y * 16 + ly;
+          for (let lz = 0; lz < 16; lz++) {
+            for (let lx = 0; lx < 16; lx++) {
+              const nm = this.blockNameAt(p, lx, wy, lz);
+              if (!nm) continue;
+              const idx = p.ids ? p.ids[(ly * 16 + lz) * 16 + lx] : 0;
+              fn(nm, bx + lx, wy, bz + lz, (p.props && p.props[idx]) || null);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  findBlocks(names) {
+    const want = names instanceof Set ? names : new Set(names);
+    const out = [];
+    this.forEachBlock((nm, x, y, z, pr) => { if (want.has(nm)) out.push({ name: nm, x, y, z, props: pr }); });
+    return out;
+  }
+
   /* 把一个结构写进世界（palette/blocks 来自 parseStructure）。
    * 只写非空气格；section 不存在就建，palette 逐格复用同名同属性条目。
    * 返回被改动的区块键，调用方据此重算网格。

@@ -19,6 +19,8 @@ uniform vec3 uSunDir; uniform float uSunShade;
 out vec4 o;
 /* 天光 / 方块光解包：p = sky*16 + blk，各自走同一条亮度曲线，方块光额外带暖色 */
 vec3 lightMix(float p) {
+  /* L5 自发光：p >= 1000 是「满亮」标记，不参与天光/方块光混合 */
+  if (p >= 1000.0) return vec3(1.0);
   float s15 = floor(p / 16.0);
   float b15 = p - s15 * 16.0;
   /* sky 那一路乘 uSkyK：夜里天光弱，火把（block）不受影响，反差自己就出来了 */
@@ -389,6 +391,13 @@ export class Gl2Backend {
     const gl = this.gl;
     if (this.tex) gl.deleteTexture(this.tex);
     this.tex = this.texture(img);
+  }
+
+  /* L4 帧动画：图集尺寸不变，只把动画 tile 的像素换掉，静态 UV 不用重建 */
+  updateAtlas(img) {
+    const gl = this.gl;
+    gl.bindTexture(gl.TEXTURE_2D, this.tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
   }
 
   /* 天体贴图：sun.png 和 4×2 的月相图，都是 CLAMP + 最近邻 */

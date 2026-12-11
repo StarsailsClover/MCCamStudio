@@ -3,6 +3,7 @@
 //    GitHub@StarsailsClover
 import { OPAQUE_SKIP, CROSS } from '../assets/blocks.js';
 import { resolveTint } from './biome.js';
+import { isEmissive } from './emissive.js';
 
 const DIRS = [
   { n: [0, 1, 0], shade: 1.00 },
@@ -48,6 +49,8 @@ export function meshChunk(chunk, world) {
           const nm = world.blockNameAt(p, lx, wy, lz);
           if (!nm || OPAQUE_SKIP.has(nm)) continue;
           const wx = bx + lx, wz = bz + lz;
+          const pr = world.propsAtWorld ? world.propsAtWorld(wx, wy, wz) : null;
+          const em = isEmissive(nm, pr);
 
           /* ── 水 ── */
           if (nm === WATER) {
@@ -63,7 +66,6 @@ export function meshChunk(chunk, world) {
               /* 水面高度看 level：0 是源头（差 2 像素），1..7 逐级更低，8 以上贴地 */
               let top = WATER_TOP;
               if (world.propsAtWorld) {
-                const pr = world.propsAtWorld(wx, wy, wz);
                 if (pr && pr.level != null) {
                   const lv = Number(pr.level);
                   top = lv <= 0 ? WATER_TOP : Math.max(0.05, (8 - lv) / 9);
@@ -87,7 +89,7 @@ export function meshChunk(chunk, world) {
             continue;
           }
 
-          const mi = world.palette.ofState(nm, world.propsAtWorld(wx, wy, wz));
+          const mi = world.palette.ofState(nm, pr);
           if (mi < 0) continue;
           const mat = world.palette.mats[mi];
 
@@ -100,7 +102,7 @@ export function meshChunk(chunk, world) {
             const tint = cs != null && world.biomes
               ? resolveTint(cs, world, wx, wy, wz, world.propsAtWorld ? world.propsAtWorld(wx, wy, wz) : null)
               : (mat.tint ? mat.tint.all : [1, 1, 1]);
-            const lit = world.lightPacked(wx, wy, wz);
+            const lit = em ? 1000 : world.lightPacked(wx, wy, wz);
             /* 和原版 block/cross 对齐：0.05–0.95 的对角线（面宽 14.4 + 45° rescale） */
             const A0 = 0.05, B1 = 0.95;
             const P = [
@@ -111,7 +113,7 @@ export function meshChunk(chunk, world) {
             for (const quad of P) {
               for (const k of [0, 1, 2, 0, 2, 3]) {
                 const q = quad[k];
-                out.push(wx + q[0], wy + q[1], wz + q[2], T[k][0], T[k][1], 0.92, 1, tint[0], tint[1], tint[2], lit);
+                out.push(wx + q[0], wy + q[1], wz + q[2], T[k][0], T[k][1], em ? 1 : 0.92, 1, tint[0], tint[1], tint[2], lit);
               }
               quads++;
             }
@@ -121,7 +123,6 @@ export function meshChunk(chunk, world) {
           /* 一个方块的所有面共用同一套 tint：按层算一次，别每面重算 5×5 群系平均 */
           let btint = null;
           if (mat.tints && world.biomes) {
-            const pr = world.propsAtWorld ? world.propsAtWorld(wx, wy, wz) : null;
             btint = mat.tints.map((src) => (src == null ? null : resolveTint(src, world, wx, wy, wz, pr)));
           }
 
@@ -161,10 +162,10 @@ export function meshChunk(chunk, world) {
             };
             const ao = [aoOf(face.corners[0]), aoOf(face.corners[1]), aoOf(face.corners[2]), aoOf(face.corners[3])];
             /* 光照按「面朝的那格」取一次；AO 仍然逐角，两者相乘就是烘焙结果 */
-            const lit = world.lightPacked(wx + d.n[0], wy + d.n[1], wz + d.n[2]);
+            const lit = em ? 1000 : world.lightPacked(wx + d.n[0], wy + d.n[1], wz + d.n[2]);
 
             for (const k of [0, 1, 2, 0, 2, 3]) {
-              out.push(cs[k][0], cs[k][1], cs[k][2], tuv[k][0], tuv[k][1], d.shade * ao[k], alpha, tint[0], tint[1], tint[2], lit);
+              out.push(cs[k][0], cs[k][1], cs[k][2], tuv[k][0], tuv[k][1], em ? 1 : d.shade * ao[k], alpha, tint[0], tint[1], tint[2], lit);
             }
             quads++;
           }
