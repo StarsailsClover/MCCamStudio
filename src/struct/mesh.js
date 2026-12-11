@@ -151,9 +151,9 @@ export function buildStructMesh(struct, palette, { ao = true } = {}) {
           if (solid(x + d.n[0], y + d.n[1], z + d.n[2])) continue;
           if (nameAt(x + d.n[0], y + d.n[1], z + d.n[2]) === nm) continue;
 
-          const [u0, v0, u1, v1] = palette.uv(face.tex);
+          const [u0, v0, u1, v1, tw = 16, th = 16] = palette.uv(face.tex);
           const [fu0, fv0, fu1, fv1] = face.uv;
-          const cuv = (u, v) => [u0 + (u / 16) * (u1 - u0), v0 + (v / 16) * (v1 - v0)];
+          const cuv = (u, v) => [u0 + (u / tw) * (u1 - u0), v0 + (v / th) * (v1 - v0)];
           const tuv = [cuv(fu0, fv1), cuv(fu0, fv0), cuv(fu1, fv0), cuv(fu1, fv1)];
 
           const na = d.n[0] ? 0 : (d.n[1] ? 1 : 2);
