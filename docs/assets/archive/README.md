@@ -3,6 +3,8 @@
 Old UI screenshots are kept here so the current `docs/assets/*.png` can be regenerated
 without losing earlier visual states.
 
+- `alpha.22/` — the screenshots generated for `26.2.0-alpha.22` (graph channel list,
+  refreshed shell and item states). Kept before the `alpha.23` face-channel refresh.
 - `pre-alpha22/` — snapshots present before the `26.2.0-alpha.22` UI refresh
   (`39c89c8^`, 2026-12-11). Some individual shots inside were already older than
   alpha.21; the folder name records the snapshot point, not each image version.

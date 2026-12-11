@@ -463,6 +463,8 @@ await new Promise((r) => setTimeout(r, 800));
 const animUi = await page.evaluate(() => ({
   bones: !!document.querySelector('.anim-bones'),
   groups: document.querySelectorAll('.bone-group').length,
+  face: !!document.querySelector('.anim-face'),
+  faceRows: document.querySelectorAll('.anim-face .row').length,
   curve: !!document.querySelector('.curve'),
   curveHead: !!document.querySelector('.curve-head .curve-ico'),
   curveHint: !!document.querySelector('.curve-hint'),
@@ -478,6 +480,8 @@ if (!animUi.curveHead) animFails.push('曲线视图没有 Lucide 通道图标');
 if (!animUi.curveHint) animFails.push('曲线视图没有操作提示');
 if (!(animUi.curveKeys > 0)) animFails.push(`曲线视图没有关键帧（${animUi.curveKeys}）`);
 if (animUi.groups !== 6) animFails.push(`骨骼树 ${animUi.groups} 组≠6`);
+if (!animUi.face) animFails.push('动作轨道没有面部通道树');
+if (animUi.faceRows !== 8) animFails.push(`面部通道 ${animUi.faceRows}≠8`);
 if (!(animUi.keys > 0)) animFails.push(`复制后轨道没有关键帧（${animUi.keys}）`);
 if (!animUi.text.includes('正在编辑第')) animFails.push('动作轨道状态行没有“正在编辑第”');
 rows.push({ ws: '动作轨道', fails: animFails });

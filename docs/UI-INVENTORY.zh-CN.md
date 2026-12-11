@@ -16,6 +16,7 @@
 | 动作预览 / 动作轨道 | `4d12cc2` 的 `preview.js`、`7384625` 的 `anim.js` | 动画工作区 → 属性 → 物体 | ✅ “动作预览”可选内置动作；“复制为可编辑”后长 9 帧轨道，`BoneTree` 6 组骨骼/数字字段可拖；截图 `docs/assets/anim-track.png` |
 | 曲线视图 / 帧操作 | `b0d613c` 的 `curveView.js` + `Curve.jsx`、`28ea677` 的插帧/删帧 | 动画工作区 → 属性 → 动作预览下方 | ✅ 按通道画曲线、拖方块改值、拖两端小圆改切线；双击空白插帧、选中后 Delete 删帧；`Spline` 通道图标 + 通道数 + 图标化操作提示；canvas 颜色走 `--c-*/--line/--sel-hi/--warn` token |
 | 曲线通道列表 | `Graph.jsx` 左侧 `.graph-list` | 动画工作区 → 曲线区左侧 | ✅ Blender 式通道区：4 行通道、颜色条、关键帧数、Eye/EyeOff 显隐；点行切换当前通道，隐藏当前通道自动落到下一条可见通道；列表可折叠。通道行 22px、列表宽 112px |
+| 面部通道树 | `ccb7cac` 的 `FaceTree` / `FACE_CHANNELS` | 动画工作区 → 属性 → 物体 → 动作预览 | ✅ 8 个面部通道（闭眼/视线/嘴形/眉毛等）与骨骼树同款折叠与 `NumberField`，随可编辑轨道出现；`ui:assert` 检查折叠树和 8 行；截图 `docs/assets/face-channels.png` |
 | 旗帜图案 / 图案颜色 / 20×40 布面 | `bf61e05` / `bc52582` / `456eca0` 的 `bannerPattern` / `bannerTint` / 全分辨率 quad | 随完整编辑器接入 | ✅ 全分辨率；20×40 布面不再被 16³ 裁切；全分辨率图案按染料色乘 RGB 上屏，状态行标记「全分辨率（体素编辑不可用）」 |
 | 画笔 / 层片 / 取色 / 撤销 / 作品库 | `ItemStudio` 的 `tool / layer / library` | 随完整编辑器接入 | ✅ |
 | 物品目录（1,686 条） | `src/item/catalog.js` + `catalog.json` | 完整编辑器左栏 | ✅ |
@@ -58,4 +59,4 @@
 - **实体盔甲/纹饰未进统一外壳**：`b1ada25` / `b485651` / `cad2aa4` 的盔甲材质、8 段纹饰、皮革染色、盔甲架只在 `src/entity/EntityStudio.js` + `entity.html`；统一 `EntityView` 仍是裸人形。UI 线没有只加空控件；要接必须先把 `armorFaces` / `overlayTex` / `setGear` 搬进 `EntityView`，这属于引擎工作，不能在 UI 提交里假装完成。
 - **盔甲架贴图缺失**：`cad2aa4` 期望 `public/entity/armorstand.png`，仓库里没有；因此统一实体下拉也暂不列“盔甲架”，避免回退成玩家皮肤。
 - **样式 token 深化**：物品/方块编辑器已把 `--bg/--panel/--line/--ink/--dim/--accent` 映射到外壳 `--c-* / --line-2 / --tx*`；世界 iframe 仍用它自己的 `world.css`，但嵌入态色值已与外壳同灰阶，文件/复选/语音/`select` 控件皮肤已对齐。下一步只清旧页残留硬编码。
-- **截图**：`docs/assets/` 根目录是当前 `alpha.22` 截图：`ui.png`、`anim.png`、`anim-track.png`、`item-editor.png`、`cube-editor.png`、`banner-editor.png`、`sign-editor.png`、`hanging-sign.png`、`glint-editor.png`、`entity.png`、`command-search.png`、`outliner-filter.png`、`struct.png`、`armor-trim.png`、`world-workspace.png`。旧的 UI 截图归档在 `docs/assets/archive/pre-alpha22/`，只作对照，文档不引用；独立页截图仍在 `out/page-*.png`。
+- **截图**：`docs/assets/` 根目录是当前 `alpha.23` 截图：`ui.png`、`anim.png`、`anim-track.png`、`face-channels.png`、`item-editor.png`、`cube-editor.png`、`banner-editor.png`、`sign-editor.png`、`hanging-sign.png`、`glint-editor.png`、`entity.png`、`command-search.png`、`outliner-filter.png`、`struct.png`、`armor-trim.png`、`world-workspace.png`。旧的 UI 截图归档在 `docs/assets/archive/pre-alpha22/` 和 `docs/assets/archive/alpha.22/`，只作对照，文档不引用；独立页截图仍在 `out/page-*.png`。

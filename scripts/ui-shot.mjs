@@ -2,6 +2,7 @@
  *   node scripts/ui-shot.mjs out/ui.png [宽] [高] [--workspace=动画] [--world] [--click=.status-perf] [--key=F3] [--type=遮幅] [--pause=900]
  *   摆设内嵌编辑器：--workspace=物品 --item=oak_hanging_sign --variant='attached=false,rotation=4' --text='你好 ROT'
  *   方块类目录先切分类：--kind=方块（可编辑/平板/方块/其他）；世界工作区要真实场景加 --load-world
+ *   面部通道截图：--workspace=动画 --anim-track --face
  * 只给开发时看版式用，不进产品包。
  */
 import http from 'node:http';
@@ -38,6 +39,7 @@ const CUBE = argv.includes('--cube');   // 用方块编辑（CubeStudio）而不
 const EVAL = kv('eval');              // 截图前执行一段页面脚本，用于设置调试钩子
 const ANIM_TRACK = argv.includes('--anim-track'); // 打开动作轨道并展开骨骼树
 const LOAD_WORLD = argv.includes('--load-world'); // 世界工作区里点「载入/重载」，截真实场景
+const FACE = argv.includes('--face'); // 动作轨道里展开面部通道树并滚到可见处
 /* 默认拍统一外壳；--world 回到旧世界页（动画/皮肤线自己的验收仍用那个入口） */
 const WORLD = argv.includes('--world') || argv.includes('--entry=world');
 
@@ -216,6 +218,16 @@ if (TYPE) {
     await new Promise((r) => setTimeout(r, 400));
     console.log('anim-track', picked, copied);
   }
+if (FACE) {
+  const face = await page.evaluate(() => {
+    const d = document.querySelector('.anim-face');
+    d?.querySelector('summary')?.click();
+    d?.scrollIntoView({ block: 'center' });
+    return { tree: !!d, rows: d ? d.querySelectorAll('.row').length : 0 };
+  });
+  await new Promise((r) => setTimeout(r, 500));
+  console.log('face-tree', JSON.stringify(face));
+}
 fs.mkdirSync(path.dirname(OUT), { recursive: true });
 await page.screenshot({ path: OUT });
 console.log('saved', OUT, WIDTH + 'x' + HEIGHT);
