@@ -77,13 +77,25 @@
    - 回归：`scripts/biome-tint-test.mjs`（29 条）—— 平原/森林/丛林/针叶林/沙漠的色图值、
      沼泽两支、水色、5×5 平均、噪声对 Java、烘焙面表里的 tintindex、真实 section 的群系调色板。
      `?tint=flat` 保留旧的常数管线，用来看前后对照。
-   **同一条线上还没做：** 天空与雾色。26.4 把它们搬进了 `EnvironmentAttributes`
-   （`minecraft:visual/sky_color|fog_color|water_fog_color`，默认值在
-   `dimension_type/overworld.json`），再由 `timelines` 关键帧调制；`SkyRenderer` 读的是探针值，
-   不是写死的渐变。这是下一步，群系表里三种颜色已经烘好了。
+   **天空 / 雾 / 云：同一条线已做完。** `SkyRenderer.extractRenderState` 读的是
+   `EnvironmentAttributes.SKY_COLOR` / `SUNRISE_SUNSET_COLOR` 的探针值，昼夜形状来自
+   `Timelines.OVERWORLD_DAY` 的关键帧修饰轨道。`scripts/bake-timelines.mjs` 把这些轨道
+   （天空/雾/云倍率、天光色/强度/等级、星亮度、日出日落 ARGB 曲线、仅留档的角度曲线）
+   原样烘进 `public/world/timelines.min.json`；`src/world/timeline.js` 逐行移植
+   `KeyframeTrackSampler`（周期回绕、同 tick 关键帧、三次贝塞尔缓动）；`src/world/env.js`
+   把修饰值乘到群系色上，并实现 `AtmosphericFogEnvironment.getBaseColor`
+   （`fog = lerp(fog_color, sky_color, 1 - pow(...))`）。原来手画的 `sky.js` 渐变表和
+   0.83 rad 太阳倾角都删了 —— 太阳现在走原版 `(cos a, sin a, 0)` 平面，雾距来自
+   `FogRenderer.setupFog` 的渲染距离项。回归：`scripts/sky-env-test.mjs`（36 条）。
+   **这根轴上还缺：** 日出日落的扇形光晕和星空（`SUNRISE_SUNSET_COLOR` 与
+   `STAR_BRIGHTNESS` 已算出来但没人画）；太阳角度曲线的相位也还没跟真客户端核对，
+   所以打光仍按时钟算。
 4. **维度抽象 + 下界**：见 `NETHER.md`，验收就是那里列的三张定格。
-5. **WebGPU 真机验证**：后端到现在没在硬件上跑过。要本地 Windows + Edge 跑 60–98 fps，
-   再加一个数值探针，确认同一帧 GL2 与 WebGPU 出的是同一批像素。
+5. **WebGPU 真机验证 —— 已完成。** 本地 Windows、Edge 158 headless new、Intel Iris Xe
+   (Gen-12LP)。两个后端都能载入演示存档（65 区块 / 180 880 面）并冻结同一帧；画布区域
+   （591 358 像素）平均差 0.54，超过 32 的只有 41 个像素，且全部落在轮廓边缘一个像素上
+   （MSAA resolve 的舍入差，不是功能差）。同后端相隔 3 秒的对照逐位相同，说明场景本身是确定的。
+   同一台机器长跑 71–125 fps。采集脚本在本地 `_webgpu/`（裸 CDP，不依赖 puppeteer），暂未入库。
 
 ## 五、需要拍板的两件事
 

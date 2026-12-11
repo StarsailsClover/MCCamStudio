@@ -93,15 +93,31 @@ Ordered by "what unblocks the most".
      plains/forest/jungle/taiga/desert, swamp both branches, water colours, the 5×5 average,
      noise against Java output, tintindex in the baked face table, and a real section's biome
      palette. `?tint=flat` keeps the old constant pipeline for before/after stills.
-   **Still open on the same axis:** sky and fog colour. 26.4 moved them to
-   `EnvironmentAttributes` (`minecraft:visual/sky_color|fog_color|water_fog_color`, default from
-   `dimension_type/overworld.json`) modulated by the `timelines` keyframe system — `SkyRenderer`
-   reads a probe, not a hardcoded gradient. That is the next piece; the biome table already bakes
-   the three colours per biome.
+   **Sky, fog and cloud colour: done on the same axis.** `SkyRenderer.extractRenderState` reads
+   `EnvironmentAttributes.SKY_COLOR` / `SUNRISE_SUNSET_COLOR` from a probe; the time-of-day shaping
+   lives in `Timelines.OVERWORLD_DAY` as keyframe modifier tracks. `scripts/bake-timelines.mjs`
+   transcribes those tracks (sky/fog/cloud multipliers, sky-light colour/factor/level, star
+   brightness, the sunrise-sunset ARGB curve, and the angle curves for reference) into
+   `public/world/timelines.min.json`; `src/world/timeline.js` is a step-for-step port of
+   `KeyframeTrackSampler` (period wrap, duplicate ticks, cubic-bezier easing); `src/world/env.js`
+   applies the modifiers to the biome colours and implements
+   `AtmosphericFogEnvironment.getBaseColor` (`fog = lerp(fog_color, sky_color, 1 - pow(...))`).
+   The old hand-drawn `sky.js` gradient table and the 0.83 rad sun tilt are gone — the sun now
+   travels the vanilla `(cos a, sin a, 0)` plane. Fog distances come from
+   `FogRenderer.setupFog`'s render-distance term. Regression: `scripts/sky-env-test.mjs`
+   (36 assertions: clock mapping, sun path, noon/night multipliers, dusk ramp, sunrise ARGB,
+   fog mix, fog span, loop seam).
+   **Still missing on this axis:** the sunrise/sunset fan and the star field (`SUNRISE_SUNSET_COLOR`
+   and `STAR_BRIGHTNESS` are evaluated but nothing draws them yet), and the sun-angle curve's
+   phase is still unproven against a real client, so lighting uses the clock instead.
 4. **Dimension abstraction + Nether** — see `NETHER.md`. Acceptance: the three stills listed there.
-5. **WebGPU on real hardware** — the backend is unverified. Needs the local Windows box with Edge
-   and a 60–98 fps check, plus a numeric probe that GL2 and WebGPU produce the same pixels for the
-   same frame.
+5. **WebGPU on real hardware — verified.** Local Windows box, Edge 158 headless new, Intel Iris Xe
+   (Gen-12LP). Both backends load the demo save (65 chunks / 180 880 quads) and freeze the same
+   frame; over the canvas region (591 358 px) the two images differ by mean |d| 0.54 and 41 pixels
+   above 32 — every one of them a one-pixel silhouette edge, i.e. MSAA resolve rounding, not a
+   feature difference. A same-backend control taken 3 s apart is bit-identical, so the scene itself
+   is deterministic. Long runs on that machine: 71–125 fps depending on what is on screen.
+   Harness: raw-CDP scripts on the local box (`_webgpu/`, no puppeteer needed) — not in the repo yet.
 
 ## 5. Open questions for the owner
 

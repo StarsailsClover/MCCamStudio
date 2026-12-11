@@ -595,6 +595,20 @@ try {
   }));
   if (!signText.value.includes('Hello MC')) embedFails.push('告示牌文字没写进 textarea');
   if (!signText.status.includes('全分辨率')) embedFails.push(`告示牌文字层没有保持全分辨率（${signText.status}）`);
+  await page.evaluate(() => {
+    const ta = document.querySelectorAll('.mccs-studio .is-right textarea')[1];
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
+    setter.call(ta, 'Back side'); ta.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await new Promise((r) => setTimeout(r, 700));
+  const signBack = await page.evaluate(() => ({
+    count: document.querySelectorAll('.mccs-studio .is-right textarea').length,
+    values: [...document.querySelectorAll('.mccs-studio .is-right textarea')].map((x) => x.value),
+    labels: [...document.querySelectorAll('.mccs-studio .is-right label')].map((x) => x.textContent).join(' '),
+  }));
+  if (signBack.count < 2) embedFails.push(`告示牌背面文字框没出现（${signBack.count}）`);
+  if (!signBack.values.some((v) => v.includes('Back side'))) embedFails.push('告示牌背面文字没写进 textarea');
+  if (!signBack.labels.includes('背面颜色')) embedFails.push('告示牌背面颜色控件没出现');
   /* 文字颜色必须真的重传贴图：raw 纹理被 Sampler.get 缓存过，改色后不失效就还是旧色 */
   await page.evaluate(() => window.__signColor('red'));
   await new Promise((r) => setTimeout(r, 800));
@@ -615,7 +629,7 @@ try {
   });
   if (redText < 20) embedFails.push(`告示牌红字没有真正更新（红像素 ${redText}）`);
 
-  /* 悬挂告示牌：alpha.12 烘了几何，但文字层上游只做普通 sign；UI 必须换成说明而不是空 textarea */
+  /* 悬挂告示牌：alpha.13 起上游支持悬挂文字；UI 不能再显示「暂未接入」 */
   await page.evaluate(() => {
     const i = document.querySelector('.mccs-studio .search');
     const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
@@ -632,13 +646,13 @@ try {
   await new Promise((r) => setTimeout(r, 1200));
   const hang = await page.evaluate(() => ({
     status: document.querySelector('.mccs-studio .statusline')?.textContent || '',
-    hasText: !!document.querySelector('.mccs-studio .is-right textarea'),
-    note: [...document.querySelectorAll('.mccs-studio .is-right .dim')].map((x) => x.textContent).join(' '),
+    textareas: document.querySelectorAll('.mccs-studio .is-right textarea').length,
+    labels: [...document.querySelectorAll('.mccs-studio .is-right label')].map((x) => x.textContent).join(' '),
   }));
   if (!hangClicked) embedFails.push('悬挂告示牌目录里没有 oak_hanging_sign');
   if (!hang.status.includes('oak_hanging_sign')) embedFails.push(`悬挂告示牌没打开（${hang.status}）`);
-  if (hang.hasText) embedFails.push('悬挂告示牌不应该显示文字 textarea');
-  if (!hang.note.includes('文字层暂未接入')) embedFails.push(`悬挂告示牌缺文字层说明（${hang.note}）`);
+  if (hang.textareas < 2) embedFails.push(`悬挂告示牌没有正/背文字框（${hang.textareas}）`);
+  if (!hang.labels.includes('背面颜色')) embedFails.push('悬挂告示牌背面颜色控件没出现');
 
   await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent.includes('返回预览'))?.click());
   await new Promise((r) => setTimeout(r, 500));
