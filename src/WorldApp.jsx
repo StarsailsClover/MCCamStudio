@@ -1071,6 +1071,19 @@ export default function App() {
       c.imageSmoothingEnabled = false;
       c.clearRect(0, 0, cv.width, cv.height);
       c.drawImage(tmp, 8, 8, 8, 8, 0, 0, cv.width, cv.height);
+      /* 面板辅助线：青框是 TNPmeme 的 2×2 眼窝，点跟当前 gaze 走。
+       * 只是预览标注，不画进 3D 贴图。 */
+      const u = (tx) => (tx - 8) / 8 * cv.width;
+      const v = (ty) => (ty - 8) / 8 * cv.height;
+      c.strokeStyle = 'rgba(86, 224, 255, .85)';
+      c.fillStyle = 'rgba(86, 224, 255, .95)';
+      c.lineWidth = 1;
+      for (const x0 of [9, 13]) {
+        c.strokeRect(u(x0) + 0.5, v(13) + 0.5, u(x0 + 2) - u(x0) - 1, v(15) - v(13) - 1);
+        const cx = u(x0 + (f.gaze?.x > 0 ? 1.5 : 0.5));
+        const cy = v(14 + (f.gaze?.y || 0) * 0.5);
+        c.beginPath(); c.arc(cx, cy, 2.2, 0, Math.PI * 2); c.fill();
+      }
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
