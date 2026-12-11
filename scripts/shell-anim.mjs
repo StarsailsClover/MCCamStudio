@@ -310,6 +310,51 @@ ok('换一帧手臂角度不一样', Math.abs(f30.pose.rarm.rz - wave.pose.rarm.
   await page.select('.curve-head select', firstVal);
 
   await page.screenshot({ path: 'out/shell-curve.png' });
+
+  /* ── 动作拼接：接到末尾，接缝是可编辑的过渡 ── */
+  const preS = await page.evaluate(() => {
+    const a = window.__anim();
+    return { n: a.track.keys.length, dur: a.track.duration, lastT: a.track.keys[a.track.keys.length - 1].t };
+  });
+  await page.select('[data-act="segment"]', 'talk');
+  await new Promise((r) => setTimeout(r, 200));
+  await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === '拼到末尾')?.click());
+  await new Promise((r) => setTimeout(r, 600));
+  const postS = await page.evaluate(() => {
+    const a = window.__anim();
+    const k = a.track.keys[a.sel];
+    return {
+      n: a.track.keys.length, dur: a.track.duration, sel: a.sel,
+      seamT: k?.t, nextT: a.track.keys[a.sel + 1]?.t, ease: k?.ease, loop: a.track.loop,
+      chans: [...new Set([...document.querySelectorAll('.curve-head select option')].map((o) => o.textContent))],
+    };
+  });
+  ok('拼接后帧数增加', postS.n > preS.n, `${preS.n} → ${postS.n}`);
+  ok('拼接后时长变长', postS.dur > preS.dur, `${preS.dur} → ${postS.dur}`);
+  ok('选中落在接缝那一帧', Math.abs(postS.seamT - preS.lastT) < 0.006, `sel t=${postS.seamT}, seam=${preS.lastT}`);
+  ok('接缝被改成可编辑的 smooth', postS.ease === 'smooth', String(postS.ease));
+  ok('成片不循环', postS.loop === false, String(postS.loop));
+  ok('拼接带来新的面部通道', postS.chans.some((t) => t.includes('面部')), postS.chans.join(' | '));
+
+  /* 接缝这一段必须正好是面板给的过渡秒数：这就是「过渡曲线」的载体 */
+  ok('接缝跨度 = 0.35s', Math.abs((postS.nextT - postS.seamT) - 0.35) < 0.006, `${postS.seamT} → ${postS.nextT}`);
+  const seamMove = await page.evaluate((t) => {
+    const flat = (p) => {
+      const out = {};
+      for (const [b, ax] of Object.entries(p.pose || {})) for (const [k, v] of Object.entries(ax)) out[`${b}.${k}`] = v;
+      return out;
+    };
+    const a = flat(window.__poseAt(Math.round(t * 30)));
+    const b = flat(window.__poseAt(Math.round((t + 0.5) * 30)));
+    let d = 0;
+    for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) d = Math.max(d, Math.abs((a[k] || 0) - (b[k] || 0)));
+    return { a, b, d };
+  }, preS.lastT);
+  /* 这一段在接缝之后由 B 自己继续动；用来兜底「拼完根本没接上」 */
+  ok('拼接后角色继续动', seamMove.d > 0.01, `maxΔ=${seamMove.d.toFixed(3)}`);
+  await page.evaluate(() => { const b = document.querySelector('.props .body'); if (b) b.scrollTop = 0; });
+  await new Promise((r) => setTimeout(r, 300));
+  await page.screenshot({ path: 'out/shell-stitch.png' });
 }
 
 const shot = async (name) => {

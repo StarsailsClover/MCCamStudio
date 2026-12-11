@@ -6,7 +6,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useEngine, W, H } from './app/useEngine.js';
 import { camPose } from './lib/camPath.js';
 import { previewAt, ACTION_OPTIONS, actionDuration } from './lib/preview.js';
-import { initialAnim, poseFor, copyAction, dropTrack, keyAt, setBone, setValueAt, setTangentAt, insertAt, deleteAt, pickChannel, nearestKey, selectedKey, boneValue } from './state/anim.js';
+import { initialAnim, poseFor, copyAction, dropTrack, appendAction, keyAt, setBone, setValueAt, setTangentAt, insertAt, deleteAt, pickChannel, nearestKey, selectedKey, boneValue } from './state/anim.js';
 import { initialShot, evalShot, setKey, removeKey, moveKey, editKey, moveKeys, setHandle, hasKey, FPS, shotSeconds } from './state/shot.js';
 import { workspaceTree, setKind, splitArea, joinArea, findArea, resizeSplit, countKind } from './state/layout.js';
 import { encodeCanvas } from './lib/encode.js';
@@ -670,6 +670,8 @@ export default function App() {
     animSetFace: (ch, v) => setAnimState((a) => setValueAt(a, a.sel, 'face', ch, v)),
     /* 时间轴点通道行 → 曲线跟着切过去 */
     animPickChannel: (b, ax) => setAnimState((a) => pickChannel(a, b, ax)),
+    /* 把当前下拉里的动作接在轨道末尾（过渡秒数由面板给） */
+    animAppend: (id, blend) => setAnimState((a) => appendAction(a, id, blend)),
     animBone: (b, ax) => boneValue(animRef.current, b, ax),
     ...areaCtx,
   };

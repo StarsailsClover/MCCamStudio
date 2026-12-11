@@ -9,6 +9,7 @@ import { cloneTrack, insertKey, removeKeys, setChannel, setFace } from '../lib/e
 import { faceValue } from '../lib/curve.js';
 import { setTangent, clearTangent } from '../lib/curve.js';
 import { applyTrack } from '../lib/timeline.js';
+import { joinTracks } from '../lib/stitch.js';
 import { idlePose } from '../lib/pose.js';
 import { blinkAt } from '../lib/blink.js';
 import { gazeAt } from '../lib/gaze.js';
@@ -31,6 +32,18 @@ export function copyAction(anim, id = anim.action) {
   const a = ACTION_BY_ID[id];
   if (!a) return anim;
   return { ...anim, action: id, track: cloneTrack(a), sel: 0 };
+}
+
+/** 把某个动作接在轨道末尾。没有轨道时等同复制（第一段不需要过渡）。 */
+export function appendAction(anim, id = anim.action, blend = 0.35) {
+  const b = ACTION_BY_ID[id];
+  if (!b) return anim;
+  if (!anim.track) return { ...anim, action: id, track: cloneTrack(b), sel: 0, ch: null };
+  const at = anim.track.keys[anim.track.keys.length - 1]?.t ?? 0;
+  const track = joinTracks(anim.track, b, { blend });
+  /* 选中接缝那一帧：拼接完第一件事通常是看「跨过去」顺不顺 */
+  const sel = Math.max(0, track.keys.findIndex((k) => Math.abs(k.t - at) < 0.006));
+  return { ...anim, action: id, track, sel, ch: null };
 }
 
 export function dropTrack(anim) {

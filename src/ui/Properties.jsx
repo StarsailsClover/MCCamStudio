@@ -1,7 +1,7 @@
 /* 属性编辑器：左侧竖排图标页签 + 可折叠面板（Blender 的属性列）
  * 每个页签都连着真实状态，不是摆设
  */
-import React, { useRef } from 'react';
+import React, { useRef, useState } from 'react';
 import { AreaHeader } from './AreaTree.jsx';
 import { Panel, NumberField, Slider, Toggle, Popover, MenuItem, IconButton } from './widgets.jsx';
 import { Aperture, FileVideo, Layers, Sun, Box, Camera, Download, Upload, RefreshCw, Info, Cpu, Film, Lock, Play, ChevronRight, Bone, Eye } from './icons.jsx';
@@ -293,6 +293,9 @@ const animBoneSafe = (anim, b, ax) => {
 
 function ObjectTab({ ctx, fileRef }) {
   const { engine, ui, patchUi, shot, setShot, frame, setKeyAt, anim, animCopy, animKey, animDrop, animSetBone } = ctx;
+  const [blend, setBlend] = useState(0.35);
+  /* 要接上去的动作：不能复用「动作预览」下拉 —— 换它会把现有轨道丢掉 */
+  const [seg, setSeg] = useState('talk');
   return (
     <>
       <Panel title="角色" icon={Box}>
@@ -318,6 +321,7 @@ function ObjectTab({ ctx, fileRef }) {
           <label>动作</label>
           <select
             className="sel fill"
+            data-act="action"
             value={ui.animAction}
             onChange={(e) => ctx.animPick(e.target.value)}
             title="内置动作直接在外壳里播；时间锁在当前帧，拖时间轴就能逐帧看"
@@ -329,6 +333,22 @@ function ObjectTab({ ctx, fileRef }) {
           <button className="btn wide" onClick={animCopy} disabled={ui.animAction === 'idle'} title="把当前内置动作复制成可编辑轨道">复制为可编辑</button>
           <button className="btn" onClick={animKey} disabled={!anim.track} title="在当前帧插一帧（已有帧就跳过去）">打关键帧</button>
           <button className="btn" onClick={animDrop} disabled={!anim.track} title="丢掉轨道，回到纯内置动作">删轨道</button>
+        </div>
+        <div className="row tight">
+          <label>接</label>
+          <select className="sel fill" data-act="segment" value={seg} onChange={(e) => setSeg(e.target.value)} title="要接到轨道末尾的动作（不影响当前预览）">
+            {ACTION_OPTIONS.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+          </select>
+        </div>
+        <div className="row tight">
+          <label>过渡</label>
+          <NumberField value={blend} onChange={setBlend} digits={2} step={0.05} min={0} max={2} unit="s" style={{ width: 74 }} />
+          <button
+            className="btn fill"
+            onClick={() => ctx.animAppend(seg, blend)}
+            disabled={seg === 'idle'}
+            title="把选中的动作接在轨道末尾；接缝是可编辑的一段过渡"
+          >拼到末尾</button>
         </div>
         <div className="hint">
           {anim.track
