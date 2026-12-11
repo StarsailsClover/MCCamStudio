@@ -1,7 +1,7 @@
 /* 世界模型：region 包 → 区块表 + 方块名查询 + 地表高度 */
 //    GitHub@StarsailsClover
 import { loadRegion, paletteOf } from './region.js';
-import { OPAQUE_SKIP, TRANSPARENT, occludes } from './blocks.js';
+import { OPAQUE_SKIP, TRANSPARENT, occludes } from '../assets/blocks.js';
 import { lightAtWorld, lightBothAtWorld } from './light.js';
 
 const AIR = new Set(['minecraft:air', 'minecraft:cave_air', 'minecraft:void_air']);
@@ -50,14 +50,92 @@ export class WorldModel {
     return this.blockNameAt(p, ((wx % 16) + 16) % 16, wy, ((wz % 16) + 16) % 16);
   }
 
-  solid(nm) {
-    return nm && !AIR.has(nm) && !TRANSPARENT.test(nm) ? 1 : 0;
+  /* 把一个结构写进世界（palette/blocks 来自 parseStructure）。
+   * 只写非空气格；section 不存在就建，palette 逐格复用同名同属性条目。
+   * 返回被改动的区块键，调用方据此重算网格。
+   */
+  stamp({ palette, blocks, size }, ox, oy, oz, yawK = 0) {
+    const [sx, sy, sz] = size;
+    /* 结构旋转：k 次 90°（绕 y，顺时针看俯视图）。旋转后包围盒的长宽互换 */
+    const k = ((yawK % 4) + 4) % 4;
+    /* 连续转四次是恒等，所以每次都要用「当前」的长宽，不能一直拿原始 sz 算 */
+    const rx = (x, z) => {
+      let X = x, Z = z, W = sx, D = sz;
+      for (let i = 0; i < k; i++) { const nX = D - 1 - Z, nZ = X; X = nX; Z = nZ; const t = W; W = D; D = t; }
+      return [X, Z, W, D];
+    };
+    const [, , ex, ez] = rx(0, 0);
+    /* 方块状态也要跟着转：楼梯朝北，整体转 90° 之后它朝东 */
+    const CW = ['north', 'east', 'south', 'west'];
+    const rotProps = (pr) => {
+      if (!pr || !pr.facing || !k) return pr || null;
+      const i = CW.indexOf(pr.facing);
+      if (i < 0) return pr;
+      return { ...pr, facing: CW[(i + k) % 4] };
+    };
+    const propCache = palette.map((e) => rotProps(e.props));
+    const touched = new Set();
+    for (let y = 0; y < sy; y++) {
+      for (let z = 0; z < sz; z++) {
+        for (let x = 0; x < sx; x++) {
+          const v = blocks[(y * sz + z) * sx + x];
+          if (!v) continue;
+          const e = palette[v - 1];
+          if (!e) continue;
+          const pr = propCache[v - 1];
+          const [lx, lz] = rx(x, z);
+          const wx = ox + lx, wy = oy + y, wz = oz + lz;
+          const cx = Math.floor(wx / 16), cz = Math.floor(wz / 16), cy = wy >> 4;
+          const key = `${cx},${cz}`;
+          let c = this.chunks.get(key);
+          if (!c) { c = { cx, cz, secs: new Map() }; this.chunks.set(key, c); }
+          let sec = c.secs.get(cy);
+          if (!sec) { sec = { Y: cy, pal: ['minecraft:air'], props: [null], ids: new Uint16Array(4096) }; c.secs.set(cy, sec); }
+          let idx = -1;
+          for (let i = 0; i < sec.pal.length; i++) {
+            if (sec.pal[i] === e.name && JSON.stringify(sec.props[i] || null) === JSON.stringify(pr)) { idx = i; break; }
+          }
+          if (idx < 0) { idx = sec.pal.length; sec.pal.push(e.name); sec.props.push(pr); }
+          sec.ids[(((wy & 15) * 16) + (((wz % 16) + 16) % 16)) * 16 + (((wx % 16) + 16) % 16)] = idx;
+          touched.add(key);
+        }
+      }
+    }
+    /* bounds 是从 chunks 现算的 getter，新开的区块会自动算进去，不用手动撑 */
+    return { touched: [...touched], size: [ex, sy, ez], k };
   }
 
-  /* 光照查询：烘焙结果存在 world.light；?light=off 时一律当露天 */
+  /* 该格的 palette 属性（楼梯朝向、门上下半）；没有就是 null */
+  propsAtWorld(wx, wy, wz) {
+    const c = this.chunks.get(`${Math.floor(wx / 16)},${Math.floor(wz / 16)}`);
+    if (!c) return null;
+    const p = c.secs.get(wy >> 4);
+    if (!p || !p.props) return null;
+    const idx = p.ids ? p.ids[((wy & 15) * 16 + (((wz % 16) + 16) % 16)) * 16 + (((wx % 16) + 16) % 16)] : 0;
+    return p.props[idx] || null;
+  }
+
+  /* 该格亮度 0..15（天光与方块光取大者）；没烘焙过就按露天处理 */
   lightAt(x, y, z) { return lightAtWorld(this, x, y, z); }
   lightPacked(x, y, z) { return lightBothAtWorld(this, x, y, z); }
+
+  /* 实心整块（挡光挡面）；花草/栅栏/楼梯都不算 */
   occludes(nm) { return nm ? occludes(this.palette, nm) : false; }
+
+  /* 遮挡要看得见状态：双半砖是整块，单半砖不是。
+   * 烘焙时 occ 按基础模型算（半砖=false），所以这里只补「状态把它变回整块」的情形。
+   */
+  occludesAt(wx, wy, wz) {
+    const nm = this.blockNameAtWorld(wx, wy, wz);
+    if (!nm) return false;
+    if (/slab$/.test(nm)) {
+      const pr = this.propsAtWorld(wx, wy, wz);
+      if (pr && pr.type === 'double') return true;
+    }
+    return this.occludes(nm);
+  }
+
+  solid(nm) { return this.occludes(nm) ? 1 : 0; }
 
   /* 某一列最高的实体方块（脚下地面），找不到返回 null（带缓存，热路径） */
   topSolid(wx, wz) {
@@ -82,6 +160,8 @@ export class WorldModel {
             const nm = this.blockNameAt(p, lx, wy, lz);
             if (!nm || OPAQUE_SKIP.has(nm)) continue;
             if (TRANSPARENT.test(nm)) continue;
+            const mi = this.palette ? this.palette.of(nm) : -1;
+            if (mi >= 0 && this.palette.mats[mi].cross) continue;   // 花草/树苗不能站
             if (c.cx * 16 + lx === wx && c.cz * 16 + lz === wz) return wy;
           }
         }

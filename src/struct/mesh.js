@@ -2,7 +2,7 @@
  *
  * 和世界那套 mesher 同一份剔除/AO/十字逻辑，差别只有三点：
  *  - 没有光照贴图，明暗只用面朝向 + 逐角 AO；
- *  - 材质表里没有的方块画成洋红占位，并在统计里点名（不静默丢）；
+ *  - blocks.json 里没有的方块画成洋红占位，并在统计里点名（不静默丢）；
  *  - 水/岩浆是流体，单独按纯色面处理。
  */
 //    GitHub@StarsailsClover
@@ -126,8 +126,7 @@ export function buildStructMesh(struct, palette, { ao = true } = {}) {
           const [u0, v0, u1, v1] = palette.uv(mat?.tex);
           const tint = mat?.tint ? mat.tint.all : [1, 1, 1];
           /* 原版 block/cross：面宽 14.4（0.8–15.2），绕中心 y 转 45° 且 rescale，
-           * 投影下来正好是 0.05–0.95 的对角线。画成 0–1 会让蜘蛛网一类的十字模型胖 11%，
-           * 角还会戳出方块边界。 */
+           * 投下来正好是 0.05–0.95 的对角线。之前画的是 0–1，蜘蛛网比原版胖 11% 还戳出方块角。 */
           const A0 = 0.05, B1 = 0.95;
           const P = [
             [[A0, 0, A0], [B1, 0, B1], [B1, 1, B1], [A0, 1, A0]],

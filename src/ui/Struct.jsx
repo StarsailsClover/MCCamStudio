@@ -16,6 +16,11 @@ import { growTree, SPECIES } from '../struct/tree.js';
 
 const fmt = (n) => n.toLocaleString('en-US');
 const GROUP_ORDER = ['建筑', '遗迹', '构件', '其他'];
+/* 资源包只带结构本身，分组是编辑器语义；老样本文件也写 group，缺了就按 id 兜底 */
+const GROUP_OF = {
+  plains_house: '建筑', campsite: '遗迹', desert_well: '遗迹',
+  end_tower: '遗迹', watchtower: '建筑', accessory: '构件',
+};
 /* 缩略图跨挂载缓存：切走再切回来不该重渲六张图 */
 const THUMB_CACHE = new Map();
 
@@ -260,7 +265,7 @@ export default function Struct({ node, ctx }) {
 
   const GROUPS = useMemo(() => {
     const map = new Map(GROUP_ORDER.map((n) => [n, []]));
-    for (const x of filtered) (map.get(x.group) || map.get('其他')).push(x);
+    for (const x of filtered) (map.get(x.group || GROUP_OF[x.id]) || map.get('其他')).push(x);
     return GROUP_ORDER.map((name) => ({ name, items: map.get(name) })).filter((g) => g.items.length);
   }, [filtered]);
 

@@ -9,9 +9,19 @@ import path from 'node:path';
 import puppeteer from 'puppeteer-core';
 
 const argv = process.argv.slice(2);
+const camArg = argv.find((a) => a.startsWith('--cam='));
+const charArg = argv.find((a) => a.startsWith('--char='));
 const gpuArg = argv.find((a) => a.startsWith('--gpu='));
 const GPU = gpuArg ? gpuArg.split('=')[1] : (process.env.GPU || 'auto');
+const qArg = argv.find((a) => a.startsWith('--q='));
+const Q = qArg ? qArg.slice(4) : '';
 const rest = argv.filter((a) => !a.startsWith('--'));
+const CAM = camArg ? camArg.split('=')[1].split(',').map(Number) : null;
+/* --eval=<js>：载入世界之后、开始取片之前跑一段页面脚本。
+ * 生物、姿势、时间轴这些还没进 UI 的东西，先用它摆位（示例见 docs/DEV.md）。 */
+const evalArg = argv.find((a) => a.startsWith('--eval='));
+const EVAL = evalArg ? evalArg.slice('--eval='.length) : null;
+const CHAR = charArg ? charArg.split('=')[1].split(',').map(Number) : null;
 const OUT = rest[0] || 'out/world.mp4';
 const SECONDS = Number(rest[1] || 10);
 const STILL = rest[2] || null;
@@ -63,13 +73,39 @@ await page.setViewport({ width: 1440, height: 960 });
 page.on('pageerror', (e) => console.log('PAGEERR', e.message));
 page.on('console', (m) => { if (m.type() === 'warning' || m.type() === 'error') console.log('CONSOLE', m.text().slice(0, 300)); });
 
-const url = `http://127.0.0.1:${server.address().port}/?gpu=${GPU}`;
+const url = `http://127.0.0.1:${server.address().port}/?gpu=${GPU}${Q ? '&' + Q.replace(/^\?/, '') : ''}`;
 console.log('browser', exe, '->', url);
 await page.goto(url, { waitUntil: 'load' });
+/* 面板不再自动拉 region：等调试钩子出现，替它按下「载入」。
+   __load 自己会等 scene 建好；这里再兜一层 scene 就绪，免得钩子刚挂上就调用。 */
+await page.waitForFunction('window.__load', { timeout: 60000 });
+await page.waitForFunction('!!(window.__mccam && window.__mccam.scene)', { timeout: 120000 });
+await page.evaluate(() => window.__load());
 await page.waitForFunction('window.__world && window.__world().stats', { timeout: 180000 });
+if (!(await page.evaluate(() => window.__world().stats))) throw new Error('世界没载进来：__load() 之后 stats 仍为空');
 
 const back = await page.evaluate(() => window.__backend());
 console.log('backend', back?.name, '|', back?.info?.renderer, '|', back?.info?.version);
+
+if (CHAR) {
+  await page.evaluate(([x, y, z, yaw]) => window.__char(x, y, z, yaw), CHAR);
+  await new Promise((r) => setTimeout(r, 300));
+}
+
+if (CAM) {
+  await page.evaluate(([az, el, d]) => window.__cam(az, el, d), CAM);
+  /* 给了机位就把成片也钉住：否则导出会走默认推轨，跟静帧对不上 */
+  await page.evaluate(() => window.__pinCam && window.__pinCam(true));
+  await new Promise((r) => setTimeout(r, 400));
+}
+
+if (EVAL) {
+  await page.evaluate((src) => {
+    // eslint-disable-next-line no-new-func
+    new Function(src)();
+  }, EVAL);
+  await new Promise((r) => setTimeout(r, 300));
+}
 
 if (STILL) {
   fs.mkdirSync(path.dirname(STILL), { recursive: true });

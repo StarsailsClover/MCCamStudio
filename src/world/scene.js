@@ -2,82 +2,60 @@
  * 真正画图交给后端（WebGPU 或 WebGL2），两个后端共用同一份网格数据
  */
 //    GitHub@StarsailsClover
-import { loadAssets } from './blocks.js';
+import { loadAssets } from '../assets/blocks.js';
 import { loadWorld } from './world.js';
+import { parseStructure } from '../struct/nbtStruct.js';
 import { meshChunk } from './mesher.js';
-import { buildCharGeometry } from '../lib/charGeom.js';
-import { buildStudio } from '../lib/studio.js';
-import { skyAt } from './sky.js';
+import { buildLight, lightFactor } from './light.js';
+import { buildCharGeometry, BONE_COUNT, BONE_INDEX, BONES } from '../lib/charGeom.js';
 import { makeCloudTexture } from './clouds.js';
 import { applyProps } from './props.js';
-import { buildLight } from './light.js';
+import { skyAt } from './sky.js';
+import { buildMobGeometry, mobBones, mobAnimPose, MOBS_SAMPLE, mobClipPose, clipLength, WORLD_CLIPS } from './mobs.js';
+import { BRAIN_SAMPLE, brainHit } from './brain.js';
+import { mat } from '../lib/mat4.js';
+import { buildBoneMatrices, poseFromHead } from '../lib/pose.js';
+import { createFaceRig, paintFace, paintMouthInto } from '../lib/face.js';
+import { buildEyePair, irisOffset } from '../lib/eyePair.js';
+import { buildStudio } from '../lib/studio.js';
 import { createBackend } from './backends/index.js';
 
-/* ── 矩阵 ── */
-export const mat = {
-  ident: () => new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]),
-  mul(a, b) {
-    const o = new Float32Array(16);
-    for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) {
-      let s = 0;
-      for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k];
-      o[c * 4 + r] = s;
-    }
-    return o;
-  },
-  perspective(fovy, aspect, near, far) {
-    const f = 1 / Math.tan(fovy / 2), nf = 1 / (near - far);
-    return new Float32Array([f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) * nf, -1, 0, 0, 2 * far * near * nf, 0]);
-  },
-  lookAt(eye, center, up) {
-    const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-    const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-    const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-    const norm = (a) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
-    const z = norm(sub(eye, center)), x = norm(cross(up, z)), y = cross(z, x);
-    return new Float32Array([x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -dot(x, eye), -dot(y, eye), -dot(z, eye), 1]);
-  },
-  /* 平移 · Y 轴旋转 · 均匀缩放 */
-  trs(t, yaw, s) {
-    const c = Math.cos(yaw), n = Math.sin(yaw);
-    return new Float32Array([c * s, 0, -n * s, 0, 0, s, 0, 0, n * s, 0, c * s, 0, t[0], t[1], t[2], 1]);
-  },
-  /* 绕枢轴 (px,py,pz) 的 X/Z 小角度旋转（点头/转头用） */
-  pivot(pv, rx, ry) {
-    const cx = Math.cos(rx), sx = Math.sin(rx), cy = Math.cos(ry), sy = Math.sin(ry);
-    const Ry = [cy, 0, sy, 0, 0, 1, 0, 0, -sy, 0, cy, 0, 0, 0, 0, 1];
-    const Rx = [1, 0, 0, 0, 0, cx, sx, 0, 0, -sx, cx, 0, 0, 0, 0, 1];
-    const R = mat.mul(Ry, Rx);
-    R[12] = pv[0] - (R[0] * pv[0] + R[4] * pv[1] + R[8] * pv[2]);
-    R[13] = pv[1] - (R[1] * pv[0] + R[5] * pv[1] + R[9] * pv[2]);
-    R[14] = pv[2] - (R[2] * pv[0] + R[6] * pv[1] + R[10] * pv[2]);
-    return R;
-  },
-};
+/* ── 矩阵 ──
+ * mat 已抽到 ../lib/mat4.js，pose.js 与这里共用；场景仍从这里 re-export，
+ * 老调用点（任何 import { mat } from scene.js 的地方）不用改。
+ */
+export { mat };
+
 
 export class WorldScene {
   constructor(canvas, backend) {
     this.canvas = canvas;
     this.backend = backend;
     this.backendName = backend.name;
+    this.clouds = new URLSearchParams(location.search).get('clouds') !== 'off';
+    this.props = new URLSearchParams(location.search).get('props') !== 'off';
     this.chunks = [];
     this.water = [];
     this.quads = 0;
-    this.wquads = 0;
     this.vertBytes = 0;
     this.time = 0;
-    this.studio = false;
-    this.fog = [60, 150];
-    /* 一天里的时刻：0…24，默认 9.5（上午），?time= 可钉住，18 点能看日落 */
+    /* 时刻：0…24 小时，6 日出 / 12 正午 / 18 日落。?time= 可以钉住，UI 也能拖 */
     const q = new URLSearchParams(location.search);
+    /* 同 App.jsx：Number(null) === 0，没带 ?time= 时必须落回 9.5 时而不是午夜 */
     const raw = q.get('time') ?? q.get('hour');
     const h = raw == null ? NaN : Number(raw);
     this.hour = Number.isFinite(h) ? Math.max(0, Math.min(24, h)) : 9.5;
-    this.atm = skyAt(this.hour);
-    this.clouds = q.get('clouds') !== 'off';
-    this.cloudTex = null;
-    this.propsOn = q.get('props') !== 'off';
-    this.propCount = 0;
+    /* 日夜循环：?day=<每小时多少秒> 或者 UI 勾选。hourBase 钉住起点，
+     * 时间用相机同一根时钟推进，导出的成片和预览走的是同一条曲线。 */
+    this.dayRate = Number(q.get('day') || 0) || 0;
+    this.hourBase = this.hour;
+    /* 太阳方向的明暗：正对太阳的面亮、背光面暗。?sunshade=off 关掉做 A/B */
+    this.sunShade = q.get('sunshade') === 'off' ? 0 : 1;
+    this.fog = [60, 150];
+    /* 生物：位置 + 朝向 + 可选的骨角度；图集与几何按需上传 */
+    this.mobs = [];
+    this.mobMeta = null;
+    this.mobGeo = new Map();
     this.lastShadow = new Float32Array(30);
   }
 
@@ -91,50 +69,35 @@ export class WorldScene {
   info() { return this.backend.info(); }
 
   /* ── 载入：资源 → 区块 → 逐区块网格与上传（每块让出主线程） ── */
-  async load({ base = 'world', radius = 4, regions = ['r.0.0', 'r.0.-1', 'r.-1.0'], onProgress, studio = false } = {}) {
+  async load({ base = 'world', radius = 4, regions = ['r.0.0', 'r.0.-1', 'r.-1.0'], onProgress } = {}) {
     const t0 = performance.now();
     const assets = await loadAssets(base);
-    this.studio = !!studio;
-    let list = [];
-    if (!studio) {
-      const world = await loadWorld({ base, regions, radius });
-      if (!world.chunks.size) throw new Error('no chunks in radius ' + radius);
-      world.palette = assets.palette;
-      const pm = new URLSearchParams(location.search).get('props');
-      this.propCount = this.propsOn
-        ? applyProps(world, { wishTree: pm !== 'torches', wishTorch: pm !== 'tree' })
-        : 0;
-      world.noLight = new URLSearchParams(location.search).get('light') === 'off';
-      const tl = performance.now();
-      buildLight(world);
-      this.lightMs = world.light ? world.light.ms : 0;
-      this.lightWall = performance.now() - tl;
-      this.world = world;
-      list = [...world.chunks.values()];
-    } else {
-      /* 摄影棚：不读世界，只留角色和一块无限地面 */
-      this.world = null;
-    }
+    const world = await loadWorld({ base, regions, radius });
+    if (!world.chunks.size) throw new Error('no chunks in radius ' + radius);
+    world.palette = assets.palette;
+    world.noLight = new URLSearchParams(location.search).get('light') === 'off';  // 调试：关光照做对照
+    /* 道具要在烘焙前塞进去：树冠投影、火把暖光都靠这一步 */
+    const pm = new URLSearchParams(location.search).get('props');
+    this.props = this.props === false ? 0 : applyProps(world, { wishTree: pm !== 'torches', wishTorch: pm !== 'tree' });
+    buildLight(world);
+    this.world = world;
     this.assets = assets;
-    if (this.clouds) {
-      this.cloudTex = this.cloudTex || makeCloudTexture();
-      this.backend.setClouds?.(this.cloudTex);
-    }
     const loadMs = performance.now() - t0;
 
     const t1 = performance.now();
+    const list = [...world.chunks.values()];
     let done = 0;
+    let wq = 0;
     this.chunks = [];
     this.water = [];
     this.quads = 0;
-    this.wquads = 0;
     this.vertBytes = 0;
     for (const c of list) {
-      const m = meshChunk(c, this.world);
+      const m = meshChunk(c, world);
       if (m.data.length) this.chunks.push(this.uploadChunk(m.data));
-      if (m.water.length) this.water.push(this.uploadChunk(m.water));
+      if (m.water.length) this.water.push(this.uploadChunk(m.water, true));
       this.quads += m.quads;
-      this.wquads += m.wquads;
+      wq += m.wquads;
       done++;
       if (onProgress) onProgress(done / list.length, `网格 ${done}/${list.length} 区块`);
       if ((done & 3) === 0) await new Promise((r) => setTimeout(r, 0));
@@ -142,15 +105,46 @@ export class WorldScene {
     this.meshMs = performance.now() - t1;
     this.loadMs = loadMs;
     this.backend.setAtlas(assets.atlas);
+    if (this.clouds !== false) this.backend.setClouds(this.cloudTex || (this.cloudTex = makeCloudTexture()));
     /* 视距边缘要藏进雾里，否则会看到世界的「切面」 */
     const far = radius * 16;
     this.fog = [far * 0.30, far * 0.88];
-    this.stats = { chunks: list.length, quads: this.quads, waterQuads: this.wquads, props: this.propCount, lightMs: this.lightWall || 0, loadMs, meshMs: this.meshMs, mb: this.vertBytes / 1048576, studio: this.studio, backend: this.backendName };
+    this.stats = { chunks: list.length, quads: this.quads, waterQuads: wq, props: this.props, loadMs, meshMs: this.meshMs, mb: this.vertBytes / 1048576, lightMs: world.light?.ms || 0, backend: this.backendName };
     return this.stats;
   }
 
-  uploadChunk(data) {
-    const h = this.backend.uploadChunk(data);
+
+  /* 把 public/struct/<name>.nbt 贴到世界坐标；返回受影响的区块数。
+   * 粘贴是低频操作，直接整批重建网格——按区块增量替换要维护「旧缓冲清理 +
+   * 邻接区块边界重算」，收益不抵复杂度。
+   */
+  async paste(name, ox, oy, oz, yawK = 0) {
+    const res = await fetch(`struct/${name}.nbt`);
+    if (!res.ok) throw new Error(`no struct ${name} (${res.status})`);
+    const st = await parseStructure(await res.arrayBuffer());
+    const { touched, size, k } = this.world.stamp(st, ox, oy, oz, yawK);
+    /* 贴进来的火把、灯笼要发光：光照是全局量，重新烘一遍最简单也最不容易漏 */
+    buildLight(this.world);
+    for (const h of this.chunks) this.backend.freeChunk?.(h);
+    for (const h of this.water) this.backend.freeChunk?.(h);
+    this.chunks = [];
+    this.water = [];
+    let q = 0, wq = 0;
+    for (const c of this.world.chunks.values()) {
+      const m = meshChunk(c, this.world);
+      if (m.data.length) this.chunks.push(this.uploadChunk(m.data));
+      if (m.water.length) this.water.push(this.uploadChunk(m.water, true));
+      q += m.quads;
+      wq += m.wquads;
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    this.quads = q;
+    this.stats = { ...this.stats, quads: q, waterQuads: wq, chunks: this.chunks.length };
+    return { touched: touched.length, size, yaw: k, blocks: st.blocks.length };
+  }
+
+  uploadChunk(data, isWater = false) {
+    const h = isWater ? this.backend.uploadWater(data) : this.backend.uploadChunk(data);
     this.vertBytes += data.byteLength;
     const n = data.length / 11;
     /* 包围盒（世界坐标），用于视锥剔除 */
@@ -165,17 +159,89 @@ export class WorldScene {
   }
 
   /* ── 角色 ── */
+  /* 生物图集：一张 128×128 的方格图，四种人形生物共用，后端只绑一次 */
+  setMobAtlas(meta, bytes) {
+    this.mobMeta = meta;
+    this.mobGeo.clear();
+    this.backend.setMobAtlas(bytes, meta.width, meta.height);
+  }
+
+  addMob(m) {
+    this.mobs.push({
+      kind: m.kind || 'zombie',
+      x: m.x, y: m.y, z: m.z,
+      yaw: m.yaw || 0, pose: m.pose || {}, anim: m.anim || null,
+      /* 沿折线走：{ path: [[x,z],…], speed, loop, snap, start } —— 位置由时间决定，
+         同一时刻拍两次一定得到同一帧，导出可复现，不需要 dt 累加。 */
+      motion: m.motion || null,
+      /* 行为机：给了 brain 就由它驱动位移和片段，和 motion 二选一 */
+      brain: m.brain || null,
+      brainAt: m.brain ? this.time : null,
+    });
+    return this.mobs.length;
+  }
+
+  clearMobs() { this.mobs.length = 0; }
+
+  /* 给第 i 只生物挂一个动作片段：'attack' | 'hurt' | 'death'，传 null 取消 */
+  /* 打一下：交给行为机扣血、播 hurt/death */
+  hit(i, dmg = 1) {
+    const m = this.mobs[i];
+    if (!m) return null;
+    return brainHit(m, dmg, this.time);
+  }
+
+  setClip(i, name, at, phase = null) {
+    const m = this.mobs[i];
+    if (!m) return null;
+    const t0 = at ?? this.time;
+    m.clip = name ? { name, at: t0, phase } : null;
+    /* 有 hold 标记的片段会把路径时钟顶住（见 MOBS_SAMPLE） */
+    if (name && phase == null && m.motion && WORLD_CLIPS[name]?.hold) {
+      m.motion.holds = m.motion.holds || [];
+      m.motion.holds = m.motion.holds.filter((h) => Math.abs(h.at - t0) > 1e-6);
+      m.motion.holds.push({ at: t0, len: clipLength(name) });
+    }
+    return i;
+  }
+
+  /* 调试用：把某种生物的几何重新算一遍，方便在页面里核对（不打进 GPU） */
+  mobGeomOf(kind) { return buildMobGeometry(kind, this.mobMeta); }
+
   setSkin(pixels) {
     const bytes = new Uint8Array(pixels.buffer || pixels);
     this.backend.setSkin(bytes);
     const geom = buildCharGeometry(pixels, 0.02);
     this.backend.setCharGeometry(geom);
     this.charCount = geom.length / 8;
+    /* 眼部 rig 跟着皮肤走：换了皮肤就重新找眼睛在哪一行 */
+    this.faceRig = null;
+    this.eyePair = null;
+    this.skinKey = '';
+    try {
+      this.faceRig = createFaceRig(bytes);
+      const rig = this.faceRig;
+      /* 眼屏的三种颜色都从这张皮肤上采：眼白 / 眼皮 / 虹膜均值 */
+      const n = rig.irises.length || 1;
+      const iris = rig.irises.reduce((a, c) => [a[0] + c.r, a[1] + c.g, a[2] + c.b], [0, 0, 0])
+        .map((v) => v / n);
+      this.eyePair = buildEyePair({ sclera: rig.sclera, lid: rig.lid, iris });
+      this.backend.setEyeGeometry(this.eyePair);
+    } catch (e) {
+      console.warn('[face] rig 建立失败，本张皮肤只做静态脸：', e.message);
+    }
   }
 
-  /* ── 渲染 ── */
-  render({ eye, target, fov = 0.9, charPos = [0.5, 64, 0.5], charYaw = Math.PI, headPitch = 0, headYaw = 0, t = 0 }) {
+  /* ── 渲染 ──
+   * pose：{ head: {rx,ry,rz,tx,ty,tz}, body: {...}, ... }（缺省骨按零变换）
+   * 仍接受旧的 headPitch / headYaw 两参数，内部合成一份只有头的 pose。
+   * face：{ gaze, blinkL, blinkR }；给了就先烘一帧表情贴图再上传，否则用静态皮肤。
+   */
+  render({ eye, target, fov = 0.9, charPos = [0.5, 64, 0.5], charYaw = Math.PI, pose = null, headPitch, headYaw, face = null, ghosts: ghostIn = null, t = 0 }) {
     const W = this.canvas.width, H = this.canvas.height;
+    /* 时刻必须由这一帧的 t 算出，不能写回 this.hour：预览循环和导出循环是两根时钟，
+     * 共用一个字段会互相覆盖，成片就会卡在某一时刻（踩过一次）。 */
+    const hour = this.dayRate ? (this.hourBase + t * this.dayRate) % 24 : this.hour;
     const aspect = W / H;
     const proj = mat.perspective(fov, aspect, 0.08, 600);
     const view = mat.lookAt(eye, target, [0, 1, 0]);
@@ -197,60 +263,231 @@ export class WorldScene {
     const water = [];
     for (const c of this.water) if (this.inView(c.box, vp)) water.push(c);
 
-    const shadow = this.world ? this.shadowData(charPos) : this.studioShadow(charPos);
-    /* 没有世界时铺摄影棚地面：角色脚底就是地面 */
-    const studio = this.world ? null : buildStudio(charPos[0], charPos[2], charPos[1] - 1);
-    const model = mat.trs(charPos, charYaw, 1 / 16);
-    const head = mat.pivot([0, 24, 0], headPitch, headYaw);
+    /* 先解出这一帧每只生物在哪、朝哪、腿摆到哪，影子、绘制、光照都读同一份 */
+    /* 死亡片段一开始，路径时钟就停在那一点（见 MOBS_SAMPLE 的 mt.freeze） */
+    for (const m of this.mobs) {
+      if (m.clip?.name === 'death' && m.motion && m.clip.phase == null) m.motion.freeze = m.clip.at;
+    }
+    this.mobFrame = this.mobs.map((m, i) => (
+      m.brain ? BRAIN_SAMPLE(m, t, charPos, this.world) : null
+    ));
+    const plain = [];
+    this.mobs.forEach((m, i) => { if (!m.brain) plain.push(i); });
+    if (plain.length) {
+      const fr = MOBS_SAMPLE(plain.map((i) => this.mobs[i]), t, this.world);
+      plain.forEach((idx, k) => { this.mobFrame[idx] = fr[k]; });
+    }
+    /* 炸掉的/消失的生物不画也不投影 */
+    this.mobFrame = this.mobFrame.filter((m) => m && !m.gone);
+    const shadow = this.shadowData(charPos);
+    /* 没有世界时给一块摄影棚地面，角色才有个可以站的地方 */
+    const studio = this.world ? null : this.studioFor(charPos);
+    /* 角色也吃环境光：站在洞口/洞里会跟着暗，别变成自发光 */
+    /* 角色脚下 +1 格各取一次：天光与方块光分开，火把下要暖、洞里要暗 */
+    const pk = this.world ? this.world.lightPacked(charPos[0], charPos[1] + 1, charPos[2]) : 15 * 16;
+    const cSky = Math.floor(pk / 16), cBlk = pk - cSky * 16;
+    /* 天光要跟着时刻走：夜里站在露天也是暗的，火把那份照旧 */
+    const atm = skyAt(hour);
+    const charLight = [lightFactor(cSky) * atm.skyK, lightFactor(cBlk)];
+    /* 玩家 0.9375（AvatarRenderer.scale），怪物在 mobs.js 里用 1/16 */
+    const model = mat.trs(charPos, charYaw, 0.9375 / 16);
+    /* 骨矩阵：先算模型空间内的关节变换，最后统一乘 model 落到世界 */
+    const p = pose || (headPitch === undefined && headYaw === undefined
+      ? null
+      : poseFromHead(headPitch || 0, headYaw || 0));
+    const bones = buildBoneMatrices(p, this.boneBuf || (this.boneBuf = new Float32Array(BONE_COUNT * 16)));
+    /* 弯折：只有四肢有语义，打包成 [rarm, larm, rleg, lleg] 交给后端着色器 */
+    const bend = [
+      p.rarm?.bend || 0, p.larm?.bend || 0, p.rleg?.bend || 0, p.lleg?.bend || 0,
+    ];
 
-    const atm = skyAt(this.hour);
-    this.debug = { W, H, aspect: +aspect.toFixed(3), visible: visible.length, total: this.chunks.length, hour: this.hour };
+    /* 脸部贴图：
+     * - 有 3D 眼屏时，脸上只留眼白（blank），虹膜和眼皮都交给眼屏，
+     *   否则皮肤上会再多画一份虹膜，和眼屏打架。只在切换时传一次。
+     * - 没有眼屏（皮肤检测失败）才回落到逐帧重烘的 2D 表情贴图。 */
+    if (this.faceRig) {
+      const mouth = face ? (face.mouth || 0) : 0;
+      const open = face ? (face.open || 0) : 0;
+      const wantBlank = !!(face && this.eyePair);
+      if (wantBlank) {
+        /* 眼屏模式下脸上只有眼白 + 嘴：嘴不是每帧都在变，参数没动就不用重传
+         * （16 KB 上传不贵，但一帧一次是白给的） */
+        const key = `b|${mouth.toFixed(2)}|${open.toFixed(2)}`;
+        if (key !== this.skinKey) {
+          /* lastSkin 只给无头验证看：贴图内容不能靠截图猜，直接读像素 */
+          this.lastSkin = paintMouthInto(new Uint8Array(this.faceRig.blank), this.faceRig, mouth, open);
+          this.backend.updateSkin(this.lastSkin);
+          this.skinKey = key;
+        }
+      } else if (face) {
+        this.lastSkin = paintFace(this.faceRig, face.gaze, face.blinkL || 0, face.blinkR || 0, mouth, open);
+        this.backend.updateSkin(this.lastSkin);
+        this.skinKey = 'paint';
+      } else if (this.skinKey !== 'base') {
+        this.lastSkin = this.faceRig.base;
+        this.backend.updateSkin(this.faceRig.base);
+        this.skinKey = 'base';
+      }
+    }
+
+    /* 眼屏：顶点在头的模型空间，所以基矩阵是 model × headBone。
+     * 虹膜和眼睑各自再乘一个「平移 + 缩放」——每帧只算矩阵，不动顶点缓冲。 */
+    let eyes = null;
+    if (face && this.eyePair) {
+      const P = this.eyePair;
+      const hi = BONE_INDEX.head * 16;
+      const base = mat.mul(model, bones.subarray(hi, hi + 16));
+      const off = irisOffset(P, face.gaze ? face.gaze.x : 0, face.gaze ? face.gaze.y : 0);
+      /* 列主序：对角缩放 + 平移 */
+      const A = (sx, sy, sz, tx, ty, tz) => new Float32Array([
+        sx, 0, 0, 0, 0, sy, 0, 0, 0, 0, sz, 0, tx, ty, tz, 1,
+      ]);
+      const side = (dx, blink) => {
+        const a = Math.max(0, Math.min(1, blink || 0));
+        return {
+          blink: a,
+          iris: mat.mul(base, A(1, 1, 1, dx + off.x, P.eyeY + off.y, 0)),
+          /* 快门的 y 从 -1 到 0；按 a 缩放后正好从上边缘压到 a 处 */
+          shutter: mat.mul(base, A(1, Math.max(0.001, a) * P.cell.h, 1, dx, P.eyeY + P.cell.h / 2, 0)),
+        };
+      };
+      eyes = {
+        mat: base,
+        sides: [side(-P.eyeX, face.blinkL), side(P.eyeX, face.blinkR)],
+      };
+    }
+
+    /* 生物：每只一份 model × 骨矩阵，光照取脚下 +1 格（和角色同一条曲线） */
+    const mobs = this.mobMeta && this.mobFrame.length ? this.mobFrame.map((m) => {
+      if (!this.mobGeo.has(m.kind)) {
+        this.mobGeo.set(m.kind, true);
+        this.backend.setMobGeometry(m.kind, buildMobGeometry(m.kind, this.mobMeta));
+      }
+      const mx = Math.floor(m.x), my = Math.floor(m.y), mz = Math.floor(m.z);
+      const mp = this.world ? this.world.lightPacked(mx, my + 1, mz) : 15 * 16;
+      const ms = Math.floor(mp / 16), mb = mp - ms * 16;
+      /* 走路循环叠在用户给的姿态上；没有 anim 就只用静止姿态 */
+      const ap = mobAnimPose(m.kind, m.anim, t);
+      let pose = ap ? { ...ap, ...m.pose } : m.pose;
+      /* 动作片段叠在走路上：片段有的骨覆盖，没有的骨继续走 */
+      let tip = 0, hurt = false, sc = 1;
+      if (m.clip) {
+        /* phase 有值就按「片段进度 0..1」定格，截图/比对时不怕时钟漂 */
+        const ct = m.clip.phase != null
+          ? m.clip.phase * clipLength(m.clip.name)
+          : t - m.clip.at;
+        const cp = mobClipPose(m.clip.name, ct);
+        if (cp) {
+          pose = { ...pose, ...cp.pose };
+          tip = cp.tip;
+          /* 击退：沿「身后」推一段，写回这一帧的坐标，影子才跟着动 */
+          if (cp.push) {
+            m.x += Math.sin(m.yaw) * cp.push;
+            m.z += Math.cos(m.yaw) * cp.push;
+          }
+          if (cp.flash > 0.5) hurt = true;
+          /* 原版 hasRedOverlay = hurtTime > 0 || deathTime > 0：死亡全程也是红的 */
+          if (m.clip.name === 'death') hurt = true;
+          if (cp.scale) sc = cp.scale;
+        }
+      }
+      return {
+        kind: m.kind,
+        hurt,
+        model: tip
+          ? mat.mul(mat.trs([m.x, m.y, m.z], m.yaw, sc), mat.pivotTrs([0, 0, 0], 0, 0, tip))
+          : mat.trs([m.x, m.y, m.z], m.yaw, sc),
+        bones: mobBones(m.kind, pose),
+        light: [lightFactor(ms) * atm.skyK, lightFactor(mb)],
+      };
+    }) : null;
+
+    /* 洋葱皮：前后各一帧的姿态，只画身体不画脸。
+     * 骨矩阵每张各占一块缓冲 —— 后端一帧内要连着画，共用一块会被后画的覆盖。 */
+    let ghostList = null;
+    if (ghostIn && ghostIn.length) {
+      if (!this.ghostBufs) this.ghostBufs = [];
+      ghostList = ghostIn.map((g, i) => {
+        const buf = this.ghostBufs[i] || (this.ghostBufs[i] = new Float32Array(BONE_COUNT * 16));
+        buildBoneMatrices(g.pose, buf);
+        /* 只叠某些部位：没点名的骨缩成一个点（全零 + m33=1）。
+         * 这套骨骼是每块方块刚性绑一根骨（没有混权），所以塌缩不会漏出残影；
+         * 换成带混权的模型就得改成按骨丢索引了。 */
+        if (g.parts && g.parts.length) {
+          for (let b = 0; b < BONE_COUNT; b++) {
+            if (g.parts.includes(BONES[b])) continue;
+            const off = b * 16;
+            buf.fill(0, off, off + 16);
+            buf[off + 15] = 1;
+          }
+        }
+        const gp = g.pose || {};
+        return {
+          bones: buf,
+          bend: [gp.rarm?.bend || 0, gp.larm?.bend || 0, gp.rleg?.bend || 0, gp.lleg?.bend || 0],
+          tint: g.tint || [1, 1, 1],
+          parts: g.parts || null,
+        };
+      });
+    }
+
+    /* 给无头验证留一份：叠了哪些部位是「看不见的配置」，只能这样确认生效 */
+    this.lastGhostParts = ghostList ? ghostList.map((g) => (g.parts ? g.parts.slice() : null)) : null;
     this.backend.render({
-      W, H, vp, eye, fog: this.fog,
+      W, H, vp, eye, fog: this.fog, atm,
       sky: { right, up, fwd: f, tan: Math.tan(fov / 2), aspect },
-      atm, clouds: this.clouds,
-      chunks: visible, water, shadow, studio, model, head, t,
+      chunks: visible, water, shadow, studio, model, bones, bend, charLight, t, clouds: this.clouds, eyes,
+      ghosts: ghostList,
+      mobs,
+      /* 太阳落下去就把这一项平滑退掉，免得月亮位置还在给方块打方向光 */
+      sunShade: this.sunShade * atm.sunUp,
     });
     this.time = t;
   }
 
-  /* 运行时开关云层：菜单勾选后不用重载页面 */
-  setClouds(on) {
-    this.clouds = !!on;
-    if (this.clouds && !this.cloudTex) this.cloudTex = makeCloudTexture();
-    if (this.clouds) this.backend.setClouds?.(this.cloudTex);
+  /* 摄影棚几何只在角色挪位时重算：498 个顶点，每帧重建纯属浪费 */
+  studioFor(pos) {
+    const key = `${pos[0].toFixed(2)}|${pos[1].toFixed(2)}|${pos[2].toFixed(2)}`;
+    if (key !== this.studioKey) {
+      this.studioKey = key;
+      this.studioData = buildStudio(pos[0], pos[2], pos[1]);
+    }
+    return this.studioData;
   }
 
-  /* 摄影棚没有地形，脚下一块固定大小的软阴影，角色才不像悬空 */
-  studioShadow([cx, cy, cz]) {
-    const R = 0.68, y = cy - 1 + 0.004;
-    const q = [[-R, -R], [R, -R], [R, R], [-R, -R], [R, R], [-R, R]];
-    const out = new Float32Array(30);
-    q.forEach(([x, z], i) => {
-      out.set([cx + x, y, cz + z, x / R, z / R], i * 5);
-    });
-    return out;
-  }
-
-  /* 每帧重建的阴影四边形：四角各自贴地 */
+  /* 每帧重建的接地阴影：角色一块大圆斑，每只生物一块小的。
+   * 一个四边形 6 顶点 × 5 float，四角各自贴地；台阶落差超过半格就压平，免得阴影顺着悬崖垂下去。 */
   shadowData(charPos) {
-    const R = 0.68;
-    const [cx, cy, cz] = charPos;
+    const count = 1 + this.mobs.length;
+    const need = count * 30;
+    if (!this.lastShadow || this.lastShadow.length < need) this.lastShadow = new Float32Array(need * 2);
+    const data = this.lastShadow;
+    /* 26.4 里玩家、僵尸、骷髅、苦力怕的影子半径全是 0.5 */
+    this.writeShadow(data, 0, charPos[0], charPos[1], charPos[2], 0.5);
+    (this.mobFrame || this.mobs).forEach((m, i) => {
+      this.writeShadow(data, (i + 1) * 30, m.x, m.y, m.z, 0.5);
+    });
+    return data.subarray(0, need);
+  }
+
+  writeShadow(data, off, cx, cy, cz, R) {
     const base = cy + 0.02;
-    /* 四角各自贴地，但台阶落差超过半格就压平，免得阴影顺着悬崖垂下去 */
     const gy = (x, z) => {
-      const y = this.world.topSolid(Math.floor(x), Math.floor(z));
+      const y = this.world ? this.world.topSolid(Math.floor(x), Math.floor(z)) : null;
       if (y == null) return base;
       const h = y + 1 + 0.02;
       return Math.abs(h - base) > 0.55 ? base : h;
     };
-    const corners = [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]].map(([u, v]) => {
+    const corners = [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]];
+    for (let i = 0; i < 6; i++) {
+      const [u, v] = corners[i];
       const x = cx + u * R, z = cz + v * R;
-      return [x, gy(x, z), z, u, v];
-    });
-    const data = this.lastShadow;
-    corners.forEach((c, i) => data.set(c, i * 5));
-    return data;
+      data[off + i * 5] = x;
+      data[off + i * 5 + 1] = gy(x, z);
+      data[off + i * 5 + 2] = z;
+      data[off + i * 5 + 3] = u;
+      data[off + i * 5 + 4] = v;
+    }
   }
 
   /* AABB 视锥剔除：把 8 个角投到裁剪空间，全部在同一侧外就丢 */

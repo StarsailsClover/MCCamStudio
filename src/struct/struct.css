@@ -1,0 +1,43 @@
+html, body, #root { height: 100%; margin: 0; }
+.st-root {
+  height: 100%; display: flex; flex-direction: column;
+  background: #14161a; color: #dfe3ea;
+  font: 13px/1.45 Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+.st-bar {
+  flex: 0 0 auto; display: flex; align-items: center; flex-wrap: wrap; row-gap: 7px; gap: 18px;
+  padding: 9px 16px; border-bottom: 1px solid #23262e; background: #171a20;
+}
+.st-brand { display: flex; align-items: baseline; gap: 5px; letter-spacing: .2px; }
+.st-brand b { font-weight: 650; }
+.st-brand span { color: #4a5160; }
+.st-brand em { font-style: normal; color: #7aa2f7; }
+.st-samples { display: flex; gap: 6px; flex-wrap: wrap; }
+.st-samples button {
+  display: inline-flex; align-items: baseline; gap: 6px;
+  background: #1c2029; color: #b9c0cd; border: 1px solid #2a2f3a;
+  border-radius: 6px; padding: 4px 9px; cursor: pointer; font: inherit;
+}
+.st-samples button i { font-style: normal; color: #626b7d; font-size: 11px; }
+.st-samples button:hover { border-color: #3a4356; color: #e6ebf5; }
+.st-samples button.on { border-color: #4d6fbf; background: #1d2637; color: #cfe0ff; }
+.st-stats { margin-left: auto; display: flex; gap: 14px; white-space: nowrap; color: #8d95a5; font-variant-numeric: tabular-nums; }
+.st-stats .warn { color: #f2b36b; cursor: help; }
+.st-stage { position: relative; flex: 1 1 auto; min-height: 0; }
+.st-stage canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+.st-stage canvas:active { cursor: grabbing; }
+.st-hint {
+  position: absolute; left: 14px; bottom: 12px; pointer-events: none;
+  color: #5d6577; font-size: 11px; letter-spacing: .3px;
+}
+.st-gen { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.st-genlabel { color: #626b7d; font-size: 11px; letter-spacing: .4px; }
+.st-gen select, .st-gen input, .st-gen button {
+  background: #1c2029; color: #b9c0cd; border: 1px solid #2a2f3a; border-radius: 6px;
+  padding: 4px 8px; font: inherit;
+}
+.st-gen button { cursor: pointer; color: #cfe0ff; border-color: #3a4a6b; }
+.st-gen button:hover { background: #1d2637; }
+.st-seed { width: 96px; font-variant-numeric: tabular-nums; }
+.st-stats .tree { color: #9ece8a; }

@@ -1,4 +1,4 @@
-/* 资产层 · 方块：blocks.min.json（v2 几何模板，运行时解码）+ 图集 UV + 几何口径
+/* 资产层 · 方块：blocks.json（烘焙自 26.4 原版资源）+ 图集 UV + 几何口径
  *
  * 这里回答的是「这个方块是什么」，不是「怎么画」：
  *   - 贴图/UV/面表（给网格用）
@@ -68,6 +68,7 @@ export function isFullCube(d) {
 export function makePalette(defs) {
   const mats = [];
   const index = new Map();
+  const stateIndex = new Map();
   return {
     mats,
     /* 返回材质下标；未知方块（模组、新版本）返回 -1 */
@@ -84,6 +85,47 @@ export function makePalette(defs) {
         name, tint: tintOf(name),
       });
       index.set(name, i);
+      return i;
+    },
+    /* 带属性的状态：楼梯朝向、门上下半只在 palette 的 Properties 里，
+     * 同一个名字可能对应多份面表，所以按 name|props 单独缓存。
+     * 匹配规则和结构侧一致：键值对全命中且命中最多。 */
+    ofState(name, props) {
+      if (!props) return this.of(name);
+      const key = name + '|' + Object.keys(props).sort().map((k) => `${k}=${props[k]}`).join(',');
+      if (stateIndex.has(key)) return stateIndex.get(key);
+      const base = this.of(name);
+      if (base < 0) { stateIndex.set(key, -1); return -1; }
+      const d = defs.blocks[name];
+      let faces = d.faces;
+      if (d.shapes) {
+        let best = null, bestN = -1;
+        for (const sk of Object.keys(d.shapes)) {
+          const pairs = sk ? sk.split(',') : [];
+          let hit = true;
+          for (const p of pairs) {
+            const eq = p.indexOf('=');
+            if (String(props[p.slice(0, eq)]) !== p.slice(eq + 1)) { hit = false; break; }
+          }
+          if (hit && pairs.length > bestN) { best = sk; bestN = pairs.length; }
+        }
+        if (best !== null) faces = d.shapes[best];
+      }
+      /* facing 不是独立模型，而是整体绕 y 转 90° 的整数倍（east 为基准） */
+      const SPIN = { east: 0, south: 1, west: 2, north: 3 };
+      const k = SPIN[props.facing];
+      if (k) {
+        const rot = ([x, y, z]) => {
+          let X = x - 8, Z = z - 8;
+          for (let i = 0; i < k; i++) { const nx = -Z, nz = X; X = nx; Z = nz; }
+          return [X + 8, y, Z + 8];
+        };
+        faces = faces.map((f) => ({ ...f, corners: f.corners.map(rot) }));
+      }
+      const i = mats.length;
+      const b = mats[base];
+      mats.push({ ...b, faces, occ: false, name: key });
+      stateIndex.set(key, i);
       return i;
     },
     uv(tex) { return defs.uv[tex] || [0, 0, 1, 1]; },

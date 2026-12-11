@@ -7,7 +7,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AreaHeader } from './AreaTree.jsx';
 import { Popover, MenuItem, MenuCat, IconButton, NumberField, Segmented } from './widgets.jsx';
 import { Package, Box, Download, ChevronDown, RotateCw, Sun, Grid3x3, Square, Check, Search } from './icons.jsx';
-import { createItemView } from '../item/render.js';
+import { createItemView } from '../item/quadRenderer.js';
 import { VoxelItemView } from '../item/voxelView.js';
 import { buildPack } from '../item/pack.js';
 

@@ -1,0 +1,180 @@
+/* MCCamStudio · World */
+:root {
+  --bg: #14161a;
+  --panel: #1b1e24;
+  --line: #2a2f38;
+  --ink: #e8eaee;
+  --dim: #8b93a1;
+  --accent: #7aa2f7;
+}
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 13px/1.5 Inter, system-ui, sans-serif; }
+.app { display: grid; grid-template-columns: 320px 1fr; height: 100%; }
+.panel { background: var(--panel); border-right: 1px solid var(--line); padding: 18px 16px; overflow: auto; }
+.panel h1 { font-size: 17px; margin: 0; letter-spacing: .2px; }
+.panel .sub { color: var(--dim); font-size: 11px; margin: 2px 0 10px; }
+.panel .crosslink {
+  display: block; margin: 0 0 14px; padding: 6px 8px;
+  border: 1px solid var(--line); border-radius: 6px;
+  color: #cfe0ff; font-size: 12px; text-decoration: none;
+}
+.panel .crosslink:hover { border-color: #3d73c4; }
+.panel section { border-top: 1px solid var(--line); padding: 12px 0; }
+.panel h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .12em; color: var(--dim); margin: 0 0 8px; font-weight: 600; }
+label { display: block; font-size: 12px; color: var(--dim); margin: 8px 0; }
+/* margin:0 是必须的：Chrome 的 UA 样式给 range 留了 2px 外边距，
+   width:100% + 这 4px 就让面板宽出 4px，进而长出横向滚动条，整栏内容能左右晃动 */
+input[type=range] { width: 100%; margin: 0; accent-color: var(--accent); }
+input[type=text], input:not([type]) { width: 100%; }
+input:not([type=range]):not([type=file]) { background: #11141a; border: 1px solid var(--line); color: var(--ink); padding: 6px 8px; border-radius: 6px; }
+button { background: #232833; border: 1px solid var(--line); color: var(--ink); padding: 7px 10px; border-radius: 6px; cursor: pointer; font: inherit; }
+button:hover { border-color: var(--accent); }
+button:disabled { opacity: .45; cursor: default; }
+.row { display: flex; gap: 8px; margin: 8px 0; }
+.row input { flex: 1; }
+/* 本地库那两行：名字框吃掉剩余宽度，下拉不许把「载入 / 删」挤出面板 */
+.row.lib input { min-width: 0; }
+/* 表情预设：五个两字按钮挤在 287 px 里，默认 padding 会换行 */
+.row.expr { gap: 4px; }
+.row.expr button { flex: 1 1 auto; padding: 3px 0; font-size: 11px; }
+.row select { flex: 1; min-width: 0; }
+.scrub { position: relative; margin: 2px 0 0; }
+.scrub .ticks { position: relative; height: 10px; margin-top: 2px; }
+.scrub .ticks i { position: absolute; top: 0; width: 1px; height: 6px; background: #6b7280; transform: translateX(-50%); }
+.scrub .ticks i:first-child { background: var(--accent); }
+.editor summary { font-size: 11px; text-transform: uppercase; letter-spacing: .12em; color: var(--dim); }
+.editor .keytrack {
+  position: relative; height: 26px; margin: 0;
+  background: #11141a; border: 1px solid var(--line); border-radius: 6px;
+  cursor: crosshair; touch-action: none; user-select: none;
+}
+/* 轨道视口：放大后往右溢出，靠它横向滚。滚动条压细一点，
+ * 320 px 宽的面板里一条系统滚动条会吃掉一整行。 */
+.editor .ktscroll {
+  overflow-x: auto; overflow-y: hidden; margin: 8px 0 6px;
+  scrollbar-width: thin; scrollbar-color: #3a4457 transparent;
+}
+.editor .ktscroll::-webkit-scrollbar { height: 6px; }
+.editor .ktscroll::-webkit-scrollbar-thumb { background: #3a4457; border-radius: 3px; }
+.editor .ktscroll::-webkit-scrollbar-track { background: transparent; }
+.editor .kt-inner {
+  position: relative; min-width: 100%;
+  /* 只裁横向：帧块压在 0/duration 上会各自探出半个身位，不裁的话
+   *「溢出」会撑大 scrollWidth，×1 时就冒出一条没有内容的滚动条。
+   * 纵向必须留着 —— 播放头那根线是故意上下探出轨道的。 */
+  overflow-x: clip;
+}
+/* 尺子：刻度密度按实际像素算（见 App.jsx 的 tickStep），这里只管画 */
+.editor .kt-ruler { position: relative; height: 14px; font-size: 9px; color: var(--dim); }
+.editor .kt-ruler span {
+  position: absolute; top: 0; padding-left: 3px;
+  white-space: nowrap; font-family: ui-monospace, Menlo, monospace; letter-spacing: .02em;
+}
+/* 标签左对齐、刻度线贴在它的左缘：居中对齐一旦被滚动位置切到左边
+ * 就会只剩「50s」这种残句，看着像数据错了。 */
+.editor .kt-ruler span::after {
+  content: ''; position: absolute; left: 0; bottom: -3px; width: 1px; height: 4px;
+  background: currentColor; opacity: .45;
+}
+/* 最后一格是右对齐的，刻度线也得跟着挪到右缘，否则会离实际时刻差一个标签宽 */
+.editor .kt-ruler span.last::after { left: auto; right: 0; }
+.editor .row.ktz { align-items: center; gap: 6px; margin: 6px 0 0; }
+.editor .row.ktz button { flex: 0 0 auto; padding: 3px 10px; font-size: 11px; }
+.editor .row.ktz .mono { flex: 1; }
+.editor .keytrack .kt-key {
+  position: absolute; top: 4px; width: 9px; height: 18px; margin-left: -4.5px;
+  background: #3a4457; border: 1px solid #4d5a72; border-radius: 3px; cursor: grab;
+}
+.editor .keytrack .kt-key.on { background: var(--accent); border-color: #b6ccff; box-shadow: 0 0 0 1px rgba(122,162,247,.45); }
+/* 多选里的非主动帧：同色但暗一档，主动帧仍是最亮的那个 */
+.editor .keytrack .kt-key.on2 { background: #4a6ea8; border-color: #6f8dc4; }
+.editor .keytrack .kt-ph {
+  position: absolute; top: -3px; bottom: -3px; width: 1px; margin-left: -0.5px;
+  background: var(--accent); opacity: .65; pointer-events: none;
+}
+.editor .kf-list {
+  display: flex; flex-wrap: nowrap; gap: 4px; margin: 6px 0;
+  overflow-x: auto; scrollbar-width: thin; padding-bottom: 2px;
+}
+/* 视频追踪一次出 50 帧：换行会把面板撑成七八行，改成单行横滚，
+   和上面的轨道同一种手感 */
+.editor .kf-list::-webkit-scrollbar { height: 5px; }
+.editor .kf-list::-webkit-scrollbar-thumb { background: #3a4457; border-radius: 3px; }
+.editor .kf { flex: 0 0 auto; }.editor .kf { padding: 3px 6px; font-size: 11px; font-family: ui-monospace, Menlo, monospace; }
+.editor .kf.on { border-color: var(--accent); color: #cfe0ff; background: #1b2537; }
+.editor .kf.on2 { border-color: #4a6ea8; color: #a9c0e0; background: #161d29; }
+/* 区间缩放那排：四个等宽小按钮 + 一个标签，320px 的面板刚好放得下 */
+.editor .row.scale { align-items: center; gap: 6px; }
+.editor .row.scale button { flex: 1; padding: 5px 0; font-size: 11px; }
+.editor .row.scale .mono { flex: 0 0 auto; }
+/* 过渡曲线那排：五个按钮，比缩放那排窄一档，标签也要能放下 */
+/* 洋葱皮开关：勾选框和说明放一行，说明太长就折到第二行（面板只有 287 px） */
+.editor label.onion {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+  margin: 8px 0 2px; font-size: 12px; color: var(--ink);
+}
+.editor label.onion .dim { font-size: 10.5px; line-height: 1.35; }
+/* 洋葱皮步长：三个小按钮 + 秒数提示，跟勾选框贴在一起 */
+.editor .row.onion-step { margin: 6px 0 2px; gap: 6px; align-items: center; }
+.editor .row.onion-step button { flex: 0 0 auto; padding: 4px 8px; font-size: 11px; }
+.editor .row.onion-step button.on { border-color: var(--accent); color: #cfe0ff; }
+.editor .row.onion-step .dim { font-size: 10.5px; }
+
+.editor .row.ease { align-items: center; gap: 4px; }
+.editor .row.ease button { flex: 1; padding: 4px 0; font-size: 11px; }
+.editor .row.ease button.on { border-color: var(--accent); color: #cfe0ff; background: #1b2537; }
+.editor .row.ease .mono { flex: 0 0 auto; font-size: 11px; }
+/* 关键帧的曲线必须能一眼看出来：9×18px 的竖条上只放得下轮廓差异。
+ * 平滑=圆角、线性=直角、缓入=上方圆、缓出=下方圆、定格=直角+底部横杠。
+ * 全部用轮廓/伪元素表达，这样选中时换的是底色，形状不会被覆盖掉。 */
+.editor .keytrack .kt-key.e-linear { border-radius: 0; }
+.editor .keytrack .kt-key.e-in { border-radius: 6px 6px 0 0; }
+.editor .keytrack .kt-key.e-out { border-radius: 0 0 6px 6px; }
+.editor .keytrack .kt-key.e-hold { border-radius: 0; }
+/* 样条=药丸：曲线是圆的，但要比「平滑」的小圆角更圆一档 */
+.editor .keytrack .kt-key.e-spline { border-radius: 9px; }
+/* 定格那条横杠画在键**内部**：键只有 18px 高、上下各留 4px，往外画会压到轨道边框上 */
+.editor .keytrack .kt-key.e-hold::after {
+  content: ''; position: absolute; left: 0; right: 0; bottom: 2px; height: 3px;
+  background: rgba(226, 236, 255, .75);
+}
+.editor .keytrack .kt-key.e-hold.on::after { background: #fff; }
+/* 曲线视图：一行标题（通道下拉 + 自动）+ 96px 画布 */
+.editor .curve-head { display: flex; align-items: center; gap: 6px; margin: 8px 0 4px; }
+.editor .curve-head .mono { flex: 0 0 auto; }
+.editor .curve-head select { flex: 1; min-width: 0; padding: 4px 6px; font-size: 11px; }
+.editor .curve-head button { flex: 0 0 auto; padding: 4px 8px; font-size: 11px; }
+.editor canvas.curve {
+  display: block; width: 100%; height: 96px;
+  background: #0b0e14; border: 1px solid var(--line); border-radius: 6px;
+  touch-action: none; cursor: crosshair;
+}
+/* 曲线下面那排：值 / 切线 两个数字框 + 抬 / 压 */
+.editor .curve-ops { display: flex; align-items: center; gap: 4px; margin: 4px 0 8px; }
+.editor .curve-ops .num {
+  flex: 1 1 0; display: flex; align-items: center; gap: 3px; min-width: 0; margin: 0;
+  font-size: 11px; color: var(--dim); white-space: nowrap;
+}
+.editor .curve-ops .num input {
+  width: 100%; min-width: 0; padding: 3px 4px;
+  font-size: 11px; font-family: ui-monospace, Menlo, monospace;
+}
+.editor .curve-ops button { flex: 0 0 auto; padding: 4px 7px; font-size: 11px; }
+/* 取消按钮：只在忙的时候出现，压在同一个 row 里 */
+.editor .row button.stop { flex: 0 0 auto; border-color: #6b3030; color: #ffb4b4; }
+.editor details { margin: 2px 0; }
+.editor details label { margin: 4px 0; }
+.status { color: var(--dim); font-size: 12px; margin: 8px 0 0; word-break: break-all; }
+.mono { font-family: ui-monospace, Menlo, monospace; font-size: 11px; color: var(--dim); }
+.mono.dim { color: #6b7280; }
+select { background: #11141a; border: 1px solid var(--line); color: var(--ink); padding: 6px 8px; border-radius: 6px; font: inherit; flex: 1; }
+details { margin: 6px 0 0; }
+summary { cursor: pointer; font-size: 11px; color: var(--dim); }
+pre.caps { max-height: 180px; overflow: auto; background: #11141a; border: 1px solid var(--line); border-radius: 6px; padding: 8px; font-size: 10px; line-height: 1.35; white-space: pre-wrap; word-break: break-all; }
+.bar { height: 3px; background: #22262e; border-radius: 2px; overflow: hidden; margin-top: 6px; }
+.bar i { display: block; height: 100%; background: var(--accent); }
+main { display: flex; align-items: center; justify-content: center; padding: 16px; }
+.view { max-width: 100%; max-height: 100%; width: auto; height: auto; aspect-ratio: 4/3; background: #0d0f12; border-radius: 8px; box-shadow: 0 8px 40px rgba(0,0,0,.45); }
+
+.err { color: #ff8b8b; font-size: 11px; line-height: 1.5; margin: 6px 0 0; }

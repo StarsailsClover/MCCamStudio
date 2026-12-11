@@ -19,9 +19,12 @@ export function paletteOf(section) {
   const bs = section.block_states;
   if (!bs) return null;
   const pal = bs.palette.map((p) => (typeof p === 'string' ? p : p.Name));
+  /* 属性单独留一份：楼梯朝向、门上下半这些只存在于 palette 里，
+   * 之前在入口就被压成名字，mesher 永远只能画默认形状。 */
+  const props = bs.palette.map((p) => (typeof p === 'string' ? null : p.Properties || null));
   if (!bs.data) {
     // 单一块：palette 只有一项
-    return { pal, ids: null, single: 0, nonAir: pal[0] === 'minecraft:air' ? 0 : SECTION };
+    return { pal, props, ids: null, single: 0, nonAir: pal[0] === 'minecraft:air' ? 0 : SECTION };
   }
   const n = pal.length;
   const bits = Math.max(4, Math.ceil(Math.log2(Math.max(2, n))));
@@ -37,5 +40,5 @@ export function paletteOf(section) {
     ids[i] = v;
     if (v !== airIdx) nonAir++;
   }
-  return { pal, ids, single: -1, nonAir };
+  return { pal, props, ids, single: -1, nonAir };
 }

@@ -1,4 +1,6 @@
 /* 皮肤解码 / 选区自动检测 / 眼位改造 */
+import { BASE_RECTS } from './charGeom.js';
+
 export const SKIN = 64;
 
 export function decodeSkin(img) {
@@ -13,7 +15,38 @@ export function decodeSkin(img) {
   } else {
     x.drawImage(img, 0, 0, 64, 64);
   }
-  return new Uint8Array(x.getImageData(0, 0, 64, 64).data);
+  const data = new Uint8Array(x.getImageData(0, 0, 64, 64).data);
+  bleedBaseLayer(data);
+  return data;
+}
+
+/* 第一层漏画的格子（alpha=0）从最近的已画格子补色。
+ * 原版皮肤第一层没有透明：漏画就是洞，光会直接穿过去——表现成手臂「镂空」。
+ * 皮肤库里常见的就是只画了外侧三面、内侧留空，这里把空面按最近邻颜色填满。 */
+export function bleedBaseLayer(data) {
+  const inBase = new Uint8Array(64 * 64);
+  for (const [u0, v0, w, h] of BASE_RECTS) {
+    for (let y = v0; y < v0 + h; y++) for (let x = u0; x < u0 + w; x++) inBase[y * 64 + x] = 1;
+  }
+  const known = new Uint8Array(64 * 64);
+  const queue = [];
+  for (let i = 0; i < 64 * 64; i++) {
+    if (inBase[i] && data[i * 4 + 3] >= 8) { known[i] = 1; queue.push(i); }
+  }
+  for (let qi = 0; qi < queue.length; qi++) {
+    const i = queue[qi], x = i % 64, y = (i / 64) | 0;
+    for (const [nx, ny] of [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]]) {
+      if (nx < 0 || ny < 0 || nx > 63 || ny > 63) continue;
+      const j = ny * 64 + nx;
+      if (!inBase[j] || known[j]) continue;
+      known[j] = 1;
+      data[j * 4] = data[i * 4];
+      data[j * 4 + 1] = data[i * 4 + 1];
+      data[j * 4 + 2] = data[i * 4 + 2];
+      data[j * 4 + 3] = 255;
+      queue.push(j);
+    }
+  }
 }
 
 const px = (x, y) => (y * 64 + x) * 4;

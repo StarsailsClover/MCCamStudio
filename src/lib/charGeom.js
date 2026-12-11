@@ -8,19 +8,35 @@ const PARTS = [
   { n: 'body', box: [-4, 4, 12, 24, -2, 2], faces: {
       top: [20, 16, 8, 4], bottom: [28, 16, 8, 4], right: [16, 20, 4, 12], front: [20, 20, 8, 12], left: [28, 20, 4, 12], back: [32, 20, 8, 12] },
     ov: { top: [20, 32, 8, 4], bottom: [28, 32, 8, 4], right: [16, 36, 4, 12], front: [20, 36, 8, 12], left: [28, 36, 4, 12], back: [32, 36, 8, 12] } },
-  { n: 'rarm', box: [-8, -4, 12, 24, -2, 2], faces: {
+  { n: 'rarm', box: [-7, -3, 12, 24, -2, 2], faces: {
       top: [44, 16, 4, 4], bottom: [48, 16, 4, 4], right: [40, 20, 4, 12], front: [44, 20, 4, 12], left: [48, 20, 4, 12], back: [52, 20, 4, 12] },
     ov: { top: [44, 32, 4, 4], bottom: [48, 32, 4, 4], right: [40, 36, 4, 12], front: [44, 36, 4, 12], left: [48, 36, 4, 12], back: [52, 36, 4, 12] } },
-  { n: 'larm', box: [4, 8, 12, 24, -2, 2], faces: {
+  { n: 'larm', box: [3, 7, 12, 24, -2, 2], faces: {
       top: [36, 48, 4, 4], bottom: [40, 48, 4, 4], right: [32, 52, 4, 12], front: [36, 52, 4, 12], left: [40, 52, 4, 12], back: [44, 52, 4, 12] },
     ov: { top: [52, 48, 4, 4], bottom: [56, 48, 4, 4], right: [48, 52, 4, 12], front: [52, 52, 4, 12], left: [56, 52, 4, 12], back: [60, 52, 4, 12] } },
-  { n: 'rleg', box: [-4, 0, 0, 12, -2, 2], faces: {
+  { n: 'rleg', box: [-4, 0.1, 0, 12, -2, 2], faces: {
       top: [4, 16, 4, 4], bottom: [8, 16, 4, 4], right: [0, 20, 4, 12], front: [4, 20, 4, 12], left: [8, 20, 4, 12], back: [12, 20, 4, 12] },
     ov: { top: [4, 32, 4, 4], bottom: [8, 32, 4, 4], right: [0, 36, 4, 12], front: [4, 36, 4, 12], left: [8, 36, 4, 12], back: [12, 36, 4, 12] } },
-  { n: 'lleg', box: [0, 4, 0, 12, -2, 2], faces: {
+  { n: 'lleg', box: [-0.1, 4, 0, 12, -2, 2], faces: {
       top: [20, 48, 4, 4], bottom: [24, 48, 4, 4], right: [16, 52, 4, 12], front: [20, 52, 4, 12], left: [24, 52, 4, 12], back: [28, 52, 4, 12] },
     ov: { top: [4, 48, 4, 4], bottom: [8, 48, 4, 4], right: [0, 52, 4, 12], front: [4, 52, 4, 12], left: [8, 52, 4, 12], back: [12, 52, 4, 12] } },
 ];
+
+/* 第一层（皮肤本体）在贴图上占的所有矩形。skin.js 用它把「漏画成透明」的格子
+ * 从邻近格子补上颜色——原版皮肤第一层没有半透明，漏画就是洞。 */
+export const BASE_RECTS = PARTS.flatMap((p) => Object.values(p.faces));
+
+/* 骨名表：索引即顶点第 7 个分量里的骨号；pose.js 的骨架按同一顺序定义 */
+export const BONES = PARTS.map((p) => p.n);
+export const BONE_COUNT = BONES.length;
+export const BONE_INDEX = Object.fromEntries(BONES.map((n, i) => [n, i]));
+
+/* 弯折点（模型空间 y）：bend 绕它转。臂 22→10、腿 12→0，都取中点。
+ * 顶点着色器拿它判断「这个顶点属于肢体的下半段吗」，只在四肢上有意义。 */
+export const BEND_POINT = { arm: 16, leg: 6 };
+
+/* 哪根骨在哪个高度折（只有四肢）。charGeom 用它补断面，shader 用它判上下半段。 */
+const BEND_ON = { rarm: BEND_POINT.arm, larm: BEND_POINT.arm, rleg: BEND_POINT.leg, lleg: BEND_POINT.leg };
 
 const FACE = {
   top:    { du: [1, 0, 0], dv: [0, 0, 1],  n: [0, 1, 0],  sh: 1.00, w: 'w', h: 'd' },
@@ -65,10 +81,27 @@ export function buildCharGeometry(base, thick, only = null) {
   V.length = 0;
   const alphaAt = (x, y) => (x < 0 || y < 0 || x > 63 || y > 63) ? 0 : base[(y * 64 + x) * 4 + 3];
 
-  for (const part of PARTS) {
+  for (let bi = 0; bi < PARTS.length; bi++) {
+    const part = PARTS[bi];
     if (only && !only.includes(part.n)) continue;
-    const flag = part.n === 'head' ? 1 : 0;
+    /* 顶点第 7 个分量的语义：骨索引（pose.js 的 BONES 与此同序） */
+    const flag = bi;
 //  GitHub@StarsailsClover
+    /* 折点断面：四肢是一整个盒子，中间没有面。bend 折开后会从折点看到空腔，
+     * 所以在折点高度补两对 quad——上半段的一对固定在折点上方，下半段的一对
+     * 放在折点下方（y 略小，顶点着色器就把它算进下半段，跟着一起转）。 */
+    const by = BEND_ON[part.n];
+    if (by) {
+      const [x0, x1, , y1, z0, z1] = part.box;
+      const [fu, fv, fpw] = part.faces.front;
+      const tu = (fu + (fpw >> 1) + 0.5) / 64;
+      const tv = (fv + (y1 - by) + 0.5) / 64;
+      const up = (y, sh) => quad([x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1], tu, tv, tu, tv, sh, flag, 0);
+      const dn = (y, sh) => quad([x0, y, z1], [x1, y, z1], [x1, y, z0], [x0, y, z0], tu, tv, tu, tv, sh, flag, 0);
+      const E = 0.02;
+      up(by + E, 0.55); dn(by + E, 0.44);
+      up(by - E, 0.55); dn(by - E, 0.44);
+    }
     for (const key in FACE) {
       const fr = faceFrame(part, key, 0);
       const [u0, v0, pw, ph] = part.faces[key];
@@ -78,7 +111,10 @@ export function buildCharGeometry(base, thick, only = null) {
       quad(P(0, 0), P(1, 0), P(1, 1), P(0, 1), u0 / 64, v0 / 64, (u0 + pw) / 64, (v0 + ph) / 64, fr.shade, flag, 0);
     }
     if (!thick) continue;
-    const inf = 0.5, t = thick;
+    /* 第二层每个像素的外胀量。头留 0.5，头发才不是紧贴皮肤的纸片；
+     * 躯干/四肢几乎不胀（0.02 只为防接缝）——一胀，躯干最外一列就跨过肩线、
+     * 贴到手臂前后，变成一道浮在手臂上的碎条。 */
+    const inf = part.n === 'head' ? 0.5 : 0.02, t = thick;
     for (const key in FACE) {
       const fr = faceFrame(part, key, inf);
       const [u0, v0, pw, ph] = part.ov[key];

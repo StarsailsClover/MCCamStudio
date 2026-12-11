@@ -21,7 +21,7 @@ npm run build          # static bundle in dist/
 Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x, y, z, yaw)`,
 `window.__fog(near, far)`, `window.__world()`, `window.__sec(s)`, `window.__exportB64()`.
 
-## What works today (v26.1.0-alpha.44)
+## What works today (v26.2.0-alpha.1)
 
 - **Real save → real geometry.** Region files are parsed (header table, zlib chunk, NBT), sections become a
   6-face-culled mesh with per-corner AO, one VAO per chunk. Radius 4 on the bundled save:
@@ -51,6 +51,8 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   geometry-free and never clip at the far plane. `?clouds=off` disables them; View → Overlay → Clouds toggles them live.
 - **Studio mode.** View → 摄影棚（无世界） (or `?world=off`) skips the save and draws a 1-unit ring floor
   with eight fading grid lines and a centre accent, keeping the contact shadow under the feet.
+- **Unified shell merged.** `index.html` now boots the six-workspace Blender-style shell; the previous
+  world application remains available at `/world.html` while its newer tools migrate into the shell.
 - **Item resource pack.** A voxel block exports as a `.zip` with `pack.mcmeta`, an `item_model` entry,
   per-face baked textures and a model, ready for `resourcepacks/`; `npm run item:pack` checks the zip
   structure and CRC.

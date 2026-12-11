@@ -2,7 +2,7 @@
  * 顶点 10 float：pos3 uv2 shade alpha tint3；uv.x < 0 表示纯色（水/岩浆/占位）
  */
 //    GitHub@StarsailsClover
-import { mat } from '../lib/mat4.js';
+import { mat4 } from '../item/render.js';
 
 const VS = `#version 300 es
 in vec3 aPos; in vec2 aUV; in float aShade; in float aAlpha; in vec3 aTint;
@@ -131,9 +131,9 @@ export class StructRenderer {
     const yaw = o.yaw ?? 0.7, pitch = o.pitch ?? 0.45, dist = o.dist ?? 40;
     const cp = Math.cos(pitch);
     const eye = [t[0] + Math.sin(yaw) * cp * dist, t[1] + Math.sin(pitch) * dist, t[2] + Math.cos(yaw) * cp * dist];
-    const proj = mat.perspective(o.fov || 0.7, aspect, 0.1, 800);
-    const view = mat.lookAt(eye, t, [0, 1, 0]);
-    return mat.mul(proj, view);
+    const proj = mat4.perspective(o.fov || 0.7, aspect, 0.1, 800);
+    const view = mat4.lookAt(eye, t, [0, 1, 0]);
+    return mat4.mul(proj, view);
   }
 
   draw(o = {}) {

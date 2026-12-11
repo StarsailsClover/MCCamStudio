@@ -2,7 +2,8 @@
  * 地形走图集 + 烘焙 AO；角色复用方块模型几何
  */
 //    GitHub@StarsailsClover
-import { SKY, ZENITH, SUN } from '../palette.js';
+import { BONE_COUNT, BONE_INDEX, BEND_POINT } from '../../lib/charGeom.js';
+import { ONION_ALPHA } from '../../lib/onion.js';
 
 const VS_TERRAIN = `#version 300 es
 in vec3 aPos; in vec2 aUV; in float aShade; in float aAlpha; in vec3 aTint; in float aLight;
@@ -13,16 +14,22 @@ void main(){ vUV=aUV; vShade=aShade; vAlpha=aAlpha; vW=aPos; vTint=aTint; vLight
 const FS_TERRAIN = `#version 300 es
 precision highp float;
 in vec2 vUV; in float vShade; in float vAlpha; in vec3 vW; in vec3 vTint; in float vLight;
-uniform sampler2D uTex; uniform vec3 uEye; uniform vec2 uFog; uniform float uSkyK;
+uniform sampler2D uTex; uniform vec3 uEye; uniform vec2 uFog; uniform vec3 uFogCol; uniform float uSkyK;
+uniform vec3 uSunDir; uniform float uSunShade;
 out vec4 o;
-vec3 lightMix(float p){
-  float s15 = floor(p / 16.0 + 0.5);
+/* 天光 / 方块光解包：p = sky*16 + blk，各自走同一条亮度曲线，方块光额外带暖色 */
+vec3 lightMix(float p) {
+  float s15 = floor(p / 16.0);
   float b15 = p - s15 * 16.0;
+  /* sky 那一路乘 uSkyK：夜里天光弱，火把（block）不受影响，反差自己就出来了 */
   float s = (0.16 + 0.84 * pow(s15 / 15.0, 1.8)) * uSkyK;
   float b = 0.16 + 0.84 * pow(b15 / 15.0, 1.8);
   float w = clamp((b - s) / 0.6, 0.0, 1.0) * 0.85;
+  /* 灯光色：方块光偏暖；天光在夜里偏冷（月光），两者都按占比混 */
   vec3 warm = mix(vec3(1.0), vec3(1.0, 0.86, 0.67), w);
-  return max(s, b) * warm;
+  float night = 1.0 - clamp((uSkyK - 0.22) / 0.78, 0.0, 1.0);
+  vec3 cool = mix(vec3(1.0), vec3(0.74, 0.84, 1.15), night * (1.0 - w) * 0.85);
+  return max(s, b) * warm * cool;
 }
 void main(){
   /* uv.x < 0：流体面，纯色 + tint，不采样图集 */
@@ -31,17 +38,43 @@ void main(){
   float d = length(vW - uEye);
   float fog = smoothstep(uFog.x, uFog.y, d) * (vUV.x < 0.0 ? 0.55 : 0.9);
   vec3 col = c.rgb * vTint * vShade * lightMix(vLight);
-  col = mix(col, vec3(${SKY.join(',')}), fog);
+  /* 太阳方向：面朝太阳的一面提亮、背光面压低。法线由世界坐标的屏幕导数求，
+     再按「朝眼睛」定向——地形只画正面，这样不用往顶点里塞法线。 */
+  vec3 n = normalize(cross(dFdx(vW), dFdy(vW)));
+  if (dot(n, uEye - vW) < 0.0) n = -n;
+  /* 只取水平分量：太阳偏东时东墙亮西墙暗，正午太阳在头顶则两侧打平（顶面完全不动，
+     曝光不会因为换时刻整体漂移）。太阳落下由 uSunShade 平滑归零。 */
+  float side = n.x * uSunDir.x + n.z * uSunDir.z;
+  col *= mix(1.0, 1.0 + 0.30 * side, uSunShade);
+  col = mix(col, uFogCol, fog);
   o = vec4(col, c.a * vAlpha);
 }`;
 
 const VS_CHAR = `#version 300 es
-in vec3 aPos; in vec2 aUV; in float aShade; in float aPart; in float aOverlay;
-uniform mat4 uVP, uModel, uHead;
+in vec3 aPos; in vec2 aUV; in float aShade; in float aBone; in float aOverlay;
+uniform mat4 uVP, uModel;
+uniform mat4 uBones[${BONE_COUNT}];
+/* 弯折：x..w 对应 [rarm, larm, rleg, lleg] 的折角，uBendY 是臂/腿的折点高度 */
+uniform vec4 uBend; uniform vec2 uBendY;
 out vec2 vUV; out float vShade; out float vOverlay; out vec3 vW;
 void main(){
-  vec4 p = vec4(aPos,1.0);
-  if (aPart > 0.5) p = uHead * p;
+  /* aBone 是骨索引，取该骨的模型空间矩阵；骨矩阵里已经含了绕枢轴的平移 */
+  int bi = int(aBone + 0.5);
+  /* 肢体下半段绕折点折一下。放在骨矩阵之前：先弯，再跟着骨一起转。
+   * 绕 X 轴，所以 x 分量不动，折点只需要 y。 */
+  vec3 q = aPos;
+  float ang = 0.0, by = 0.0;
+  if (bi == ${BONE_INDEX.rarm}) { ang = uBend.x; by = uBendY.x; }
+  else if (bi == ${BONE_INDEX.larm}) { ang = uBend.y; by = uBendY.x; }
+  else if (bi == ${BONE_INDEX.rleg}) { ang = uBend.z; by = uBendY.y; }
+  else if (bi == ${BONE_INDEX.lleg}) { ang = uBend.w; by = uBendY.y; }
+  if (ang != 0.0 && q.y < by) {
+    vec3 d = q - vec3(0.0, by, 0.0);
+    float c = cos(ang), s = sin(ang);
+    d = vec3(d.x, c * d.y - s * d.z, s * d.y + c * d.z);
+    q = d + vec3(0.0, by, 0.0);
+  }
+  vec4 p = uBones[bi] * vec4(q,1.0);
   p = uModel * p;
   vW = p.xyz;
   gl_Position = uVP * p;
@@ -50,7 +83,8 @@ void main(){
 
 const FS_CHAR = `#version 300 es
 precision highp float;
-uniform sampler2D uTex; uniform vec3 uEye; uniform vec2 uFog;
+uniform sampler2D uTex; uniform vec3 uEye; uniform vec2 uFog; uniform vec2 uCharL; uniform vec3 uFogCol;
+uniform vec3 uSunDir; uniform float uSunShade; uniform vec4 uGhost;
 in vec2 vUV; in float vShade; in float vOverlay; in vec3 vW;
 out vec4 o;
 void main(){
@@ -59,7 +93,47 @@ void main(){
   if (c.a < 0.05) discard;
   float a = mix(1.0, c.a, vOverlay);
   float fog = smoothstep(uFog.x, uFog.y, length(vW - uEye));
-  o = vec4(mix(c.rgb * vShade, vec3(${SKY.join(',')}), fog * 0.9), a);
+  float lum = max(uCharL.x, uCharL.y);
+  vec3 warm = mix(vec3(1.0), vec3(1.0, 0.86, 0.67), clamp((uCharL.y - uCharL.x) / 0.6, 0.0, 1.0) * 0.85);
+  /* 和地形同一项：太阳偏东时朝东的一面亮。系数小一点，皮肤别被拉成两截颜色 */
+  vec3 n = normalize(cross(dFdx(vW), dFdy(vW)));
+  if (dot(n, uEye - vW) < 0.0) n = -n;
+  float side = n.x * uSunDir.x + n.z * uSunDir.z;
+  float sunK = mix(1.0, 1.0 + 0.18 * side, uSunShade);
+  vec3 col = mix(c.rgb * vShade * lum * warm * sunK, uFogCol, fog * 0.9);
+  /* 洋葱皮：uGhost.a 既是透明度倍率也是「这是不是叠影」的开关（本体恒为 1）。
+     透明度直接写进颜色的 alpha，两个后端就能走同一套混合，不用再管混合常量 */
+  if (uGhost.a < 0.999) col = mix(col, uGhost.rgb * (0.38 + 0.50 * vShade), 0.90);
+  o = vec4(col, a * uGhost.a);
+}`;
+
+/* 眼屏：独立几何、顶点色 + 法线，不采样皮肤。
+ * 顶点在「头的模型空间」里，所以 uEyeMat 由场景传 model × headBone 合成。 */
+const VS_EYE = `#version 300 es
+in vec3 aPos; in vec3 aNor; in vec3 aCol;
+uniform mat4 uVP, uEyeMat;
+out vec3 vNor; out vec3 vCol; out vec3 vW;
+void main(){
+  vec4 p = uEyeMat * vec4(aPos, 1.0);
+  vW = p.xyz;
+  vNor = mat3(uEyeMat) * aNor;
+  vCol = aCol;
+  gl_Position = uVP * p;
+}`;
+
+const FS_EYE = `#version 300 es
+precision highp float;
+uniform vec3 uEye; uniform vec2 uFog; uniform vec2 uCharL; uniform vec3 uFogCol;
+in vec3 vNor; in vec3 vCol; in vec3 vW;
+out vec4 o;
+void main(){
+  vec3 n = normalize(vNor);
+  /* 固定侧上方光：眼球是个小凸面，够看出立体感就行 */
+  float d = max(dot(n, vec3(0.32, 0.66, 0.72)), 0.0) * 0.55 + 0.45;
+  float fog = smoothstep(uFog.x, uFog.y, length(vW - uEye));
+  float lum = max(uCharL.x, uCharL.y);
+  vec3 warm = mix(vec3(1.0), vec3(1.0, 0.86, 0.67), clamp((uCharL.y - uCharL.x) / 0.6, 0.0, 1.0) * 0.85);
+  o = vec4(mix(vCol * d * lum * warm, uFogCol, fog * 0.9), 1.0);
 }`;
 
 const VS_SKY = `#version 300 es
@@ -69,14 +143,17 @@ void main(){ vNdc=aPos; gl_Position=vec4(aPos,0.9999,1.0); }`;
 const FS_SKY = `#version 300 es
 precision highp float;
 in vec2 vNdc;
-uniform vec3 uRight, uUp, uFwd, uSun, uHor, uZen; uniform float uTan, uAspect;
+uniform vec3 uRight, uUp, uFwd, uSun, uHorizon, uZenith;
+uniform float uTan, uAspect, uDayL;
 out vec4 o;
 void main(){
   vec3 d = normalize(uRight * (vNdc.x * uTan * uAspect) + uUp * (vNdc.y * uTan) + uFwd);
   float y = clamp(d.y, 0.0, 1.0);
-  vec3 col = mix(uHor, uZen, pow(y, 0.6));
+  vec3 col = mix(uHorizon, uZenith, pow(y, 0.6));
+  /* 太阳只有在地平线以上才画；贴着地平线时颜色偏橙，越高越白 */
   float s = max(dot(d, normalize(uSun)), 0.0);
-  col += vec3(1.0, 0.92, 0.72) * (pow(s, 220.0) * 0.9 + pow(s, 14.0) * 0.10);
+  vec3 glow = mix(vec3(1.0, 0.45, 0.18), vec3(1.0, 0.92, 0.72), uDayL);
+  col += glow * (pow(s, 220.0) * 0.9 + pow(s, 14.0) * 0.10) * smoothstep(-0.05, 0.04, uSun.y);
   o = vec4(col, 1.0);
 }`;
 
@@ -107,6 +184,16 @@ in vec3 aPos; in vec2 aUv; uniform mat4 uVP;
 out vec2 vUv;
 void main(){ vUv=aUv; gl_Position=uVP*vec4(aPos,1.0); }`;
 
+const FS_SHADOW = `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 o;
+void main(){
+  float r = length(vUv);
+  float a = (1.0 - smoothstep(0.28, 1.0, r)) * 0.66;
+  if (a < 0.004) discard;
+  o = vec4(0.03, 0.04, 0.06, a);
+}`;
+
 const VS_STUDIO = `#version 300 es
 in vec3 aPos; in vec4 aCol; uniform mat4 uVP;
 out vec4 vCol;
@@ -116,16 +203,6 @@ const FS_STUDIO = `#version 300 es
 precision highp float;
 in vec4 vCol; out vec4 o;
 void main(){ if (vCol.a < 0.004) discard; o = vCol; }`;
-
-const FS_SHADOW = `#version 300 es
-precision highp float;
-in vec2 vUv; out vec4 o;
-void main(){
-  float r = length(vUv);
-  float a = (1.0 - smoothstep(0.05, 0.98, r)) * 0.52;
-  if (a < 0.004) discard;
-  o = vec4(0.03, 0.04, 0.06, a);
-}`;
 
 export class Gl2Backend {
   name = 'webgl2';
@@ -146,7 +223,9 @@ export class Gl2Backend {
     this.progC = this.program(VS_CHAR, FS_CHAR);
     this.progSky = this.program(VS_SKY, FS_SKY);
     this.progCloud = this.program(VS_SKY, FS_CLOUD);
+    this.progE = this.program(VS_EYE, FS_EYE);
     this.progSh = this.program(VS_SHADOW, FS_SHADOW);
+    /* 摄影棚地面：只有位置和颜色，不参与光照、不采纹理 */
     this.progSt = this.program(VS_STUDIO, FS_STUDIO);
     this.loc = new WeakMap();
 
@@ -163,7 +242,7 @@ export class Gl2Backend {
     }
     gl.bindVertexArray(null);
 
-    /* 云层也用全屏三角形，单独一个 VAO，免得和天空程序抢 attrib 位置 */
+    /* 云层复用全屏三角形，但按 progCloud 自己的 attribute location 建 VAO */
     this.cloudVao = gl.createVertexArray();
     gl.bindVertexArray(this.cloudVao);
     const cloudBuf = gl.createBuffer();
@@ -176,29 +255,13 @@ export class Gl2Backend {
     }
     gl.bindVertexArray(null);
 
-    /* 摄影棚地面：pos3 + col4，动态顶点；只在没有世界时画 */
-    this.stVao = gl.createVertexArray();
-    gl.bindVertexArray(this.stVao);
-    this.stBuf = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.stBuf);
-    this.stCap = 7 * 4096;
-    gl.bufferData(gl.ARRAY_BUFFER, this.stCap * 4, gl.DYNAMIC_DRAW);
-    {
-      const lp = gl.getAttribLocation(this.progSt, 'aPos');
-      const lc = gl.getAttribLocation(this.progSt, 'aCol');
-      gl.enableVertexAttribArray(lp);
-      gl.vertexAttribPointer(lp, 3, gl.FLOAT, false, 28, 0);
-      gl.enableVertexAttribArray(lc);
-      gl.vertexAttribPointer(lc, 4, gl.FLOAT, false, 28, 12);
-    }
-    gl.bindVertexArray(null);
-
     /* 阴影网格：每帧按地形高度重建，贴在地面上而不是悬空 */
     this.shVao = gl.createVertexArray();
     gl.bindVertexArray(this.shVao);
     this.shBuf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, this.shBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(6 * 5), gl.DYNAMIC_DRAW);
+    this.shCap = 6 * 5;
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(this.shCap), gl.DYNAMIC_DRAW);
     {
       const lp = gl.getAttribLocation(this.progSh, 'aPos');
       const lu = gl.getAttribLocation(this.progSh, 'aUv');
@@ -209,10 +272,27 @@ export class Gl2Backend {
     }
     gl.bindVertexArray(null);
 
+    /* 摄影棚：顶点数随角色位置变，缓冲按需扩容 */
+    this.stVao = gl.createVertexArray();
+    gl.bindVertexArray(this.stVao);
+    this.stBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.stBuf);
+    this.stCap = 0;
+    {
+      const lp = gl.getAttribLocation(this.progSt, 'aPos');
+      const lc = gl.getAttribLocation(this.progSt, 'aCol');
+      gl.enableVertexAttribArray(lp);
+      gl.vertexAttribPointer(lp, 3, gl.FLOAT, false, 28, 0);
+      gl.enableVertexAttribArray(lc);
+      gl.vertexAttribPointer(lc, 4, gl.FLOAT, false, 28, 12);
+    }
+    gl.bindVertexArray(null);
+
     gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-    gl.clearColor(SKY[0], SKY[1], SKY[2], 1);
+    /* 清屏色每帧在 render 里按当前时刻设（天空渐变之外的地方不该露出来） */
+    gl.clearColor(0.79, 0.86, 0.96, 1);
   }
 
   program(vsSrc, fsSrc) {
@@ -271,6 +351,21 @@ export class Gl2Backend {
     this.tex = this.texture(img);
   }
 
+  /* 云贴图：REPEAT，最近邻，保持原版那种块状边 */
+  setClouds({ data, size }) {
+    const gl = this.gl;
+    if (this.cloudTex) gl.deleteTexture(this.cloudTex);
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, size, size, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+    this.cloudTex = t;
+  }
+
   texture(img) {
     const gl = this.gl;
     const t = gl.createTexture();
@@ -301,6 +396,30 @@ export class Gl2Backend {
     return { vao, n: data.length / 11, bytes: data.byteLength };
   }
 
+  /* 粘贴结构后整批重建网格，旧缓冲必须显式删，否则每贴一次漏一份显存 */
+  freeChunk(h) {
+    if (!h) return;
+    if (h.vao) this.gl.deleteVertexArray(h.vao);
+    if (h.vbo) this.gl.deleteBuffer(h.vbo);
+  }
+
+  uploadWater(data) {
+    const gl = this.gl;
+    const prog = this.progT;
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    const vbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+    const S = 44;
+    [[gl.getAttribLocation(prog, 'aPos'), 3, 0], [gl.getAttribLocation(prog, 'aUV'), 2, 12],
+      [gl.getAttribLocation(prog, 'aShade'), 1, 20], [gl.getAttribLocation(prog, 'aAlpha'), 1, 24],
+      [gl.getAttribLocation(prog, 'aTint'), 3, 28], [gl.getAttribLocation(prog, 'aLight'), 1, 40]]
+      .forEach(([l, sz, off]) => { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, sz, gl.FLOAT, false, S, off); });
+    gl.bindVertexArray(null);
+    return { vao, n: data.length / 11, bytes: data.byteLength, water: true };
+  }
+
   setSkin(bytes) {
     const gl = this.gl;
     if (this.skinTex) gl.deleteTexture(this.skinTex);
@@ -315,6 +434,14 @@ export class Gl2Backend {
     this.skinTex = tex;
   }
 
+  /* 表情贴图逐帧更新：复用同一个纹理对象，只重传 64×64 像素 */
+  updateSkin(bytes) {
+    const gl = this.gl;
+    if (!this.skinTex) { this.setSkin(bytes); return; }
+    gl.bindTexture(gl.TEXTURE_2D, this.skinTex);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 64, 64, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
+  }
+
   setCharGeometry(data) {
     const gl = this.gl;
     const prog = this.progC;
@@ -326,7 +453,7 @@ export class Gl2Backend {
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
     gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
     [[gl.getAttribLocation(prog, 'aPos'), 3, 0], [gl.getAttribLocation(prog, 'aUV'), 2, 12],
-      [gl.getAttribLocation(prog, 'aShade'), 1, 20], [gl.getAttribLocation(prog, 'aPart'), 1, 24],
+      [gl.getAttribLocation(prog, 'aShade'), 1, 20], [gl.getAttribLocation(prog, 'aBone'), 1, 24],
       [gl.getAttribLocation(prog, 'aOverlay'), 1, 28]]
       .forEach(([l, sz, off]) => { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, sz, gl.FLOAT, false, 32, off); });
     gl.bindVertexArray(null);
@@ -335,25 +462,96 @@ export class Gl2Backend {
     this.charCount = data.length / 8;
   }
 
-  /* 云贴图：REPEAT + 最近邻，保持原版块状边 */
-  setClouds({ data, size }) {
+  /* 生物图集：和角色皮肤同一套参数，只是尺寸不固定（现在是 128×128） */
+  setMobAtlas(bytes, w, h) {
     const gl = this.gl;
-    if (this.cloudTex) gl.deleteTexture(this.cloudTex);
-    const t = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, t);
+    if (this.mobTex) gl.deleteTexture(this.mobTex);
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, size, size, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
-    this.cloudTex = t;
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    this.mobTex = tex;
+    /* 受伤红闪：不改着色器，另外烘一张「偏红」的图集，闪的时候直接换贴图。
+       原版是往 (1,0,0) 混 40%，这里做个等效的压绿压蓝 + 抬红。 */
+    if (this.mobTexRed) gl.deleteTexture(this.mobTexRed);
+    const red = new Uint8Array(bytes.length);
+    for (let i = 0; i < bytes.length; i += 4) {
+      /* 原版 entity.fsh：color.rgb = mix(overlayColor.rgb, color.rgb, 0.7)，
+       * overlay 是纯红，所以红闪 = 0.7·本色 + 0.3·纯红——细节全留，不会糊成一块红。 */
+      red[i] = Math.min(255, bytes[i] * 0.7 + 76.5);
+      red[i + 1] = bytes[i + 1] * 0.7;
+      red[i + 2] = bytes[i + 2] * 0.7;
+      red[i + 3] = bytes[i + 3];
+    }
+    const texRed = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texRed);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, red);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    this.mobTexRed = texRed;
+    this.mobVao = new Map();
+  }
+
+  /* 每种生物的几何：和角色共用 progC 与顶点布局，只是 VAO 各存一份 */
+  setMobGeometry(kind, data) {
+    const gl = this.gl;
+    const prog = this.progC;
+    if (!this.mobVao) this.mobVao = new Map();
+    const old = this.mobVao.get(kind);
+    if (old) { gl.deleteVertexArray(old.vao); gl.deleteBuffer(old.vbo); }
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    const vbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+    [[gl.getAttribLocation(prog, 'aPos'), 3, 0], [gl.getAttribLocation(prog, 'aUV'), 2, 12],
+      [gl.getAttribLocation(prog, 'aShade'), 1, 20], [gl.getAttribLocation(prog, 'aBone'), 1, 24],
+      [gl.getAttribLocation(prog, 'aOverlay'), 1, 28]]
+      .forEach(([l, sz, off]) => { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, sz, gl.FLOAT, false, 32, off); });
+    gl.bindVertexArray(null);
+    this.mobVao.set(kind, { vao, vbo, n: data.length / 8 });
+  }
+
+  /* 眼屏几何：三份静态缓冲（眼窝 / 虹膜 / 眼睑快门），9 float 一个顶点。
+   * 虹膜和快门每帧只换 model 矩阵，不重传顶点。 */
+  setEyeGeometry({ socket, iris, shutter }) {
+    const gl = this.gl;
+    const prog = this.progE;
+    const mk = (data) => {
+      const vao = gl.createVertexArray();
+      gl.bindVertexArray(vao);
+      const vbo = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+      gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+      [[gl.getAttribLocation(prog, 'aPos'), 3, 0],
+       [gl.getAttribLocation(prog, 'aNor'), 3, 12],
+       [gl.getAttribLocation(prog, 'aCol'), 3, 24]]
+        .forEach(([l, sz, off]) => { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, sz, gl.FLOAT, false, 36, off); });
+      gl.bindVertexArray(null);
+      return { vao, vbo, n: data.length / 9 };
+    };
+    if (this.eyeSocket) { gl.deleteVertexArray(this.eyeSocket.vao); gl.deleteBuffer(this.eyeSocket.vbo); }
+    if (this.eyeIris) { gl.deleteVertexArray(this.eyeIris.vao); gl.deleteBuffer(this.eyeIris.vbo); }
+    if (this.eyeShutter) { gl.deleteVertexArray(this.eyeShutter.vao); gl.deleteBuffer(this.eyeShutter.vbo); }
+    this.eyeSocket = mk(socket);
+    this.eyeIris = mk(iris);
+    this.eyeShutter = mk(shutter);
   }
 
   render(s) {
     const gl = this.gl;
     const { W, H, vp, eye, fog, sky } = s;
+    const atm = s.atm;
+    const fogCol = atm.horizon;
+    const skyK = atm.skyK;
     gl.viewport(0, 0, W, H);
+    gl.clearColor(s.atm.horizon[0], s.atm.horizon[1], s.atm.horizon[2], 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
     /* 天空：按视线方向做渐变，跟相机朝向一致 */
@@ -365,9 +563,10 @@ export class Gl2Backend {
       gl.uniform3fv(this.u(p, 'uRight'), sky.right);
       gl.uniform3fv(this.u(p, 'uUp'), sky.up);
       gl.uniform3fv(this.u(p, 'uFwd'), sky.fwd);
-      gl.uniform3fv(this.u(p, 'uSun'), s.atm ? s.atm.sun : SUN);
-      gl.uniform3fv(this.u(p, 'uHor'), s.atm ? s.atm.horizon : SKY);
-      gl.uniform3fv(this.u(p, 'uZen'), s.atm ? s.atm.zenith : ZENITH);
+      gl.uniform3fv(this.u(p, 'uSun'), atm.sun);
+      gl.uniform3fv(this.u(p, 'uHorizon'), atm.horizon);
+      gl.uniform3fv(this.u(p, 'uZenith'), atm.zenith);
+      gl.uniform1f(this.u(p, 'uDayL'), atm.dayL);
       gl.uniform1f(this.u(p, 'uTan'), sky.tan);
       gl.uniform1f(this.u(p, 'uAspect'), sky.aspect);
       gl.bindVertexArray(this.skyVao);
@@ -390,7 +589,7 @@ export class Gl2Backend {
       gl.uniform1f(this.u(p, 'uTan'), sky.tan);
       gl.uniform1f(this.u(p, 'uAspect'), sky.aspect);
       gl.uniform1f(this.u(p, 'uT'), s.t || 0);
-      gl.uniform3fv(this.u(p, 'uCloudCol'), s.atm ? s.atm.cloud : [1, 1, 1]);
+      gl.uniform3fv(this.u(p, 'uCloudCol'), atm.cloud);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, this.cloudTex);
       gl.uniform1i(this.u(p, 'uClouds'), 0);
@@ -408,7 +607,10 @@ export class Gl2Backend {
       gl.uniformMatrix4fv(this.u(p, 'uVP'), false, vp);
       gl.uniform3fv(this.u(p, 'uEye'), eye);
       gl.uniform2fv(this.u(p, 'uFog'), fog);
-      gl.uniform1f(this.u(p, 'uSkyK'), s.atm ? s.atm.skyK : 1);
+      gl.uniform3fv(this.u(p, 'uFogCol'), fogCol);
+      gl.uniform1f(this.u(p, 'uSkyK'), skyK);
+      gl.uniform3fv(this.u(p, 'uSunDir'), atm.sun);
+      gl.uniform1f(this.u(p, 'uSunShade'), s.sunShade || 0);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, this.tex);
       gl.uniform1i(this.u(p, 'uTex'), 0);
@@ -419,14 +621,17 @@ export class Gl2Backend {
       gl.bindVertexArray(null);
     }
 
-    /* 水面：同一条地形管线，最后画、不写深度，半透明才不会挡住水底的方块 */
+    /* 水：半透明，地形之后画，不写深度 */
     if (this.tex && s.water && s.water.length) {
       const p = this.progT;
       gl.useProgram(p);
       gl.uniformMatrix4fv(this.u(p, 'uVP'), false, vp);
       gl.uniform3fv(this.u(p, 'uEye'), eye);
       gl.uniform2fv(this.u(p, 'uFog'), fog);
-      gl.uniform1f(this.u(p, 'uSkyK'), s.atm ? s.atm.skyK : 1);
+      gl.uniform3fv(this.u(p, 'uFogCol'), fogCol);
+      gl.uniform1f(this.u(p, 'uSkyK'), skyK);
+      gl.uniform3fv(this.u(p, 'uSunDir'), atm.sun);
+      gl.uniform1f(this.u(p, 'uSunShade'), s.sunShade || 0);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, this.tex);
       gl.uniform1i(this.u(p, 'uTex'), 0);
@@ -439,7 +644,7 @@ export class Gl2Backend {
       gl.depthMask(true);
     }
 
-    /* 摄影棚地面：没有世界时先铺地板，角色才不是悬在虚空里 */
+    /* 摄影棚地面（只在没有真地形时出现）：先画地板和网格，角色才站在上面 */
     if (s.studio && s.studio.length) {
       const p = this.progSt;
       gl.useProgram(p);
@@ -447,11 +652,11 @@ export class Gl2Backend {
       gl.bindBuffer(gl.ARRAY_BUFFER, this.stBuf);
       if (s.studio.length > this.stCap) {
         this.stCap = s.studio.length;
-        gl.bufferData(gl.ARRAY_BUFFER, this.stCap * 4, gl.DYNAMIC_DRAW);
+        gl.bufferData(gl.ARRAY_BUFFER, s.studio, gl.DYNAMIC_DRAW);
+      } else {
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, s.studio);
       }
-      gl.bufferSubData(gl.ARRAY_BUFFER, 0, s.studio);
       gl.bindVertexArray(this.stVao);
-      /* 地板必须写深度：同心环在掠射角会叠在一起，不写深度会把 alpha 累加成一堵灰墙 */
       gl.drawArrays(gl.TRIANGLES, 0, s.studio.length / 7);
       gl.bindVertexArray(null);
     }
@@ -462,12 +667,18 @@ export class Gl2Backend {
       gl.useProgram(p);
       gl.uniformMatrix4fv(this.u(p, 'uVP'), false, vp);
       gl.bindBuffer(gl.ARRAY_BUFFER, this.shBuf);
-      gl.bufferSubData(gl.ARRAY_BUFFER, 0, s.shadow);
+      /* 角色 + 每只生物各一块，顶点数不固定：容量不够就整块重传 */
+      if (s.shadow.length > this.shCap) {
+        this.shCap = s.shadow.length;
+        gl.bufferData(gl.ARRAY_BUFFER, s.shadow, gl.DYNAMIC_DRAW);
+      } else {
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, s.shadow);
+      }
       gl.enable(gl.POLYGON_OFFSET_FILL);
       gl.polygonOffset(-2, -4);
       gl.depthMask(false);
       gl.bindVertexArray(this.shVao);
-      gl.drawArrays(gl.TRIANGLES, 0, 6);
+      gl.drawArrays(gl.TRIANGLES, 0, s.shadow.length / 5);
       gl.bindVertexArray(null);
       gl.depthMask(true);
       gl.disable(gl.POLYGON_OFFSET_FILL);
@@ -480,14 +691,91 @@ export class Gl2Backend {
       gl.uniformMatrix4fv(this.u(p, 'uVP'), false, vp);
       gl.uniform3fv(this.u(p, 'uEye'), eye);
       gl.uniform2fv(this.u(p, 'uFog'), fog);
+      gl.uniform3fv(this.u(p, 'uFogCol'), fogCol);
+      gl.uniform2f(this.u(p, 'uCharL'), s.charLight?.[0] ?? 1, s.charLight?.[1] ?? 0);
+      gl.uniform3fv(this.u(p, 'uSunDir'), atm.sun);
+      gl.uniform1f(this.u(p, 'uSunShade'), s.sunShade || 0);
       gl.uniformMatrix4fv(this.u(p, 'uModel'), false, s.model);
-      gl.uniformMatrix4fv(this.u(p, 'uHead'), false, s.head);
+      /* 6 个骨矩阵一次传完：uniform 数组从 [0] 起算 */
+      gl.uniformMatrix4fv(this.u(p, 'uBones[0]'), false, s.bones);
+      if (s.bend) gl.uniform4fv(this.u(p, 'uBend'), s.bend);
+      gl.uniform2f(this.u(p, 'uBendY'), BEND_POINT.arm, BEND_POINT.leg);
+      gl.uniform4f(this.u(p, 'uGhost'), 0, 0, 0, 1);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, this.skinTex);
       gl.uniform1i(this.u(p, 'uTex'), 0);
+
+      /* 洋葱皮必须先于本体：叠影不写深度，本体随后整块盖上去，
+       * 只剩「本体没占到的地方」露出来 —— 这才是洋葱皮该有的样子。
+       * 放在本体之后的话，两张几乎重合的剪影会在躯干上糊一层紫色。 */
+      if (s.ghosts && s.ghosts.length) {
+        gl.depthMask(false);
+        for (const g of s.ghosts) {
+          gl.uniformMatrix4fv(this.u(p, 'uBones[0]'), false, g.bones);
+          gl.uniform4f(this.u(p, 'uBend'), g.bend[0], g.bend[1], g.bend[2], g.bend[3]);
+          gl.uniform4f(this.u(p, 'uGhost'), g.tint[0], g.tint[1], g.tint[2], ONION_ALPHA);
+          gl.bindVertexArray(this.charVao);
+          gl.drawArrays(gl.TRIANGLES, 0, this.charCount);
+        }
+        gl.bindVertexArray(null);
+        gl.depthMask(true);
+        /* 复位：本体这一帧还要用同一套 uniform 接着画 */
+        gl.uniform4f(this.u(p, 'uGhost'), 0, 0, 0, 1);
+        gl.uniformMatrix4fv(this.u(p, 'uBones[0]'), false, s.bones);
+        gl.uniform4f(this.u(p, 'uBend'), s.bend?.[0] || 0, s.bend?.[1] || 0, s.bend?.[2] || 0, s.bend?.[3] || 0);
+      }
+
       gl.bindVertexArray(this.charVao);
       gl.drawArrays(gl.TRIANGLES, 0, this.charCount);
       gl.bindVertexArray(null);
+
+      /* 生物：同一套程序与顶点布局，只换几何 / 骨矩阵 / 贴图。
+         图集只有一张，循环里不用再 bindTexture。 */
+      if (s.mobs && this.mobTex && this.mobVao && this.mobVao.size) {
+        let curTex = this.mobTex;
+        gl.bindTexture(gl.TEXTURE_2D, curTex);
+        /* 角色的弯折角是上一轮留下的，生物不能继承：清零，免得整条手臂被折一次 */
+        gl.uniform4f(this.u(p, 'uBend'), 0, 0, 0, 0);
+        gl.uniform4f(this.u(p, 'uGhost'), 0, 0, 0, 1);
+        for (const m of s.mobs) {
+          const g = this.mobVao.get(m.kind);
+          if (!g) continue;
+          const want = m.hurt && this.mobTexRed ? this.mobTexRed : this.mobTex;
+          if (want !== curTex) { gl.bindTexture(gl.TEXTURE_2D, want); curTex = want; }
+          gl.uniformMatrix4fv(this.u(p, 'uModel'), false, m.model);
+          gl.uniformMatrix4fv(this.u(p, 'uBones[0]'), false, m.bones);
+          gl.uniform2f(this.u(p, 'uCharL'), m.light?.[0] ?? 1, m.light?.[1] ?? 0);
+          gl.bindVertexArray(g.vao);
+          gl.drawArrays(gl.TRIANGLES, 0, g.n);
+        }
+        gl.bindVertexArray(null);
+      }
+
+      /* 眼屏：顶点已在头的模型空间，uEyeMat = model × headBone 由场景合成。
+       * 眼窝一次画完；虹膜、眼睑快门各按左右眼的矩阵画一次——每帧只换矩阵，
+       * 顶点缓冲是静态的。 */
+      if (this.eyeSocket && s.eyes) {
+        const e = this.progE;
+        gl.useProgram(e);
+        gl.uniformMatrix4fv(this.u(e, 'uVP'), false, vp);
+        gl.uniform3fv(this.u(e, 'uEye'), eye);
+        gl.uniform2fv(this.u(e, 'uFog'), fog);
+        gl.uniform2f(this.u(e, 'uCharL'), s.charLight?.[0] ?? 1, s.charLight?.[1] ?? 0);
+        gl.uniformMatrix4fv(this.u(e, 'uEyeMat'), false, s.eyes.mat);
+        gl.bindVertexArray(this.eyeSocket.vao);
+        gl.drawArrays(gl.TRIANGLES, 0, this.eyeSocket.n);
+        for (const side of s.eyes.sides) {
+          gl.uniformMatrix4fv(this.u(e, 'uEyeMat'), false, side.iris);
+          gl.bindVertexArray(this.eyeIris.vao);
+          gl.drawArrays(gl.TRIANGLES, 0, this.eyeIris.n);
+          if (side.blink > 0.002) {
+            gl.uniformMatrix4fv(this.u(e, 'uEyeMat'), false, side.shutter);
+            gl.bindVertexArray(this.eyeShutter.vao);
+            gl.drawArrays(gl.TRIANGLES, 0, this.eyeShutter.n);
+          }
+        }
+        gl.bindVertexArray(null);
+      }
     }
   }
 

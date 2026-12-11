@@ -1,0 +1,838 @@
+/* ItemStudio · 以 Texel Cube 为单位编辑道具 / 方块
+ * 左：道具目录（1,686 条）；中：3D 视口；右：工具、层片、导出
+ */
+//    GitHub@StarsailsClover
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import './item.css';
+import { loadCatalog, EDITABLE, KIND_LABEL } from './catalog.js';
+import { FACE, Grid, b64encode } from './grid.js';
+import { voxelizeItem, voxelizeBlock } from './voxelize.js';
+import { buildMesh } from './mesh.js';
+import { ItemRenderer } from './render.js';
+import { pick } from './pick.js';
+import { buildPack, safeName } from './pack.js';
+import { tintOf } from '../assets/blocks.js';
+
+const ROW = 30;
+
+const hex2rgb = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16), 255];
+const rgb2hex = (c) => '#' + c.slice(0, 3).map((v) => v.toString(16).padStart(2, '0')).join('');
+
+export default function ItemStudio({ mode = 'item' } = {}) {
+  const isCube = mode === 'cube';
+  const canvasRef = useRef(null);
+  const rendererRef = useRef(null);
+  const gridRef = useRef(null);
+  const camRef = useRef({ yaw: 0.6, pitch: 0.35, dist: 46, ortho: false, flat: false });
+  const dragRef = useRef(null);
+  const undoRef = useRef([]);
+  const [catalog, setCatalog] = useState(null);
+  const [itemId, setItemId] = useState(null);
+  const [tool, setTool] = useState('orbit');
+  const [color, setColor] = useState('#8a8f98');
+  const [layer, setLayer] = useState(0);
+  const [hover, setHover] = useState(null);
+  const [stats, setStats] = useState(null);
+  const [status, setStatus] = useState('载入目录…');
+  const [q, setQ] = useState('');
+  const [kind, setKind] = useState(mode === 'cube' ? 'block' : 'editable');
+  const [top, setTop] = useState(0);
+  const [ao, setAo] = useState(false);
+  const [name, setName] = useState('new_item');
+  const [ver, setVer] = useState(0);          // 网格变了就 +1，触发 React 重绘 2D 层片
+  const iconRef = useRef(null);
+  const nameRef = useRef('new_item');
+  const colorRef = useRef('#8a8f98');
+  const itemIdRef = useRef(null);
+  const drawRef = useRef(null);
+
+  const saveTimer = useRef(null);
+  const DRAFT = 'mccs.item.draft';
+  const LIB = 'mccs.item.library.v1';
+  const [library, setLibrary] = useState([]);
+  const libRef = useRef([]);
+
+  /* ── 目录 ── */
+  useEffect(() => {
+    loadCatalog('./').then((c) => {
+      setCatalog(c);
+      setStatus(`目录就绪 · ${Object.keys(c.items).length} 条 · MC ${c.version}`);
+      window.__catalog = c;
+    }).catch((e) => setStatus('目录载入失败：' + e.message));
+  }, []);
+
+  const list = useMemo(() => {
+    if (!catalog) return [];
+    const ql = q.trim().toLowerCase();
+    return Object.entries(catalog.items)
+      .filter(([id, r]) => {
+        if (isCube && !(r.k === 'block' || catalog.blocks[id]?.faces)) return false;   // CubeStudio 只看方块
+        if (kind === 'editable' && !EDITABLE.has(r.k)) return false;
+        if (kind === 'block' && r.k !== 'block') return false;
+        if (kind === 'flat' && r.k !== 'generated' && r.k !== 'handheld') return false;
+        if (kind === 'other' && EDITABLE.has(r.k)) return false;
+        if (ql && !id.toLowerCase().includes(ql)) return false;
+        return true;
+      })
+      .sort((a, b) => a[0].localeCompare(b[0]));
+  }, [catalog, q, kind]);
+
+  /* ── 渲染器 ── */
+  useEffect(() => {
+    const c = canvasRef.current;
+    if (!c) return undefined;
+    try {
+      rendererRef.current = new ItemRenderer(c);
+      window.__renderer = rendererRef.current;
+    } catch (e) {
+      setStatus('渲染器初始化失败：' + e.message);
+    }
+    /* canvas 的 CSS 尺寸由布局决定，绘图缓冲要跟着改写，否则会被拉伸 */
+    const fit = () => {
+      const r = c.getBoundingClientRect();
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const w = Math.max(2, Math.round(r.width * dpr)), h = Math.max(2, Math.round(r.height * dpr));
+      if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+      drawRef.current?.();
+    };
+    const ro = new ResizeObserver(fit);
+    ro.observe(c);
+    fit();
+    return () => { ro.disconnect(); rendererRef.current = null; };
+  }, []);
+
+  useEffect(() => {
+    try {
+      const arr = JSON.parse(localStorage.getItem(LIB) || '[]');
+      if (Array.isArray(arr)) { libRef.current = arr; setLibrary(arr); }
+    } catch { /* 坏了就当空库 */ }
+  }, []);
+
+  const persistLib = (arr) => {
+    libRef.current = arr;
+    setLibrary(arr);
+    try { localStorage.setItem(LIB, JSON.stringify(arr)); }
+    catch (e) { setStatus('作品库存不下（localStorage 满）：' + e.message); }
+  };
+
+  /* 草稿：网格一变就防抖存本地，刷新回来还在 */
+  useEffect(() => {
+    if (!ver || !gridRef.current) return;
+    clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => {
+      const g = gridRef.current;
+      if (!g) return;
+      try {
+        localStorage.setItem(DRAFT, JSON.stringify({
+          id: itemIdRef.current, name: nameRef.current, layer, doc: g.toJSON(),
+        }));
+      } catch (e) {
+        setStatus('草稿太大，存不进 localStorage：' + e.message);
+      }
+    }, 600);
+  }, [ver, layer]);
+
+  const draw = useCallback(() => {
+    const r = rendererRef.current, g = gridRef.current;
+    if (!r || !g) return;
+    const t = [g.w / 2, g.h / 2, g.d / 2];
+    const cam = camRef.current;
+    r.setLines(overlay(g, hover, t));
+    /* 正交 = 看图标，按原版 GUI 的平光；透视 = 看体素，保留六面明暗 */
+    r.draw({ ...cam, flat: cam.flat || cam.ortho, target: t, span: Math.max(g.w, g.h) + 1, bg: [0.078, 0.086, 0.102, 1] });
+  }, [hover]);
+
+  useEffect(() => { drawRef.current = draw; draw(); }, [draw, ver, hover, ao]);
+  useEffect(() => { nameRef.current = name; }, [name]);
+  useEffect(() => { colorRef.current = color; }, [color]);
+
+  const rebuild = useCallback((g, push = false) => {
+    const t0 = performance.now();
+    const m = buildMesh(g, { ao });
+    rendererRef.current?.setMesh(m.data);
+    gridRef.current = g;
+    setStats({ texels: g.count(), quads: m.quads, ms: +(performance.now() - t0).toFixed(2), size: `${g.w}×${g.h}×${g.d}` });
+    setVer((v) => v + 1);
+    void push;
+    draw();
+  }, [ao, draw]);
+
+  /* ── 载入某个道具 ── */
+  const load = useCallback(async (id) => {
+    const c = catalog;
+    if (!c) return null;
+    const rec = c.items[id];
+    if (!rec) { setStatus('没有这个道具：' + id); return null; }
+    let g = null;
+    let note = '';
+    if (rec.k === 'generated' || rec.k === 'handheld') {
+      g = voxelizeItem(rec, c.sampler);
+    } else if (rec.k === 'block' || (c.blocks[id] && c.blocks[id].faces)) {
+      /* 方块实体的头颅/陶罐现在有烘好的 faces，按方块走 */
+      const src = c.blocks[id] || (rec.b ? c.blocks[rec.b] : { faces: rec.f });
+      if (src && src.cross) {
+        /* 十字模型：摊平成一块板，能看不能编 */
+        g = voxelizeItem({ ...rec, t: [src.tex] }, c.sampler);
+        note = ' · 十字模型（只读）';
+      } else if (src && src.faces) {
+        g = voxelizeBlock(rec.b || id, src.faces, c.sampler, tintOf(rec.b || id));
+      }
+    }
+    if (!g) {
+      setStatus(`${id}：${KIND_LABEL[rec.k] || rec.k} 暂不支持`);
+      itemIdRef.current = id;
+      setItemId(id);
+      gridRef.current = null;
+      rendererRef.current?.setMesh(new Float32Array(0));
+      setStats(null);
+      draw();
+      return null;
+    }
+    undoRef.current = [];
+    itemIdRef.current = id;
+    setItemId(id);
+    setLayer(g.d - 1);
+    setStatus(`${id} · ${KIND_LABEL[rec.k] || rec.k} · ${g.w}×${g.h}×${g.d}${note}`);
+    rebuild(g);
+    /* 颜色取模型里出现最多的那个 */
+    const cnt = new Map();
+    for (let i = 0; i < g.color.length; i += 4) {
+      if (!g.color[i + 3]) continue;
+      const k = `${g.color[i]},${g.color[i + 1]},${g.color[i + 2]}`;
+      cnt.set(k, (cnt.get(k) || 0) + 1);
+    }
+    const best = [...cnt.entries()].sort((a, b) => b[1] - a[1])[0];
+    if (best) setColor(rgb2hex(best[0].split(',').map(Number)));
+    return g;
+  }, [catalog, rebuild, draw]);
+
+  useEffect(() => { window.__itemLoad = load; }, [load]);
+
+  /* ?block=minecraft:stone：直接打开某个方块，方便截图核对合成形状 */
+  useEffect(() => {
+    if (!catalog) return;
+    const want = new URLSearchParams(location.search).get('block');
+    if (!want) return;
+    const id = want.includes(':') ? want : `minecraft:${want}`;
+    const t = setTimeout(() => load(id), 0);   // 排在草稿恢复之后
+    return () => clearTimeout(t);
+  }, [catalog, load]);
+
+  /* 目录就绪后把上次的草稿接回来（没有就什么都不做） */
+  useEffect(() => {
+    if (!catalog || gridRef.current) return;
+    let d = null;
+    try { d = JSON.parse(localStorage.getItem(DRAFT) || 'null'); } catch { d = null; }
+    if (!d || !d.doc) return;
+    try {
+      const g = Grid.fromJSON(d.doc);
+      undoRef.current = [];
+      itemIdRef.current = d.id || null;
+      nameRef.current = d.name || 'new_item';
+      setItemId(d.id || null);
+      setName(d.name || 'new_item');
+      setLayer(Math.min(g.d - 1, d.layer || 0));
+      rebuild(g);
+      setStatus(`已接回上次的草稿 ${d.name || d.id || ''} · ${g.w}×${g.h}×${g.d}`);
+    } catch (e) {
+      setStatus('草稿读不出来，已忽略：' + e.message);
+    }
+  }, [catalog, rebuild]);
+
+  /* ── 编辑 ── */
+  const pushUndo = () => {
+    const g = gridRef.current;
+    if (!g) return;
+    undoRef.current.push(g.clone());
+    if (undoRef.current.length > 60) undoRef.current.shift();
+  };
+
+  const act = (hit, kindOfAction) => {
+    const g = gridRef.current;
+    if (!g || !hit) return;
+    const rgba = hex2rgb(colorRef.current);
+    if (kindOfAction === 'paint') g.set(hit.x, hit.y, hit.z, rgba);
+    if (kindOfAction === 'face') {
+      const f = hit.face < 0 ? 4 : hit.face;
+      if (!g.solid(hit.x, hit.y, hit.z)) g.set(hit.x, hit.y, hit.z, rgba);
+      g.setFace(hit.x, hit.y, hit.z, f, rgba);
+    }
+    if (kindOfAction === 'unface') g.clearFace(hit.x, hit.y, hit.z, hit.face < 0 ? 4 : hit.face);
+    if (kindOfAction === 'erase') g.clear(hit.x, hit.y, hit.z);
+    if (kindOfAction === 'pick') {
+      const c = g.faceColor(hit.x, hit.y, hit.z, hit.face < 0 ? 4 : hit.face);
+      setColor(rgb2hex(c));
+      return;
+    }
+    if (kindOfAction === 'add') {
+      const n = FACE[hit.face < 0 ? 4 : hit.face].n;
+      const nx = hit.x + n[0], ny = hit.y + n[1], nz = hit.z + n[2];
+      if (!g.inBounds(nx, ny, nz)) return;
+      if (g.solid(nx, ny, nz)) return;
+      g.set(nx, ny, nz, rgba);
+    }
+    rebuild(g);
+  };
+
+  /* ── 指针 ── */
+  const hitAt = (ev) => {
+    const r = rendererRef.current, g = gridRef.current;
+    if (!r || !g) return null;
+    const rect = r.canvas.getBoundingClientRect();
+    const ray = r.ray(ev.clientX - rect.left, ev.clientY - rect.top);
+    if (!ray) return null;
+    return pick(g, ray.o, ray.d);
+  };
+
+  const onDown = (ev) => {
+    ev.currentTarget.setPointerCapture?.(ev.pointerId);
+    const wantOrbit = tool === 'orbit' || ev.button === 1 || ev.button === 2;
+    dragRef.current = { mode: wantOrbit ? 'orbit' : tool, x: ev.clientX, y: ev.clientY };
+    if (wantOrbit) return;
+    const hit = hitAt(ev);
+    pushUndo();
+    act(hit, tool);
+  };
+
+  const onMove = (ev) => {
+    const d = dragRef.current;
+    if (d && d.mode === 'orbit') {
+      camRef.current.yaw -= (ev.clientX - d.x) * 0.01;
+      camRef.current.pitch = Math.max(-1.4, Math.min(1.4, camRef.current.pitch + (ev.clientY - d.y) * 0.01));
+      d.x = ev.clientX; d.y = ev.clientY;
+      draw();
+      return;
+    }
+    const hit = hitAt(ev);
+    if (!hit) { if (hover) setHover(null); return; }
+    if (!hover || hover.x !== hit.x || hover.y !== hit.y || hover.z !== hit.z || hover.face !== hit.face) setHover(hit);
+    if (d && hit) act(hit, d.mode);
+  };
+
+  const onUp = () => { dragRef.current = null; };
+
+  const onWheel = (ev) => {
+    ev.preventDefault();
+    const cam = camRef.current;
+    cam.dist = Math.max(14, Math.min(160, cam.dist * (1 + Math.sign(ev.deltaY) * 0.08)));
+    draw();
+  };
+
+  /* ── 层操作 ── */
+  const thicken = () => {
+    const g = gridRef.current;
+    if (!g) return;
+    pushUndo();
+    const ng = g.insertLayer(layer);
+    setLayer(Math.min(ng.d - 1, layer + 1));
+    rebuild(ng);
+    setStatus(`加厚：${g.d} → ${ng.d} 层`);
+  };
+  const thin = () => {
+    const g = gridRef.current;
+    if (!g || g.d <= 1) return;
+    pushUndo();
+    const ng = g.removeLayer(layer);
+    setLayer(Math.min(ng.d - 1, Math.max(0, layer - 1)));
+    rebuild(ng);
+    setStatus(`削薄：${g.d} → ${ng.d} 层`);
+  };
+  const undo = () => {
+    const prev = undoRef.current.pop();
+    if (!prev) return;
+    setLayer(Math.min(prev.d - 1, layer));
+    rebuild(prev);
+  };
+  const mirror = (axis) => {
+    const g = gridRef.current;
+    if (!g) return;
+    pushUndo();
+    rebuild(g.mirror(axis));
+  };
+
+  /* ── 2D 层片 ── */
+  const sliceRef = useRef(null);
+  const sliceBuf = useRef(null);       // 复制下来的整层
+
+  const copyLayer = () => {
+    const g = gridRef.current;
+    if (!g) return;
+    const z = Math.min(g.d - 1, Math.max(0, layer));
+    const n = g.w * g.h;
+    const color = new Uint8Array(n * 4);
+    const over = [];
+    for (let y = 0; y < g.h; y++) for (let x = 0; x < g.w; x++) {
+      const p = g.idx(x, y, z);
+      color.set(g.color.subarray(p * 4, p * 4 + 4), (y * g.w + x) * 4);
+      if (g.over.has(p)) over.push([y * g.w + x, new Uint8Array(g.over.get(p))]);
+    }
+    sliceBuf.current = { w: g.w, h: g.h, color, over, z };
+    setStatus(`已复制第 ${z} 层（${g.w}×${g.h}）`);
+  };
+
+  const pasteLayer = () => {
+    const g = gridRef.current, b = sliceBuf.current;
+    if (!g || !b) return;
+    if (b.w !== g.w || b.h !== g.h) { setStatus('层片尺寸不一致，粘不了'); return; }
+    pushUndo();
+    const z = Math.min(g.d - 1, Math.max(0, layer));
+    g.color.set(b.color, z * g.w * g.h * 4);
+    for (let y = 0; y < g.h; y++) for (let x = 0; x < g.w; x++) g.over.delete(g.idx(x, y, z));
+    for (const [i, o] of b.over) {
+      const x = i % g.w, y = Math.floor(i / g.w);
+      g.over.set(g.idx(x, y, z), new Uint8Array(o));
+    }
+    rebuild(g);
+    setStatus(`已粘贴到第 ${z} 层`);
+  };
+
+  const clearLayer = () => {
+    const g = gridRef.current;
+    if (!g) return;
+    pushUndo();
+    const z = Math.min(g.d - 1, Math.max(0, layer));
+    for (let y = 0; y < g.h; y++) for (let x = 0; x < g.w; x++) g.clear(x, y, z);
+    rebuild(g);
+    setStatus(`已清空第 ${z} 层`);
+  };
+  useEffect(() => {
+    const c = sliceRef.current, g = gridRef.current;
+    if (!c || !g) return;
+    const S = Math.max(1, Math.floor(256 / Math.max(g.w, g.h)));
+    c.width = g.w; c.height = g.h;
+    c.style.width = `${g.w * S}px`; c.style.height = `${g.h * S}px`;
+    const x = c.getContext('2d');
+    const img = x.createImageData(g.w, g.h);
+    for (let y = 0; y < g.h; y++) for (let xx = 0; xx < g.w; xx++) {
+      const z = Math.min(g.d - 1, Math.max(0, layer));
+      const p = g.idx(xx, g.h - 1 - y, z) * 4;    // 画布第 0 行是顶
+      const i = (y * g.w + xx) * 4;
+      img.data[i] = g.color[p]; img.data[i + 1] = g.color[p + 1];
+      img.data[i + 2] = g.color[p + 2]; img.data[i + 3] = g.color[p + 3] || 30;
+    }
+    x.putImageData(img, 0, 0);
+  }, [ver, layer, itemId]);
+
+  const paintSlice = (ev) => {
+    const c = sliceRef.current, g = gridRef.current;
+    if (!c || !g) return;
+    const r = c.getBoundingClientRect();
+    const px = Math.floor(((ev.clientX - r.left) / r.width) * g.w);
+    const py = Math.floor(((ev.clientY - r.top) / r.height) * g.h);
+    if (px < 0 || py < 0 || px >= g.w || py >= g.h) return;
+    g.set(px, g.h - 1 - py, Math.min(g.d - 1, Math.max(0, layer)), hex2rgb(colorRef.current));
+    rebuild(g);
+  };
+
+  /* ── 导出 ── */
+  const exportPng = (size = 256, download = true) => {
+    const g = gridRef.current;
+    if (!g) return null;
+    /* 离屏 canvas 复用：一张 canvas 一个上下文，反复 new 会把上下文配额用光 */
+    if (!iconRef.current) {
+      const cv = document.createElement('canvas');
+      iconRef.current = { cv, r: new ItemRenderer(cv) };
+    }
+    const { cv, r } = iconRef.current;
+    cv.width = size; cv.height = size;
+    r.setMesh(buildMesh(g, { ao: false }).data);
+    r.draw({ ortho: true, span: Math.max(g.w, g.h), target: [g.w / 2, g.h / 2, g.d / 2], flat: true, bg: [0, 0, 0, 0] });
+    const url = cv.toDataURL('image/png');
+    if (download) {
+      const a = document.createElement('a');
+      a.href = url; a.download = (itemIdRef.current || 'item').replace(':', '_') + '.png';
+      a.click();
+    }
+    return url;
+  };
+
+  const exportJson = () => {
+    const g = gridRef.current;
+    if (!g) return null;
+    const id = itemIdRef.current || 'mccs:item';
+    const rec = catalog.items[id] || {};
+    const doc = {
+      format: 'mccs-item/1',
+      id: id.replace('minecraft:', 'mccs:'),
+      base: { kind: rec.b ? 'vanilla_block' : 'vanilla_item', id },
+      grid: { w: g.w, h: g.h, d: g.d },
+      ...g.toJSON(),
+      display: catalog.displays[rec.d] || {},
+      guiLight: rec.g || 'front',
+      stats: stats ? { texels: stats.texels, quads: stats.quads } : null,
+    };
+    const blob = new Blob([JSON.stringify(doc)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = (id || 'item').replace(':', '_') + '.mccsitem.json';
+    a.click();
+    return doc;
+  };
+
+  /* ── 新建 / 导入 / 资源包 ── */
+  const createBlank = (w = 16, h = 16, d = 1) => {
+    const g = new Grid(w, h, d);
+    undoRef.current = [];
+    itemIdRef.current = 'mccs:new_item';
+    setItemId('mccs:new_item');
+    setLayer(0);
+    setStatus(`空白物品 · ${w}×${h}×${d}（从左栏选一个原版做底，或直接开始画）`);
+    rebuild(g);
+    return g;
+  };
+
+  const importItem = async (file) => {
+    const text = await file.text();
+    const doc = JSON.parse(text);
+    if (doc.format !== 'mccs-item/1') throw new Error('不是 .mccsitem 文件');
+    const g = Grid.fromJSON(doc);
+    undoRef.current = [];
+    itemIdRef.current = doc.base?.id || 'mccs:imported';
+    setItemId(itemIdRef.current);
+    setName((doc.id || 'imported').replace(/^mccs:/, ''));
+    setLayer(g.d - 1);
+    setStatus(`已导入 ${doc.id || file.name} · ${g.w}×${g.h}×${g.d}`);
+    rebuild(g);
+    return g;
+  };
+
+  const exportPack = async (download = true) => {
+    const g = gridRef.current;
+    if (!g) return null;
+    const rec = catalog?.items?.[itemIdRef.current] || {};
+    const meta = {
+      id: nameRef.current || 'new_item',
+      base: rec.b || itemIdRef.current,
+      /* 空白 / 导入的物品没有原版 display，退回 generated 那套（和 paper 一致），
+         否则模型在 GUI 里会按 16 格原尺寸怼满屏幕 */
+      display: catalog?.displays?.[rec.d] || catalog?.displays?.[catalog?.items?.['minecraft:paper']?.d],
+      guiLight: rec.g || 'front',
+      version: catalog?.version || '26.4',
+      packFormat: 104,
+    };
+    const out = await buildPack(g, meta);
+    setStatus(`资源包已生成：mccs:${out.name} · ${out.model.elements.length} 个 element · ${(out.zip.length / 1024).toFixed(1)} KB`);
+    if (download) {
+      const blob = new Blob([out.zip], { type: 'application/zip' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `mccs-${out.name}.zip`;
+      a.click();
+    }
+    return out;
+  };
+
+  /* ── 作品库 ── */
+  const saveToLibrary = () => {
+    const g = gridRef.current;
+    if (!g) return null;
+    const nm = safeName(nameRef.current || 'item');
+    const thumb = exportPng(64, false);
+    const rec = {
+      name: nm,
+      base: catalog?.items?.[itemIdRef.current]?.b || itemIdRef.current || 'blank',
+      ts: Date.now(),
+      doc: g.toJSON(),
+      thumb,
+    };
+    const arr = libRef.current.filter((x) => x.name !== nm);
+    arr.unshift(rec);
+    persistLib(arr.slice(0, 24));
+    setStatus(`已存入作品库：mccs:${nm}（共 ${Math.min(arr.length, 24)} 件）`);
+    return rec;
+  };
+
+  const openFromLibrary = (rec) => {
+    try {
+      const g = Grid.fromJSON(rec.doc);
+      undoRef.current = [];
+      itemIdRef.current = rec.base?.startsWith?.('minecraft:') ? rec.base : 'mccs:' + rec.name;
+      nameRef.current = rec.name;
+      setItemId(itemIdRef.current);
+      setName(rec.name);
+      setLayer(g.d - 1);
+      rebuild(g);
+      setStatus(`从作品库打开：mccs:${rec.name} · ${g.w}×${g.h}×${g.d}`);
+    } catch (e) {
+      setStatus('作品打不开：' + e.message);
+    }
+  };
+
+  const removeFromLibrary = (nm) => {
+    persistLib(libRef.current.filter((x) => x.name !== nm));
+    setStatus(`已从库中删除 mccs:${nm}`);
+  };
+
+  const exportAll = async (download = true) => {
+    const lib = libRef.current;
+    if (!lib.length) { setStatus('作品库是空的'); return null; }
+    const items = lib.map((rec) => ({
+      grid: Grid.fromJSON(rec.doc),
+      meta: {
+        id: rec.name,
+        base: rec.base,
+        display: catalog?.displays?.[catalog?.items?.[rec.base]?.d] || catalog?.displays?.[catalog?.items?.['minecraft:paper']?.d],
+        guiLight: catalog?.items?.[rec.base]?.g || 'front',
+        version: catalog?.version || '26.4',
+        packFormat: 104,
+      },
+    }));
+    const out = await buildPack(items, {});
+    setStatus(`整包已生成：${out.items.length} 件 · ${(out.zip.length / 1024).toFixed(1)} KB`);
+    if (download) {
+      const blob = new Blob([out.zip], { type: 'application/zip' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'mccs-pack.zip';
+      a.click();
+    }
+    return out;
+  };
+
+  /* ── 无头调试钩子（和 world 的 __cam / __exportB64 一套） ── */
+  useEffect(() => {
+    window.__item = {
+      load: (id) => load(id),
+      stats: () => stats,
+      grid: () => gridRef.current,
+      color: (hex) => { colorRef.current = hex; setColor(hex); },
+      paint: (x, y, z) => { const g = gridRef.current; if (g) { g.set(x, y, z, hex2rgb(colorRef.current)); rebuild(g); } },
+      thicken, thin, undo, mirror,
+      copyLayer, pasteLayer, clearLayer,
+      face: (x, y, z, f) => {
+        const g = gridRef.current;
+        if (!g) return;
+        const rgba = hex2rgb(colorRef.current);
+        if (!g.solid(x, y, z)) g.set(x, y, z, rgba);
+        g.setFace(x, y, z, f, rgba);
+        rebuild(g);
+      },
+      unface: (x, y, z, f) => {
+        const g = gridRef.current;
+        if (!g) return;
+        g.clearFace(x, y, z, f);
+        rebuild(g);
+      },
+      cam: (yaw, pitch, dist, ortho) => {
+        camRef.current = { ...camRef.current, yaw, pitch, dist, ortho: !!ortho, flat: !!ortho };
+        draw();
+      },
+      icon: (size) => exportPng(size, false),
+      blank: (w, h, d) => createBlank(w, h, d),
+      saveLib: () => saveToLibrary(),
+      lib: () => libRef.current,
+      openLib: (nm) => openFromLibrary(libRef.current.find((x) => x.name === nm)),
+      delLib: (nm) => removeFromLibrary(nm),
+      exportAll: async () => {
+        const out = await exportAll(false);
+        if (!out) return null;
+        let s = '';
+        for (let i = 0; i < out.zip.length; i += 0x8000) s += String.fromCharCode(...out.zip.subarray(i, i + 0x8000));
+        return { zip: btoa(s), count: out.items.length, names: out.items.map((b) => b.name) };
+      },
+      name: (v) => { nameRef.current = v; setName(v); },
+      pack: async () => {
+        const out = await exportPack(false);
+        if (!out) return null;
+        /* 给无头取包用：base64 */
+        let s = '';
+        for (let i = 0; i < out.zip.length; i += 0x8000) s += String.fromCharCode(...out.zip.subarray(i, i + 0x8000));
+        return { name: out.name, zip: btoa(s), elements: out.model.elements.length, model: out.model };
+      },
+      json: () => exportJson(),
+      draw,
+      catalog: () => catalog,
+    };
+  }); // 每次渲染都刷新闭包
+
+  const cam = camRef.current;
+  const rec = catalog && itemId ? catalog.items[itemId] : null;
+  const readOnly = rec && rec.k === 'block' && catalog?.blocks?.[rec.b]?.cross;
+
+  return (
+    <div className="is">
+      <aside className="is-left">
+        <header>
+          <h1>{isCube ? 'CubeStudio' : 'ItemStudio'}</h1>
+          <p className="sub">{catalog ? `${isCube ? list.length + ' 个方块' : Object.keys(catalog.items).length + ' 个道具'} · MC ${catalog.version}` : '载入中…'}</p>
+        </header>
+        <input className="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={isCube ? '搜索方块 id…' : '搜索道具 id…'} />
+        {!isCube && (
+          <div className="chips">
+            {[['editable', '可编辑'], ['flat', '平板'], ['block', '方块'], ['other', '其他']].map(([k, label]) => (
+              <button key={k} className={kind === k ? 'on' : ''} onClick={() => { setKind(k); setTop(0); }}>{label}</button>
+            ))}
+          </div>
+        )}
+        <div className="rows" onScroll={(e) => setTop(e.currentTarget.scrollTop)}>
+          <div style={{ height: list.length * ROW, position: 'relative' }}>
+            {list.slice(Math.max(0, Math.floor(top / ROW) - 4), Math.floor(top / ROW) + 40).map(([id, r], i, arr) => {
+              const idx = Math.max(0, Math.floor(top / ROW) - 4) + i;
+              void arr;
+              return (
+                <div
+                  key={id}
+                  className={'row' + (id === itemId ? ' on' : '')}
+                  style={{ top: idx * ROW }}
+                  onClick={() => load(id)}
+                  title={id}
+                >
+                  <span className="nm">{id.replace('minecraft:', '')}</span>
+                  <span className={'tag ' + r.k}>{KIND_LABEL[r.k] || r.k}</span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </aside>
+
+      <main className="is-view">
+        <canvas
+          ref={canvasRef}
+          width={960}
+          height={720}
+          onPointerDown={onDown}
+          onPointerMove={onMove}
+          onPointerUp={onUp}
+          onPointerLeave={onUp}
+          onWheel={onWheel}
+          onContextMenu={(e) => e.preventDefault()}
+        />
+        <div className="hud">
+          <span>{stats ? `${stats.size} · ${stats.texels} texel · ${stats.quads} quad · ${stats.ms} ms` : ''}</span>
+          <span>{hover ? `[${hover.x}, ${hover.y}, ${hover.z}] ${hover.face >= 0 ? FACE[hover.face].name : ''}` : ''}</span>
+        </div>
+        <div className="statusline">{status}</div>
+      </main>
+
+      <aside className="is-right">
+        <section>
+          <h2>工具</h2>
+          <div className="tools">
+            {[['orbit', '旋转'], ['paint', '上色'], ['face', '面刷'], ['add', '加 TC'], ['erase', '删 TC'], ['pick', '取色'], ['unface', '清面']].map(([k, label]) => (
+              <button key={k} className={tool === k ? 'on' : ''} disabled={readOnly && k !== 'orbit'} onClick={() => setTool(k)}>{label}</button>
+            ))}
+          </div>
+          <div className="row2">
+            <input type="color" value={color} onChange={(e) => { colorRef.current = e.target.value; setColor(e.target.value); }} />
+            <span className="mono">{color}</span>
+          </div>
+          <div className="row2">
+            <label className="chk"><input type="checkbox" checked={ao} onChange={(e) => setAo(e.target.checked)} />体素 AO</label>
+            <label className="chk"><input type="checkbox" checked={cam.ortho} onChange={(e) => { camRef.current.ortho = e.target.checked; draw(); }} />正交</label>
+          </div>
+          <div className="tools">
+            <button onClick={() => { camRef.current = { ...camRef.current, yaw: 0, pitch: 0, ortho: true, flat: true }; draw(); }}>正视</button>
+            <button onClick={() => { camRef.current = { ...camRef.current, yaw: 0.6, pitch: 0.35, ortho: false, flat: false }; draw(); }}>等轴</button>
+            <button onClick={() => { camRef.current = { ...camRef.current, yaw: 0, pitch: 1.4, ortho: false, flat: false }; draw(); }}>俯视</button>
+          </div>
+        </section>
+
+        <section>
+          <h2>厚度（层）</h2>
+          <input type="range" min={0} max={Math.max(0, (gridRef.current?.d || 1) - 1)} value={layer} onChange={(e) => setLayer(+e.target.value)} />
+          <div className="row2">
+            <button onClick={thicken}>加厚 +1</button>
+            <button onClick={thin} disabled={(gridRef.current?.d || 1) <= 1}>削薄 −1</button>
+          </div>
+          <div className="row2">
+            <button onClick={() => mirror('x')}>镜像 X</button>
+            <button onClick={() => mirror('y')}>镜像 Y</button>
+            <button onClick={() => mirror('z')}>镜像 Z</button>
+            <button onClick={undo}>撤销</button>
+          </div>
+        </section>
+
+        <section>
+          <h2>MCCS Only 物品</h2>
+          <div className="row2">
+            <button onClick={() => createBlank(16, 16, 1)}>空白 16×16</button>
+            <button onClick={() => createBlank(16, 16, 16)}>空白 16³</button>
+          </div>
+          <label className="dim">物品名（mccs:…）</label>
+          <input className="name" value={name} onChange={(e) => setName(e.target.value)} spellCheck={false} />
+        </section>
+
+        <section>
+          <h2>导出</h2>
+          <div className="row2">
+            <button onClick={() => exportPng(256)} disabled={!stats}>图标 PNG</button>
+            <button onClick={exportJson} disabled={!stats}>.mccsitem</button>
+          </div>
+          <div className="row2">
+            <button className="primary" onClick={() => exportPack()} disabled={!stats}>资源包 .zip</button>
+            <label className={'filebtn' + (stats ? '' : ' off')}>
+              导入
+              <input
+                type="file"
+                accept=".json,.mccsitem"
+                onChange={async (e) => {
+                  const f = e.target.files?.[0];
+                  if (!f) return;
+                  try { await importItem(f); } catch (err) { setStatus('导入失败：' + err.message); }
+                  e.target.value = '';
+                }}
+              />
+            </label>
+          </div>
+          <p className="dim">{stats ? `${stats.texels} 个 TC / ${stats.quads} 面 · 草稿自动存本地` : '—'}</p>
+        </section>
+        <section>
+          <h2>作品库</h2>
+          <div className="row2">
+            <button onClick={saveToLibrary} disabled={!stats}>存入库</button>
+            <button onClick={() => exportAll()} disabled={!library.length}>整包 .zip</button>
+          </div>
+          <div className="lib">
+            {library.map((rec) => (
+              <button key={rec.name} className={'cell' + (rec.name === safeName(name) ? ' on' : '')} onClick={() => openFromLibrary(rec)} title={`mccs:${rec.name}`}>
+                {rec.thumb ? <img src={rec.thumb} alt="" /> : <span className="ph" />}
+                <b>{rec.name}</b>
+                <i
+                  role="button"
+                  tabIndex={-1}
+                  onClick={(e) => { e.stopPropagation(); removeFromLibrary(rec.name); }}
+                >×</i>
+              </button>
+            ))}
+            {!library.length && <p className="dim">还没有作品。画完点「存入库」，可以攒一包再整包导出。</p>}
+          </div>
+        </section>
+
+        <section>
+          <h2>层片 z={layer}</h2>
+          <canvas
+            ref={sliceRef}
+            className="slice"
+            onPointerDown={(e) => { e.currentTarget.setPointerCapture?.(e.pointerId); pushUndo(); paintSlice(e); }}
+            onPointerMove={(e) => { if (e.buttons === 1) paintSlice(e); }}
+          />
+          <div className="row2">
+            <button onClick={copyLayer}>复制层</button>
+            <button onClick={pasteLayer} disabled={!sliceBuf.current}>粘贴层</button>
+            <button onClick={clearLayer}>清空层</button>
+          </div>
+          <p className="dim">点/拖直接画当前层；「面刷」在 3D 里给单个面单独上色（草方块那种壳）。</p>
+        </section>
+
+      </aside>
+    </div>
+  );
+}
+
+/* 包围盒 + 悬停体素的线框 */
+function overlay(g, hover, t) {
+  const L = [];
+  const box = (x0, y0, z0, x1, y1, z1) => {
+    const p = [
+      [x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1],
+      [x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1],
+    ];
+    const e = [[0, 1], [1, 2], [2, 3], [3, 0], [4, 5], [5, 6], [6, 7], [7, 4], [0, 4], [1, 5], [2, 6], [3, 7]];
+    for (const [a, b] of e) L.push(...p[a], ...p[b]);
+  };
+  box(0, 0, 0, g.w, g.h, g.d);
+  if (hover) box(hover.x - 0.02, hover.y - 0.02, hover.z - 0.02, hover.x + 1.02, hover.y + 1.02, hover.z + 1.02);
+  void t;
+  return new Float32Array(L);
+}

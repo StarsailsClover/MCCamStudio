@@ -14,9 +14,11 @@ const FACES = {
   east: (x, y, z, w, h, d) => [[x + w, y, z + d], [x + w, y + h, z + d], [x + w, y + h, z], [x + w, y, z]],
 };
 
-/* 根变换（LivingEntityRenderer）：先 translate(0, 1.5, 0)、再 scale(0.9375/16)。
- * 模型空间里 y 向下为正，头顶 -8、脚底 +24，共 32 个单位 = 1.8 格高。 */
-export const RIG_ROOT = { translate: [0, 1.5, 0], scale: 0.9375 / 16 };
+/* 根变换（LivingEntityRenderer）：先 translate(0, 1.5, 0)、再 scale(1/16)。
+ * 模型空间里 y 向下为正，头顶 -8、脚底 +24，共 32 个单位 = 2 格高。
+ * 26.4 里 0.9375 只在玩家的 AvatarRenderer.scale() 里，怪物模型不缩，
+ * 而且 LIFT 的 1.5 正好等于 24/16——两者一起才让脚底落在 0。 */
+export const RIG_ROOT = { translate: [0, 1.5, 0], scale: 1 / 16 };
 
 /* 绕 pivot 转欧拉角（度，顺序 z→y→x，和原版 ModelPart 一致），返回新角点 */
 export function rotateAboutPivot(c, pivot, [rx, ry, rz]) {

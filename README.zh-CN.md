@@ -20,7 +20,7 @@ npm run build          # 静态产物在 dist/
 无头取图用的调试钩子：`window.__cam(az, el, dist)`、`window.__char(x, y, z, yaw)`、`window.__fog(near, far)`、
 `window.__world()`、`window.__sec(s)`、`window.__exportB64()`。
 
-## 目前能跑通的部分（v26.1.0-alpha.44）
+## 目前能跑通的部分（v26.2.0-alpha.1）
 
 > 这个中文 README 的正文停在 alpha.14，后面十几版没有再逐节重写；alpha.15 → alpha.44 的增量列在
 > 下面的「alpha.15 → alpha.44 补了什么」。英文 README 是逐版更新的。
@@ -39,6 +39,7 @@ npm run build          # 静态产物在 dist/
 - **云层**：`clouds.js` 生成 128×128 可平铺块状噪声，后端按 REPEAT 最近邻采样；片元里直接和 y=192 平面求交，不建几何，所以云永远切不到远平面。`?clouds=off` 可关，视图 → 叠加层 · 云层也能当场开关（不重载页面）。
 - **光照 + 道具**：`light.js` 做天光/方块光 BFS（自发光方块表 + 半透衰减），`props.js` 在出生点侧后方种树、摆火把；顶点加到 11 float（多一个 `sky*16+blk` 光照），两个后端解包后分别走天光/暖色方块光曲线。`?light=off` / `?props=off` 可做对照。
 - **水面**：水从地形里拆到单独透明 pass（`waterQuads`），半透明、最后画、不写深度；岩浆仍跳过，避免地表岩浆池盖住草地。
+- **统一外壳合并**：`index.html` 现在默认是 Blender 式六工作区（布局 / 动画 / 渲染 / 物品 / 结构 / 实体）；旧世界页完整保留在 `/world.html`，世界侧新增能力可以逐步搬进外壳。
 - **物品资源包**：体素方块可一键导出 `.zip`（`pack.mcmeta` + `item_model` + 逐面烘焙贴图 + 模型），直接丢进 `resourcepacks/`；`npm run item:pack` 校验 zip 结构与 CRC。
 - **物品体素引擎**：方块（草方块 / 石头 / 原木 / 工作台…）改走 16³ 体素壳，顶点色直接出图标；旧四边形渲染器继续服务 47 个手挑物品。`?block=minecraft:stone` 可开任意方块，悬停显示体素坐标。
 - **实体工作区**：第六个工作区，真正的人形骨架（头 / 身 / 双臂 / 双腿，42 个面）走箱式 UV，七个动画片段、时间轴拖动、AI 行为演示；僵尸 / 骷髅 / 村民 / 玩家各自一张 64×64 皮肤，拖拽旋转、滚轮缩放。

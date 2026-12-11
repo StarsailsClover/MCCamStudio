@@ -1,0 +1,496 @@
+/* 把原版资源包烘焙成「方块 → 面列表 + 图集」
+ *
+ * 用法（资源包目录来自解包的 client.jar）：
+ *   MC_ASSETS=/path/to/assets/minecraft node scripts/bake-assets.mjs [输出目录]
+ * 默认输出 public/world/{blocks.json,atlas.png}。
+ *
+ * 处理的东西：
+ *  - 轴对齐 elements + 十字模型 + multipart 连接件（栅栏/墙）
+ *  - 同一 blockstate 下换模型的多形状方块（楼梯 inner/outer、门上下半/铰链），见 `shapes`
+ *  - y 旋转与 blockstate 同向（east → south），x:180 当作垂直翻转（门的上半）
+ */
+import fs from 'node:fs';
+import { boxUV } from '../src/entity/boxUV.js';
+import path from 'node:path';
+import { PNG } from 'pngjs';
+
+const A = process.env.MC_ASSETS || process.argv[3] || 'assets/assets/minecraft';
+const OUT = process.argv[2] || 'public/world';
+const readJ = (p) => JSON.parse(fs.readFileSync(p, 'utf8'));
+const exists = (p) => fs.existsSync(p);
+
+const blockstates = fs.readdirSync(`${A}/blockstates`).filter((f) => f.endsWith('.json'));
+const modelCache = new Map();
+
+function loadModel(name) {
+  const id = name.replace(/^minecraft:/, '');
+  if (modelCache.has(id)) return modelCache.get(id);
+  const p = `${A}/models/${id}.json`;
+  if (!exists(p)) { modelCache.set(id, null); return null; }
+  const raw = readJ(p);
+  let parentTex = {};
+  let parentEls = null;
+  if (raw.parent) {
+    const par = loadModel(raw.parent);
+    if (par) { parentTex = par.textures || {}; parentEls = par.elements || null; }
+  }
+  const out = {
+    textures: { ...parentTex, ...(raw.textures || {}) },
+    elements: raw.elements || parentEls,
+  };
+  modelCache.set(id, out);
+  return out;
+}
+
+/* 26.x 起 textures 的层可以是对象 {sprite, force_translucent}，老代码只认字符串，
+   于是玻璃、玻璃板这类整块方块被当成「没有贴图」直接跳过，blocks.json 里连条目都没有。 */
+function deref(v) {
+  if (v && typeof v === 'object') return v.sprite || null;
+  return v;
+}
+function isForceTranslucent(v) {
+  return !!(v && typeof v === 'object' && v.force_translucent);
+}
+
+/* 解析 #ref 链 */
+function texName(map, ref, depth = 0) {
+  if (!ref) return null;
+  const r = deref(ref);
+  if (typeof r !== 'string') return null;
+  if (!r.startsWith('#')) return r.replace(/^minecraft:/, '');
+  if (depth > 8) return null;
+  return texName(map, map[r.slice(1)], depth + 1);
+}
+
+const FACES = [
+  ['down', [0, -1, 0]], ['up', [0, 1, 0]],
+  ['north', [0, 0, -1]], ['south', [0, 0, 1]],
+  ['west', [-1, 0, 0]], ['east', [1, 0, 0]],
+];
+
+/* 每个 variant 可能带 x/y 旋转，简化为：只取 y 旋转，做顶点坐标变换 */
+function rotY(v, deg) {
+  const r = ((deg % 360) + 360) % 360;
+  if (r === 0) return v;
+  const [x, y, z] = v;
+  /* 和 blockstate 的 y 同向：俯视顺时针（east → south）。
+   * 之前这里是反的，导致所有带 y 的方块整体镜像 180°，楼梯拐角尤其明显。 */
+  if (r === 90) return [16 - z, y, x];
+  if (r === 180) return [16 - x, y, 16 - z];
+  return [z, y, 16 - x];
+}
+function rotFaceName(name, deg) {
+  const r = ((deg % 360) + 360) % 360;
+  const order = ['north', 'east', 'south', 'west'];
+  if (!order.includes(name)) return name;
+  return order[(order.indexOf(name) + r / 90) % 4];
+}
+
+/** 返回 { faces:[{dir, corners:[[x,y,z]...], uv:[u0,v0,u1,v1], tex}] , used:Set } */
+/* 绕 origin 的任意轴旋转（原版 elements[].rotation） */
+function rotAbout(c, origin, axis, angle) {
+  const rad = (angle * Math.PI) / 180, cs = Math.cos(rad), sn = Math.sin(rad);
+  const [ox, oy, oz] = origin;
+  const x = c[0] - ox, y = c[1] - oy, z = c[2] - oz;
+  if (axis === 'x') return [ox + x, oy + y * cs - z * sn, oz + y * sn + z * cs];
+  if (axis === 'y') return [ox + x * cs + z * sn, oy + y, oz - x * sn + z * cs];
+  return [ox + x * cs - y * sn, oy + x * sn + y * cs, oz + z];
+}
+
+/* 模型 → 面列表。ry 是 blockstate 里的 y 旋转，flip 是 x:180（楼梯 top 半砖） */
+function modelFaces(model, ry, flip, used) {
+  const faces = [];
+  let translucent = false;
+  const flipDir = (d) => (d === 'up' ? 'down' : d === 'down' ? 'up' : d);
+  for (const el of model.elements) {
+    /* 元素自带旋转（火把、拉杆、按钮、铁链…）：把角点绕 origin 转过去。
+     * 旋转后的面不再参与邻接剔除，光照方向仍用原朝向来近似。 */
+    const rot = el.rotation;
+    const [x0, y0, z0] = el.from, [x1, y1, z1] = el.to;
+    for (const [dir, n] of FACES) {
+      const f = el.faces && el.faces[dir];
+      if (!f) continue;
+      const t = texName(model.textures, f.texture);
+      if (!t) continue;
+      let corners;
+      if (dir === 'up') corners = [[x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0]];
+      else if (dir === 'down') corners = [[x0, y0, z1], [x0, y0, z0], [x1, y0, z0], [x1, y0, z1]];
+      else if (dir === 'north') corners = [[x1, y0, z0], [x1, y1, z0], [x0, y1, z0], [x0, y0, z0]];
+      else if (dir === 'south') corners = [[x0, y0, z1], [x0, y1, z1], [x1, y1, z1], [x1, y0, z1]];
+      else if (dir === 'west') corners = [[x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1]];
+      else corners = [[x1, y0, z1], [x1, y1, z1], [x1, y1, z0], [x1, y0, z0]];
+      if (rot && rot.angle) corners = corners.map((c) => rotAbout(c, rot.origin, rot.axis, rot.angle));
+      if (ry) corners = corners.map((c) => rotY(c, ry));
+      let d2 = rotFaceName(dir, ry);
+      let cull = f.cullface && !rot ? rotFaceName(f.cullface, ry) : null;
+      if (flip) {
+        corners = corners.map(([x, y, z]) => [x, 16 - y, z]);
+        d2 = flipDir(d2);
+        cull = cull ? flipDir(cull) : null;
+      }
+      const uv = f.uv || (() => {
+        const t0 = el.from, t1 = el.to;
+        if (dir === 'up' || dir === 'down') return [t0[0], t0[2], t1[0], t1[2]];
+        if (dir === 'north' || dir === 'south') return [t0[0], 16 - t1[1], t1[0], 16 - t0[1]];
+        return [t0[2], 16 - t1[1], t1[2], 16 - t0[1]];
+      })();
+      used.add(t);
+      if (isForceTranslucent(model.textures[f.texture.slice(1)]) || isForceTranslucent(f.texture)) translucent = true;
+      faces.push({ dir: d2, corners, uv, tex: t, cull });
+    }
+  }
+  return faces.length ? { faces, translucent } : null;
+}
+
+/* 「一份模型 + 若干朝向/半砖/开合」的方块（楼梯、门）：
+ * blockstates 里同一组属性指向不同模型，统一按 facing=east 烘一份，
+ * 运行时只补 facing 那 90° 的整数倍。形状键 = 去掉 facing 后的属性串（按字母序）。 */
+function bakeShapes(stateJson, used) {
+  const variants = stateJson.variants;
+  if (!variants) return null;
+  const keys = Object.keys(variants);
+  if (!keys.length || !keys.every((k) => k.includes('facing='))) return null;
+  const combos = new Map();
+  for (const key of keys) {
+    const p = Object.fromEntries(key.split(',').map((kv) => kv.split('=')));
+    if (p.facing !== 'east') continue;
+    const v = Array.isArray(variants[key]) ? variants[key][0] : variants[key];
+    if (!v || !v.model) continue;
+    const shape = Object.keys(p).filter((k) => k !== 'facing').sort().map((k) => `${k}=${p[k]}`).join(',');
+    combos.set(shape, v);
+  }
+  if (combos.size < 2) return null;                    // facing 之外不换模型 → 老路径
+  /* 默认 faces 取「blockstate 里第一个变体」的模型，和没做 shapes 时的观感一致；
+   * 世界那边没有方块属性，只能吃这份默认值。 */
+  const firstV = Object.values(variants)[0];
+  const first = Array.isArray(firstV) ? firstV[0] : firstV;
+  const shapes = {};
+  let def = null;
+  for (const [shape, v] of combos) {
+    const model = loadModel(v.model);
+    if (!model || !model.elements) continue;
+    const b = modelFaces(model, v.y || 0, v.x === 180, used);
+    if (!b) continue;
+    shapes[shape] = b.faces;
+    if (first && v.model === first.model) def = b.faces;
+  }
+  if (!Object.keys(shapes).length) return null;
+  /* 楼梯优先用 straight:bottom 当默认（世界没有属性，画拐角会到处缺口） */
+  const pref = Object.keys(shapes).find((k) => k.includes('shape=straight') && k.includes('half=bottom'));
+  return { faces: (pref && shapes[pref]) || def || Object.values(shapes)[0], shapes };
+}
+
+/* 栅栏/墙：multipart = 一个柱子 + 四向连接件，条件就写在方块属性里（north=true / north=low…）。
+ * 这里把「无条件件」烤成 faces，「条件件」连条件一起烤成 parts，运行时按 props 过滤。
+ * 只认方向类条件（north/south/east/west/up），其他（flower_amount 之类）仍走单模型，免得多画。 */
+const DIR_CONDS = new Set(['north', 'south', 'east', 'west', 'up']);
+function bakeParts(stateJson, used) {
+  const list = stateJson.multipart;
+  const base = [];
+  const parts = [];
+  for (const entry of list) {
+    const apply = Array.isArray(entry.apply) ? entry.apply[0] : entry.apply;
+    if (!apply || !apply.model) continue;
+    let cond = entry.when;
+    if (Array.isArray(cond)) cond = cond[0];
+    const keys = cond ? Object.keys(cond) : [];
+    if (keys.some((k) => !DIR_CONDS.has(k))) return null;   // 不是连接类 multipart，交回老路径
+    const model = loadModel(apply.model);
+    if (!model || !model.elements) continue;
+    const b = modelFaces(model, apply.y || 0, apply.x === 180, used);
+    if (!b) continue;
+    if (!cond) { base.push(...b.faces); continue; }
+    const when = {};
+    for (const [k, v] of Object.entries(cond)) when[k] = String(v);
+    parts.push({ when, faces: b.faces });
+  }
+  if (!base.length && !parts.length) return null;
+  return { faces: base, parts };
+}
+
+function bakeBlock(stateJson, used) {
+  const variants = stateJson.variants || (stateJson.multipart && { '': stateJson.multipart[0].apply });
+  if (!variants) return null;
+  const first = Object.values(variants)[0];
+  const v0 = Array.isArray(first) ? first[0] : first;
+  if (!v0 || !v0.model) return null;
+  const model = loadModel(v0.model);
+  if (!model || !model.elements) return null;
+
+  /* 十字模型（花草、火把、作物）：两张 45° 平面，单独标记，交给渲染端按 cross 画 */
+  const rotEl = model.elements.find((el) => el.rotation && el.rotation.axis === 'y');
+  if (rotEl) {
+    const faceRef = Object.values(rotEl.faces || {})[0];
+    const t = texName(model.textures, (faceRef && faceRef.texture) || model.textures.particle || model.textures.cross);
+    if (!t) return null;
+    used.add(t);
+    return { cross: true, tex: t };
+  }
+
+  if (stateJson.multipart) {
+    const p = bakeParts(stateJson, used);
+    if (p) return p;
+  }
+
+  const sh = bakeShapes(stateJson, used);
+  if (sh) return sh;
+
+  const baked = modelFaces(model, v0.y || 0, v0.x === 180, used);
+  if (!baked) return null;
+  return { faces: baked.faces, ...(baked.translucent ? { t: 1 } : {}) };
+}
+
+/* 原版用实体渲染器画的方块（builtin/entity）：资源包里没有 elements，烘不出来。
+ * 这里用「盒子近似」补上，比洋红占位强得多，并明确标记 synth: 1。
+ * 尺寸按原版观感估的（箱体 14×10×14 + 盖 14×4×14 等），贴图借用同类方块。 */
+function boxFaces(from, to, tex, skip = []) {
+  const [x0, y0, z0] = from, [x1, y1, z1] = to;
+  const F = [
+    ['up', [[x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0]]],
+    ['down', [[x0, y0, z1], [x0, y0, z0], [x1, y0, z0], [x1, y0, z1]]],
+    ['north', [[x1, y0, z0], [x1, y1, z0], [x0, y1, z0], [x0, y0, z0]]],
+    ['south', [[x0, y0, z1], [x0, y1, z1], [x1, y1, z1], [x1, y0, z1]]],
+    ['west', [[x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1]]],
+    ['east', [[x1, y0, z1], [x1, y1, z1], [x1, y1, z0], [x1, y0, z0]]],
+  ];
+  return F.filter(([d]) => !skip.includes(d)).map(([dir, corners]) => ({ dir, corners, uv: [0, 0, 16, 16], tex, cull: null }));
+}
+
+/* 头颅：方块实体，几何就是一个 8x8x8 的盒子，UV 走实体皮肤的展开图。
+ * 贴图在 textures/entity/* 下，读图路径和方块贴图一致，只是名字不同。 */
+const SKULL_TEX = (n) => {
+  if (/skeleton/.test(n)) return [/skeleton/.test(n) && /wither/.test(n) ? 'entity/skeleton/wither_skeleton' : 'entity/skeleton/skeleton', 32];
+  if (/piglin/.test(n)) return ['entity/piglin/piglin', 64];
+  if (/zombie/.test(n)) return ['entity/zombie/zombie', 64];
+  if (/creeper/.test(n)) return ['entity/creeper/creeper', 32];
+  if (/dragon/.test(n)) return ['entity/enderdragon/dragon', 256];
+  return ['entity/player/wide/steve', 64];
+};
+function skullFaces(tex, texH) {
+  const uv = boxUV({ u: 0, v: 0, w: 8, h: 8, d: 8, texW: 64, texH });
+  return boxFaces([4, 0, 4], [12, 8, 12], tex).map((f) => ({ ...f, uv: uv[f.dir] }));
+}
+
+const CHEST_TEX = (n) => (/copper/.test(n) ? 'block/oxidized_copper' : /ender/.test(n) ? 'block/obsidian' : 'block/oak_planks');
+function synthBlock(name) {
+  /* 流体：blockstate 里没有 elements，原版靠流体渲染器；全方块近似 */
+  if (/:(skeleton|wither_skeleton|zombie|creeper|dragon|player|piglin)_(wall_)?skull$|:(skeleton|wither_skeleton|zombie|creeper|dragon|player|piglin)_(wall_)?head$/.test(name)) {
+    const [t, h] = SKULL_TEX(name);
+    return { faces: skullFaces(t, h), synth: 1 };
+  }
+  if (/:conduit$/.test(name)) {
+    /* 潮涌核心：3x3x3 的壳 + 中间的眼睛，这里按 8 夫的立方近似 */
+    return { faces: boxFaces([4, 4, 4], [12, 12, 12], 'entity/conduit/base'), synth: 1 };
+  }
+  if (/(^|:)shulker_box$|_shulker_box$/.test(name)) {
+    const short = name.replace(/^.*:/, '');
+    const tex = `block/${short === 'shulker_box' ? 'shulker_box' : short}`;
+    return {
+      faces: [...boxFaces([1, 0, 1], [15, 14, 15], tex), ...boxFaces([1, 14, 1], [15, 16, 15], tex, ['down'])],
+      synth: 1,
+    };
+  }
+  if (/:decorated_pot$/.test(name)) {
+    /* 陶罐罐体：原版 DecoratedPotRenderer 用 texOffs(-14,13) 的 14x16x14 盒子，
+     * 贴图 32x32。boxUV 就是原版的 Cube 展开算法，负偏移按 32 环绕后裁到图内。 */
+    const T = 'entity/decorated_pot/decorated_pot_base';
+    const uv = boxUV({ u: -14, v: 13, w: 14, h: 16, d: 14, texW: 32, texH: 32 });
+    const clamp = (r) => [Math.max(0, r[0]), Math.max(0, r[1]), Math.min(32, r[2]), Math.min(32, r[3])];
+    /* 罐口：原版 neck 是 addBox(4,17,4, 8,3,8)，模型坐标比方块高出几格；
+     * 这里压回 14..16 让它落在方块内。 */
+    const nu = boxUV({ u: 0, v: 0, w: 8, h: 3, d: 8, texW: 32, texH: 32 });
+    return {
+      faces: [...boxFaces([1, 0, 1], [15, 16, 15], T).map((f) => ({ ...f, uv: clamp(uv[f.dir]) })),
+        ...boxFaces([4, 14, 4], [12, 16, 12], T).map((f) => ({ ...f, uv: clamp(nu[f.dir]) }))],
+      synth: 1,
+    };
+  }
+  if (/:conduit$/.test(name)) {
+    /* 潮涌核心：3x3x3 的壳 + 中间的眼睛，这里按 8 夫的立方近似 */
+    return { faces: boxFaces([4, 4, 4], [12, 12, 12], 'entity/conduit/base'), synth: 1 };
+  }
+  if (/(^|:)shulker_box$|_shulker_box$/.test(name)) {
+    const short = name.replace(/^.*:/, '');
+    const tex = `block/${short === 'shulker_box' ? 'shulker_box' : short}`;
+    return {
+      faces: [...boxFaces([1, 0, 1], [15, 14, 15], tex), ...boxFaces([1, 14, 1], [15, 16, 15], tex, ['down'])],
+      synth: 1,
+    };
+  }
+  if (/:decorated_pot$/.test(name)) {
+    /* 陶罐：罐身 + 罐口两段盒子，陶土色近似。
+     * 实体贴图 decorated_pot_base 是 32x32 的专用展开图，不是方块式六面布局，
+     * 按四等分贴过去会采到透明区（试过，voxelize 出 0 个 texel），所以暂不接。 */
+    return {
+      faces: [...boxFaces([1, 0, 1], [15, 14, 15], 'block/terracotta'),
+        ...boxFaces([3, 14, 3], [13, 16, 13], 'block/terracotta', ['down'])],
+      synth: 1,
+    };
+  }
+  if (/:conduit$/.test(name)) {
+    /* 潮涌核心：3x3x3 的壳 + 中间的眼睛，这里按 8 夫的立方近似 */
+    return { faces: boxFaces([4, 4, 4], [12, 12, 12], 'entity/conduit/base'), synth: 1 };
+  }
+  if (/(^|:)shulker_box$|_shulker_box$/.test(name)) {
+    const short = name.replace(/^.*:/, '');
+    const tex = `block/${short === 'shulker_box' ? 'shulker_box' : short}`;
+    return {
+      faces: [...boxFaces([1, 0, 1], [15, 14, 15], tex), ...boxFaces([1, 14, 1], [15, 16, 15], tex, ['down'])],
+      synth: 1,
+    };
+  }
+  if (/:decorated_pot$/.test(name)) {
+    /* 陶罐：一个 14x16x14 的盒子，四面各取 32x32 贴图的四分之一；
+     * 陶片花纹需要额外的图案层，这里只做罐体本身。 */
+    const T = 'entity/decorated_pot/decorated_pot_base';
+    const quad = { north: [0, 0, 16, 16], south: [16, 0, 32, 16], east: [0, 16, 16, 32], west: [16, 16, 32, 32], up: [0, 0, 16, 8], down: [16, 24, 32, 32] };
+    return { faces: boxFaces([1, 0, 1], [15, 16, 15], T).map((f) => ({ ...f, uv: quad[f.dir] })), synth: 1 };
+  }
+  if (/:conduit$/.test(name)) {
+    /* 潮涌核心：3x3x3 的壳 + 中间的眼睛，这里按 8 夫的立方近似 */
+    return { faces: boxFaces([4, 4, 4], [12, 12, 12], 'entity/conduit/base'), synth: 1 };
+  }
+  if (/(^|:)shulker_box$|_shulker_box$/.test(name)) {
+    const short = name.replace(/^.*:/, '');
+    const tex = `block/${short === 'shulker_box' ? 'shulker_box' : short}`;
+    return {
+      faces: [...boxFaces([1, 0, 1], [15, 14, 15], tex), ...boxFaces([1, 14, 1], [15, 16, 15], tex, ['down'])],
+      synth: 1,
+    };
+  }
+  if (/:decorated_pot$/.test(name)) {
+    /* 陶罐：方块实体，几何=罐身 + 罐口；贴图借用陶土色，实体花纹未接 */
+    return {
+      faces: [...boxFaces([1, 0, 1], [15, 14, 15], 'block/terracotta'),
+        ...boxFaces([3, 14, 3], [13, 16, 13], 'block/terracotta', ['down'])],
+      synth: 1,
+    };
+  }
+  if (/:(water|lava)$/.test(name)) {
+    const t = name.endsWith('lava') ? 'block/lava_still' : 'block/water_still';
+    return { faces: boxFaces([0, 0, 0], [16, 16, 16], t), synth: 1, ...(name.endsWith('water') ? { t: 1 } : {}) };
+  }
+  if (/(^|:)chest$|_chest$/.test(name)) {
+    const t = CHEST_TEX(name);
+    return { faces: [...boxFaces([1, 0, 1], [15, 10, 15], t), ...boxFaces([1, 10, 1], [15, 14, 15], t, ['down'])], synth: 1 };
+  }
+  if (/_wall_banner$/.test(name)) {
+    const color = name.replace(/^.*:/, '').replace(/_wall_banner$/, '');
+    return { faces: boxFaces([7, 2, 0], [15, 14, 1], `block/${color}_wool`), synth: 1 };
+  }
+  if (/_banner$/.test(name)) {
+    const color = name.replace(/^.*:/, '').replace(/_banner$/, '');
+    return { faces: boxFaces([7, 2, 7], [15, 14, 9], `block/${color}_wool`), synth: 1 };
+  }
+  if (/_golem_statue$/.test(name)) {
+    return { faces: boxFaces([3, 0, 3], [13, 12, 13], 'block/copper_block'), synth: 1 };
+  }
+  return null;
+}
+
+/* ---- 遍历所有方块状态，收集贴图 ---- */
+const blocks = {};
+const used = new Set();
+for (const f of blockstates) {
+  const name = 'minecraft:' + f.replace('.json', '');
+  const syn = synthBlock(name);
+  if (syn) { for (const fa of syn.faces) used.add(fa.tex); blocks[name] = syn; continue; }
+  const baked = bakeBlock(readJ(`${A}/blockstates/${f}`), used);
+  if (!baked) continue;
+  blocks[name] = baked.cross ? { cross: true, tex: baked.tex }
+    : { faces: baked.faces, ...(baked.shapes ? { shapes: baked.shapes } : {}), ...(baked.parts ? { parts: baked.parts } : {}), ...(baked.translucent ? { t: 1 } : {}) };
+}
+console.log('blocks baked', Object.keys(blocks).length, 'textures used', used.size);
+
+/* ---- 打包图集 ---- */
+const TILE = 16, COLS = 32;
+const texList = [...used].sort();
+const rows = Math.ceil(texList.length / COLS);
+const atlas = new PNG({ width: COLS * TILE, height: Math.max(1, rows) * TILE });
+atlas.data.fill(0);
+const tileIndex = {};
+texList.forEach((t, i) => { tileIndex[t] = i; });
+
+for (let i = 0; i < texList.length; i++) {
+  const t = texList[i];
+  const p = `${A}/textures/${t}.png`;
+  if (!exists(p)) continue;
+  let img;
+  try { img = PNG.sync.read(fs.readFileSync(p)); } catch { continue; }
+  const tx = (i % COLS) * TILE, ty = Math.floor(i / COLS) * TILE;
+  // 只取左上 16×16（动画贴图取首帧）
+  for (let y = 0; y < Math.min(TILE, img.height); y++) {
+    for (let x = 0; x < Math.min(TILE, img.width); x++) {
+      const s = (y * img.width + x) * 4;
+      const d = ((ty + y) * atlas.width + (tx + x)) * 4;
+      atlas.data[d] = img.data[s]; atlas.data[d + 1] = img.data[s + 1];
+      atlas.data[d + 2] = img.data[s + 2]; atlas.data[d + 3] = img.data[s + 3];
+    }
+  }
+}
+fs.mkdirSync(OUT, { recursive: true });
+fs.writeFileSync(`${OUT}/atlas.png`, PNG.sync.write(atlas));
+
+/* 贴图名 → 图集内 UV（半像素内缩，防止采样串色） */
+const inset = 0.5 / (COLS * TILE);
+const atlasUV = {};
+for (const [t, i] of Object.entries(tileIndex)) {
+  const u0 = ((i % COLS) * TILE) / atlas.width, v0 = Math.floor(i / COLS) * TILE / atlas.height;
+  atlasUV[t] = [u0 + inset, v0 + inset, u0 + TILE / atlas.width - inset, v0 + TILE / atlas.height - inset];
+}
+/* 花盆里的植物：原版是「陶盆模型 + 十字植被」两层，我们的面表只能表达一层，
+ * 所以把十字摊成两片真实的面，和盆体合并成一个纯面表方块——读端不用改。
+ * 两片对角线取 0.05–0.95，和 block/cross 的口径一致。 */
+function crossQuads(tex) {
+  const A = [[0.05, 1, 0.05], [0.95, 1, 0.95], [0.95, 0, 0.95], [0.05, 0, 0.05]];
+  const B = [[0.95, 1, 0.05], [0.05, 1, 0.95], [0.05, 0, 0.95], [0.95, 0, 0.05]];
+  return [A, B].map((corners) => ({ dir: 'north', corners, uv: [0, 0, 16, 16], tex, cull: null }));
+}
+if (blocks['minecraft:flower_pot']) {
+  const potFaces = blocks['minecraft:flower_pot'].faces;
+  let fixed = 0;
+  for (const [name, b] of Object.entries(blocks)) {
+    if (!/^minecraft:potted_/.test(name) || !b.cross) continue;
+    blocks[name] = { faces: [...potFaces, ...crossQuads(b.tex)], synth: 1 };
+    fixed++;
+  }
+  console.log('potted 合成', fixed);
+}
+
+/* ---- v2：几何模板 + 贴图引用（读端 decode.js 展开回 v1 形状） ---- */
+function packV2(blocks) {
+  const geoms = [], gid = new Map(), tex = [], tid = new Map();
+  const geo = (f) => {
+    const key = JSON.stringify([DIRNUM[f.dir], ...f.corners.flat(), ...f.uv]);
+    if (!gid.has(key)) { gid.set(key, geoms.length); geoms.push([DIRNUM[f.dir], ...f.corners.flat(), ...f.uv]); }
+    if (!tid.has(f.tex)) { tid.set(f.tex, tex.length); tex.push(f.tex); }
+    return [gid.get(key), tid.get(f.tex)];
+  };
+  const out = {};
+  for (const [name, b] of Object.entries(blocks)) {
+    const o = {};
+    if (b.faces) o.f = b.faces.map(geo);
+    if (b.shapes) { o.s = {}; for (const [k, list] of Object.entries(b.shapes)) o.s[k] = list.map(geo); }
+    if (b.parts) o.p = b.parts.map((pt) => ({ when: pt.when, faces: pt.faces.map(geo) }));
+    if (b.cross) o.cross = 1;
+    if (b.synth) o.synth = 1;
+    if (b.t) o.t = 1;
+    /* 十字/合成方块没有面表，网格靠这一条默认贴图采样；不带就是整个图集的乱纹 */
+    if (b.tex) {
+      /* 十字方块从不经过 geo()，贴图名得自己登记，否则索引是 undefined */
+      if (!tid.has(b.tex)) { tid.set(b.tex, tex.length); tex.push(b.tex); }
+      o.x = tid.get(b.tex);
+    }
+    out[name] = o;
+  }
+  return { v: 2, dirs: Object.keys(DIRNUM), geoms, tex, blocks: out };
+}
+const DIRNUM = { up: 0, down: 1, west: 2, north: 3, east: 4, south: 5 };
+const packed = { ...packV2(blocks), uv: atlasUV };
+fs.writeFileSync(`${OUT}/blocks.min.json`, JSON.stringify(packed));
+console.log('blocks.min.json', (fs.statSync(`${OUT}/blocks.min.json`).size / 1024).toFixed(0) + 'KB',
+  'geoms', packed.geoms.length, 'tex', packed.tex.length);
+
+/* v1 只给离线分析用：默认不写进 public，避免 dist 多背 3.9MB */
+if (process.env.BAKE_V1) fs.writeFileSync(`${OUT}/blocks.json`, JSON.stringify({ tile: TILE, cols: COLS, atlasW: atlas.width, atlasH: atlas.height, uv: atlasUV, blocks }));
+console.log('atlas', atlas.width + 'x' + atlas.height, 'blocks.json', (fs.statSync(`${OUT}/blocks.json`).size / 1024).toFixed(0) + 'KB');

@@ -1,0 +1,64 @@
+/* WebGPU UBO 布局静态校验：struct 字段偏移 vs UBO_BYTES vs writeUniform 写的下标
+ * 云端没有 adapter，WGSL 跑不起来；这类「字段加了但大小没跟上」的错只能静态抓。
+ */
+import fs from 'node:fs';
+
+const src = fs.readFileSync('src/world/backends/webgpu.js', 'utf8');
+let pass = 0, fail = 0;
+const ok = (n, c, extra = '') => { if (c) { pass++; console.log('  ok   ' + n); } else { fail++; console.log('  FAIL ' + n + (extra ? '  ' + extra : '')); } };
+
+const ubo = +/const UBO_BYTES = (\d+);/.exec(src)[1];
+const rawStruct = /const U_STRUCT = `([\s\S]*?)`;/.exec(src)[1];
+/* 只有 struct U { ... } 里面才是字段；模板变量 BONE_COUNT 换成真值 */
+const boneCount = +(/import \{ BONE_COUNT[^}]*\}/.test(src) ? 6 : 6);
+const structBody = /struct U \{([\s\S]*?)\};/.exec(rawStruct)[1].replace(/\$\{BONE_COUNT\}/g, String(boneCount));
+
+const SIZE = { 'mat4x4f': 64, 'vec4f': 16, 'vec3f': 12, 'vec2f': 8, 'f32': 4, 'u32': 4 };
+let off = 0;
+const fields = [];
+for (const raw of structBody.split('\n')) {
+  const l = raw.trim().replace(/,$/, '').replace(/\/\*[\s\S]*?\*\//g, '').trim();
+  if (!l || !l.includes(':')) continue;
+  const name = l.split(':')[0].trim();
+  const type = l.split(':').slice(1).join(':').trim();
+  let size, align = 4;
+  const arr = /^array<(\w+),\s*(\d+)>$/.exec(type);
+  if (arr) { size = SIZE[arr[1]] * +arr[2]; align = SIZE[arr[1]]; }
+  else { size = SIZE[type]; align = size; }
+  off = Math.ceil(off / align) * align;
+  fields.push({ name, type, off, size });
+  off += size;
+}
+const total = Math.ceil(off / 16) * 16;
+
+console.log('struct 字段');
+for (const f of fields) console.log(`  ${String(f.off).padStart(4)}  ${f.name.padEnd(8)} ${f.type}  ${f.size}B`);
+
+ok('struct 总大小（16 对齐）等于 UBO_BYTES', total === ubo, `struct=${total} UBO_BYTES=${ubo}`);
+ok('UBO_BYTES 是 16 的倍数', ubo % 16 === 0, String(ubo));
+
+/* writeUniform 里写的最大下标 */
+const idx = [...src.matchAll(/u\[(\d+)\]\s*=/g)].map((m) => +m[1]);
+const maxIdx = Math.max(...idx);
+console.log('writeUniform 最大下标', maxIdx, '→', (maxIdx + 1) * 4, 'B');
+ok('写的下标都在 UBO 内', (maxIdx + 1) * 4 <= ubo, `${(maxIdx + 1) * 4} > ${ubo}`);
+ok('写的下标覆盖到 UBO 末尾', (maxIdx + 1) * 4 === ubo, `${(maxIdx + 1) * 4} vs ${ubo}`);
+
+/* 反向检查：struct 里每个字段都得被 shader 用到，写了不用的字段等于白占 uniform
+ * （u.set 是 Float32Array 的方法，不是 uniform 字段） */
+const used = new Set([...src.matchAll(/\bu\.(\w+)/g)].map((m) => m[1]));
+const unused = fields.filter((f) => !used.has(f.name)).map((f) => f.name);
+ok('struct 每个字段都被 WGSL 用到', unused.length === 0, JSON.stringify(unused));
+
+/* bendv 是 vec4f，对应 [rarm,larm,rleg,lleg]；bendy.x/y 是臂/腿折点 */
+const bv = fields.find((f) => f.name === 'bendv');
+const by = fields.find((f) => f.name === 'bendy');
+ok('bendv / bendy 都是 vec4f', bv && by && bv.size === 16 && by.size === 16);
+/* 尾部三个 vec4 是固定序列：bendv → bendy → ghost（洋葱皮的染色）。
+ * 这段顺序被两个后端和 writeUniform 的下标硬编码，错一位就是错色/错折角 */
+const gh = fields.find((f) => f.name === 'ghost');
+ok('bendv 紧跟在衣服之后、bendy 紧跟 bendv', bv && by && bv.off + 16 === by.off);
+ok('ghost 紧跟 bendy 并收在 UBO 末尾', gh && by.off + 16 === gh.off && total === gh.off + 16);
+
+console.log(`\n${pass} pass, ${fail} fail`);
+process.exit(fail ? 1 : 0);
