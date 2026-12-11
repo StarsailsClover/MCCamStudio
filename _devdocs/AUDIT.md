@@ -629,3 +629,13 @@
 - 面板 ④ 新增“对齐”滑杆；② 新增“写入当前关键帧”，把 gazeX/gazeY/blinkL/blinkR 写进选中关键帧（`setFace` ×4），不偷改整条轨。
 - 回归：`eye-rig-test` 29 pass / 0 fail（索引按新增眼白 quad 更新）；真机 WebGPU 睁眼/闭眼截图 `three-open.png`、`three-blink.png`，闭眼时眼皮/睫毛被刘海正确遮挡。
 - 仍需：TNPmeme 的 64×64 AtlasPicker（可拖拽眼睛/虹膜选区、间距锁定）未搬；右臂材质损坏另案。
+
+## 2026-12-12 第二十八批：TNPmeme AtlasPicker / 虹膜间距 / 手臂箱体
+
+- 面板搬入 `src/components/AtlasPicker.jsx`：64×64 原皮肤图集、8px 网格、蓝框眼睛区域 / 红框虹膜区域，拖拽后直接改 `faceRig.eye` / `faceRig.iris`，3D 眼层和预览下一帧热更新；不重铺底图，不重建角色。
+- `faceLayers` 按 TNPmeme `eyesOf` 泛化：眼窝宽 = max(虹膜宽+1, 2)，右眼窝按 `23-(x+w-1)` 镜像；虹膜 base 改到真实虹膜中心（左 10.5 / 右 13.5），不再用眼窝中心，避免两眼各向外偏半格。
+- 新增虹膜间距锁定：默认锁定原皮肤间距；解锁后 `irisGap` 0..2 texel，两眼虹膜各向外让 gap/2，眼窝/脸皮孔不动。
+- `paintFaceBase` 的眼窝孔按虹膜宽度泛化，2×2 默认不变；AtlasPicker 把虹膜拖成 2 宽时孔自动变 3 宽。
+- 右臂/左臂箱体从 `[-7,-3]/[3,7]` 修正为 TNPmeme/原版 `[-8,-4]/[4,8]`，腿 `[-4,0]/[0,4]`；之前臂盒向躯干内缩 1 格，和 body 共面重叠，右臂看起来像材质损坏。
+- 回归：`eye-rig-test` 33 pass / 0 fail（新增间距锁定、2 texel 虹膜）；`test-all --node` 34/35，唯一 `hole-test` 失败是本地缺 `ffmpeg`，不是代码失败。`npm run build` 通过。
+- 本地 WebGPU 截图：`atlas-panel.png`（面板 + 图集 + 实时眼层）、`atlas-only.png`（蓝/红框）、`atlas-drag.png`（拖成 2×2 后孔变 12 格）、`atlas-gap.png`（解锁间距）、`char-full.png`（手臂箱体修正后）。

@@ -409,6 +409,23 @@ export class Gl2Backend {
     }
     gl.bindVertexArray(null);
 
+    /* 描边：每帧只有 24 个顶点，缓冲固定大小就够 */
+    this.lineVao = gl.createVertexArray();
+    gl.bindVertexArray(this.lineVao);
+    this.lineBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.lineBuf);
+    this.lineCap = 24 * 7;
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(this.lineCap), gl.DYNAMIC_DRAW);
+    {
+      const lp = gl.getAttribLocation(this.progSt, 'aPos');
+      const lc = gl.getAttribLocation(this.progSt, 'aCol');
+      gl.enableVertexAttribArray(lp);
+      gl.vertexAttribPointer(lp, 3, gl.FLOAT, false, 28, 0);
+      gl.enableVertexAttribArray(lc);
+      gl.vertexAttribPointer(lc, 4, gl.FLOAT, false, 28, 12);
+    }
+    gl.bindVertexArray(null);
+
     /* 摄影棚：顶点数随角色位置变，缓冲按需扩容 */
     this.stVao = gl.createVertexArray();
     gl.bindVertexArray(this.stVao);
@@ -1097,6 +1114,27 @@ export class Gl2Backend {
       gl.bindVertexArray(null);
       gl.depthMask(true);
       gl.disable(gl.POLYGON_OFFSET_FILL);
+    }
+
+    /* 选中方块的描边（ShapeRenderer 那条） */
+    if (s.outline && s.outline.length) {
+      /* 复用摄影棚的 pos+rgba 三角形管线：描边是细棱柱，不是 GL 线 */
+      const p = this.progSt;
+      gl.useProgram(p);
+      gl.uniformMatrix4fv(this.u(p, 'uVP'), false, vp);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.lineBuf);
+      const need = s.outline.length;
+      if (need > this.lineCap) {
+        this.lineCap = need;
+        gl.bufferData(gl.ARRAY_BUFFER, s.outline, gl.DYNAMIC_DRAW);
+      } else {
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, s.outline);
+      }
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.bindVertexArray(this.lineVao);
+      gl.drawArrays(gl.TRIANGLES, 0, need / 7);
+      gl.bindVertexArray(null);
     }
 
     /* 角色 */

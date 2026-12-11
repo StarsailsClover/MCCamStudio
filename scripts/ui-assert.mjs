@@ -412,8 +412,8 @@ for (const c of CASES) {
     if (!res.entityArmorRow || res.entityGearFields < 3) fails.push(`实体盔甲控件 ${res.entityGearFields}<3`);
   }
   if (c.ws === '界面') {
-    if (res.hudCats !== 3) fails.push(`HUD 分类 ${res.hudCats}≠3`);
-    if (res.hudItems < 20) fails.push(`HUD 资产行 ${res.hudItems}<20`);
+    if (res.hudCats !== 4) fails.push(`HUD 分类 ${res.hudCats}≠4`);
+    if (res.hudItems < 80) fails.push(`HUD 资产行 ${res.hudItems}<80`);
     if (res.hudRailW !== 236) fails.push(`HUD 左栏 ${res.hudRailW}≠236`);
     if (res.hudPropsW !== 286) fails.push(`HUD 右栏 ${res.hudPropsW}≠286`);
     if (res.hudPreviewW !== 364) fails.push(`HUD 预览宽 ${res.hudPreviewW}≠364`);

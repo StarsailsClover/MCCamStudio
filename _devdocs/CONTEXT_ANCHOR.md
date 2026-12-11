@@ -101,3 +101,11 @@ TNPmeme 参考结论：主脸走 `eraseIris` + `paintFace`/`irisQuads`；`buildE
 - `faceLayers` 睁眼固定 4 个 quad（2 眼白 + 2 虹膜，24 顶点）；`irisAlign` 控制虹膜在眼窝内的静止位置，默认 0（眼窝中心）。
 - 面板新增“对齐”滑杆和“写入当前关键帧”按钮（gazeX/gazeY/blinkL/blinkR → `setFace`）。
 - 刘海遮挡由头发壳 4.52 自然完成；闭眼截图 `three-blink.png` 里眼皮和睫毛都在刘海下。
+
+## 10. 2026-12-12 AtlasPicker / 间距锁定 / 手臂修正
+
+- 当前三层 z 已改为 `Z_SCLERA=4.010`、`Z_IRIS=4.020`、`Z_LID=4.030`、`Z_LASH=4.040`；第 8 节的 4.530 是历史，不要再接回去。
+- 面板顶部是 TNPmeme `AtlasPicker`：`src/components/AtlasPicker.jsx`，蓝框眼带 / 红框虹膜，拖动热更新 `scene.setFaceRects(eye, iris)`。
+- 虹膜间距默认锁定；`faceStyle.irisLock=false` 时用 `faceStyle.irisGap`，几何在 `faceLayers.js` 的 `gap`，眼窝孔不跟着动。
+- 手臂箱体已对齐 TNPmeme：`rarm [-8,-4]`、`larm [4,8]`、`rleg [-4,0]`、`lleg [0,4]`；不要再向内缩，否则会和 body 共面。
+- 回归：`node scripts/eye-rig-test.mjs` = 33 pass；`node scripts/test-all.mjs --node` 本地 34/35（`hole-test` 依赖 ffmpeg，本地没装）。

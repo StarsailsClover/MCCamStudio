@@ -77,12 +77,22 @@ export function buildFaceLayers(rig, gaze, blinkL = 0, blinkR = 0, opts = {}) {
   const g = gaze || { x: 0, y: 0 };
   const eyeY = rig.iris.y;
   const eyeH = rig.iris.h;
-  const irisW = rig.iris.w;
+  const irisW = Math.max(1, rig.iris.w || 1);
   const leftIrisX = rig.iris.x;
-  const rightIrisX = 23 - leftIrisX;          // 8×8 脸镜像：u10 ↔ u13
-  const leftEyeX = clamp(leftIrisX - 1, 8, 15);
-  const rightEyeX = 22 - leftEyeX;            // 2 texel 眼窝的镜像
-  const eyeW = 2;
+  /* TNPmeme 的 eyesOf：先按整条眼带 eyeRect 求脸中线，再由虹膜框推出左右眼窝。
+   * 眼窝至少比虹膜宽 1 texel；Dissociate 的 u10 在左眼窝右半边，u13 在右眼窝左半边，
+   * 两颗都朝鼻梁。之前的 eyeW/2 让两颗各往外偏 0.5 texel，看起来像各看各的。 */
+  const eyeW = Math.max(irisW + 1, 2);
+  const centerX = (rig.eye?.x ?? 8) + (rig.eye?.w ?? 8) / 2 - 0.5;
+  const leftEyeX = clamp(leftIrisX + irisW - eyeW, 8, 15);
+  const rightEyeX = clamp(2 * centerX - (leftEyeX + eyeW - 1), 8, 15);
+  const offL = leftIrisX - leftEyeX;
+  const offR = eyeW - irisW - offL;
+  const rightIrisX = rightEyeX + offR;
+  /* 间距锁定 = 保持皮肤原间距；解锁后虹膜各向外让 gap/2 texel。
+   * 眼窝/脸皮孔不动，只有虹膜在眼眶里移动。 */
+  const gapWant = clamp(Number(opts.irisGap) || 0, 0, 2);
+  const gap = opts.irisLock === false ? gapWant : 0;
   const lashY = clamp(rig.row - 1, 8, 15);
   const lashH = 1;
   /* TNPmeme 的 brow 模式把睫毛行（眉毛行）当起点：p>0 时眼皮从
@@ -94,15 +104,15 @@ export function buildFaceLayers(rig, gaze, blinkL = 0, blinkR = 0, opts = {}) {
 
   /* 眼白：贴在脸皮孔后面、虹膜下面。脸皮在 paintFaceBase 里把眼窝挖成
    * alpha=0，所以这层才是「最底层眼白」；头发壳仍在 4.52，能挡住眼皮。 */
-  const scleraU = ((rig.eye?.x ?? 8) + 1.5) / S;
+  const scleraU = (leftEyeX + 0.5) / S;
   const scleraV = ((rig.eye?.y ?? eyeY) + 0.5) / S;
   for (const sx of [leftEyeX, rightEyeX]) {
     quad(out, sx, sx + eyeW, eyeY, eyeY + eyeH, Z_SCLERA,
       scleraU, scleraU, scleraV, scleraV);
   }
 
-  /* 虹膜：base 放在眼窝中心（9.5 / 13.5），±0.5 texel 亚像素平移。
-   * 贴图仍从原始皮肤的 u10/u13 取 1×2，不重画、不放大。 */
+  /* 虹膜：base 落在原始虹膜列中心（左 u10.5、右 u13.5），±0.5 texel
+   * 亚像素平移。贴图仍从原始皮肤的 u10/u13 取 1×2，不重画、不放大。 */
   const dxL = clamp((g.x || 0) + (g.L?.x || 0), -0.5, 0.5);
   const dxR = clamp((g.x || 0) + (g.R?.x || 0), -0.5, 0.5);
   const dyL = clamp(((g.y || 0) + (g.L?.y || 0)) * 0.5, -0.275, 0.275);
@@ -117,8 +127,8 @@ export function buildFaceLayers(rig, gaze, blinkL = 0, blinkR = 0, opts = {}) {
    * 左眼虹膜占 [10,11]，静止时 quad 就是 [10,11]；±0.5 时到 [9.5,10.5]/[10.5,11.5]，
    * 和旧贴图路线的 [9,10]/[10,11] 极限一致。 */
   const align = clamp(Number(opts.irisAlign) || 0, -0.5, 0.5);
-  const leftBase = leftEyeX + eyeW / 2 + align + dxL;
-  const rightBase = rightEyeX + eyeW / 2 + align + dxR;
+  const leftBase = leftEyeX + offL + irisW / 2 + align + dxL - gap / 2;
+  const rightBase = rightEyeX + offR + irisW / 2 + align + dxR + gap / 2;
   quad(out,
     leftBase - irisW / 2, leftBase + irisW / 2,
     eyeY + dyL, eyeY + dyL + eyeH,

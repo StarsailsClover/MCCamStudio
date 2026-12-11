@@ -69,3 +69,8 @@ reach 4.5 / 5.0；`scene.pickFrom(origin, dir, reach)` 暴露出来，`window.__
 的继承链都已展开），`src/world/dig.js` 照搬 `getDestroyProgress = speed / hardness / (canHarvest ? 30 : 100)` 与
 `MultiPlayerGameMode.destroyDelay = 5`，`scene.digStart / digTick / breakAt` 负责挖掉方块并重烘所在区块（改在区块
 边界上时连邻居一起重烘）。徒手数值对得上：草方块 18 tick、石头 150 tick、火把一碰就掉、基岩挖不动。
+
+选中与反馈已经接上：`scene.outlineData` 把目标方块的 12 条边做成 0.05 粗的棱柱（黑色、alpha 0.5），
+走现成的摄影棚三角形管线，WebGL2 与 WebGPU 共用同一份几何——两个后端对线宽都只保证 1px，
+撑不起原版 2px 的描边。目标来自和挖掘同一条 `Entity.pick` 射线（`look` = 玩家眼睛 + 相机正前方），
+正在挖的方块会一直保持描边。画面底部有一条 `dig-hud` 进度条，按 10 Hz 读 `scene.dig.progress`。

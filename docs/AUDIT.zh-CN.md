@@ -1,10 +1,10 @@
-# 项目完成度审计 · `26.2.0-alpha.49`
+# 项目完成度审计 · `26.2.0-alpha.50`
 
-审计时间：2026-12-12 · 分支 `v26.1`（新外壳已合并）· 基线 `dad4e46`（alpha.25） · 版本 `26.2.0-alpha.49`
+审计时间：2026-12-12 · 分支 `v26.1`（新外壳已合并）· 基线 `dad4e46`（alpha.25） · 版本 `26.2.0-alpha.50`
 
 ## 结论
 
-统一外壳的 **七个工作区已经能一起跑**：布局 / 动画 / 渲染 / 物品 / 结构 / 实体 / 世界。世界页已经换成原生 `WorldNative` 舞台，直接持有 `WorldScene`；曲线/轨道编辑在 `WorldTrack`，视频追踪、语音驱动、BVH 导入、结构粘贴与 30/60fps MP4 导出都在原生右栏；`/world.html` 与 `/item.html` 已停止支持，只留作冻结夹具。
+统一外壳的 **八个工作区已经能一起跑**：布局 / 动画 / 渲染 / 物品 / 结构 / 实体 / 世界 / 界面。世界页已经换成原生 `WorldNative` 舞台，直接持有 `WorldScene`；曲线/轨道编辑在 `WorldTrack`，视频追踪、语音驱动、BVH 导入、结构粘贴与 30/60fps MP4 导出都在原生右栏；`/world.html` 与 `/item.html` 已停止支持，只留作冻结夹具。
 按 `docs/MERGE-PLAN.zh-CN.md` 的 A→E 主线，**A–E 已全部完成**；新外壳已并入 `v26.1`，
 当前整体完成度约 **96%**，剩余工作是主线新能力逐步搬进外壳与真机验收。
 
@@ -44,8 +44,9 @@
 - **世界工作区（原生）**：顶栏第七页签“世界”挂 `WorldNative`，舞台直接持 `WorldScene`；BVH 导入、视频追踪、语音驱动、60fps 导出都在原生右栏，旧 WorldApp 已停止支持，只作冻结夹具，不再用 iframe，也不再提供入口。
 - **原生 BVH 导入**：右栏“动作”区接 `parseBVH()` + `retarget()`，上传 `.bvh` 后直接生成六骨轨道并打开 `WorldTrack`；`ui:assert` 真实上传 `wave.bvh` 并检查轨道打开、帧数 ≥2；截图 `docs/assets/world-bvh.png`。
 - **世界载入回归**：`a4c2948` 的月相取样在 `WorldScene.load()` 里引用了构造器作用域的 `q`，整页抛 `q is not defined`，表现是 65 区块一个都不载入。改成就地 `new URLSearchParams(location.search)`，世界恢复 65 区块 / 182,171 面；`world-workspace.png`、`world-track.png` 重拍。
-- **HUDStudio 资产工作区**：第八工作区「界面」落地 `HudStudio`，从原版 `client.jar` 抽出 29 项 GUI 资产（hotbar、心/饥饿/护甲、经验条、4 张 176×166 容器面板、按钮/输入框/滑条/tab），分 HUD / 容器 / 控件三类；中间为像素级棋盘/深/浅底预览与缩放，右侧属性检查器和快捷栏组合预览。`ui:assert` 新增「界面」用例（3 分类、≥20 行、236/286 双栏、364px 预览、画布高），截图 `docs/assets/hud.png`。
-- **alpha.49 截图批次**：25 张界面截图全部重拍到 `26.2.0-alpha.49`，覆盖上游眼层/面部面板、头颅方块实体、世界雾与伪造存档、马铠与操控角色；`archive/alpha.48/` 保存上一批，根目录只留当前图。
+- **HUDStudio 资产工作区**：第八工作区「界面」落地 `HudStudio`，直接消费上游 H1 的 `public/hud/assets.json`：572 PNG / 55 mcmeta / 48 九宫格，按 HUD 84 / 容器 155 / 控件 135 / 其他 198 分类；29 条人工命名按 jar source 对齐，其余回退文件名。中间为像素级棋盘/深/浅底整数倍预览，右侧展示九宫格/动画元数据、属性检查器和快捷栏组合。`ui:assert` 覆盖 4 分类、≥80 行、236/286 双栏、364px 预览和画布高，截图 `docs/assets/hud.png`。
+- **TNPmeme 面部图集选择器（未接外壳）**：上游 `AtlasPicker` 只挂在旧 `WorldApp` 的 `.atlas-block`；统一实体工作区还没有面部眼层 rig，暂不硬接，已在 `docs/UI-INVENTORY.zh-CN.md` 标为待办。
+- **alpha.49 截图批次**：24 张界面截图重拍到 `26.2.0-alpha.49`，覆盖上游眼层/面部面板、头颅方块实体、世界雾与伪造存档、马铠与操控角色；`archive/alpha.48/` 保存上一批。`hud.png` 随后刷新到 `alpha.50`，其余 24 张尚未全量重拍。
 - **验收**：`ui:assert` 新增“内嵌编辑器”（宿主、目录行、标题、自动选中、画布像素、右栏宽、返回预览卸载、陶罐花纹、旗帜全分辨率）和“世界”（原生 scene / 252px 右栏 / 6 个工具区 / BVH 上传），现 **14 区全绿**（新增大纲过滤、动作轨道、盔甲纹饰、头颅状态）。
 - **截图归档**：旧的 UI 截图存到 `docs/assets/archive/pre-alpha22/`（`39c89c8^`）、`docs/assets/archive/alpha.22/`、`alpha.23/`、`alpha.24/`、`alpha.25/`、`alpha.26/`、`alpha.28/`、`alpha.29/`、`alpha.31/`、`alpha.32/`、`alpha.33/`、`alpha.34/`、`alpha.36/` 和 `alpha.38/`，根目录只保留当前 `alpha.40` 截图；`docs/UI.zh-CN.md` 记录了“先归档再覆盖”的流程。`ui-shot` 新增 `--kind` 分类参数与 `--face` 面部树展开，旗帜等方块类 ItemStudio 截图可直接打开对应目录。
 - 详细矩阵见 `docs/UI-INVENTORY.zh-CN.md`。
@@ -121,7 +122,7 @@
 - 新增 `src/ui/WorldTrack.jsx`：复用 `Curve`，左侧 `channelsOf()` 通道表，右侧曲线 + 舞台播放头 + scrub；拖动关键帧、切线、双击插帧、Delete、框选和滚轮缩放都走动画线同一套回调。
 - `WorldNative` 增加 `trackData / trackOpen / playing / stageTime`，视频追踪完成自动打开轨道并播放，`Space` 播放暂停，世界区域头“轨道”按钮可重复开合；`__worldNative()` 暴露 `setTrack()`。
 - 抽屉 190px，通道行 18px，8 个演示通道正好落在状态栏上方；`ui:assert` 覆盖通道数、曲线尺寸、scrub、播放和 `bottom <= statusbar.top`。
-- 截图与版本：`alpha.40` 的 18 张截图归档到 `docs/assets/archive/alpha.40/`，`alpha.42` 的 20 张归档到 `docs/assets/archive/alpha.42/`；当前 25 张全部刷新到 `alpha.49`；新增 `world-track.png`、`world-bvh.png`、`world-output.png`、`entity-villager-baby.png`、`skull-editor.png`、`entity-horse.png` 与 `hud.png`，上一批归档到 `docs/assets/archive/alpha.48/`。
+- 截图与版本：`alpha.40` 的 18 张截图归档到 `docs/assets/archive/alpha.40/`，`alpha.42` 的 20 张归档到 `docs/assets/archive/alpha.42/`；当前 25 张中 `hud.png` 刷新到 `alpha.50`，其余 24 张为 `alpha.49`；新增 `world-track.png`、`world-bvh.png`、`world-output.png`、`entity-villager-baby.png`、`skull-editor.png`、`entity-horse.png` 与 `hud.png`，上一批归档到 `docs/assets/archive/alpha.48/`。
 - 头颅状态 UI：上游 `54bdacd` 的地面 16 档 / 墙挂四朝向控件已随宿主进入外壳；预览从正交改为透视，`ui:assert` 覆盖墙挂 east。
 
 ## 本轮验收记录

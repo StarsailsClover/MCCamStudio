@@ -1,0 +1,429 @@
+{
+  "version": 1,
+  "baseline": "26.2.0-alpha.50",
+  "source": "26.4 client.jar · assets/minecraft/textures/gui/",
+  "schema": 1,
+  "count": 29,
+  "categories": [
+    {
+      "id": "hud",
+      "name": "HUD"
+    },
+    {
+      "id": "container",
+      "name": "容器"
+    },
+    {
+      "id": "widget",
+      "name": "控件"
+    }
+  ],
+  "assets": [
+    {
+      "id": "hotbar",
+      "category": "hud",
+      "name": "快捷栏",
+      "assetId": "minecraft:hud/hotbar",
+      "path": "hud/gui/sprites/hud/hotbar.png",
+      "size": [
+        182,
+        22
+      ],
+      "defaultScale": 2,
+      "source": "assets/minecraft/textures/gui/sprites/hud/hotbar.png",
+      "note": "9 格 × 20px；左右各留 1px 边框"
+    },
+    {
+      "id": "hotbar-selection",
+      "category": "hud",
+      "name": "快捷栏选中框",
+      "assetId": "minecraft:hud/hotbar_selection",
+      "path": "hud/gui/sprites/hud/hotbar_selection.png",
+      "size": [
+        24,
+        23
+      ],
+      "defaultScale": 3,
+      "source": "assets/minecraft/textures/gui/sprites/hud/hotbar_selection.png",
+      "note": "比槽位大 2px，选中时叠在 hotbar 上"
+    },
+    {
+      "id": "offhand-left",
+      "category": "hud",
+      "name": "副手槽 · 左",
+      "assetId": "minecraft:hud/hotbar_offhand_left",
+      "path": "hud/gui/sprites/hud/hotbar_offhand_left.png",
+      "size": [
+        29,
+        24
+      ],
+      "defaultScale": 3,
+      "source": "assets/minecraft/textures/gui/sprites/hud/hotbar_offhand_left.png",
+      "note": "副手在快捷栏左侧时使用"
+    },
+    {
+      "id": "offhand-right",
+      "category": "hud",
+      "name": "副手槽 · 右",
+      "assetId": "minecraft:hud/hotbar_offhand_right",
+      "path": "hud/gui/sprites/hud/hotbar_offhand_right.png",
+      "size": [
+        29,
+        24
+      ],
+      "defaultScale": 3,
+      "source": "assets/minecraft/textures/gui/sprites/hud/hotbar_offhand_right.png",
+      "note": "副手在快捷栏右侧时使用"
+    },
+    {
+      "id": "crosshair",
+      "category": "hud",
+      "name": "准星",
+      "assetId": "minecraft:hud/crosshair",
+      "path": "hud/gui/sprites/hud/crosshair.png",
+      "size": [
+        15,
+        15
+      ],
+      "defaultScale": 4,
+      "source": "assets/minecraft/textures/gui/sprites/hud/crosshair.png",
+      "note": "屏幕正中，15×15；反色混合由游戏层处理"
+    },
+    {
+      "id": "heart-container",
+      "category": "hud",
+      "name": "心 · 底槽",
+      "assetId": "minecraft:hud/heart/container",
+      "path": "hud/gui/sprites/hud/heart/container.png",
+      "size": [
+        9,
+        9
+      ],
+      "defaultScale": 5,
+      "source": "assets/minecraft/textures/gui/sprites/hud/heart/container.png",
+      "note": "空血底槽；每 10 颗一行"
+    },
+    {
+      "id": "heart-full",
+      "category": "hud",
+      "name": "心 · 满",
+      "assetId": "minecraft:hud/heart/full",
+      "path": "hud/gui/sprites/hud/heart/full.png",
+      "size": [
+        9,
+        9
+      ],
+      "defaultScale": 5,
+      "source": "assets/minecraft/textures/gui/sprites/hud/heart/full.png",
+      "note": "红心，满 2 点生命"
+    },
+    {
+      "id": "heart-half",
+      "category": "hud",
+      "name": "心 · 半",
+      "assetId": "minecraft:hud/heart/half",
+      "path": "hud/gui/sprites/hud/heart/half.png",
+      "size": [
+        9,
+        9
+      ],
+      "defaultScale": 5,
+      "source": "assets/minecraft/textures/gui/sprites/hud/heart/half.png",
+      "note": "半颗心，1 点生命"
+    },
+    {
+      "id": "heart-poisoned",
+      "category": "hud",
+      "name": "心 · 中毒",
+      "assetId": "minecraft:hud/heart/poisoned_full",
+      "path": "hud/gui/sprites/hud/heart/poisoned_full.png",
+      "size": [
+        9,
+        9
+      ],
+      "defaultScale": 5,
+      "source": "assets/minecraft/textures/gui/sprites/hud/heart/poisoned_full.png",
+      "note": "中毒变体；另有 frozen / wither / absorbing"
+    },
+    {
+      "id": "heart-frozen",
+      "category": "hud",
+      "name": "心 · 冰冻",
+      "assetId": "minecraft:hud/heart/frozen_full",
+      "path": "hud/gui/sprites/hud/heart/frozen_full.png",
+      "size": [
+        9,
+        9
+      ],
+      "defaultScale": 5,
+      "source": "assets/minecraft/textures/gui/sprites/hud/heart/frozen_full.png",
+      "note": "细雪冻结变体"
+    },
+    {
+      "id": "food-full",
+      "category": "hud",
+      "name": "饥饿 · 满",
+      "assetId": "minecraft:hud/food_full",
+      "path": "hud/gui/sprites/hud/food_full.png",
+      "size": [
+        9,
+        9
+      ],
+      "defaultScale": 5,
+      "source": "assets/minecraft/textures/gui/sprites/hud/food_full.png",
+      "note": "鸡腿，满 2 点饥饿"
+    },
+    {
+      "id": "food-half",
+      "category": "hud",
+      "name": "饥饿 · 半",
+      "assetId": "minecraft:hud/food_half",
+      "path": "hud/gui/sprites/hud/food_half.png",
+      "size": [
+        9,
+        9
+      ],
+      "defaultScale": 5,
+      "source": "assets/minecraft/textures/gui/sprites/hud/food_half.png",
+      "note": "半个鸡腿，1 点饥饿"
+    },
+    {
+      "id": "food-empty",
+      "category": "hud",
+      "name": "饥饿 · 空",
+      "assetId": "minecraft:hud/food_empty",
+      "path": "hud/gui/sprites/hud/food_empty.png",
+      "size": [
+        9,
+        9
+      ],
+      "defaultScale": 5,
+      "source": "assets/minecraft/textures/gui/sprites/hud/food_empty.png",
+      "note": "空底槽"
+    },
+    {
+      "id": "armor-full",
+      "category": "hud",
+      "name": "护甲 · 满",
+      "assetId": "minecraft:hud/armor_full",
+      "path": "hud/gui/sprites/hud/armor_full.png",
+      "size": [
+        9,
+        9
+      ],
+      "defaultScale": 5,
+      "source": "assets/minecraft/textures/gui/sprites/hud/armor_full.png",
+      "note": "胸甲图标，满 2 点护甲"
+    },
+    {
+      "id": "armor-half",
+      "category": "hud",
+      "name": "护甲 · 半",
+      "assetId": "minecraft:hud/armor_half",
+      "path": "hud/gui/sprites/hud/armor_half.png",
+      "size": [
+        9,
+        9
+      ],
+      "defaultScale": 5,
+      "source": "assets/minecraft/textures/gui/sprites/hud/armor_half.png",
+      "note": "半护甲"
+    },
+    {
+      "id": "armor-empty",
+      "category": "hud",
+      "name": "护甲 · 空",
+      "assetId": "minecraft:hud/armor_empty",
+      "path": "hud/gui/sprites/hud/armor_empty.png",
+      "size": [
+        9,
+        9
+      ],
+      "defaultScale": 5,
+      "source": "assets/minecraft/textures/gui/sprites/hud/armor_empty.png",
+      "note": "空底槽"
+    },
+    {
+      "id": "air",
+      "category": "hud",
+      "name": "氧气 · 泡",
+      "assetId": "minecraft:hud/air",
+      "path": "hud/gui/sprites/hud/air.png",
+      "size": [
+        9,
+        9
+      ],
+      "defaultScale": 5,
+      "source": "assets/minecraft/textures/gui/sprites/hud/air.png",
+      "note": "水下氧气泡"
+    },
+    {
+      "id": "air-empty",
+      "category": "hud",
+      "name": "氧气 · 空",
+      "assetId": "minecraft:hud/air_empty",
+      "path": "hud/gui/sprites/hud/air_empty.png",
+      "size": [
+        9,
+        9
+      ],
+      "defaultScale": 5,
+      "source": "assets/minecraft/textures/gui/sprites/hud/air_empty.png",
+      "note": "氧气底槽"
+    },
+    {
+      "id": "xp-background",
+      "category": "hud",
+      "name": "经验条 · 底",
+      "assetId": "minecraft:hud/experience_bar_background",
+      "path": "hud/gui/sprites/hud/experience_bar_background.png",
+      "size": [
+        182,
+        5
+      ],
+      "defaultScale": 3,
+      "source": "assets/minecraft/textures/gui/sprites/hud/experience_bar_background.png",
+      "note": "182×5，和快捷栏同宽"
+    },
+    {
+      "id": "xp-progress",
+      "category": "hud",
+      "name": "经验条 · 进度",
+      "assetId": "minecraft:hud/experience_bar_progress",
+      "path": "hud/gui/sprites/hud/experience_bar_progress.png",
+      "size": [
+        182,
+        5
+      ],
+      "defaultScale": 3,
+      "source": "assets/minecraft/textures/gui/sprites/hud/experience_bar_progress.png",
+      "note": "按 0..1 裁左段叠加"
+    },
+    {
+      "id": "inventory",
+      "category": "container",
+      "name": "玩家物品栏",
+      "assetId": "mccs:gui/container/inventory",
+      "path": "hud/gui/container/inventory.png",
+      "size": [
+        256,
+        256
+      ],
+      "defaultScale": 2,
+      "source": "assets/minecraft/textures/gui/container/inventory.png",
+      "note": "原图 256×256 图集，实际 blit 176×166；2×2 合成与盔甲槽都在左上"
+    },
+    {
+      "id": "generic-54",
+      "category": "container",
+      "name": "箱子 / 54 格",
+      "assetId": "mccs:gui/container/generic_54",
+      "path": "hud/gui/container/generic_54.png",
+      "size": [
+        256,
+        256
+      ],
+      "defaultScale": 2,
+      "source": "assets/minecraft/textures/gui/container/generic_54.png",
+      "note": "6×9 大箱子；槽位 18×18"
+    },
+    {
+      "id": "furnace",
+      "category": "container",
+      "name": "熔炉",
+      "assetId": "mccs:gui/container/furnace",
+      "path": "hud/gui/container/furnace.png",
+      "size": [
+        256,
+        256
+      ],
+      "defaultScale": 2,
+      "source": "assets/minecraft/textures/gui/container/furnace.png",
+      "note": "燃烧 / 进度箭头 / 输入输出槽"
+    },
+    {
+      "id": "crafting-table",
+      "category": "container",
+      "name": "工作台",
+      "assetId": "mccs:gui/container/crafting_table",
+      "path": "hud/gui/container/crafting_table.png",
+      "size": [
+        256,
+        256
+      ],
+      "defaultScale": 2,
+      "source": "assets/minecraft/textures/gui/container/crafting_table.png",
+      "note": "3×3 合成 + 结果槽"
+    },
+    {
+      "id": "slot",
+      "category": "container",
+      "name": "槽位",
+      "assetId": "minecraft:container/slot",
+      "path": "hud/gui/sprites/container/slot.png",
+      "size": [
+        18,
+        18
+      ],
+      "defaultScale": 5,
+      "source": "assets/minecraft/textures/gui/sprites/container/slot.png",
+      "note": "18×18 单槽；容器图里按 18px 间距排"
+    },
+    {
+      "id": "button",
+      "category": "widget",
+      "name": "按钮",
+      "assetId": "minecraft:widget/button",
+      "path": "hud/gui/sprites/widget/button.png",
+      "size": [
+        200,
+        20
+      ],
+      "defaultScale": 2,
+      "source": "assets/minecraft/textures/gui/sprites/widget/button.png",
+      "note": "9-slice：左右各 4px，中间可拉伸"
+    },
+    {
+      "id": "text-field",
+      "category": "widget",
+      "name": "文本输入框",
+      "assetId": "minecraft:widget/text_field",
+      "path": "hud/gui/sprites/widget/text_field.png",
+      "size": [
+        200,
+        20
+      ],
+      "defaultScale": 2,
+      "source": "assets/minecraft/textures/gui/sprites/widget/text_field.png",
+      "note": "9-slice；聚焦时换成 highlighted 变体"
+    },
+    {
+      "id": "slider",
+      "category": "widget",
+      "name": "滑块",
+      "assetId": "minecraft:widget/slider",
+      "path": "hud/gui/sprites/widget/slider.png",
+      "size": [
+        200,
+        20
+      ],
+      "defaultScale": 2,
+      "source": "assets/minecraft/textures/gui/sprites/widget/slider.png",
+      "note": "轨道 9-slice，手柄单独一张 slider_handle"
+    },
+    {
+      "id": "tab",
+      "category": "widget",
+      "name": "页签",
+      "assetId": "minecraft:widget/tab",
+      "path": "hud/gui/sprites/widget/tab.png",
+      "size": [
+        130,
+        24
+      ],
+      "defaultScale": 2,
+      "source": "assets/minecraft/textures/gui/sprites/widget/tab.png",
+      "note": "选中态用 tab_selected；顶部导航/创造页签共用"
+    }
+  ]
+}

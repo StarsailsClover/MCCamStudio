@@ -174,7 +174,10 @@ summary { cursor: pointer; font-size: 11px; color: var(--dim); }
 pre.caps { max-height: 180px; overflow: auto; background: #11141a; border: 1px solid var(--line); border-radius: 6px; padding: 8px; font-size: 10px; line-height: 1.35; white-space: pre-wrap; word-break: break-all; }
 .bar { height: 3px; background: #22262e; border-radius: 2px; overflow: hidden; margin-top: 6px; }
 .bar i { display: block; height: 100%; background: var(--accent); }
-main { display: flex; align-items: center; justify-content: center; padding: 16px; }
+main { display: flex; align-items: center; justify-content: center; padding: 16px; position: relative; }
+/* 挖掘进度：按住左键时在画面底部出现，松手就消失 */
+.dig-hud { position: absolute; left: 50%; bottom: 26px; transform: translateX(-50%); width: 180px; height: 8px; border: 1px solid rgba(255,255,255,.4); border-radius: 4px; overflow: hidden; background: rgba(0,0,0,.5); pointer-events: none; }
+.dig-hud i { display: block; height: 100%; background: #f2f2f2; transition: width .08s linear; }
 .view { max-width: 100%; max-height: 100%; width: auto; height: auto; aspect-ratio: 4/3; background: #0d0f12; border-radius: 8px; box-shadow: 0 8px 40px rgba(0,0,0,.45); }
 
 .err { color: #ff8b8b; font-size: 11px; line-height: 1.5; margin: 6px 0 0; }
@@ -230,6 +233,9 @@ main { display: flex; align-items: center; justify-content: center; padding: 16p
 /* 面部 / 眼动面板：预览靠右浮，滑杆占左边，窄面板也能一眼看到眼睛 */
 .panel section.face-panel { margin: 8px 0 10px; border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; background: #0f1319; }
 .face-panel h2 { margin: 0 0 8px; font-size: 12px; letter-spacing: .08em; }
+.atlas-block { margin: 0 0 8px; }
+.atlas-picker { width: 100%; max-width: 244px; height: auto; display: block; border-radius: 6px; background: #f7f7f5; cursor: crosshair; touch-action: none; border: 1px solid var(--line); image-rendering: pixelated; }
+.atlas-block .face-seg { margin: 4px 0; }
 .face-preview { margin: 0 0 8px; }
 .face-preview canvas { width: 100%; max-width: 190px; aspect-ratio: 1; image-rendering: pixelated; background: #111; border: 1px solid var(--line); border-radius: 4px; display: block; }
 .face-preview p { font-size: 10px; margin: 3px 0 0; line-height: 1.35; }

@@ -1,16 +1,50 @@
 /* HUDStudio · 原版 GUI 资产浏览器
  *
- * 第一条切片只做「索引 + 预览 + 组合」：资产来自 26.4 client.jar 的 gui/**，
- * 不做背包/容器玩法。左边分类与搜索，中间像素预览，右边尺寸 / 来源 / 快捷栏组合。
+ * 资产真源是 public/hud/assets.json（scripts/bake-hud.mjs 从 26.4 client.jar 抽出）。
+ * 本组件只做索引、整数倍像素预览和快捷栏组合，不接管玩法状态。
  */
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AreaHeader } from './AreaTree.jsx';
-import { HUD_ASSETS, HUD_BY_ID, HUD_CATS } from '../hud/catalog.js';
+import { HUD_ASSETS } from '../hud/catalog.js';
 import {
   Check, Copy, Grid3x3, Image as ImageIcon, Layers, Maximize2, Search, SlidersHorizontal, ZoomIn,
 } from './icons.jsx';
 
-const CAT_COUNT = Object.fromEntries(HUD_CATS.map((c) => [c.id, HUD_ASSETS.filter((a) => a.cat === c.id).length]));
+const CATS = [
+  { id: 'hud', name: 'HUD', hint: '快捷栏 / 状态 / 准星' },
+  { id: 'container', name: '容器', hint: '物品栏 / 箱子 / 工作台' },
+  { id: 'widget', name: '控件', hint: '按钮 / 输入框 / 滑块 / 图标' },
+  { id: 'misc', name: '其他', hint: '标题 / 进度 / 杂项' },
+];
+
+const catOf = (a) => {
+  const p = a.path;
+  if (/\/sprites\/hud\//.test(p)) return 'hud';
+  if (/\/container\//.test(p) || /\/sprites\/container\//.test(p)) return 'container';
+  if (/\/sprites\/(widget|icon|toast|recipe_book|advancements)\//.test(p)) return 'widget';
+  return 'misc';
+};
+
+const base = (p) => p.split('/').pop().replace(/\.png$/, '');
+const label = (a) => a.nice || base(a.path).replace(/_/g, ' ');
+
+/* catalog.js 里有 29 条人工命名；按 jar 内 source 对齐到全量 manifest。 */
+const CURATED = new Map(HUD_ASSETS.map((a) => [a.source.replace(/（.*$/, ''), a]));
+const curatedOf = (a) => CURATED.get(a.source.replace(/^assets\/minecraft\//, '')) || null;
+const upstreamPath = (a) => {
+  const src = a.source.replace(/（.*$/, '').replace(/^textures\//, '');
+  return `hud/gui/${src.replace(/^gui\//, '')}`;
+};
+
+const FALLBACK = HUD_ASSETS.map((a) => ({
+  id: a.id,
+  kind: a.cat,
+  path: upstreamPath(a),
+  source: `assets/minecraft/${a.source.replace(/（.*$/, '')}`,
+  size: [a.w, a.h],
+  meta: null,
+}));
+
 const px = (n) => `${n}px`;
 
 function Checker({ children, mode = 'checker' }) {
@@ -18,54 +52,77 @@ function Checker({ children, mode = 'checker' }) {
 }
 
 function HotbarComposite() {
-  const slots = Array.from({ length: 9 });
+  const hud = './hud/gui/sprites/hud';
   return (
     <div className="hud-compose">
       <div className="hud-hotbar">
-        <img src="./hud/hotbar.png" alt="" draggable={false} />
-        <img className="hud-hotbar-sel" src="./hud/hotbar_selection.png" alt="" draggable={false} />
+        <img src={`${hud}/hotbar.png`} alt="" draggable={false} />
+        <img className="hud-hotbar-sel" src={`${hud}/hotbar_selection.png`} alt="" draggable={false} />
       </div>
       <div className="hud-statusline">
         <span className="hud-hearts">
           {Array.from({ length: 10 }).map((_, i) => (
-            <img key={i} src={i < 7 ? './hud/heart_full.png' : './hud/heart_container.png'} alt="" draggable={false} />
+            <img key={i} src={`${hud}/heart/${i < 7 ? 'full' : 'container'}.png`} alt="" draggable={false} />
           ))}
         </span>
         <span className="hud-food">
           {Array.from({ length: 10 }).map((_, i) => (
-            <img key={i} src={i < 8 ? './hud/food_full.png' : './hud/food_empty.png'} alt="" draggable={false} />
+            <img key={i} src={`${hud}/${i < 8 ? 'food_full' : 'food_empty'}.png`} alt="" draggable={false} />
           ))}
         </span>
       </div>
       <div className="hud-xp">
-        <img src="./hud/experience_bar_background.png" alt="" draggable={false} />
-        <img src="./hud/experience_bar_progress.png" alt="" draggable={false} />
+        <img src={`${hud}/experience_bar_background.png`} alt="" draggable={false} />
+        <img src={`${hud}/experience_bar_progress.png`} alt="" draggable={false} />
       </div>
-      <div className="hud-compose-hint">
-        {slots.length} 格快捷栏 · 7/10 心 · 8/10 饥饿 · 经验条
-      </div>
+      <div className="hud-compose-hint">9 格快捷栏 · 7/10 心 · 8/10 饥饿 · 经验条</div>
     </div>
   );
 }
 
 export default function HudStudio({ node, ctx }) {
+  const [manifest, setManifest] = useState(null);
   const [cat, setCat] = useState('hud');
   const [q, setQ] = useState('');
-  const [selId, setSelId] = useState('hotbar');
+  const [selPath, setSelPath] = useState('hud/gui/sprites/hud/hotbar.png');
   const [scale, setScale] = useState(2);
   const [bg, setBg] = useState('checker');
   const [copied, setCopied] = useState(false);
 
-  const selected = HUD_BY_ID[selId] || HUD_ASSETS[0];
+  useEffect(() => {
+    let alive = true;
+    fetch('./hud/assets.json')
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then((j) => { if (alive) setManifest(j); })
+      .catch(() => { if (alive) setManifest({ count: FALLBACK.length, assets: FALLBACK, fallback: true }); });
+    return () => { alive = false; };
+  }, []);
+
+  const all = useMemo(() => {
+    const raw = manifest?.assets || FALLBACK;
+    return raw.map((a) => {
+      const c = curatedOf(a);
+      return {
+        ...a,
+        cat: catOf(a),
+        nice: c?.name,
+        note: c?.note,
+        scale: c?.scale || (a.size[0] >= 176 ? 1 : a.size[0] <= 24 ? 4 : 2),
+      };
+    });
+  }, [manifest]);
+
+  const counts = useMemo(() => Object.fromEntries(CATS.map((c) => [c.id, all.filter((a) => a.cat === c.id).length])), [all]);
   const assets = useMemo(() => {
     const s = q.trim().toLowerCase();
-    return HUD_ASSETS.filter((a) => a.cat === cat && (!s || `${a.name} ${a.id} ${a.source}`.toLowerCase().includes(s)));
-  }, [cat, q]);
+    return all.filter((a) => a.cat === cat && (!s || `${label(a)} ${a.id} ${a.source}`.toLowerCase().includes(s)));
+  }, [all, cat, q]);
 
-  const pick = (a) => { setSelId(a.id); setScale(a.scale); setBg('checker'); };
+  const selected = all.find((a) => a.path === selPath) || all[0] || FALLBACK[0];
+  const pick = (a) => { setSelPath(a.path); setScale(a.scale || 2); setBg('checker'); };
   const chooseCat = (id) => {
     setCat(id);
-    const first = HUD_ASSETS.find((a) => a.cat === id);
+    const first = all.find((a) => a.cat === id);
     if (first) pick(first);
   };
   const copySource = async () => {
@@ -73,6 +130,9 @@ export default function HudStudio({ node, ctx }) {
     setCopied(true);
     setTimeout(() => setCopied(false), 1200);
   };
+  const total = manifest?.count || all.length;
+  const nine = selected.meta?.gui?.scaling;
+  const anim = selected.meta?.animation;
 
   return (
     <div className="hud-studio">
@@ -82,7 +142,7 @@ export default function HudStudio({ node, ctx }) {
         icon={<Grid3x3 size={12} />}
         right={(
           <>
-            <span className="hud-hd-note mono">{HUD_ASSETS.length} assets · 26.4 client.jar</span>
+            <span className="hud-hd-note mono">{total} assets · 26.4 client.jar</span>
             <button type="button" className="area-icon" title="复制 jar 内路径" onClick={copySource}>
               {copied ? <Check size={13} /> : <Copy size={13} />}
             </button>
@@ -101,39 +161,41 @@ export default function HudStudio({ node, ctx }) {
           </div>
 
           <div className="hud-cats">
-            {HUD_CATS.map((c) => (
+            {CATS.map((c) => (
               <button key={c.id} type="button" className={`hud-cat ${cat === c.id ? 'on' : ''}`} onClick={() => chooseCat(c.id)} title={c.hint}>
                 <Grid3x3 size={11} />
                 <span>{c.name}</span>
-                <b className="mono">{CAT_COUNT[c.id]}</b>
+                <b className="mono">{counts[c.id] || 0}</b>
               </button>
             ))}
           </div>
 
           <div className="hud-listhd">
-            <span>{HUD_CATS.find((c) => c.id === cat)?.name}</span>
+            <span>{CATS.find((c) => c.id === cat)?.name}</span>
             <span className="mono">{assets.length}</span>
           </div>
           <div className="hud-list">
             {assets.map((a) => (
-              <button key={a.id} type="button" className={`hud-item ${a.id === selected.id ? 'on' : ''}`} onClick={() => pick(a)} title={a.name}>
-                <span className="hud-thumb"><img src={`./${a.file}`} alt="" draggable={false} /></span>
+              <button key={a.id} type="button" className={`hud-item ${a.path === selected.path ? 'on' : ''}`} onClick={() => pick(a)} title={a.id}>
+                <span className="hud-thumb"><img src={`./${a.path}`} alt="" draggable={false} /></span>
                 <span className="hud-item-txt">
-                  <span>{a.name}</span>
-                  <em className="mono">{a.w}×{a.h}</em>
+                  <span>{label(a)}</span>
+                  <em className="mono">{a.size[0]}×{a.size[1]}</em>
                 </span>
               </button>
             ))}
-            {!assets.length ? <div className="hud-empty">没有匹配的 GUI 资产</div> : null}
+            {!assets.length ? <div className="hud-empty">{manifest ? '没有匹配的 GUI 资产' : '载入资产清单…'}</div> : null}
           </div>
-          <div className="hud-railfoot mono">textures/gui/** · 原版 PNG</div>
+          <div className="hud-railfoot mono">
+            {manifest?.fallback ? 'catalog.js · 29 精选（manifest 未载入）' : 'assets.json · 572 PNG · 55 mcmeta'}
+          </div>
         </aside>
 
         <main className="hud-stage">
           <div className="hud-stagehd">
-            <span className="hud-stage-name">{selected.name}</span>
-            <span className="hud-chip">{selected.cat === 'hud' ? 'HUD' : selected.cat === 'container' ? '容器' : '控件'}</span>
-            <span className="mono hud-stage-dim">{selected.w}×{selected.h}px</span>
+            <span className="hud-stage-name">{label(selected)}</span>
+            <span className="hud-chip">{CATS.find((c) => c.id === selected.cat)?.name || selected.cat}</span>
+            <span className="mono hud-stage-dim">{selected.size[0]}×{selected.size[1]}px</span>
             <span className="grow" />
             <div className="hud-zoom">
               <button type="button" title="缩小" onClick={() => setScale((s) => Math.max(1, s - 1))}>−</button>
@@ -153,13 +215,13 @@ export default function HudStudio({ node, ctx }) {
           <Checker mode={bg}>
             <div className="hud-preview">
               <img
-                src={`./${selected.file}`}
-                alt={selected.name}
+                src={`./${selected.path}`}
+                alt={label(selected)}
                 draggable={false}
-                style={{ width: px(selected.w * scale), height: px(selected.h * scale), imageRendering: 'pixelated' }}
+                style={{ width: px(selected.size[0] * scale), height: px(selected.size[1] * scale), imageRendering: 'pixelated' }}
               />
             </div>
-            <div className="hud-axis"><span>0</span><span>{selected.w}</span></div>
+            <div className="hud-axis"><span>0</span><span>{selected.size[0]}</span></div>
           </Checker>
 
           <div className="hud-stagefoot">
@@ -173,12 +235,14 @@ export default function HudStudio({ node, ctx }) {
         <aside className="hud-props">
           <section className="hud-sec">
             <h4><SlidersHorizontal size={11} /> 资产属性</h4>
-            <div className="hud-kv"><span>名称</span><b>{selected.name}</b></div>
+            <div className="hud-kv"><span>名称</span><b>{label(selected)}</b></div>
             <div className="hud-kv"><span>ID</span><code>{selected.id}</code></div>
-            <div className="hud-kv"><span>尺寸</span><code>{selected.w} × {selected.h} px</code></div>
-            <div className="hud-kv"><span>类别</span><span>{HUD_CATS.find((c) => c.id === selected.cat)?.name}</span></div>
+            <div className="hud-kv"><span>尺寸</span><code>{selected.size[0]} × {selected.size[1]} px</code></div>
+            <div className="hud-kv"><span>类别</span><span>{CATS.find((c) => c.id === selected.cat)?.name}</span></div>
             <div className="hud-kv"><span>默认倍率</span><code>{selected.scale}×</code></div>
-            <div className="hud-note">{selected.note}</div>
+            <div className="hud-kv"><span>九宫格</span><code>{nine ? `${nine.border}px` : '—'}</code></div>
+            <div className="hud-kv"><span>动画</span><code>{anim ? `${anim.frames?.length || '?'} 帧` : '单帧'}</code></div>
+            <div className="hud-note">{selected.note || (selected.kind === 'screen' ? '256×256 图集；原版只 blit 左上 176×166 可见区' : '来自 26.4 client.jar，未重绘、未换色。')}</div>
           </section>
 
           <section className="hud-sec">

@@ -21,7 +21,7 @@ npm run build          # static bundle in dist/
 Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x, y, z, yaw)`,
 `window.__fog(near, far)`, `window.__world()`, `window.__sec(s)`, `window.__exportB64()`.
 
-## What works today (v26.2.0-alpha.49)
+## What works today (v26.2.0-alpha.50)
 
 - **Real save → real geometry.** Region files are parsed (header table, zlib chunk, NBT), sections become a
   6-face-culled mesh with per-corner AO, one VAO per chunk. Radius 4 on the bundled save:
@@ -42,6 +42,9 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   64 holes (rarm 24, larm 24, body+legs 16) go to 0. Overlay rects are never touched — a transparent
   texel there means "no shell here", not a hole. `holeCount()` / `__holes()` read the texture that is
   actually on screen, so the regression is a number (`hole-test`, 17 cases), not a screenshot verdict.
+- **HUDStudio asset workspace.** The eighth workspace indexes all **572 GUI PNGs / 55 mcmeta / 48 nine-slice**
+  extracted from the 26.4 client jar: HUD 84, container 155, widget 135, misc 198. Integer-scale pixel preview,
+  checker/dark/light backdrops, nine-slice and animation metadata, plus a static hotbar/hearts/food/XP composition.
 - **Blender-style N sidebar and area corners.** `N` opens a 252px sidebar with 条目 / 工具 / 视图 tabs: live character transform, active tool and snapping, camera/lens and overlay switches. Drag the left edge to resize it. Every area now has a Blender corner grip: drag it out to split, Ctrl/⌘-drag to join.
 - **Split tangents.** A keyframe used to carry one `tan`, so the approach and the exit always shared a
   slope — "accelerate, then stop dead" needed a throwaway extra key. `tanIn`/`tanOut` now pin the two arms
