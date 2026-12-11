@@ -18,7 +18,8 @@ const ROW = 30;
 const hex2rgb = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16), 255];
 const rgb2hex = (c) => '#' + c.slice(0, 3).map((v) => v.toString(16).padStart(2, '0')).join('');
 
-export default function ItemStudio() {
+export default function ItemStudio({ mode = 'item' } = {}) {
+  const isCube = mode === 'cube';
   const canvasRef = useRef(null);
   const rendererRef = useRef(null);
   const gridRef = useRef(null);
@@ -34,7 +35,7 @@ export default function ItemStudio() {
   const [stats, setStats] = useState(null);
   const [status, setStatus] = useState('载入目录…');
   const [q, setQ] = useState('');
-  const [kind, setKind] = useState('editable');
+  const [kind, setKind] = useState(mode === 'cube' ? 'block' : 'editable');
   const [top, setTop] = useState(0);
   const [ao, setAo] = useState(false);
   const [name, setName] = useState('new_item');
@@ -65,6 +66,7 @@ export default function ItemStudio() {
     const ql = q.trim().toLowerCase();
     return Object.entries(catalog.items)
       .filter(([id, r]) => {
+        if (isCube && !(r.k === 'block' || catalog.blocks[id]?.faces)) return false;   // CubeStudio 只看方块
         if (kind === 'editable' && !EDITABLE.has(r.k)) return false;
         if (kind === 'block' && r.k !== 'block') return false;
         if (kind === 'flat' && r.k !== 'generated' && r.k !== 'handheld') return false;
@@ -651,15 +653,17 @@ export default function ItemStudio() {
     <div className="is">
       <aside className="is-left">
         <header>
-          <h1>ItemStudio</h1>
-          <p className="sub">{catalog ? `${Object.keys(catalog.items).length} 个道具 · MC ${catalog.version}` : '载入中…'}</p>
+          <h1>{isCube ? 'CubeStudio' : 'ItemStudio'}</h1>
+          <p className="sub">{catalog ? `${isCube ? list.length + ' 个方块' : Object.keys(catalog.items).length + ' 个道具'} · MC ${catalog.version}` : '载入中…'}</p>
         </header>
-        <input className="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="搜索道具 id…" />
-        <div className="chips">
-          {[['editable', '可编辑'], ['flat', '平板'], ['block', '方块'], ['other', '其他']].map(([k, label]) => (
-            <button key={k} className={kind === k ? 'on' : ''} onClick={() => { setKind(k); setTop(0); }}>{label}</button>
-          ))}
-        </div>
+        <input className="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={isCube ? '搜索方块 id…' : '搜索道具 id…'} />
+        {!isCube && (
+          <div className="chips">
+            {[['editable', '可编辑'], ['flat', '平板'], ['block', '方块'], ['other', '其他']].map(([k, label]) => (
+              <button key={k} className={kind === k ? 'on' : ''} onClick={() => { setKind(k); setTop(0); }}>{label}</button>
+            ))}
+          </div>
+        )}
         <div className="rows" onScroll={(e) => setTop(e.currentTarget.scrollTop)}>
           <div style={{ height: list.length * ROW, position: 'relative' }}>
             {list.slice(Math.max(0, Math.floor(top / ROW) - 4), Math.floor(top / ROW) + 40).map(([id, r], i, arr) => {
