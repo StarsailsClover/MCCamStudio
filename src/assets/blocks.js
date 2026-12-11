@@ -112,16 +112,8 @@ export function makePalette(defs) {
         if (best !== null) faces = d.shapes[best];
       }
       /* facing 不是独立模型，而是整体绕 y 转 90° 的整数倍（east 为基准） */
-      const SPIN = { east: 0, south: 1, west: 2, north: 3 };
-      const k = SPIN[props.facing];
-      if (k) {
-        const rot = ([x, y, z]) => {
-          let X = x - 8, Z = z - 8;
-          for (let i = 0; i < k; i++) { const nx = -Z, nz = X; X = nx; Z = nz; }
-          return [X + 8, y, Z + 8];
-        };
-        faces = faces.map((f) => ({ ...f, corners: f.corners.map(rot) }));
-      }
+      const k = SPIN[props.facing] || 0;
+      if (k) faces = spinFaces(faces, k);
       const i = mats.length;
       const b = mats[base];
       mats.push({ ...b, faces, occ: false, name: key });
@@ -133,6 +125,20 @@ export function makePalette(defs) {
 }
 
 /* 这个方块会不会把邻面挡住（实心整块才挡） */
+/* 把一组面绕方块中心（8,*,8）转 k 次 90°；世界与 CubeStudio 共用 */
+export function spinFaces(faces, k) {
+  const n = ((k % 4) + 4) % 4;
+  if (!n) return faces;
+  const rot = ([x, y, z]) => {
+    let X = x - 8, Z = z - 8;
+    for (let i = 0; i < n; i++) { const nx = -Z, nz = X; X = nx; Z = nz; }
+    return [X + 8, y, Z + 8];
+  };
+  return faces.map((f) => ({ ...f, corners: f.corners.map(rot) }));
+}
+
+export const SPIN = { east: 0, south: 1, west: 2, north: 3 };
+
 export function occludes(palette, name) {
   if (!name) return false;
   const i = palette.of(name);

@@ -7,6 +7,7 @@ import './item.css';
 import { loadCatalog, EDITABLE, KIND_LABEL } from './catalog.js';
 import { FACE, Grid, b64encode } from './grid.js';
 import { voxelizeItem, voxelizeBlock } from './voxelize.js';
+import { spinFaces } from '../assets/blocks.js';
 import { buildMesh } from './mesh.js';
 import { ItemRenderer } from './render.js';
 import { pick } from './pick.js';
@@ -39,6 +40,11 @@ export default function ItemStudio({ mode = 'item' } = {}) {
   const [top, setTop] = useState(0);
   const [ao, setAo] = useState(false);
   const [name, setName] = useState('new_item');
+  /* 方块状态：楼梯/门/台阶同一 id 有很多变体，CubeStudio 要能挑 */
+  const [variant, setVariant] = useState('');
+  const [facing, setFacing] = useState(0);
+  const variantRef = useRef('');
+  const facingRef = useRef(0);
   const [ver, setVer] = useState(0);          // 网格变了就 +1，触发 React 重绘 2D 层片
   const iconRef = useRef(null);
   const nameRef = useRef('new_item');
@@ -175,7 +181,17 @@ export default function ItemStudio({ mode = 'item' } = {}) {
         g = voxelizeItem({ ...rec, t: [src.tex] }, c.sampler);
         note = ' · 十字模型（只读）';
       } else if (src && src.faces) {
-        g = voxelizeBlock(rec.b || id, src.faces, c.sampler, tintOf(rec.b || id));
+        const def = c.blocks[rec.b || id];
+        let faces = src.faces;
+        if (def && def.shapes) {
+          const keys = Object.keys(def.shapes);
+          let vk = variantRef.current;
+          if (!keys.includes(vk)) vk = keys.includes('half=bottom,shape=straight') ? 'half=bottom,shape=straight' : keys[0];
+          variantRef.current = vk; setVariant(vk);
+          faces = spinFaces(def.shapes[vk], facingRef.current);
+          note = ` · ${vk}${facingRef.current ? ' · ' + facingRef.current * 90 + '°' : ''}`;
+        }
+        g = voxelizeBlock(rec.b || id, faces, c.sampler, tintOf(rec.b || id));
       }
     }
     if (!g) {
@@ -207,6 +223,13 @@ export default function ItemStudio({ mode = 'item' } = {}) {
   }, [catalog, rebuild, draw]);
 
   useEffect(() => { window.__itemLoad = load; }, [load]);
+  useEffect(() => {
+    window.__itemState = (vk, k = 0) => {
+      variantRef.current = vk; facingRef.current = k;
+      setVariant(vk); setFacing(k);
+      return load(itemIdRef.current).then(() => ({ vk, k }));
+    };
+  }, [load]);
 
   /* ?block=minecraft:stone：直接打开某个方块，方便截图核对合成形状 */
   useEffect(() => {
@@ -708,6 +731,27 @@ export default function ItemStudio({ mode = 'item' } = {}) {
       <aside className="is-right">
         <section>
           <h2>工具</h2>
+          {catalog && itemId && catalog.blocks[itemId]?.shapes && (
+            <>
+              <label className="dim">方块状态 {variant ? `· ${variant}` : ''}</label>
+              <div className="row2">
+                <select value={variant} onChange={(e) => {
+                  variantRef.current = e.target.value;
+                  setVariant(e.target.value);
+                  load(itemId);
+                }}>
+                  {Object.keys(catalog.blocks[itemId].shapes).map((k) => <option key={k} value={k}>{k}</option>)}
+                </select>
+                <select value={facing} onChange={(e) => {
+                  facingRef.current = +e.target.value;
+                  setFacing(+e.target.value);
+                  load(itemId);
+                }}>
+                  {[0, 1, 2, 3].map((k) => <option key={k} value={k}>{k * 90}°</option>)}
+                </select>
+              </div>
+            </>
+          )}
           <div className="tools">
             {[['orbit', '旋转'], ['paint', '上色'], ['face', '面刷'], ['add', '加 TC'], ['erase', '删 TC'], ['pick', '取色'], ['unface', '清面']].map(([k, label]) => (
               <button key={k} className={tool === k ? 'on' : ''} disabled={readOnly && k !== 'orbit'} onClick={() => setTool(k)}>{label}</button>
