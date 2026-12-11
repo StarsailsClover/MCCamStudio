@@ -2,7 +2,7 @@
  * 这一层错的表现是「拼完角色瞬间跳一下」或「中间空半秒」，
  * 在成片里都不好定位，所以先钉数据。
  */
-import { joinTracks, poseGap, seamSeconds, seamKey, sliceTrack, trimTrack } from '../src/lib/stitch.js';
+import { joinTracks, poseGap, seamSeconds, seamKey, sliceTrack, trimTrack, seamTimes, retimeSeam } from '../src/lib/stitch.js';
 import { channelsOf } from '../src/lib/curve.js';
 import { evaluateTrack } from '../src/lib/timeline.js';
 
@@ -77,9 +77,17 @@ console.log('取段');
 console.log('接缝记录');
 {
   const J3 = joinTracks(A, B, { blend: 0.35 });
-  ok('拼接记下接缝', Array.isArray(J3.seams) && J3.seams.length === 1 && J3.seams[0] === 1, JSON.stringify(J3.seams));
+  ok('接缝标在关键帧上', seamTimes(J3).length === 1 && seamTimes(J3)[0] === 1, JSON.stringify(seamTimes(J3)));
+  ok('接缝帧本身还是普通帧', J3.keys[1].pose.rarm.rz === 1 && J3.keys[1].ease === 'smooth');
   const J4 = joinTracks(J3, B, { blend: 0.3 });
-  ok('多次拼接累积接缝', J4.seams.length === 2, JSON.stringify(J4.seams));
+  ok('多次拼接累积接缝', seamTimes(J4).length === 2, JSON.stringify(seamTimes(J4)));
+  const R = retimeSeam(J4, seamTimes(J4)[0], 0.6);
+  ok('拖接缝：下一帧被推后', Math.abs(R.keys[2].t - J4.keys[2].t - 0.25) < 0.006, `${J4.keys[2].t} → ${R.keys[2].t}`);
+  ok('拖接缝：后面的帧整体平移', Math.abs((R.keys[3].t - R.keys[2].t) - (J4.keys[3].t - J4.keys[2].t)) < 1e-9);
+  ok('拖接缝：时长跟着变', R.duration > J4.duration, `${J4.duration} → ${R.duration}`);
+  ok('拖接缝：标记留在原来那一帧', seamTimes(R)[0] === 1);
+  const R2 = retimeSeam(J4, seamTimes(J4)[0], 0.01);
+  ok('过渡下限 0.05s', Math.abs(R2.keys[2].t - R2.keys[1].t - 0.05) < 0.006, String(R2.keys[2].t - R2.keys[1].t));
   const S3 = trimTrack(B, 'second');
   const J5 = joinTracks(A, S3, { blend: 0.3 });
   ok('接上取段后的动作时长更短', J5.duration < joinTracks(A, B, { blend: 0.3 }).duration, `${J5.duration}`);

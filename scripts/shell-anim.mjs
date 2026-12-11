@@ -356,13 +356,21 @@ ok('换一帧手臂角度不一样', Math.abs(f30.pose.rarm.rz - wave.pose.rarm.
   /* ── 接缝预演：高亮带 + 只循环那一段 ── */
   const band = await page.evaluate(() => ({
     bands: document.querySelectorAll('.tl-seam').length,
-    seams: window.__anim().track.seams,
+    seams: window.__anim().track.keys.filter((k) => k.seam).length,
   }));
-  ok('时间轴画出接缝带', band.bands === 1 && band.seams?.length === 1, JSON.stringify(band));
+  ok('时间轴画出接缝带', band.bands === 1 && band.seams === 1, JSON.stringify(band));
 
   const f0 = Math.round(preS.lastT * 30);
   const f1 = Math.round(postS.nextT * 30);
-  await page.evaluate(() => document.querySelector('.tl-seam').click());
+  const tapBand = () => page.evaluate(() => {
+    const el = document.querySelector('.tl-seam');
+    if (!el) return;
+    el.setPointerCapture = () => {};
+    const ev = (t) => new PointerEvent(t, { bubbles: true, pointerId: 1, clientX: 0, clientY: 0, button: 0 });
+    el.dispatchEvent(ev('pointerdown'));
+    el.dispatchEvent(ev('pointerup'));
+  });
+  await tapBand();
   await new Promise((r) => setTimeout(r, 250));
   const run = await page.evaluate(() => ({ loop: window.__seam(), frame: window.__frameNow(), playing: window.__playing() }));
   ok('点接缝带 → 跳到接缝并开始播放', run.playing && run.loop?.from === f0 && run.frame >= f0 && run.frame <= f1,
@@ -374,10 +382,30 @@ ok('换一帧手臂角度不一样', Math.abs(f30.pose.rarm.rz - wave.pose.rarm.
     JSON.stringify({ ...later, f0, f1 }));
 
   await page.screenshot({ path: 'out/shell-seam-band.png' });   /* 正在预演：带子是选中色 */
-  await page.evaluate(() => document.querySelector('.tl-seam').click());
+  await tapBand();
   await new Promise((r) => setTimeout(r, 200));
   const stopped = await page.evaluate(() => ({ loop: window.__seam(), playing: window.__playing() }));
   ok('再点一次退出并暂停', !stopped.loop && !stopped.playing, JSON.stringify(stopped));
+
+  /* 拖接缝带：过渡变长，接缝还在原来那一帧 */
+  const bandBox = await page.evaluate(() => {
+    const r = document.querySelector('.tl-seam').getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  });
+  const gapBefore = postS.nextT - postS.seamT;
+  await page.mouse.move(bandBox.x, bandBox.y);
+  await page.mouse.down();
+  await page.mouse.move(bandBox.x + 22, bandBox.y, { steps: 6 });
+  await page.mouse.up();
+  await new Promise((r) => setTimeout(r, 400));
+  const retimed = await page.evaluate(() => {
+    const a = window.__anim();
+    const i = a.track.keys.findIndex((k) => k.seam);
+    return { gap: a.track.keys[i + 1].t - a.track.keys[i].t, seams: a.track.keys.filter((k) => k.seam).length, dur: a.track.duration };
+  });
+  ok('拖接缝带把过渡拉长', retimed.gap > gapBefore + 0.05, `${gapBefore.toFixed(2)} → ${retimed.gap.toFixed(2)}`);
+  ok('拖动后接缝仍在原帧', retimed.seams === 1);
+  ok('拖动后时长变长', retimed.dur > postS.dur, `${postS.dur} → ${retimed.dur}`);
 
   /* ── 逐段裁剪：只接前半段 ── */
   const beforeTrim = await page.evaluate(() => window.__anim().track.duration);
@@ -385,7 +413,7 @@ ok('换一帧手臂角度不一样', Math.abs(f30.pose.rarm.rz - wave.pose.rarm.
   await new Promise((r) => setTimeout(r, 150));
   await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === '拼到末尾')?.click());
   await new Promise((r) => setTimeout(r, 500));
-  const trimmed = await page.evaluate(() => ({ dur: window.__anim().track.duration, seams: window.__anim().track.seams?.length }));
+  const trimmed = await page.evaluate(() => ({ dur: window.__anim().track.duration, seams: window.__anim().track.keys.filter((k) => k.seam).length }));
   const delta = trimmed.dur - beforeTrim;
   ok('前半段只接进 3 秒（+ 过渡）', delta > 3.0 && delta < 3.5, `+${delta.toFixed(2)}s`);
   ok('第二次拼接多一条接缝', trimmed.seams === 2, String(trimmed.seams));

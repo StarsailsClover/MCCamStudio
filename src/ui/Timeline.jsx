@@ -7,6 +7,7 @@ import { IconButton, NumberField } from './widgets.jsx';
 import { SkipBack, ChevronsLeft, Play, Pause, ChevronsRight, SkipForward, Diamond, RefreshCw, Repeat } from './icons.jsx';
 import { CHANNELS, GROUPS, FPS } from '../state/shot.js';
 import { channelsOf, AXIS_COLOR } from '../lib/curve.js';
+import { seamTimes } from '../lib/stitch.js';
 
 const ROW_H = 20;
 const RULER_H = 18;
@@ -62,7 +63,8 @@ export default function Timeline({ node, ctx }) {
    * 键落在 t 秒，帧号 = t × FPS。 */
   const charCh = anim?.track ? channelsOf(anim.track) : [];
   /* 接缝：joinTracks 记下的时间点 + 它到下一帧的跨度（就是那段过渡） */
-  const seams = (anim?.track?.seams || []).map((t) => {
+  const seamDrag = useRef(null);
+  const seams = (anim?.track ? seamTimes(anim.track) : []).map((t) => {
     const next = anim.track.keys.find((k) => k.t > t + 0.004);
     return { t, end: next ? next.t : t + 0.35 };
   }).filter((s0) => s0.end > s0.t + 0.004);
@@ -162,8 +164,29 @@ export default function Timeline({ node, ctx }) {
                         className={`tl-seam ${on ? 'on' : ''}`}
                         data-seam={i}
                         style={{ left: `${pct(f0)}%`, width: `${Math.max(1.5, pct(f1) - pct(f0))}%` }}
-                        title={`接缝 ${(s0.end - s0.t).toFixed(2)}s · 点击循环预演`}
-                        onClick={(e) => {
+                        title={`接缝 ${(s0.end - s0.t).toFixed(2)}s · 点击循环预演 · 左右拖改过渡长度`}
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          e.currentTarget.setPointerCapture(e.pointerId);
+                          /* 以「按下点对应的帧」为基准，而不是带子起点：
+                            * 从带子中间抓起来时，第一下移动不该把过渡瞬间缩短。 */
+                          const r = trackRef.current.getBoundingClientRect();
+                          const fDown = start + Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * span;
+                          seamDrag.current = { x: e.clientX, fDown, gap0: s0.end - s0.t, moved: false, t: s0.t };
+                        }}
+                        onPointerMove={(e) => {
+                          const d = seamDrag.current;
+                          if (!d || !trackRef.current) return;
+                          if (Math.abs(e.clientX - d.x) > 3) d.moved = true;
+                          if (!d.moved) return;
+                          const r = trackRef.current.getBoundingClientRect();
+                          const f = start + Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * span;
+                          ctx.animRetimeSeam(d.t, d.gap0 + (f - d.fDown) / FPS);
+                        }}
+                        onPointerUp={(e) => {
+                          const d = seamDrag.current;
+                          seamDrag.current = null;
+                          if (!d || d.moved) return;
                           e.stopPropagation();
                           if (on) ctx.stopSeam();
                           else ctx.playSeam(f0, f1);

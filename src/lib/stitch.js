@@ -63,7 +63,12 @@ export function joinTracks(a, b, { blend = 0.35 } = {}) {
   const gap = seamSeconds(a, b, blend);
   const off = round(base + gap - (first(b)?.t || 0));
   const keys = a.keys.map(clone);
-  if (keys.length) keys[keys.length - 1].ease = 'smooth';
+  if (keys.length) {
+    keys[keys.length - 1].ease = 'smooth';
+    /* 接缝标在**这一帧自己身上**，而不是另存一个绝对时间：
+     * 帧被移动/增删之后标记跟着走，带子不会飘。 */
+    keys[keys.length - 1].seam = true;
+  }
   for (const k of b.keys) {
     const t = round(k.t + off);
     if (keys.some((q) => Math.abs(q.t - t) < 0.005)) continue;
@@ -77,8 +82,6 @@ export function joinTracks(a, b, { blend = 0.35 } = {}) {
     duration: round(Math.max(tail, off + (b.duration || 0))),
     loop: false,
     keys,
-    /* 接缝留在数据里：时间轴据此画高亮带，不用再猜「哪一帧是拼出来的」 */
-    seams: [...(a.seams || []), round(base)],
   };
 }
 
@@ -120,6 +123,32 @@ export function trimTrack(track, mode = 'full') {
   if (!track || mode === 'full') return track ? clone(track) : null;
   const d = track.duration || 0;
   return mode === 'first' ? sliceTrack(track, 0, d / 2) : sliceTrack(track, d / 2, d);
+}
+
+/** 所有接缝的时间点（帧上带 seam 标记的） */
+export function seamTimes(track) {
+  return (track?.keys || []).filter((k) => k.seam).map((k) => k.t);
+}
+
+/**
+ * 改某一处接缝的过渡长度：把接缝之后的帧整体平移。
+ * 为什么平移而不是「只挪下一帧」：下一帧之后的每一段都该保持自己的节奏，
+ * 拉开过渡等于把后面的内容整体往后推；只挪一帧会把下一段拉长。
+ */
+export function retimeSeam(track, t, gap) {
+  if (!track) return track;
+  const keys = track.keys;
+  const i = keys.findIndex((k) => k.seam && Math.abs(k.t - t) < 0.008);
+  if (i < 0 || i + 1 >= keys.length) return track;
+  const want = round(Math.max(0.05, Math.min(2, gap)));
+  const d = round(want - (keys[i + 1].t - keys[i].t));
+  if (Math.abs(d) < 0.006) return track;
+  const moved = keys.map((k, j) => (j > i ? { ...k, t: round(k.t + d) } : k));
+  return {
+    ...track,
+    keys: moved,
+    duration: round(Math.max(track.duration + d, moved[moved.length - 1].t)),
+  };
 }
 
 /** 接缝在拼接后的帧号（A 最后一帧），用来把选中态落到用户最想改的地方 */

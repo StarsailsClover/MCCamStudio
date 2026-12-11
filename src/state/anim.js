@@ -9,7 +9,7 @@ import { cloneTrack, insertKey, removeKeys, setChannel, setFace } from '../lib/e
 import { faceValue } from '../lib/curve.js';
 import { setTangent, clearTangent } from '../lib/curve.js';
 import { applyTrack } from '../lib/timeline.js';
-import { joinTracks, trimTrack } from '../lib/stitch.js';
+import { joinTracks, trimTrack, retimeSeam } from '../lib/stitch.js';
 import { idlePose } from '../lib/pose.js';
 import { blinkAt } from '../lib/blink.js';
 import { gazeAt } from '../lib/gaze.js';
@@ -45,6 +45,12 @@ export function appendAction(anim, id = anim.action, blend = 0.35, trim = 'full'
   /* 选中接缝那一帧：拼接完第一件事通常是看「跨过去」顺不顺 */
   const sel = Math.max(0, track.keys.findIndex((k) => Math.abs(k.t - at) < 0.006));
   return { ...anim, action: id, track, sel, ch: null };
+}
+
+/** 拖接缝带：改这一处过渡的长度 */
+export function setSeamGap(anim, t, gap) {
+  if (!anim.track) return anim;
+  return { ...anim, track: retimeSeam(anim.track, t, gap) };
 }
 
 export function dropTrack(anim) {
