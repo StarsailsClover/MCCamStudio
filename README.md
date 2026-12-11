@@ -84,6 +84,19 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   dragging is not precise enough (a tangent of 1.25 exactly), and `抬 / 压` offsets the selected keys
   by 0.05 in the current channel — "this crouch is not deep enough" is one sentence, not three drags. Only the selected key has handles: fifty tracked frames
   with fifty handles is a thicket, not a curve.
+  A **总览** toggle draws every live channel of the current bone at once, each normalised to its own
+  range — radians and block offsets cannot share a value axis, so this view compares *shape and key
+  density*, not numbers. Each axis keeps a fixed colour and the legend chips are clickable (colour is
+  the only cue for which line is which; a legend you cannot click would be a label, not a control).
+  The key dots and tangent handle are suppressed in this mode: they belong to one channel and would
+  stack into a thicket.
+  Pressing on empty canvas and dragging **boxes a range of keys** in the current channel; grabbing any
+  boxed key then moves the whole set, and `抬 / 压` prefers the boxed set over the timeline selection
+  ("this stretch is too shallow" is one sentence). The box is kept in a ref as well as state because
+  `pointerup` can arrive before the last `setCurveBox` has been committed, and a one-event-stale
+  rectangle silently drops the last key you swept over. About a bug that cost a run: the `__curveSel`
+  debug hook closed over the first render's empty array, so the feature worked while the test read `[]`
+  — hooks must read from a ref, the same lesson as `__clock()` returning a copy.
   A selection can be **copied and pasted** (Ctrl+C / Ctrl+V) at the playhead. The clipboard is pure
   data with offsets relative to the leftmost copied key — absolute times only exist inside one track,
   and a clip has to survive being pasted somewhere else. Pasting onto an occupied instant replaces

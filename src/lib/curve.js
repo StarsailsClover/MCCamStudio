@@ -14,6 +14,13 @@ export const CURVE_BONES = ['body', 'head', 'rarm', 'larm', 'rleg', 'lleg'];
 export const BONE_NAME = { body: '身', head: '头', rarm: '右臂', larm: '左臂', rleg: '右腿', lleg: '左腿' };
 export const AXIS_NAME = { rx: 'X', ry: 'Y', rz: 'Z', tx: 'TX', ty: 'TY', tz: 'TZ', bend: '弯' };
 
+/* 总览时每条轴一个颜色。固定表而不是按顺序取色：同一根骨骼今天多了条轴，
+ * 别的轴不该换颜色 —— 眼睛是靠颜色认轴的。 */
+export const AXIS_COLOR = {
+  rx: '#79a9f7', ry: '#8fd694', rz: '#f0a86b',
+  tx: '#c58ff0', ty: '#68d6cf', tz: '#f08fa8', bend: '#e3d76a',
+};
+
 /* 手柄在时间轴上伸出去多长：一个固定比例而不是固定像素，
  * 否则放大缩小之后手柄的「斜率」看着会变，等于换了条曲线 */
 export const HANDLE_FRAC = 0.08;
@@ -38,6 +45,19 @@ export function channelsOf(track) {
     .map(([id, { bone, axis }]) => ({ id, bone, axis, label: `${BONE_NAME[bone] || bone} ${AXIS_NAME[axis] || axis}` }))
     .sort((a, b) => order(a.bone) - order(b.bone)
       || BONE_KEYS.indexOf(a.axis) - BONE_KEYS.indexOf(b.axis));
+}
+
+/** 某根骨骼上真正活着的通道（总览用）。顺序按 BONE_KEYS，和下拉一致 */
+export function channelsOfBone(track, bone) {
+  return channelsOf(track).filter((c) => c.bone === bone);
+}
+
+/** 把一个通道的采样压到 [0,1]（总览里各轴共用一块画布，量纲不同只能各自归一）。
+ *  返回 { unit, lo, hi }：unit 是 0..1 的归一值，lo/hi 是原值域，写数值时还要用 */
+export function normalizeSeries(samples) {
+  const [lo, hi] = fitRange(samples);
+  const span = Math.max(1e-12, hi - lo);
+  return { unit: samples.map((s) => ({ t: s.t, u: (s.v - lo) / span })), lo, hi };
 }
 
 /** 一个通道在 [0, duration] 上的采样。循环轨道的最后一格不绕回开头 */

@@ -5,7 +5,8 @@
  * 变成了那个斜率、相邻段是不是真的切成了样条、求值曲线是不是真的跟着弯。
  */
 import {
-  channelsOf, sampleChannel, fitRange, keyValue, handleAt, setTangent, clearTangent, offsetChannel,
+  channelsOf, channelsOfBone, normalizeSeries, sampleChannel, fitRange, keyValue, handleAt,
+  setTangent, clearTangent, offsetChannel, AXIS_COLOR,
   HANDLE_FRAC, HANDLE_MIN,
 } from '../src/lib/curve.js';
 import { evaluateTrack } from '../src/lib/timeline.js';
@@ -92,6 +93,36 @@ ok('加回 0 的通道被删掉', (() => {
 ok('抬 0.05 再压 0.05 回到原值', (() => {
   const back = offsetChannel(offsetChannel(jt2, [1, 2], 'body', 'ty', 0.05), [1, 2], 'body', 'ty', -0.05);
   return near(back.keys[1].pose.body.ty, jt2.keys[1].pose.body.ty) && near(back.keys[2].pose.body.ty, jt2.keys[2].pose.body.ty);
+})());
+
+console.log('总览：某根骨骼的通道枚举与归一');
+ok('channelsOfBone 只留这根骨骼', (() => {
+  const list = channelsOfBone(jump(), 'body');
+  return list.length > 0 && list.every((c) => c.bone === 'body');
+})());
+ok('骨骼没上场的通道不出现（不画一条恒为 0 的线）', channelsOfBone(jump(), 'lleg').every((c) => {
+  const k = jump().keys.some((x) => x.pose.lleg && Math.abs(x.pose.lleg[c.axis] || 0) > 1e-6);
+  return k;
+}));
+ok('总览里每条轴都有自己的颜色（同色等于分不清）', (() => {
+  const axes = ['rx', 'ry', 'rz', 'tx', 'ty', 'tz', 'bend'];
+  return new Set(axes.map((a) => AXIS_COLOR[a])).size === axes.length;
+})());
+ok('归一之后落在 0..1', (() => {
+  const s = sampleChannel(jump(), 'body', 'ty', 40);
+  const { unit, lo, hi } = normalizeSeries(s);
+  return unit.every((p) => p.u >= -1e-9 && p.u <= 1 + 1e-9) && hi > lo;
+})());
+ok('归一保留原值域（写数值时还得用真值）', (() => {
+  const s = sampleChannel(jump(), 'body', 'ty', 40);
+  const { unit, lo, hi } = normalizeSeries(s);
+  const back = unit.map((p) => lo + p.u * (hi - lo));
+  return s.every((p, i) => near(back[i], p.v, 1e-9));
+})());
+ok('平直通道不会把归一值放大成噪声', (() => {
+  const flat = [{ t: 0, v: 0.4 }, { t: 1, v: 0.4 }, { t: 2, v: 0.4 }];
+  const { unit } = normalizeSeries(flat);
+  return unit.every((p) => Number.isFinite(p.u) && Math.abs(p.u - 0.5) < 0.5);
 })());
 
 console.log('手柄长度');

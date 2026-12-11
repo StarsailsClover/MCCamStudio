@@ -25,8 +25,10 @@ import { speakPitch, bakeSpeak } from './lib/speak.js';
 import { gazeAt } from './lib/gaze.js';
 import { ghostTimes } from './lib/onion.js';
 import {
-  channelsOf, sampleChannel, fitRange, handleAt, setTangent, clearTangent, offsetChannel,
+  channelsOf, channelsOfBone, sampleChannel, fitRange, normalizeSeries, handleAt,
+  setTangent, clearTangent, offsetChannel,
   keyValue as keyValueOf,
+  AXIS_COLOR, AXIS_NAME, BONE_NAME,
   HANDLE_FRAC, HANDLE_MIN,
 } from './lib/curve.js';
 
@@ -96,6 +98,21 @@ export default function App() {
   const [selKey, setSelKey] = useState(0);
   /* 曲线视图看哪个通道。存 id（'head.rx'），换轨道后如果这个通道没了就退回第一个 */
   const [curveCh, setCurveCh] = useState('');
+  /* 总览：同一根骨骼的所有活通道一起画，各轴按自己的值域归一。
+   * 单通道看「形状」，总览看「哪条是平的」 —— 两条都是调动作时真的会问的问题 */
+  const [curveAll, setCurveAll] = useState(false);
+  /* 框选：一批帧一起抬压。时间轴上的多选是「帧」，曲线上的多选是「点」——
+   * 曲线里通常是想「这一段整体抬起来」，所以框出来的值要能一起动 */
+  const [curveSel, setCurveSel] = useState([]);
+  /* state 是给渲染用的；调试钩子挂在 ref 上，否则拿到的是第一次渲染那个空数组
+   * （`__curveSel` 第一版就是这么一直返回 []，功能其实好的） */
+  const curveSelRef = useRef([]);
+  const putCurveSel = (v) => { curveSelRef.current = v; setCurveSel(v); };
+  const [curveBox, setCurveBox] = useState(null);
+  /* 同步副本：pointerup 有可能赶在最后一次 setCurveBox 之前，
+   * 那时 state 里还是上一个矩形，框会「小一格」（丢帧） */
+  const curveBoxRef = useRef(null);
+  const putCurveBox = (b) => { curveBoxRef.current = b; setCurveBox(b); };
   const [curveW, setCurveW] = useState(0);
   /* 值/切线的输入框：打字时不回写 state，否则每敲一个字符就被覆盖一次 */
   const [curveDraft, setCurveDraft] = useState({ v: '', m: '' });
@@ -574,20 +591,80 @@ export default function App() {
     }
 
     /* 曲线本体：直接采 evaluateTrack 的结果，所以画出来的就是真正播放的形状 */
-    g.strokeStyle = '#79a9f7';
-    g.lineWidth = 1.5;
-    g.lineJoin = 'round';
-    g.beginPath();
-    pts.forEach((p, i) => { const x = X(p.t), y = Y(p.v); if (i) g.lineTo(x, y); else g.moveTo(x, y); });
-    g.stroke();
-
-    g.fillStyle = '#8ea6c8';
-    custom.keys.forEach((k, i) => {
-      const v = (k.pose && k.pose[cch.bone] && k.pose[cch.bone][cch.axis]) || 0;
+    const chips = [];
+    if (curveAll) {
+      /* 总览：各轴量纲不同（弧度 vs 方块位移），只能各自归一后共用一块画布。
+       * 这不是「数值比较」，是「形状密度」——哪条在动、哪条整段是平的 */
+      for (const ch of channelsOfBone(custom, cch.bone)) {
+        const s2 = sampleChannel(custom, ch.bone, ch.axis, Math.max(32, Math.min(200, Math.round(iw))));
+        const { unit } = normalizeSeries(s2);
+        const active = ch.axis === cch.axis;
+        g.strokeStyle = AXIS_COLOR[ch.axis] || '#8ea6c8';
+        g.globalAlpha = active ? 1 : 0.5;
+        g.lineWidth = active ? 1.8 : 1;
+        g.lineJoin = 'round';
+        g.beginPath();
+        unit.forEach((p, i) => {
+          const x = X(p.t), y = padT + ih - p.u * ih;
+          if (i) g.lineTo(x, y); else g.moveTo(x, y);
+        });
+        g.stroke();
+        if (active) {
+          g.fillStyle = '#dbe6ff';
+          custom.keys.forEach((k, i) => {
+            const v = (k.pose && k.pose[ch.bone] && k.pose[ch.bone][ch.axis]) || 0;
+            const u = (v - fitRange(s2)[0]) / Math.max(1e-12, fitRange(s2)[1] - fitRange(s2)[0]);
+            g.beginPath();
+            g.arc(X(k.t), padT + ih - u * ih, i === selKey ? 3 : 1.6, 0, Math.PI * 2);
+            g.fill();
+          });
+        }
+      }
+      g.globalAlpha = 1;
+      /* 图例：颜色是认轴的唯一线索，得能点 —— 点一下切到那条轴 */
+      let cx = padL;
+      g.font = '9px ui-monospace, Menlo, monospace';
+      g.textAlign = 'left';
+      for (const ch of channelsOfBone(custom, cch.bone)) {
+        const label = AXIS_NAME[ch.axis] || ch.axis;
+        const wch = g.measureText(label).width + 12;
+        g.fillStyle = AXIS_COLOR[ch.axis] || '#8ea6c8';
+        g.globalAlpha = ch.axis === cch.axis ? 1 : 0.55;
+        g.fillRect(cx, 4, 4, 4);
+        g.fillText(label, cx + 6, 10);
+        g.globalAlpha = 1;
+        chips.push({ axis: ch.axis, x0: cx - 2, x1: cx + wch, y0: 0, y1: 13 });
+        cx += wch;
+      }
+    } else {
+      g.strokeStyle = '#79a9f7';
+      g.lineWidth = 1.5;
+      g.lineJoin = 'round';
       g.beginPath();
-      g.arc(X(k.t), Y(v), i === selKey ? 3.2 : 1.8, 0, Math.PI * 2);
-      g.fill();
-    });
+      pts.forEach((p, i) => { const x = X(p.t), y = Y(p.v); if (i) g.lineTo(x, y); else g.moveTo(x, y); });
+      g.stroke();
+
+      g.fillStyle = '#8ea6c8';
+      custom.keys.forEach((k, i) => {
+        const v = (k.pose && k.pose[cch.bone] && k.pose[cch.bone][cch.axis]) || 0;
+        g.beginPath();
+        g.arc(X(k.t), Y(v), i === selKey ? 3.2 : 1.8, 0, Math.PI * 2);
+        g.fill();
+      });
+      /* 框选中的帧：套个圈，不然「选了哪些」只能从数值框猜 */
+      if (curveSel.length) {
+        g.strokeStyle = '#ffcf6b';
+        g.lineWidth = 1.2;
+        for (const i of curveSel) {
+          const k = custom.keys[i];
+          if (!k) continue;
+          const v = (k.pose && k.pose[cch.bone] && k.pose[cch.bone][cch.axis]) || 0;
+          g.beginPath();
+          g.arc(X(k.t), Y(v), 4.2, 0, Math.PI * 2);
+          g.stroke();
+        }
+      }
+    }
 
     const phx = X(Math.min(playhead, dur));
     g.strokeStyle = 'rgba(226,236,255,.6)';
@@ -596,8 +673,8 @@ export default function App() {
 
     /* 选中帧：方块 + 一条穿过它的切线（两端各一个可拖的圆） */
     const hv = handleAt(custom, selKey, cch.bone, cch.axis);
-    const hit = { lo, hi, padT, ih, key: null, ends: [], v0: hv ? hv.v : 0 };
-    if (hv) {
+    const hit = { lo, hi, padT, ih, key: null, ends: [], v0: hv ? hv.v : 0, chips, all: curveAll };
+    if (hv && !curveAll) {
       const x0 = X(hv.t), y0 = Y(hv.v);
       hit.key = { x: x0, y: y0 };
       const HT = Math.max(HANDLE_MIN, dur * HANDLE_FRAC);
@@ -618,16 +695,30 @@ export default function App() {
       g.fillStyle = hv.pinned ? '#ffb066' : '#cfe0ff';
       g.fillRect(x0 - 3, y0 - 3, 6, 6);
     }
+    /* 正在拉的选框：虚线，不填色（填色会盖住正在被框的曲线） */
+    if (curveBox) {
+      g.setLineDash([3, 3]);
+      g.strokeStyle = 'rgba(255,207,107,.9)';
+      g.lineWidth = 1;
+      g.strokeRect(Math.min(curveBox.x0, curveBox.x1), Math.min(curveBox.y0, curveBox.y1),
+        Math.abs(curveBox.x1 - curveBox.x0), Math.abs(curveBox.y1 - curveBox.y0));
+      g.setLineDash([]);
+    }
     /* 右上角写选中帧的数值：拖的时候状态栏有，松手就没了，
      * 而「这一帧到底是 0.85 还是 0.9」是调动作时最常问的一句话 */
     const kv = keyValueOf(custom, selKey, cch.bone, cch.axis);
     g.font = '9px ui-monospace, Menlo, monospace';
     g.textAlign = 'right';
     g.fillStyle = 'rgba(160,178,204,.85)';
-    g.fillText(`${selKey + 1}/${custom.keys.length}  ${kv.toFixed(3)}`, w - padR, 10);
+    g.fillText(`${selKey + 1}/${custom.keys.length}  ${kv.toFixed(3)}${curveAll ? '  总览' : ''}`, w - padR, 10);
 
+    hit.X = X;
+    hit.Y = Y;
     curveHitRef.current = hit;
-  }, [custom, selKey, curveCh, playhead, curveW, cch && cch.id]);
+  }, [custom, selKey, curveCh, playhead, curveW, cch && cch.id, curveAll, curveSel, curveBox]);
+
+  /* 换通道就清空框选：索引是按当前通道的点算的，换了通道那些圈会落在别处 */
+  useEffect(() => { putCurveSel([]); }, [curveCh]);
 
   /* 输入框跟着选择走，但正在打字时不抢 */
   const cchId = cch ? cch.id : '';
@@ -658,10 +749,12 @@ export default function App() {
   /* 选中的帧整段抬/压：曲线视图里「这段太浅」是一句话的事 */
   const nudge = (dv) => {
     if (!customRef.current || !cch) return;
-    const next = offsetChannel(customRef.current, selAll, cch.bone, cch.axis, dv);
+    /* 曲线里框过的点优先于时间轴的多选：人刚在曲线上框完，抬压就是抬框里的 */
+    const idx = curveSel.length ? curveSel : selAll;
+    const next = offsetChannel(customRef.current, idx, cch.bone, cch.axis, dv);
     if (next === customRef.current) { setStatus('没有可动的帧'); return; }
     applyCustom(next, 'nudge' + cch.id);
-    setStatus(`${selAll.length} 帧 · ${cch.label} ${dv > 0 ? '抬' : '压'} ${Math.abs(dv).toFixed(2)}`);
+    setStatus(`${idx.length} 帧 · ${cch.label} ${dv > 0 ? '抬' : '压'} ${Math.abs(dv).toFixed(2)}`);
   };
 
   const curveValueAt = (hit, py) => hit.lo + ((hit.padT + hit.ih - py) / hit.ih) * (hit.hi - hit.lo);
@@ -673,10 +766,28 @@ export default function App() {
     const r = cv.getBoundingClientRect();
     const px = e.clientX - r.left, py = e.clientY - r.top;
     const near = (p) => p && Math.hypot(p.x - px, p.y - py) <= 9;
+    /* 总览时点图例切轴：颜色是唯一线索，光看不能点等于没做 */
+    const chip = (hit.chips || []).find((c) => px >= c.x0 && px <= c.x1 && py >= c.y0 && py <= c.y1);
+    if (chip) { setCurveCh(`${cch.bone}.${chip.axis}`); return; }
     const end = hit.ends.find(near);
-    if (near(hit.key)) curveDragRef.current = { kind: 'val' };
-    else if (end) curveDragRef.current = { kind: 'tan', end };
-    else return;
+    if (near(hit.key)) {
+      /* 按在框选中的某一帧上：整批一起动（Blender 里也是这样，抓一个就是抓一把） */
+      const onSelected = curveSel.some((i) => {
+        const k = custom.keys[i];
+        if (!k) return false;
+        const v = (k.pose && k.pose[cch.bone] && k.pose[cch.bone][cch.axis]) || 0;
+        return Math.hypot(hit.X(k.t) - px, hit.Y(v) - py) <= 9;
+      });
+      curveDragRef.current = onSelected && curveSel.length > 1
+        ? { kind: 'multi', base: customRef.current, py0: py, v0: curveValueAt(hit, py) }
+        : { kind: 'val' };
+    } else if (end) {
+      curveDragRef.current = { kind: 'tan', end };
+    } else {
+      /* 空白处按下 = 拉选框 */
+      curveDragRef.current = { kind: 'box' };
+      putCurveBox({ x0: px, y0: py, x1: px, y1: py });
+    }
     cv.setPointerCapture?.(e.pointerId);
     e.preventDefault();
   };
@@ -686,7 +797,23 @@ export default function App() {
     const hit = curveHitRef.current;
     const cv = curveCvRef.current;
     if (!d || !hit || !cv || !cch) return;
-    const v = curveValueAt(hit, e.clientY - cv.getBoundingClientRect().top);
+    const r = cv.getBoundingClientRect();
+    const py = e.clientY - r.top;
+    if (d.kind === 'box') {
+      const b = curveBoxRef.current;
+      if (b) putCurveBox({ ...b, x1: e.clientX - r.left, y1: py });
+      e.preventDefault();
+      return;
+    }
+    const v = curveValueAt(hit, py);
+    if (d.kind === 'multi') {
+      const dv = v - d.v0;
+      const next = offsetChannel(d.base, curveSel, cch.bone, cch.axis, dv);
+      applyCustom(next, 'multi' + cch.id);
+      setStatus(`${curveSel.length} 帧一起 · ${cch.label} ${dv >= 0 ? '+' : ''}${dv.toFixed(3)}`);
+      e.preventDefault();
+      return;
+    }
     if (d.kind === 'val') {
       const nv = Math.round(v * 1000) / 1000;
       applyCustom(setChannel(customRef.current, selKey, cch.bone, cch.axis, nv), 'cv' + selKey);
@@ -698,7 +825,28 @@ export default function App() {
     }
   };
 
-  const curveUp = () => { curveDragRef.current = null; };
+  const curveUp = () => {
+    const d = curveDragRef.current;
+    const hit = curveHitRef.current;
+    curveDragRef.current = null;
+    const box = curveBoxRef.current;
+    if (d && d.kind === 'box' && hit && box) {
+      const x0 = Math.min(box.x0, box.x1), x1 = Math.max(box.x0, box.x1);
+      const y0 = Math.min(box.y0, box.y1), y1 = Math.max(box.y0, box.y1);
+      /* 划一下不到 3px 当误触，别把已有选区清掉 */
+      if (x1 - x0 > 3 || y1 - y0 > 3) {
+        const picked = [];
+        customRef.current?.keys.forEach((k, i) => {
+          const v = (k.pose && k.pose[cch.bone] && k.pose[cch.bone][cch.axis]) || 0;
+          const x = hit.X(k.t), y = hit.Y(v);
+          if (x >= x0 && x <= x1 && y >= y0 && y <= y1) picked.push(i);
+        });
+        putCurveSel(picked);
+        setStatus(picked.length ? `框到 ${picked.length} 帧 · ${cch.label}（拖任一帧整批动，或抬/压）` : '框里没有帧');
+      }
+    }
+    putCurveBox(null);
+  };
 
   const saveTrack = () => {
     const t = customRef.current;
@@ -1194,6 +1342,7 @@ export default function App() {
     window.__track = () => customRef.current;
     /* 曲线视图的命中框（方块 + 两个手柄端），只给无头验证用 */
     window.__curveHit = () => curveHitRef.current;
+    window.__curveSel = () => curveSelRef.current;
     window.__play = (p) => { clockRef.current.playing = !!p; setPlaying(!!p); return clockRef.current.playing; };
     /* 视线调试：传 {x,y} 锁死 texel 位移（只给无头验证用），传 null 交回自动扫视 */
     window.__gaze = (g) => {
@@ -1444,6 +1593,10 @@ export default function App() {
                   ))}
                 </div>
                 <div className="curve-head">
+                  <label className="check" title="同一根骨骼的所有通道一起画，各轴按自己的值域归一；点图例切轴">
+                    <input type="checkbox" checked={curveAll} onChange={(e) => setCurveAll(e.target.checked)} />
+                    {' '}总览
+                  </label>
                   <span className="mono">曲线</span>
                   <select value={cch ? cch.id : ''} onChange={(e) => setCurveCh(e.target.value)}
                     title="看哪个通道的走势（只列轨道里真正动过的通道）">

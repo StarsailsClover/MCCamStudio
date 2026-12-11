@@ -225,6 +225,135 @@ const cleared = await page.evaluate(() => {
 });
 ok('「自动」把切线清掉了', cleared.tan == null, String(cleared.tan));
 
+/* ── 总览：同一根骨骼的所有通道一起画 ──
+ * 换到右臂 rz：jump 里右臂有 rx/rz/bend 三条轴，总览才有东西可看
+ * （body 只有一条 ty，测出来图例只有一项，等于没测） */
+await page.evaluate(() => {
+  const s = document.querySelector('.curve-head select');
+  s.value = 'rarm.rz';
+  s.dispatchEvent(new Event('change', { bubbles: true }));
+});
+await wait(400);
+const hSingle = await hash();
+await page.evaluate(() => {
+  const lab = [...document.querySelectorAll('.curve-head label.check')].find((x) => x.textContent.includes('总览'));
+  const i = lab.querySelector('input');
+  if (!i.checked) i.click();
+});
+await wait(500);
+const all = await page.evaluate(() => {
+  const h = window.__curveHit();
+  return { all: h?.all, chips: (h?.chips || []).map((c) => c.axis), key: h?.key };
+});
+ok('勾上总览后画布进入总览模式', all.all === true);
+ok('图例列出了这根骨骼的多条轴（含 X/Y/Z 之类）', all.chips.length >= 2, JSON.stringify(all.chips));
+ok('总览时不画单帧的方块与手柄（会和别的轴叠成一团）', all.key === null);
+const hAll = await hash();
+ok('总览的画面和单通道不一样', hAll !== hSingle, `${hSingle} → ${hAll}`);
+
+/* 点图例切轴：颜色是唯一线索，不能点等于没做 */
+const chipTarget = await page.evaluate(() => {
+  const cv = document.querySelector('canvas.curve');
+  const r = cv.getBoundingClientRect();
+  const h = window.__curveHit();
+  const c = h.chips[h.chips.length - 1];
+  return { x: r.left + (c.x0 + c.x1) / 2, y: r.top + 7, axis: c.axis };
+});
+await page.mouse.click(chipTarget.x, chipTarget.y);
+await wait(500);
+const afterChip = await page.evaluate(() => {
+  const s = document.querySelector('.curve-head select');
+  return { value: s.value, status: document.querySelector('.status')?.textContent || '' };
+});
+ok('点图例切到了那条轴', afterChip.value.endsWith('.' + chipTarget.axis), `${chipTarget.axis} → ${afterChip.value}`);
+ok('切过去的轴确实在那根骨骼上', afterChip.value.startsWith('rarm.'), afterChip.value);
+
+/* 切回单通道，确认方块与手柄回来 */
+await page.evaluate(() => {
+  const lab = [...document.querySelectorAll('.curve-head label.check')].find((x) => x.textContent.includes('总览'));
+  const i = lab.querySelector('input');
+  if (i.checked) i.click();
+});
+await wait(400);
+ok('取消总览后选中帧的方块回来了', await page.evaluate(() => !!window.__curveHit()?.key));
+
+/* ── 框选：拖一个矩形，把里面的帧圈起来，然后整批抬 ── */
+await page.evaluate(() => {
+  const s = document.querySelector('.curve-head select');
+  s.value = 'body.ty';
+  s.dispatchEvent(new Event('change', { bubbles: true }));
+});
+await wait(400);
+const boxGeom = await page.evaluate(() => {
+  const cv = document.querySelector('canvas.curve');
+  const r = cv.getBoundingClientRect();
+  const h = window.__curveHit();
+  const t = window.__track();
+  /* 用第 1、2 帧的实际像素位置当框的两个角，向左上留一点余量 */
+  const pts = t.keys.slice(0, 3).map((k) => {
+    const v = (k.pose.body && k.pose.body.ty) || 0;
+    return { x: h.X(k.t), y: h.Y(v) };
+  });
+  return { left: r.left, top: r.top, w: r.width, h: r.height, pts, hasX: typeof h.X === 'function' };
+});
+ok('画布把像素换算交给测试（hit.X/hit.Y）', boxGeom.hasX === true);
+const p0 = boxGeom.pts[0], p1 = boxGeom.pts[1];
+/* 框的角必须落在画布里面：key0 的 x 只有 padL≈6，再往外减 10 就按到画布外面去了
+ * （第一版就是这么空的——指针事件根本没进 canvas） */
+const bx0 = Math.max(1, Math.min(p0.x, p1.x) - 8), bx1 = Math.min(boxGeom.w - 1, Math.max(p0.x, p1.x) + 8);
+const by0 = Math.max(1, Math.min(p0.y, p1.y) - 8), by1 = Math.min(boxGeom.h - 1, Math.max(p0.y, p1.y) + 8);
+await page.mouse.move(boxGeom.left + bx0, boxGeom.top + by0);
+await page.mouse.down();
+await page.mouse.move(boxGeom.left + bx1, boxGeom.top + by1, { steps: 8 });
+await page.mouse.up();
+await wait(400);
+const picked = await page.evaluate(() => ({ sel: window.__curveSel(), status: document.querySelector('.status')?.textContent || '' }));
+ok('拖出一个框之后有帧被选中', Array.isArray(picked.sel) && picked.sel.length >= 2, JSON.stringify(picked.sel));
+ok('状态栏说了框到几帧', /框到 \d+ 帧/.test(picked.status), picked.status);
+ok('框里的帧就是前两帧', picked.sel.includes(0) && picked.sel.includes(1), JSON.stringify(picked.sel));
+
+const beforeMul = await page.evaluate(() => window.__track().keys.map((k) => (k.pose.body && k.pose.body.ty) || 0));
+/* 抓住被选中的第一帧往上拖：整批一起动 */
+const grab = boxGeom.pts[0];
+await page.mouse.move(boxGeom.left + grab.x, boxGeom.top + grab.y);
+await page.mouse.down();
+await page.mouse.move(boxGeom.left + grab.x, boxGeom.top + grab.y - 14, { steps: 6 });
+await page.mouse.up();
+await wait(500);
+const afterMul = await page.evaluate(() => window.__track().keys.map((k) => (k.pose.body && k.pose.body.ty) || 0));
+const d0 = afterMul[0] - beforeMul[0], d1 = afterMul[1] - beforeMul[1], d2 = afterMul[2] - beforeMul[2];
+ok('抓一帧拖，框里的帧一起动（同一位移）', Math.abs(d0) > 0.01 && Math.abs(d0 - d1) < 1e-6, `${d0.toFixed(3)} / ${d1.toFixed(3)}`);
+ok('框外的帧没被带走', Math.abs(d2) < 1e-9, String(d2));
+
+/* 抬/压优先用曲线选区 */
+const preN = await page.evaluate(() => window.__track().keys.map((k) => (k.pose.body && k.pose.body.ty) || 0));
+await page.evaluate(() => [...document.querySelectorAll('.curve-ops button')].find((b) => b.textContent === '抬')?.click());
+await wait(400);
+const postN = await page.evaluate(() => window.__track().keys.map((k) => (k.pose.body && k.pose.body.ty) || 0));
+ok('框选之后「抬」动的是框里的帧', Math.abs(postN[0] - (preN[0] + 0.05)) < 1e-6 && Math.abs(postN[2] - preN[2]) < 1e-6,
+  JSON.stringify([preN.map((x) => +x.toFixed(2)), postN.map((x) => +x.toFixed(2))]));
+
+/* 总览的图单独留一张：图例是这版的重点 */
+await page.evaluate(() => document.querySelector('canvas.curve').scrollIntoView({ block: 'center' }));
+await wait(200);
+const cvRect = await page.evaluate(() => {
+  const e = document.querySelector('canvas.curve').getBoundingClientRect();
+  return { x: Math.max(0, Math.floor(e.x) - 2), y: Math.max(0, Math.floor(e.y) - 2), width: Math.ceil(e.width) + 4, height: Math.ceil(e.height) + 4 };
+});
+await page.evaluate(() => {
+  const lab = [...document.querySelectorAll('.curve-head label.check')].find((x) => x.textContent.includes('总览'));
+  const i = lab.querySelector('input');
+  if (!i.checked) i.click();
+});
+await wait(500);
+await page.screenshot({ path: path.join(OUT, 'curve-all.png'), clip: cvRect });
+await page.evaluate(() => {
+  const lab = [...document.querySelectorAll('.curve-head label.check')].find((x) => x.textContent.includes('总览'));
+  const i = lab.querySelector('input');
+  if (i.checked) i.click();
+});
+await wait(300);
+
 await page.evaluate(() => document.querySelector('.curve-head').scrollIntoView({ block: 'center' }));
 await wait(300);
 const rect = await page.evaluate(() => {
