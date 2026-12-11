@@ -74,6 +74,8 @@ ok('decal 默认右眼虹膜采 u13', Math.abs(skinLayers[6 * 8 + 3] - (13 + 0.0
 const mu0 = mirrorLayers[6 * 8 + 3], mu1 = mirrorLayers[6 * 8 + 8 + 3];
 ok('decal 镜像后右眼虹膜 UV 水平翻转', mu0 > mu1 && Math.abs(mu1 - (10 - 0.06) / 64) < 1e-6, `${mu0} > ${mu1}`);
 ok('睁眼没有眼皮 quad（不能盖刘海）', skinLayers.length === 96, String(skinLayers.length));
+const halfLayers = buildFaceLayers(rig, { x: 0, y: 0 }, 0.5, 0.5);
+ok('半闭时眼皮从原睫毛行 12 起压（盖住旧眉）', halfLayers[12 * 8 + 1] > 27.5, String(halfLayers[12 * 8 + 1]));
 const gazeL = buildFaceLayers(rig, { x: -1, y: 0 }, 0, 0);
 const gazeM = buildFaceLayers(rig, { x: -1, y: 0 }, 0, 0, { irisMode: 'mirror' });
 ok('左右眼同向：左看时两只虹膜都向左', gazeL[0] < skinLayers[0] && gazeL[6 * 8] < skinLayers[6 * 8], `${gazeL[0]} / ${gazeL[6 * 8]}`);

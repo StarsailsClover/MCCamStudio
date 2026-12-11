@@ -15,8 +15,11 @@ const SHADE = 0.8;
 /* 头正面 z=4；头发外壳在 4.52。眼睛层贴在 4.53（外壳外 0.01），
  * 虹膜最低、眼睑压在上面、睫毛再前一点——这是 TNPmeme 的读脸做法。
  * 不要贴在 4.03：外壳体素侧壁会插进眼窝，远处变白块。
- * 眼皮从 eyeY（眼窝顶）起算，睁眼高度为 0，闭眼也只压眼窝，
- * 不会铺到眉毛/刘海那一行。 */
+ *
+ * 睫毛有两种模式：
+ *   brow   —— 睫毛就是眉毛那一行；下滑时眼皮必须盖住原行，否则会剩一条旧眉。
+ *   merged —— 睫毛从眼窝顶起算；原眉不动，只压眼窝。
+ * 睁眼 p=0 时两种模式的眼皮高度都为 0。 */
 const Z_IRIS = 4.530;
 const Z_LID = 4.531;
 const Z_LASH = 4.532;
@@ -80,9 +83,11 @@ export function buildFaceLayers(rig, gaze, blinkL = 0, blinkR = 0, opts = {}) {
   const eyeW = 2;
   const lashY = clamp(rig.row - 1, 8, 15);
   const lashH = 1;
-  /* 睁眼时眼皮高度必须为 0：home 取眼窝顶（eyeY），不能取睫毛行。
-   * 取 lashY=12 会让睁眼也铺一条 1 texel 高的眼皮，正好压在眉毛/刘海上。 */
-  const home = eyeY;
+  /* TNPmeme 的 brow 模式把睫毛行（眉毛行）当起点：p>0 时眼皮从
+   * lashY 压到新睫毛位，正好盖掉留在原位的旧眉；p=0 时高度为 0。
+   * merged 模式才从眼窝顶起算，原眉保持不动。 */
+  const mode = opts.mode === 'merged' ? 'merged' : 'brow';
+  const home = mode === 'brow' ? lashY : eyeY;
   const vEnd = eyeY + eyeH - lashH;
 
   /* 虹膜：base 放在眼窝中心（9.5 / 13.5），±0.5 texel 亚像素平移。
