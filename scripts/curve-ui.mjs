@@ -131,15 +131,71 @@ await wait(400);
 const afterTan = await page.evaluate(() => {
   const t = window.__track();
   const k = t.keys[0];
-  return { tan: k.tan ? k.tan.body && k.tan.body.ty : null, ease: k.ease || null,
+  return { tanOut: k.tanOut ? k.tanOut.body && k.tanOut.body.ty : null,
+    tan: k.tan ? k.tan.body && k.tan.body.ty : null, ease: k.ease || null,
     nextEase: t.keys[1].ease || null, status: document.querySelector('.status')?.textContent || '' };
 });
-ok('拖手柄写进了 tan', afterTan.tan != null && Number.isFinite(afterTan.tan), String(afterTan.tan));
+ok('拖右臂写进了 tanOut', afterTan.tanOut != null && Number.isFinite(afterTan.tanOut), String(afterTan.tanOut));
+/* 拖一侧只钉一侧：顺手把两侧都写成同一个数，等于又变回单手柄 */
+ok('拖右臂没有顺手写两侧', afterTan.tan == null, String(afterTan.tan));
 ok('这一帧切成了样条', afterTan.ease === 'spline', String(afterTan.ease));
 /* 只动这一帧：手柄是给「从这一帧出去」那段用的，顺手把整条轨道改成样条
  * 才是 bug（用户的手感是「拖这根线」，不是「把我的动作风格全换了」） */
 ok('只切了这一帧（下一帧仍是默认平滑）', afterTan.nextEase == null, String(afterTan.nextEase));
 ok('状态栏说了切线数值', /切线/.test(afterTan.status), afterTan.status);
+
+/* ── 拖左边的圆：只改「进来那一段」，形成分叉 ──
+ * 首帧没有左边那一段（时间轴外面没有曲线），所以先选中第二帧。 */
+await page.evaluate(() => window.__selKey(1));
+await wait(500);
+/* 先给这一帧钉上右臂（它从没被拖过，两侧都还是自动），再拖左臂 */
+const g3a = await geom();
+const hsOut1 = g3a.hit.ends.find((e) => e.side > 0);
+await page.mouse.move(g3a.left + hsOut1.x, g3a.top + hsOut1.y);
+await page.mouse.down();
+await page.mouse.move(g3a.left + hsOut1.x, g3a.top + hsOut1.y + 12, { steps: 5 });
+await page.mouse.up();
+await wait(500);
+const g3 = await geom();
+const hsIn = g3.hit.ends.find((e) => e.side < 0);
+ok('左边也有手柄端', !!hsIn);
+const hx2 = g3.left + hsIn.x, hy2 = g3.top + hsIn.y;
+await page.mouse.move(hx2, hy2);
+await page.mouse.down();
+await page.mouse.move(hx2, hy2 - 14, { steps: 6 });
+await page.mouse.up();
+await wait(400);
+const split = await page.evaluate(() => {
+  const h = window.__curveHit();
+  const k = window.__track().keys[1];
+  return { split: h.split, mIn: h.mIn, mOut: h.mOut, pinnedIn: h.pinnedIn, pinnedOut: h.pinnedOut,
+    tin: k.tanIn ? k.tanIn.body && k.tanIn.body.ty : null,
+    tout: k.tanOut ? k.tanOut.body && k.tanOut.body.ty : null,
+    legacy: k.tan ? k.tan.body && k.tan.body.ty : null,
+    status: document.querySelector('.status')?.textContent || '' };
+});
+ok('拖左臂后这一帧分叉了', split.split && split.pinnedIn && split.pinnedOut, JSON.stringify(split));
+ok('两只臂的斜率不相等', Math.abs(split.mIn - split.mOut) > 1e-3, `${split.mIn} / ${split.mOut}`);
+ok('左臂的值只落在 tanIn，右臂没被改', Math.abs(split.tin - split.mIn) < 1e-9 && Math.abs(split.tout - split.mOut) < 1e-9);
+ok('分叉后老的 tan 字段退役', split.legacy == null, String(split.legacy));
+ok('状态栏说的是左臂', /左臂/.test(split.status), split.status);
+
+/* 「两侧同值」把分叉收回一条直线 */
+const sameBtn = await page.evaluate(() => [...document.querySelectorAll('.curve-ops button, button')].some((b) => b.textContent.trim() === '两侧同值'));
+ok('分叉时出现「两侧同值」按钮', sameBtn);
+await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === '两侧同值')?.click());
+await wait(400);
+const merged = await page.evaluate(() => {
+  const k = window.__track().keys[1];
+  return { tan: k.tan ? k.tan.body && k.tan.body.ty : null,
+    tin: k.tanIn ? 1 : null, tout: k.tanOut ? 1 : null,
+    split: window.__curveHit().split };
+});
+ok('「两侧同值」把 tan 写回来并清掉单侧', merged.tan != null && merged.tin == null && merged.tout == null && !merged.split,
+  JSON.stringify(merged));
+
+await page.evaluate(() => window.__selKey(0));
+await wait(500);
 
 const hC = await hash();
 ok('切线改了以后曲线形状变了', hC !== hB, `${hB} → ${hC}`);

@@ -7,8 +7,9 @@ import { probe, wantedBackend, rememberBackend } from './world/backends/index.js
 import { decodeSkin, holeCount } from './lib/skin.js';
 import { encodeCanvas } from './lib/encode.js';
 import { idlePose } from './lib/pose.js';
-import { applyTrack, evaluateTrack } from './lib/timeline.js';
+import { applyTrack, evaluateTrack, alignToLoops } from './lib/timeline.js';
 import { ACTION_BY_ID, ACTION_OPTIONS } from './lib/actions.js';
+import { TRACK_TIERS, tierById, isTier } from './lib/trackTiers.js';
 import { trackVideo, loadEngine, mediaPipeInfer, sampleVideo, canSeek, seekOnce, probeDuration } from './lib/videoTrack.js';
 import { poseFromLandmarks } from './lib/poseTrack.js';
 import {
@@ -145,6 +146,18 @@ export default function App() {
   const [vidErr, setVidErr] = useState('');
   const [vidMirror, setVidMirror] = useState(false);
   const vidMirrorRef = useRef(false);
+  /* 追踪精度档：lite 默认。存在 localStorage 里 —— 换过一次档的人
+   * 不该每次开页面都回到 lite */
+  const [vidTier, setVidTier] = useState(() => {
+    try { const v = localStorage.getItem('mccam.trackTier'); return isTier(v) ? v : 'lite'; } catch { return 'lite'; }
+  });
+  const vidTierRef = useRef(vidTier);
+  const pickTier = (id) => {
+    vidTierRef.current = id;
+    setVidTier(id);
+    try { localStorage.setItem('mccam.trackTier', id); } catch { /* 无痕模式 */ }
+    setStatus(`追踪精度：${tierById(id).label} —— ${tierById(id).note}`);
+  };
   const vidRef = useRef(null);
   const [playing, setPlaying] = useState(true);
   const [playhead, setPlayhead] = useState(0);
@@ -358,6 +371,7 @@ export default function App() {
       const { track, report } = await trackVideo(f, {
         maxSeconds: 20,
         mirror: vidMirrorRef.current,
+        tier: vidTierRef.current,
         signal: ac.signal,
         onStatus: (s2) => setVidBusy(s2),
         onProgress: (r) => setVidBusy(`推理 ${Math.round(r * 100)}%`),
@@ -443,6 +457,18 @@ export default function App() {
     const d = id === 'custom' ? customRef.current?.duration : ACTION_BY_ID[id]?.duration;
     /* durRef 也当场写：useEffect 要等下一帧才跑，range 的 max 会闪一下旧值 */
     if (d) { durRef.current = d; secRef.current = d; setSeconds(d); }
+  };
+
+  /* 导出时长对齐整循环。动作是按一个循环写的，录 1.5 个循环会断在半空；
+   * 按钮只改「这一次录多长」，不动预览时长/轨道时长 —— 那是两件事。 */
+  const alignLoops = () => {
+    const d = durRef.current || 0;
+    const r = alignToLoops(secRef.current, d);
+    if (!r.loops) { setStatus('先选一条动作：没有循环长度可以对'); return; }
+    secRef.current = r.seconds;
+    setSeconds(r.seconds);
+    setStatus(`导出时长对齐到 ${r.loops} 个循环：${d.toFixed(2)}s × ${r.loops} = ${r.seconds.toFixed(2)}s`
+      + (r.capped ? '（撞到 60s 上限）' : ''));
   };
 
   const fileRef = useRef(null);
@@ -558,6 +584,8 @@ export default function App() {
    * 50 帧全画手柄会糊成一片，那时反而看不出形状。 */
   const curveChannels = custom ? channelsOf(custom) : [];
   const cch = curveChannels.find((c) => c.id === curveCh) || curveChannels[0] || null;
+  /* 选中帧两只臂的斜率：分叉时读出来不一样，界面上要能看见这个数 */
+  const hvNow = custom && cch ? handleAt(custom, selKey, cch.bone, cch.axis) : null;
 
   /* 宽度变化时重画（面板宽度跟着窗口走） */
   useEffect(() => {
@@ -690,27 +718,44 @@ export default function App() {
 
     /* 选中帧：方块 + 一条穿过它的切线（两端各一个可拖的圆） */
     const hv = handleAt(custom, selKey, cch.bone, cch.axis);
-    const hit = { lo, hi, padT, ih, key: null, ends: [], v0: hv ? hv.v : 0, chips, all: curveAll };
+    const hit = {
+      lo, hi, padT, ih, key: null, ends: [], v0: hv ? hv.v : 0, chips, all: curveAll,
+      /* 两只臂的斜率也挂上来：测试要读「分叉了没有」，不能只靠像素 */
+      mIn: hv ? hv.mIn : 0, mOut: hv ? hv.mOut : 0,
+      pinnedIn: !!(hv && hv.pinnedIn), pinnedOut: !!(hv && hv.pinnedOut), split: !!(hv && hv.split),
+    };
     if (hv && !curveAll) {
       const x0 = X(hv.t), y0 = Y(hv.v);
       hit.key = { x: x0, y: y0 };
       const HT = Math.max(HANDLE_MIN, dur * HANDLE_FRAC);
       const ta = Math.max(0, hv.t - HT), tb = Math.min(dur, hv.t + HT);
-      const ya = Y(hv.v - hv.m * (hv.t - ta)), yb = Y(hv.v + hv.m * (tb - hv.t));
-      g.strokeStyle = hv.pinned ? '#ffb066' : '#55647f';
+      /* 两只臂各画各的斜率：分叉时它们不共线，硬拐才看得出来 */
+      const ya = Y(hv.v - hv.mIn * (hv.t - ta)), yb = Y(hv.v + hv.mOut * (tb - hv.t));
       g.lineWidth = 1.2;
-      g.beginPath(); g.moveTo(X(ta), ya); g.lineTo(X(tb), yb); g.stroke();
-      for (const [xe, ye, st, side] of [[X(ta), ya, hv.t - ta, -1], [X(tb), yb, tb - hv.t, 1]]) {
+      g.strokeStyle = hv.pinnedIn ? '#ffb066' : '#55647f';
+      g.beginPath(); g.moveTo(X(ta), ya); g.lineTo(x0, y0); g.stroke();
+      g.strokeStyle = hv.pinnedOut ? '#ffb066' : '#55647f';
+      g.beginPath(); g.moveTo(x0, y0); g.lineTo(X(tb), yb); g.stroke();
+      for (const [xe, ye, st, side, which, pin] of [
+        [X(ta), ya, hv.t - ta, -1, 'in', hv.pinnedIn],
+        [X(tb), yb, tb - hv.t, 1, 'out', hv.pinnedOut],
+      ]) {
         if (st < 1e-6) continue;
         g.beginPath(); g.arc(xe, ye, 3, 0, Math.PI * 2);
-        g.fillStyle = hv.pinned ? '#ffb066' : '#1b2537';
+        g.fillStyle = pin ? '#ffb066' : '#1b2537';
         g.fill();
-        g.strokeStyle = hv.pinned ? '#ffd7ad' : '#55647f';
+        g.strokeStyle = pin ? '#ffd7ad' : '#55647f';
         g.stroke();
-        hit.ends.push({ x: xe, y: ye, span: st, side });
+        hit.ends.push({ x: xe, y: ye, span: st, side, which });
       }
+      /* 分叉时方块描一道白边：一眼看出这一帧两侧的斜率不一样 */
       g.fillStyle = hv.pinned ? '#ffb066' : '#cfe0ff';
       g.fillRect(x0 - 3, y0 - 3, 6, 6);
+      if (hv.split) {
+        g.strokeStyle = '#ffd7ad';
+        g.lineWidth = 1;
+        g.strokeRect(x0 - 5, y0 - 5, 10, 10);
+      }
     }
     /* 正在拉的选框：虚线，不填色（填色会盖住正在被框的曲线） */
     if (curveBox) {
@@ -836,9 +881,11 @@ export default function App() {
       applyCustom(setChannel(customRef.current, selKey, cch.bone, cch.axis, nv), 'cv' + selKey);
       setStatus(`第 ${selKey + 1} 帧 · ${cch.label} = ${nv.toFixed(3)}`);
     } else {
+      const which = d.end.which || 'both';
       const m = (d.end.side * (v - hit.v0)) / d.end.span;
-      applyCustom(setTangent(customRef.current, selKey, cch.bone, cch.axis, m), 'tan' + selKey);
-      setStatus(`第 ${selKey + 1} 帧 切线 ${m.toFixed(2)}/s · 相邻段已切成样条`);
+      applyCustom(setTangent(customRef.current, selKey, cch.bone, cch.axis, m, which), 'tan' + selKey + which);
+      setStatus(`第 ${selKey + 1} 帧 ${which === 'in' ? '左臂' : '右臂'}切线 ${m.toFixed(2)}/s`
+        + `${which === 'in' ? '（只管进来那一段）' : '（只管出去那一段）'} · 相邻段已切成样条`);
     }
   };
 
@@ -1370,6 +1417,21 @@ export default function App() {
     };
     window.__fog = (a, b) => { if (sceneRef.current) sceneRef.current.fog = [a, b]; };
     window.__sec = (v) => { secRef.current = v; setSeconds(v); };
+    /* 整循环对齐：不传参数只读，传 true 就按当前动作对齐一次（导出面板那个按钮的等价物） */
+    /* 追踪精度档：读/写都走它，headless 测试要能确认选了 full 真的传下去了 */
+    window.__trackTier = (id) => {
+      if (id && isTier(id)) pickTier(id);
+      return vidTierRef.current;
+    };
+    /* 选中第几帧：曲线视图的手柄、数值框都跟着它，headless 测试要能点名 */
+    window.__selKey = (i) => { setSelKey(Math.max(0, i | 0)); };
+
+    window.__alignLoops = (go) => {
+      const d = durRef.current || 0;
+      const r = alignToLoops(secRef.current, d);
+      if (go) { secRef.current = r.seconds; setSeconds(r.seconds); }
+      return { ...r, now: secRef.current };
+    };
     window.__export = () => exportMp4();
     window.__pinCam = (v) => { pinCamRef.current = !!v; setPinCam(!!v); return pinCamRef.current; };
     window.__backend = () => ({ name: sceneRef.current?.backendName, info: backendInfo, caps, prefer });
@@ -1602,6 +1664,17 @@ export default function App() {
             )}
             <input ref={vidRef} type="file" accept="video/*" style={{ display: 'none' }} onChange={onVideo} />
           </div>
+          <div className="row seg" title="轻量 5.6 MB / Full 9.4 MB，两个都随页面本地加载；换档会重建引擎">
+            <span className="mono dim">精度</span>
+            {TRACK_TIERS.map((t) => (
+              <button key={t.id} className={vidTier === t.id ? 'on' : ''}
+                disabled={!!vidBusy}
+                title={t.note}
+                onClick={() => pickTier(t.id)}>
+                {t.label}
+              </button>
+            ))}
+          </div>
           <label className="check">
             <input
               type="checkbox"
@@ -1743,7 +1816,7 @@ export default function App() {
                 <canvas className="curve" ref={curveCvRef}
                   onPointerDown={curveDown} onPointerMove={curveMove}
                   onPointerUp={curveUp} onPointerCancel={curveUp}
-                  title="拖方块改这一帧的值 · 拖两端的小圆改切线（相邻段自动切成样条）" />
+                  title="拖方块改这一帧的值 · 拖两端的小圆改切线：左圈管进来那一段，右圈管出去那一段（相邻段自动切成样条）" />
                 <div className="curve-ops">
                   <label className="num">值
                     <input type="number" step="0.01" value={curveDraft.v} disabled={!cch}
@@ -1759,6 +1832,18 @@ export default function App() {
                       onBlur={() => { curveTypingRef.current = false; applyDraft('m'); }}
                       onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
                   </label>
+                  {hvNow && (
+                    <span className="mono dim" title="左臂（进来那一段）/ 右臂（出去那一段）的斜率，小数点后两位">
+                      ←{hvNow.mIn.toFixed(2)} | {hvNow.mOut.toFixed(2)}→
+                    </span>
+                  )}
+                  {hvNow?.split && (
+                    <button title="把右臂的斜率写到两侧，这一帧回到一条直线"
+                      onClick={() => {
+                        applyCustom(setTangent(customRef.current, selKey, cch.bone, cch.axis, hvNow.mOut, 'both'), 'tanboth' + selKey);
+                        setStatus(`第 ${selKey + 1} 帧 两侧同值 ${hvNow.mOut.toFixed(2)}/s`);
+                      }}>两侧同值</button>
+                  )}
                   <button title="选中的帧在这个通道上整体抬 0.05" onClick={() => nudge(0.05)}>抬</button>
                   <button title="选中的帧在这个通道上整体压 0.05" onClick={() => nudge(-0.05)}>压</button>
                 </div>
@@ -1968,8 +2053,18 @@ export default function App() {
         <section>
           <h2>导出</h2>
           <label>时长 {seconds}s
-            <input type="range" min="2" max="12" step="1" value={seconds} onChange={(e) => { secRef.current = +e.target.value; setSeconds(+e.target.value); }} />
+            <input type="range" min="2" max="60" step="0.5" value={seconds}
+              onChange={(e) => { secRef.current = +e.target.value; setSeconds(+e.target.value); }} />
           </label>
+          <div className="row">
+            <button onClick={alignLoops} disabled={!durRef.current}
+              title="按当前动作的长度往上取整循环，成片首尾能接上">对齐整循环</button>
+            <span className="mono dim">{
+              durRef.current
+                ? `${durRef.current.toFixed(2)}s × ${Math.max(1, Math.ceil((seconds - 1e-6) / durRef.current))} = ${(Math.max(1, Math.ceil((seconds - 1e-6) / durRef.current)) * durRef.current).toFixed(2)}s`
+                : '没有动作长度'
+            }</span>
+          </div>
           <label className="check">
             <input type="checkbox" checked={pinCam} onChange={(e) => { pinCamRef.current = e.target.checked; setPinCam(e.target.checked); }} />
             {' '}用当前机位录（不自动运镜）

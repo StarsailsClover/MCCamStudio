@@ -8,7 +8,7 @@
  * 能单测的都放这边：手柄的数值语义比像素重要得多。
  */
 //    GitHub@StarsailsClover
-import { evaluateTrack, BONE_KEYS } from './timeline.js';
+import { evaluateTrack, BONE_KEYS, tangentIn, tangentOut } from './timeline.js';
 
 export const CURVE_BONES = ['body', 'head', 'rarm', 'larm', 'rleg', 'lleg'];
 export const BONE_NAME = { body: '身', head: '头', rarm: '右臂', larm: '左臂', rleg: '右腿', lleg: '左腿' };
@@ -97,44 +97,94 @@ export function keyValue(track, i, bone, axis) {
 }
 
 /**
- * 第 i 帧那一点的切线。三种情况：
- * - 帧上钉了 tan：就是它（样条段切开时写下的）；
- * - 否则用求值曲线的数值导数 —— 手柄要画在曲线实际走的方向上，
- *   而不是画在「自动切线公式算出来的方向」上，两者在 hold/端点处不一样；
- * - 首尾帧没有邻居，用单边差分。
- * @returns {{t:number, v:number, m:number, pinned:boolean}}
+ * 第 i 帧那一点的切线。手柄有两只臂：
+ * - 左臂（mIn）管「上一帧 → 这一帧」，右臂（mOut）管「这一帧 → 下一帧」；
+ *   两侧分开钉就是「加速冲过来再急停」那种硬拐。
+ * - 每只臂单独判断：帧上钉了 tanIn/tanOut 就用它（老数据只有 tan，两侧同值）；
+ *   否则用求值曲线的单边数值导数 —— 手柄要画在曲线实际走的方向上。
+ * - m 是「一个数代表这一帧的切线」的旧语义，给数值输入框和旧测试用：
+ *   两侧都钉且不同值时取右臂，否则取钉住的那侧，再否则取中心差分。
+ * @returns {{t:number, v:number, m:number, mIn:number, mOut:number,
+ *            pinned:boolean, pinnedIn:boolean, pinnedOut:boolean, split:boolean}}
  */
 export function handleAt(track, i, bone, axis) {
   const k = track.keys[i];
   if (!k) return null;
   const v = keyValue(track, i, bone, axis);
-  const pinned = !!(k.tan && k.tan[bone] && k.tan[bone][axis] != null);
-  if (pinned) return { t: k.t, v, m: k.tan[bone][axis], pinned };
+  const pinIn = tangentIn(k, bone, axis);
+  const pinOut = tangentOut(k, bone, axis);
+  const pinnedIn = pinIn != null;
+  const pinnedOut = pinOut != null;
   const dur = track.duration || 1;
   const h = 1e-3;
   const lo = Math.max(0, k.t - h);
   const hi = Math.min(dur === k.t ? dur : dur - 1e-4, k.t + h);
-  if (hi - lo < 1e-9) return { t: k.t, v, m: 0, pinned };
-  const a = (evaluateTrack(track, lo).pose[bone] || {})[axis] || 0;
-  const b = (evaluateTrack(track, hi).pose[bone] || {})[axis] || 0;
-  return { t: k.t, v, m: (b - a) / (hi - lo), pinned };
+  const at = (t) => (evaluateTrack(track, t).pose[bone] || {})[axis] || 0;
+  const a = at(lo), b = at(hi);
+  const dIn = k.t - lo > 1e-9 ? (v - a) / (k.t - lo) : 0;
+  const dOut = hi - k.t > 1e-9 ? (b - v) / (hi - k.t) : 0;
+  const sym = hi - lo > 1e-9 ? (b - a) / (hi - lo) : 0;
+  const mIn = pinnedIn ? pinIn : dIn;
+  const mOut = pinnedOut ? pinOut : dOut;
+  const pinned = pinnedIn || pinnedOut;
+  const m = pinned ? (pinnedOut ? pinOut : pinIn) : sym;
+  return {
+    t: k.t, v, m, mIn, mOut, pinned, pinnedIn, pinnedOut,
+    split: pinnedIn && pinnedOut && Math.abs(mIn - mOut) > 1e-6,
+  };
+}
+
+/* 把某一侧从 {bone:{axis:val}} 里删掉，空了就整层删 */
+function dropSide(tan, bone, axis) {
+  if (!tan || !tan[bone] || tan[bone][axis] == null) return tan;
+  const out = { ...tan };
+  const ch = { ...out[bone] };
+  delete ch[axis];
+  if (Object.keys(ch).length) out[bone] = ch; else delete out[bone];
+  return Object.keys(out).length ? out : undefined;
 }
 
 /**
- * 写切线。拖手柄时同时把相邻两段的曲线改成样条 —— 否则这条切线画在
- * smooth 段上不会改变任何东西，用户只会觉得「拖不动」。
+ * 写切线。side: 'both'（默认，两侧同值）/ 'in' / 'out'（只动一只臂）。
+ * 拖手柄时同时把相邻两段的曲线改成样条 —— 否则这条切线画在 smooth 段上
+ * 不会改变任何东西，用户只会觉得「拖不动」。
  * 左邻那一帧的 ease 管 prev→i 这一段，i 的 ease 管 i→next。
  */
-export function setTangent(track, i, bone, axis, m) {
+export function setTangent(track, i, bone, axis, m, side = 'both') {
   if (!track.keys[i]) return track;
   const pos = typeof m === 'number' && Number.isFinite(m) ? Math.round(m * 1e6) / 1e6 : 0;
   const keys = track.keys.map((k, j) => {
     if (j === i) {
-      const tan = { ...(k.tan || {}) };
-      const ch = { ...(tan[bone] || {}) };
-      ch[axis] = pos;
-      tan[bone] = ch;
-      return { ...k, tan, ease: 'spline' };
+      const next = { ...k, ease: 'spline' };
+      if (side === 'both') {
+        const tan = { ...(k.tan || {}) };
+        const ch = { ...(tan[bone] || {}) };
+        ch[axis] = pos;
+        tan[bone] = ch;
+        next.tan = tan;
+        /* 两侧同值了，单侧的旧值就该消失，否则下次读到的还是旧分叉 */
+        const a = dropSide(next.tanIn, bone, axis); if (a) next.tanIn = a; else delete next.tanIn;
+        const b = dropSide(next.tanOut, bone, axis); if (b) next.tanOut = b; else delete next.tanOut;
+      } else {
+        /* 另一侧先固化：拖动一侧不该顺手改掉另一侧的手感 */
+        const curIn = tangentIn(k, bone, axis);
+        const curOut = tangentOut(k, bone, axis);
+        const want = side === 'in' ? { in: pos, out: curOut } : { in: curIn, out: pos };
+        if (want.in != null) {
+          const tin = { ...(next.tanIn || {}) };
+          tin[bone] = { ...(tin[bone] || {}), [axis]: want.in };
+          next.tanIn = tin;
+        }
+        if (want.out != null) {
+          const tout = { ...(next.tanOut || {}) };
+          tout[bone] = { ...(tout[bone] || {}), [axis]: want.out };
+          next.tanOut = tout;
+        }
+        /* 老的「两侧同值」字段在这一通道上退役 */
+        const rest = dropSide(next.tan, bone, axis);
+        if (rest) next.tan = rest; else delete next.tan;
+      }
+      return next;
     }
     if (j === i - 1) return { ...k, ease: 'spline' };
     return k;
@@ -161,15 +211,14 @@ export function offsetChannel(track, indices, bone, axis, dv) {
   return { ...track, keys };
 }
 
-/** 清掉一帧的切线，回到自动（曲线编辑器里「恢复自动」用的） */
+/** 清掉一帧的切线（两侧 + 老字段），回到自动（曲线编辑器里「恢复自动」用的） */
 export function clearTangent(track, i, bone, axis) {
   const k = track.keys[i];
-  if (!k || !k.tan || !k.tan[bone]) return track;
-  const tan = { ...k.tan };
-  const ch = { ...tan[bone] };
-  delete ch[axis];
-  if (Object.keys(ch).length) tan[bone] = ch; else delete tan[bone];
+  if (!k) return track;
   const out = { ...k };
-  if (Object.keys(tan).length) out.tan = tan; else delete out.tan;
+  const a = dropSide(out.tan, bone, axis); if (a) out.tan = a; else delete out.tan;
+  const b = dropSide(out.tanIn, bone, axis); if (b) out.tanIn = b; else delete out.tanIn;
+  const c = dropSide(out.tanOut, bone, axis); if (c) out.tanOut = c; else delete out.tanOut;
+  if (out.tan === k.tan && out.tanIn === k.tanIn && out.tanOut === k.tanOut) return track;
   return { ...track, keys: track.keys.map((x, j) => (j === i ? out : x)) };
 }

@@ -2,6 +2,7 @@
  * 顶点布局 11 float：pos.xyz, uv.xy, shade, alpha, tint.rgb, light(sky*16+blk) */
 //    GitHub@StarsailsClover
 import { OPAQUE_SKIP, CROSS } from '../assets/blocks.js';
+import { resolveTint } from './biome.js';
 
 const DIRS = [
   { n: [0, 1, 0], shade: 1.00 },
@@ -51,6 +52,8 @@ export function meshChunk(chunk, world) {
           /* ── 水 ── */
           if (nm === WATER) {
             if (HIDE.has(nm)) continue;
+            /* 水的颜色 = BiomeColors.getAverageWaterColor（5×5 群系平均），不是常数 */
+            const wcol = world.biomes ? resolveTint('water', world, wx, wy, wz) : WATER_TINT;
             const hasWaterAbove = world.blockNameAtWorld(wx, wy + 1, wz) === WATER;
             for (const f of WATER_FACES) {
               if (f.n[1] && hasWaterAbove) continue;         // 顶上还有水就不用画
@@ -77,7 +80,7 @@ export function meshChunk(chunk, world) {
               const lit = world.lightPacked(wx + f.n[0], wy + f.n[1], wz + f.n[2]);
               for (const k of [0, 1, 2, 0, 2, 3]) {
                 const c = q[k];
-                wout.push(c[0], c[1], c[2], -1, -1, f.shade, WATER_ALPHA, WATER_TINT[0], WATER_TINT[1], WATER_TINT[2], lit);
+                wout.push(c[0], c[1], c[2], -1, -1, f.shade, WATER_ALPHA, wcol[0], wcol[1], wcol[2], lit);
               }
               wquads++;
             }
@@ -92,7 +95,11 @@ export function meshChunk(chunk, world) {
           if (mat.cross) {
             if (HIDE.has('cross') || HIDE.has(mat.name)) continue;
             const [u0, v0, u1, v1] = world.palette.uv(mat.tex);
-            const tint = mat.tint ? mat.tint.all : [1, 1, 1];
+            /* 十字方块没有面表，层号只能从烘模型时记的 tintindex 来（mat.crossTint） */
+            const cs = mat.tints && mat.tints[mat.crossTint ?? 0];
+            const tint = cs != null && world.biomes
+              ? resolveTint(cs, world, wx, wy, wz, world.propsAtWorld ? world.propsAtWorld(wx, wy, wz) : null)
+              : (mat.tint ? mat.tint.all : [1, 1, 1]);
             const lit = world.lightPacked(wx, wy, wz);
             /* 和原版 block/cross 对齐：0.05–0.95 的对角线（面宽 14.4 + 45° rescale） */
             const A0 = 0.05, B1 = 0.95;
@@ -111,6 +118,13 @@ export function meshChunk(chunk, world) {
             continue;
           }
 
+          /* 一个方块的所有面共用同一套 tint：按层算一次，别每面重算 5×5 群系平均 */
+          let btint = null;
+          if (mat.tints && world.biomes) {
+            const pr = world.propsAtWorld ? world.propsAtWorld(wx, wy, wz) : null;
+            btint = mat.tints.map((src) => (src == null ? null : resolveTint(src, world, wx, wy, wz, pr)));
+          }
+
           for (let f = 0; f < 6; f++) {
             const d = DIRS[f];
             const nb = world.blockNameAtWorld(wx + d.n[0], wy + d.n[1], wz + d.n[2]);
@@ -127,9 +141,9 @@ export function meshChunk(chunk, world) {
             const tuv = [cuv(uvs[0], uvs[3]), cuv(uvs[0], uvs[1]), cuv(uvs[2], uvs[1]), cuv(uvs[2], uvs[3])];
 
             const alpha = mat.transparent ? 0.85 : 1;
-            const tint = mat.tint
-              ? (mat.tint.top ? (NEI[f] === 'up' ? mat.tint.top : [1, 1, 1]) : mat.tint.all)
-              : [1, 1, 1];
+            /* 面吃哪一层的色由 tintindex 决定；没有 tintindex 的面不着色 */
+            const bt = btint && face.ti >= 0 ? btint[face.ti] : null;
+            const tint = bt || (mat.tint && NEI[f] === 'up' && mat.tint.top ? mat.tint.top : [1, 1, 1]);
 
             const na = d.n[0] ? 0 : (d.n[1] ? 1 : 2);
             const ax = [0, 1, 2].filter((a) => a !== na);

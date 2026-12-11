@@ -4,6 +4,7 @@
 //    GitHub@StarsailsClover
 import { loadAssets } from '../assets/blocks.js';
 import { loadWorld } from './world.js';
+import { loadBiomes } from './biome.js';
 import { parseStructure } from '../struct/nbtStruct.js';
 import { meshChunk } from './mesher.js';
 import { buildLight, lightFactor } from './light.js';
@@ -72,7 +73,13 @@ export class WorldScene {
   async load({ base = 'world', radius = 4, regions = ['r.0.0', 'r.0.-1', 'r.-1.0'], onProgress } = {}) {
     const t0 = performance.now();
     const assets = await loadAssets(base);
-    const world = await loadWorld({ base, regions, radius });
+    /* ?tint=flat：不挂群系表，退回旧的固定近似色 —— 只用来拍「着色前/后」对照 */
+    const flatTint = new URLSearchParams(location.search).get('tint') === 'flat';
+    const [world, biomes] = await Promise.all([
+      loadWorld({ base, regions, radius }),
+      flatTint ? null : loadBiomes(base),
+    ]);
+    world.biomes = biomes;
     if (!world.chunks.size) throw new Error('no chunks in radius ' + radius);
     world.palette = assets.palette;
     world.noLight = new URLSearchParams(location.search).get('light') === 'off';  // 调试：关光照做对照

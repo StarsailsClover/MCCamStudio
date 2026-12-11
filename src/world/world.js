@@ -1,6 +1,6 @@
 /* 世界模型：region 包 → 区块表 + 方块名查询 + 地表高度 */
 //    GitHub@StarsailsClover
-import { loadRegion, paletteOf } from './region.js';
+import { loadRegion, paletteOf, biomeOfSection } from './region.js';
 import { OPAQUE_SKIP, TRANSPARENT, occludes } from '../assets/blocks.js';
 import { lightAtWorld, lightBothAtWorld } from './light.js';
 
@@ -26,8 +26,14 @@ export async function loadWorld({ base = 'world', regions, radius = 4, onChunk }
         if (!p || !p.nonAir) continue;
         secs.set(s.Y, p);
       }
+      /* 群系跟着 section 走：空 section（全空气）也可能存着群系，别丢 */
+      const bios = new Map();
+      for (const s of ch.sections || []) {
+        const b = biomeOfSection(s);
+        if (b) bios.set(s.Y, b);
+      }
       if (secs.size) {
-        const c = { cx, cz, secs, light, allSecYs, isLightOn: !!ch.isLightOn };
+        const c = { cx, cz, secs, bios, light, allSecYs, isLightOn: !!ch.isLightOn };
         chunks.set(`${cx},${cz}`, c);
         onChunk && onChunk(c);
       }
@@ -47,6 +53,23 @@ export class WorldModel {
     const idx = p.ids ? p.ids[((wy & 15) * 16 + lz) * 16 + lx] : 0;
     const nm = p.pal[idx];
     return nm && !AIR.has(nm) ? nm : null;
+  }
+
+  /* 方块所在群系。26.4 是逐方块的（section 内 16³），不用再按 quart 取整。
+   * 结构写入/chunk 缺 section 时退回同柱最近的 section，避免整片变平原。 */
+  biomeAtWorld(wx, wy, wz) {
+    const c = this.chunks.get(`${Math.floor(wx / 16)},${Math.floor(wz / 16)}`);
+    if (!c) return 'minecraft:plains';
+    const cy = wy >> 4;
+    let b = c.bios && c.bios.get(cy);
+    if (!b && c.bios && c.bios.size) {
+      let best = null, bestD = 1e9;
+      for (const [Y, v] of c.bios) { const d = Math.abs(Y - cy); if (d < bestD) { bestD = d; best = v; } }
+      b = best;
+    }
+    if (!b) return 'minecraft:plains';
+    const i = (((wy & 15) * 16) + (((wz % 16) + 16) % 16)) * 16 + (((wx % 16) + 16) % 16);
+    return b.ids ? (b.pal[b.ids[i]] || 'minecraft:plains') : b.pal[b.single];
   }
 
   blockNameAtWorld(wx, wy, wz) {

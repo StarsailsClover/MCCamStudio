@@ -206,3 +206,24 @@
   另外这台机器 `npm install` 补齐了 `lucide-react`（合并后的工作台依赖，声明在 `package.json` 里但没装）。
 
 还留在原地的：真机跑洋葱皮 + 曲线（要本地机在线）；`pose_landmarker_full`；动画面板搬进统一外壳。
+
+## 2026-12-12 第二批（清单往下推了三项）
+
+- **导出时长对齐整循环**（原清单第 2 项，已做）—— `alignToLoops(seconds, duration, max=60)` 在
+  `timeline.js`；两个坑都钉住了：浮点（4 s × 3 落在 11.999999999，直接 ceil 会变成四个循环，
+  所以先减 1e-6）和上限（撞 60 s 应收在能放下的最大整循环并标 `capped`）。导出滑杆从 2..12 s
+  放宽到 2..60 s / 0.5 步，旁边一行 `4.00s × 2 = 8.00s` 实时读数 + 「对齐整循环」按钮；
+  `__alignLoops()` 给无头测试。`loop-align-test` 12 条 + `loop-ui` 3 条。
+- **单侧手柄**（原清单第 3 项，已做）—— 一帧原来只有一个 `tan`，进和出共用斜率，「加速后急停」
+  只能靠多插一帧糊。现在 `tanIn` / `tanOut` 各自钉一只臂，`tan` 保留为「两侧同值」的旧语义
+  （所以所有缓存轨道/旧导出形状不变）。曲线视图：两只臂按各自斜率画、分叉时方块加白边、
+  拖左圈只改「进来那一段」、数值框旁边有 `←in | out→` 读数和「两侧同值」按钮。
+  `tangent-split-test` 23 条 + `curve-ui` 新增 5 条（含「拖右臂不顺手写两侧」）。
+- **`pose_landmarker_full` 精度档**（原清单第 4 项，已做）—— 9.4 MB 那份已本地化进
+  `public/models`（和 lite 并排，因为 storage.googleapis.com 在国内不可达；CDN 只在本地文件缺失时兜底）。
+  追踪面板一排「精度：轻量 / Full」，选择记在 `localStorage`，换档会 `close()` 旧引擎重建。
+  本轮在无头里真跑过两档：lite 5–8 s、full 3 s 建好，`detect()` 都能跑（空白画布返回 no pose）。
+  `track-tier-test` 13 条（含「文件真在磁盘上、头是 tflite 包不是 HTML 错误页」）+ `pose-video` 6 条。
+
+清单剩下的：① 真机 WebGPU（等本地机）⑤ 手臂 hand 骨（要动 UBO，跨线冲突风险高）
+⑥ 眉毛/更细表情 ⑦ 动画面板搬进统一外壳。

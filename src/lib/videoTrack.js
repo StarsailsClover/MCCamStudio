@@ -18,15 +18,24 @@ const SOURCES = [
   'https://unpkg.com/@mediapipe/tasks-vision@0.10.14',
   'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14',
 ];
-const MODEL_LOCAL = `${import.meta.env.BASE_URL}models/pose_landmarker_lite.task`;
-const MODEL_CDN = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task';
+import { tierById, modelRelPath } from './trackTiers.js';
+
+/* 本地优先，缺了再走 CDN；两份模型都在 public/models 里 */
+const modelLocal = (tier) => `${import.meta.env.BASE_URL}${modelRelPath(tier)}`;
+const modelCdn = (tier) => tierById(tier).cdn;
 
 let engine = null;
 let engineKind = '';
+let engineTier = '';
 
-/** 加载 WASM + 模型。源→委托两层回退，任何一层失败都不该让功能整个不可用。 */
-export async function loadEngine(onStatus = () => {}) {
-  if (engine) return engine;
+/** 加载 WASM + 模型。源→委托两层回退，任何一层失败都不该让功能整个不可用。
+ *  tier 换档要重建：PoseLandmarker 的模型在 createFromOptions 里就固定了。 */
+export async function loadEngine(tier = 'lite', onStatus = () => {}) {
+  if (engine && engineTier === tier) return engine;
+  if (engine && engineTier !== tier) {
+    try { engine.close?.(); } catch { /* 关不掉就算了，GC 会收 */ }
+    engine = null; engineKind = ''; engineTier = '';
+  }
   let lastErr = null;
 
   for (const base of SOURCES) {
@@ -42,7 +51,7 @@ export async function loadEngine(onStatus = () => {}) {
       continue;
     }
 
-    onStatus(`取模型…（${host}）`);
+    onStatus(`取模型…（${host}·${tierById(tier).label}）`);
     const build = async (delegate, modelAssetPath) => vision.PoseLandmarker.createFromOptions(fileset, {
       baseOptions: { modelAssetPath, delegate },
       runningMode: 'IMAGE',
@@ -51,11 +60,12 @@ export async function loadEngine(onStatus = () => {}) {
       minPosePresenceConfidence: 0.4,
     });
 
-    for (const model of [MODEL_LOCAL, MODEL_CDN]) {
+    for (const model of [modelLocal(tier), modelCdn(tier)]) {
       for (const delegate of ['GPU', 'CPU']) {
         try {
           engine = await build(delegate, model);
-          engineKind = `${delegate}${model === MODEL_LOCAL ? '' : '·模型CDN'}`;
+          engineTier = tier;
+          engineKind = `${delegate}·${tierById(tier).label}${model === modelLocal(tier) ? '' : '·模型CDN'}`;
           if (host.includes('jsdelivr')) engineKind += '·jsdelivr';
           return engine;
         } catch (e) {
@@ -301,7 +311,7 @@ export async function trackVideo(file, opts = {}) {
 
     let infer = opts.infer;
     if (!infer) {
-      const det = await loadEngine(onStatus);
+      const det = await loadEngine(opts.tier || 'lite', onStatus);
       infer = mediaPipeInfer(det);
     }
     checkAbort(opts.signal);

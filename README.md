@@ -42,6 +42,22 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   64 holes (rarm 24, larm 24, body+legs 16) go to 0. Overlay rects are never touched — a transparent
   texel there means "no shell here", not a hole. `holeCount()` / `__holes()` read the texture that is
   actually on screen, so the regression is a number (`hole-test`, 17 cases), not a screenshot verdict.
+- **Split tangents.** A keyframe used to carry one `tan`, so the approach and the exit always shared a
+  slope — "accelerate, then stop dead" needed a throwaway extra key. `tanIn`/`tanOut` now pin the two arms
+  separately (`tan` is still read as "both", so every cached track keeps its exact shape). The curve
+  editor draws each arm on its own slope, the key square gets a halo when the two differ, dragging the
+  left dot edits only the incoming segment, and a `←in | out→` readout plus a 两侧同值 button sit next to
+  the numeric field (`tangent-split-test`, 23 cases).
+- **Export length aligned to whole loops.** An action is written as one loop; 1.5 loops cuts the take
+  mid-air. `alignToLoops()` rounds up to the next whole loop, guards the float case and clamps to the
+  60 s export ceiling; the export panel has a 对齐整循环 button with a `4.00s × 2 = 8.00s` readout
+  (`loop-align-test`, 12 cases).
+- **Two tracking tiers.** `pose_landmarker_lite` (5.6 MB) stays the default; `pose_landmarker_full`
+  (9.4 MB) is now localised next to it and selectable in the video-tracking panel — better on small
+  figures, side-on shots and crouches. Both `.task` files ship in `public/models`, because
+  `storage.googleapis.com` is unreachable from China; the CDN entry is only a fallback when the local
+  file is missing. The choice is remembered in `localStorage`, and switching tiers rebuilds the
+  `PoseLandmarker` (`track-tier-test`, 13 cases + 6 UI assertions in `pose-video`).
 - **Contact shadow.** A per-frame quad that follows the ground under the feet, clamped across step-downs so
   it does not hang off a cliff.
 - **Sky + fog.** Full-screen gradient rebuilt from the camera basis (horizon → zenith + sun glow); fog is

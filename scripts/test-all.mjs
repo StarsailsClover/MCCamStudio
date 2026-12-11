@@ -27,6 +27,9 @@ fs.mkdirSync(OUT, { recursive: true });
 const TESTS = [
   { name: 'curve-test', kind: 'node', file: 'scripts/curve-test.mjs' },
   { name: 'hole-test', kind: 'node', file: 'scripts/hole-test.mjs' },
+  { name: 'loop-align-test', kind: 'node', file: 'scripts/loop-align-test.mjs' },
+  { name: 'tangent-split-test', kind: 'node', file: 'scripts/tangent-split-test.mjs' },
+  { name: 'track-tier-test', kind: 'node', file: 'scripts/track-tier-test.mjs' },
   { name: 'ease-test', kind: 'node', file: 'scripts/ease-test.mjs' },
   { name: 'editor-test', kind: 'node', file: 'scripts/editor-test.mjs' },
   { name: 'wgsl-layout-test', kind: 'node', file: 'scripts/wgsl-layout-test.mjs' },
@@ -41,6 +44,8 @@ const TESTS = [
   { name: 'expression-test', kind: 'node', file: 'scripts/expression-test.mjs' },
   { name: 'speak-test', kind: 'node', file: 'scripts/speak-test.mjs' },
   { name: 'voice-test', kind: 'node', file: 'scripts/voice-test.mjs' },
+  { name: 'world-light', kind: 'node', file: 'scripts/world-light-test.mjs' },
+  { name: 'biome-tint', kind: 'node', file: 'scripts/biome-tint-test.mjs' },
   { name: 'firstpaint', kind: 'gpu', file: 'scripts/firstpaint.mjs' },
   { name: 'studio-floor', kind: 'gpu', file: 'scripts/studio-floor.mjs' },
   { name: 'pose-video', kind: 'gpu', file: 'scripts/pose-video.mjs' },

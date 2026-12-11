@@ -61,8 +61,26 @@
    **发现：这张演示存档验不了这条路。** 24 个区块共 576 个 section，只有 31 个天光数组、30 个方块光数组，
    而且存下来的值是假的（Y=4 的地下格子报天光 15）。强制 `?lightsrc=save` 整片发黑——正好证明这道闸门有用。
    要真验，得拿一份真正玩过的存档。
-3. **群系 tint**：解析 section 的 `biomes` palette，按 (x,z) 采样，把模型常量换成群系色表。
-   验收：雪原草发白、沼泽水浑、樱花叶粉。
+3. ~~群系 tint~~ —— **已完成**。数值全部来自随包数据，不靠记忆：
+   - 26.4 的群系是**逐方块**存的（每 section 16×16×16，`Strategy.createForBiomes` 的
+     `bitsPerAxis = 4`），不再是老的 4×4×4；`region.js:biomeOfSection` 按这个口径解，
+     `ChunkAccess.getBiome` 本来就是按方块坐标取。
+   - 草/叶/枯叶色是色图取样 —— `rain *= temp; x = ⌊(1-temp)·255⌋; y = ⌊(1-rain)·255⌋;
+     pixels[y<<8|x]` —— 照 `ColorMapColorUtil`；群系覆盖与 `dark_forest` / `swamp` 修饰器
+     逐字照 `BiomeSpecialEffects.GrassColorModifier`。沼泽要用 `Biome.BIOME_INFO_NOISE`
+     （旧版 simplex，种子 2345），`src/world/noise.js` 移植了 `LegacyRandomSource` +
+     `GradientNoise`/`SimplexNoise`，拿真类跑五个点对比，误差 < 1e-7。
+   - 平均是 `ClientLevel.calculateBlockTint`：半径取 `Options.biomeBlendRadius`，默认 **2** → 5×5。
+   - 哪些方块吃色是 `BlockColors.createDefault()` 逐条抄的（`blocks.js:TINT_LAYERS`）；
+     `tintindex` 现在能穿过烘焙，所以草方块只染顶面和四个侧面 overlay，底下泥土不染。
+   - 云杉叶 0xFF619961、白桦叶 0xFF80A755、睡莲 0xFF206030 这些常数就是原版那几个整数。
+   - 回归：`scripts/biome-tint-test.mjs`（29 条）—— 平原/森林/丛林/针叶林/沙漠的色图值、
+     沼泽两支、水色、5×5 平均、噪声对 Java、烘焙面表里的 tintindex、真实 section 的群系调色板。
+     `?tint=flat` 保留旧的常数管线，用来看前后对照。
+   **同一条线上还没做：** 天空与雾色。26.4 把它们搬进了 `EnvironmentAttributes`
+   （`minecraft:visual/sky_color|fog_color|water_fog_color`，默认值在
+   `dimension_type/overworld.json`），再由 `timelines` 关键帧调制；`SkyRenderer` 读的是探针值，
+   不是写死的渐变。这是下一步，群系表里三种颜色已经烘好了。
 4. **维度抽象 + 下界**：见 `NETHER.md`，验收就是那里列的三张定格。
 5. **WebGPU 真机验证**：后端到现在没在硬件上跑过。要本地 Windows + Edge 跑 60–98 fps，
    再加一个数值探针，确认同一帧 GL2 与 WebGPU 出的是同一批像素。

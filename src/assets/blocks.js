@@ -31,8 +31,45 @@ export const CROSS = new RegExp([
   'sugar_cane', 'seagrass', 'kelp', 'torchflower', 'pink_petals',
 ].join('|'));
 
-/* 原版里由生物群系着色的方块，这里用固定近似色（没有 biome 数据） */
-/* 草方块只有顶面吃草色，侧面还是土色 —— 所以分「顶面着色」和「整体着色」两类 */
+/* 原版里由生物群系着色的方块 —— 逐条照抄 BlockColors.createDefault()（26.4）。
+ * 注意这里只记「哪一层吃什么色」，颜色本身在运行时按群系算（world/biome.js）。
+ * 名字正则不可靠：grass_block 的顶面和侧面 overlay 是同一层，但泥土面完全不吃色。 */
+const TINT_LAYERS = {
+  'minecraft:large_fern': ['doubleTallGrass'],
+  'minecraft:tall_grass': ['doubleTallGrass'],
+  'minecraft:fern': ['grass'],
+  'minecraft:short_grass': ['grass'],
+  'minecraft:potted_fern': ['grass'],
+  'minecraft:bush': ['grass'],
+  'minecraft:grass_block': ['grass'],
+  'minecraft:pink_petals': ['blank', 'grass'],
+  'minecraft:wildflowers': ['blank', 'grass'],
+  'minecraft:spruce_leaves': [-10380959],
+  'minecraft:birch_leaves': [-8345771],
+  'minecraft:oak_leaves': ['foliage'],
+  'minecraft:jungle_leaves': ['foliage'],
+  'minecraft:acacia_leaves': ['foliage'],
+  'minecraft:dark_oak_leaves': ['foliage'],
+  'minecraft:mangrove_leaves': ['foliage'],
+  'minecraft:vine': ['foliage'],
+  'minecraft:leaf_litter': ['dryFoliage'],
+  'minecraft:water_cauldron': ['water'],
+  'minecraft:bubble_column': ['water'],
+  'minecraft:redstone_wire': ['redstone'],
+  'minecraft:sugar_cane': ['sugarCane'],
+  'minecraft:attached_melon_stem': [-2046180],
+  'minecraft:attached_pumpkin_stem': [-2046180],
+  'minecraft:melon_stem': ['stem'],
+  'minecraft:pumpkin_stem': ['stem'],
+  'minecraft:lily_pad': [-14647248],
+};
+
+export function tintLayers(name) {
+  return TINT_LAYERS[name] || null;
+}
+
+/* 预览侧（物品图标、结构缩略图）要的是一个固定色，仍然给固定近似值：
+ * 那边没有群系数据，用原版默认草色 0x91bd59 系的口径近似。 */
 const TOP_TINT = /(^|:)(grass_block|mycelium|podzol)/;
 const ALL_TINT = [
   [/short_grass|tall_grass|fern|bush|azalea|moss_/, [0.57, 0.74, 0.35]],
@@ -80,9 +117,9 @@ export function makePalette(defs) {
       /* d.t 是烘焙时标出来的 force_translucent（26.x 的对象式贴图），名字匹配不到时靠它兜底 */
       const transparent = TRANSPARENT.test(name) || !!d.t;
       mats.push({
-        faces: d.faces, shapes: d.shapes, parts: d.parts, cross: !!d.cross, tex: d.tex, transparent,
+        faces: d.faces, shapes: d.shapes, parts: d.parts, cross: !!d.cross, crossTint: d.crossTint ?? -1, tex: d.tex, transparent,
         occ: isFullCube(d) && !transparent,
-        name, tint: tintOf(name),
+        name, tint: tintOf(name), tints: tintLayers(name),
       });
       index.set(name, i);
       return i;

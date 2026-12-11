@@ -105,6 +105,37 @@ if (tl.track) {
   ok('手臂垂下 → 全程没有抬臂', Math.max(...arm) < 0.6, 'max=' + Math.max(...arm).toFixed(3));
 }
 
+/* ── 精度档：默认 lite，能切到 Full 并记住 ── */
+const tiers = await page.evaluate(() => {
+  const labels = [...document.querySelectorAll('.row.seg button')].map((b) => b.textContent.trim());
+  return { labels, now: window.__trackTier(), stored: localStorage.getItem('mccam.trackTier') };
+});
+ok('面板上有「轻量 / Full」两档', tiers.labels.includes('轻量') && tiers.labels.includes('Full'), JSON.stringify(tiers.labels));
+ok('默认是轻量', tiers.now === 'lite', String(tiers.now));
+/* 追踪刚跑完那 2.6 s 里按钮是 disabled 的（防止中途换档），等它放开 */
+await page.waitForFunction(() => {
+  const b = [...document.querySelectorAll('.row.seg button')].find((x) => x.textContent.trim() === 'Full');
+  return !!b && !b.disabled;
+}, { timeout: 8000 });
+await page.evaluate(() => [...document.querySelectorAll('.row.seg button')].find((b) => b.textContent.trim() === 'Full')?.click());
+await new Promise((r) => setTimeout(r, 300));
+const full = await page.evaluate(() => ({ now: window.__trackTier(), stored: localStorage.getItem('mccam.trackTier'),
+  status: document.querySelector('.status')?.textContent || '' }));
+ok('点了 Full 之后当前档就是 full', full.now === 'full', JSON.stringify(full));
+ok('选择写进了 localStorage（下次开页面还是 Full）', full.stored === 'full', String(full.stored));
+ok('状态栏说了精度和代价', /Full/.test(full.status) && /准/.test(full.status), full.status);
+/* 高端模型本地化了：9.4 MB 那份必须真的在 dist 里，CDN 在国内不可达 */
+const fullTask = await page.evaluate(async () => {
+  /* 静态服务器对 HEAD 不报 content-length，只能真拉一遍（本地 9 MB，几十毫秒） */
+  const r = await fetch('models/pose_landmarker_full.task');
+  const b = await r.arrayBuffer();
+  return { ok: r.ok, len: b.byteLength };
+});
+ok('Full 模型随页面部署（本地 9.4 MB）', fullTask.ok && fullTask.len > 9e6, JSON.stringify(fullTask));
+await page.evaluate(() => [...document.querySelectorAll('.row.seg button')].find((b) => b.textContent.trim() === '轻量')?.click());
+await new Promise((r) => setTimeout(r, 200));
+ok('能切回轻量', (await page.evaluate(() => window.__trackTier())) === 'lite');
+
 await page.screenshot({ path: process.argv[2] ? path.join(process.argv[2], 'pose-video.png') : 'out/pose-video.png' });
 await browser.close();
 server.close();
