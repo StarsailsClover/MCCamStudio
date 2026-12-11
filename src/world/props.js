@@ -146,6 +146,20 @@ export function placeAnimDemo(world) {
     put(sx + 4, sy + 1, sz, 'minecraft:oak_door', { half: 'lower', hinge: 'left', open: 'false', facing: 'east' });
     put(sx + 4, sy + 2, sz, 'minecraft:oak_door', { half: 'upper', hinge: 'left', open: 'false', facing: 'east' });
     put(sx + 5, sy + 1, sz + 1, 'minecraft:furnace', { facing: 'west', lit: 'true' });
+    /* 告示牌文字：方块实体数据不在 setBlock 里，直接补一条和存档同形状的记录。
+     * 放在附魔台旁边，截图和眼验都能直接看到。 */
+    const sx0 = spawn.x + 1, sz0 = spawn.z + 1;
+    const sy0 = world.topSolid(sx0, sz0);
+    if (sy0 != null) {
+      for (let h = 1; h <= 3; h++) put(sx0, sy0 + h, sz0, 'minecraft:air');
+      put(sx0, sy0 + 1, sz0, 'minecraft:oak_sign', { rotation: '0', waterlogged: 'false' });
+      if (!world.blockEntities) world.blockEntities = [];
+      world.blockEntities.push({
+        id: 'minecraft:sign', x: sx0, y: sy0 + 1, z: sz0,
+        front: { lines: ['MCCS', 'Hello', '世界', '26.4'], color: 'black', glowing: false },
+        back: { lines: ['背面', 'Back', '', ''], color: 'black', glowing: false },
+      });
+    }
   }
   /* L5 自发光对照：沿出生点后方摆一排，白天看材质，夜里看自发光。
    * 只用原生方块，不改 demo 以外的世界。 */

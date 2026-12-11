@@ -33,6 +33,7 @@ import { buildStudio } from '../lib/studio.js';
 import { createBackend } from './backends/index.js';
 import { AnimAtlas } from './animtex.js';
 import { buildBookData, buildGlyphData } from './bookmesh.js';
+import { buildSignTextVertices } from './signmesh.js';
 
 /* TEMP DEBUG: 暴露网格函数，定位岩浆 UV */
 
@@ -204,6 +205,7 @@ export class WorldScene {
       this.animTables = [];
     }
     this.animHandle = null;
+    this.signCache = null;
     this.animStamp = -1;
     this.animVerts = 0;
     /* 云：原版是 12×4×12 的格子方块，格子在哪儿由 clouds.png 的 alpha 决定（bake 成位图）。
@@ -902,20 +904,55 @@ export class WorldScene {
     if (stamp === this.animStamp) return;
     this.animStamp = stamp;
     if (this.animAtlas && this.animAtlas.draw(t)) this.backend.updateAtlas(this.animAtlas.canvas);
-    if (!this.animTables || !this.animTables.length) return;
-    const uvOf = (name) => this.assets?.defs?.uv?.[name];
-    /* 书是普通受光模型，只有符文才走满亮；书跟着桌面所在格的光照走，避免整本发白 */
-    const bookLight = (tb) => (this.world ? this.world.lightPacked(tb.x, tb.y + 1, tb.z) : 15 * 16);
-    const book = buildBookData(this.animTables, t, uvOf, bookLight, charPos);
-    const glyph = buildGlyphData(this.animTables.filter((tb) => this.hasBookshelf(tb)), t, uvOf, eye);
-    if (!book.length && !glyph.length) return;
-    const data = new Float32Array(book.length + glyph.length);
+    let book = new Float32Array(0), glyph = new Float32Array(0);
+    if (this.animTables && this.animTables.length) {
+      const uvOf = (name) => this.assets?.defs?.uv?.[name];
+      /* 书是普通受光模型，只有符文才走满亮；书跟着桌面所在格的光照走，避免整本发白 */
+      const bookLight = (tb) => (this.world ? this.world.lightPacked(tb.x, tb.y, tb.z) : 15 * 16);
+      book = buildBookData(this.animTables, t, uvOf, bookLight, charPos);
+      glyph = buildGlyphData(this.animTables.filter((tb) => this.hasBookshelf(tb)), t, uvOf, eye);
+    }
+    const sign = this.signTextData();
+    const total = book.length + glyph.length + (sign ? sign.length : 0);
+    if (!total) return;
+    const data = new Float32Array(total);
     data.set(book, 0);
     data.set(glyph, book.length);
+    if (sign) data.set(sign, book.length + glyph.length);
     const h = this.backend.uploadChunk(data);
     this.backend.freeChunk?.(this.animHandle);
     this.animHandle = h;
     this.animVerts = data.length / 11;
+  }
+
+  /* 方块实体文字：只处理已经落到 world.blockEntities 的 sign / hanging_sign。
+   * 每个牌子按 NBT 正反面分别生成；文字是纯色四边形，不申请新材质。 */
+  signTextData() {
+    const w = this.world;
+    if (!w || !w.blockEntities || !w.blockEntities.length) return null;
+    if (!this.signCache) this.signCache = new Map();
+    const parts = [];
+    let total = 0;
+    for (const be of w.blockEntities) {
+      if (!be.front && !be.back) continue;
+      const name = w.blockNameAtWorld(be.x, be.y, be.z) || '';
+      if (!/(_wall_sign|_sign|_wall_hanging_sign|_hanging_sign)$/.test(name)) continue;
+      const props = w.propsAtWorld ? (w.propsAtWorld(be.x, be.y, be.z) || {}) : {};
+      const key = `${be.x},${be.y},${be.z}|${name}|${JSON.stringify(props)}|${JSON.stringify(be.front)}|${JSON.stringify(be.back)}`;
+      let v = this.signCache.get(key);
+      if (!v) {
+        const light = w.lightPacked ? w.lightPacked(be.x, be.y, be.z) : 15 * 16;
+        v = new Float32Array(buildSignTextVertices({ name, props, be, x: be.x, y: be.y, z: be.z, light }));
+        this.signCache.set(key, v);
+        if (this.signCache.size > 128) this.signCache.delete(this.signCache.keys().next().value);
+      }
+      if (v.length) { parts.push(v); total += v.length; }
+    }
+    if (!total) return null;
+    const data = new Float32Array(total);
+    let off = 0;
+    for (const p of parts) { data.set(p, off); off += p.length; }
+    return data;
   }
 
   /* 摄影棚几何只在角色挪位时重算：498 个顶点，每帧重建纯属浪费 */
