@@ -109,5 +109,33 @@ ok(dbl.m.quads < sgl.m.quads, `double slab culls the neighbour face (${dbl.m.qua
   ok(w4.propsAtWorld(0, 0, 0)?.facing === 'east', 'facing rotates north -> east');
 }
 
+/* ── 水位：level 1..7 的水面应当比源头低 ── */
+function waterWorld(level) {
+  const sec = {
+    Y: 0,
+    pal: ['minecraft:air', 'minecraft:water'],
+    props: [null, level == null ? null : { level: String(level) }],
+    ids: new Uint16Array(4096).fill(0),
+  };
+  sec.ids[(0 * 16 + 0) * 16 + 0] = 1;
+  const chunk = { cx: 0, cz: 0, secs: new Map([[0, sec]]) };
+  const world = {
+    palette: makePalette(defs),
+    blockNameAt(p, lx, wy, lz) { const i = p.ids[((wy & 15) * 16 + lz) * 16 + lx]; const n = p.pal[i]; return n === 'minecraft:air' ? null : n; },
+    blockNameAtWorld(wx, wy, wz) { return (wx === 0 && wy === 0 && wz === 0) ? 'minecraft:water' : null; },
+    propsAtWorld() { return sec.props[1]; },
+    occludes() { return false; },
+    occludesAt() { return false; },
+    solid() { return 0; },
+    lightPacked() { return 240; },
+    lightAt() { return 15; },
+  };
+  return meshChunk(chunk, world);
+}
+const wSrc = waterWorld(null), wFlow = waterWorld(5);
+const topOf = (m) => Math.max(...Array.from({ length: m.water.length / 11 }, (_, i) => m.water[i * 11 + 1]));
+ok(Math.abs(topOf(wSrc) - 0.875) < 1e-6, `source water top is 0.875 (${topOf(wSrc).toFixed(3)})`);
+ok(topOf(wFlow) < topOf(wSrc), `level 5 water is lower (${topOf(wFlow).toFixed(3)} < ${topOf(wSrc).toFixed(3)})`);
+
 console.log(fail ? `\n${fail} 项失败` : '\n全部通过');
 process.exit(fail ? 1 : 0);

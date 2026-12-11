@@ -57,7 +57,16 @@ export function meshChunk(chunk, world) {
               const nb = world.blockNameAtWorld(wx + f.n[0], wy + f.n[1], wz + f.n[2]);
               if (nb === WATER) continue;                     // 水体内部
               if (nb && (world.occludesAt ? world.occludesAt(wx + f.n[0], wy + f.n[1], wz + f.n[2]) : world.occludes(nb))) continue;         // 被实心方块挡住
-              const y1 = wy + (hasWaterAbove ? 1 : WATER_TOP);
+              /* 水面高度看 level：0 是源头（差 2 像素），1..7 逐级更低，8 以上贴地 */
+              let top = WATER_TOP;
+              if (world.propsAtWorld) {
+                const pr = world.propsAtWorld(wx, wy, wz);
+                if (pr && pr.level != null) {
+                  const lv = Number(pr.level);
+                  top = lv <= 0 ? WATER_TOP : Math.max(0.05, (8 - lv) / 9);
+                }
+              }
+              const y1 = wy + (hasWaterAbove ? 1 : top);
               const x0 = wx, x1 = wx + 1, z0 = wz, z1 = wz + 1, y0 = wy;
               let q;
               if (f.n[1]) q = [[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]];
