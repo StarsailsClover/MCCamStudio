@@ -244,3 +244,22 @@
   用 `window.__mccam.hist.len()` 打点才看清栈深，别靠猜。
 
 清单剩下的：① 真机 WebGPU（等本地机）⑤ 手臂 hand 骨（要动 UBO）⑦ 动画面板搬进统一外壳。
+
+## 2026-12-12 真机 WebGPU 验收（第一次，21/21）
+
+- **机器/方法**：`ZC的STRIKE6`（Windows，Edge 158.0.4370.61，Intel Iris Xe `gen-12lp`），
+  headless + `--enable-unsafe-webgpu --enable-features=Vulkan`。dist 由 `6118cd5` 打包、从 CDN 拉回本机解压，
+  起本地静态服务跑 —— 之前所有结论都只有 SwiftShader+WebGL2 一份。
+- **结果**：后端 `webgpu`（不是回落 webgl2）；启动到就绪 5.3–9.7 s（含管线编译）；
+  渲染 179–236 fps（同机 SwiftShader 是 4–6 fps）；`__holes()` = 0；
+  `eyeSocket/eyeIris/eyeShutter/bgEye0` 四个缓冲都在；洋葱皮两条 ghost（蓝/橙），
+  开/关同一帧逐像素差 **1942 px**、包围盒 147×181；弯折可见；
+  60fps 导出 **2,957,909 B / 1280×960 / 120 samples / timescale 60 / 2.000 s**（编码 3.58 s、墙钟 10.0 s）。
+- **两条方法论**：
+  ① headless 里用 `<video>` 回放数帧不可信 —— 软解 960p 会丢帧（`totalVideoFrames` 只有 26、丢 17），
+  帧数要读 MP4 的 `stts`（timescale + 每个 sample 的 delta），这是「真 60fps」唯一的硬证据。
+  ② 导出容器是 **MP4**（`ftyp isom`），不是 WebM —— 第一次按 WebM 断言头就错了。
+- **容易踩的 UI 前置**：洋葱皮只在**自定义轨道**上出现（复制一条内置动作之后才有开关），
+  第一次跑找不到控件不是坏了。
+- 验收脚本留在本机 `…\new-chat-12\webgpu-verify\`（`verify3` / `oniondiff` / `exportcheck` / `mp4info`），
+  vm 上不重复存放：它们依赖 Windows + Edge 的 WebGPU，跑不到云端。
