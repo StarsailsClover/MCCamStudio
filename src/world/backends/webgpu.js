@@ -387,6 +387,9 @@ struct VOut {
 }
 
 @fragment fn fs(i: VOut) -> @location(0) vec4f {
+  if (u.lmf.w > 2.5) { return vec4f(textureSample(tex, samp, i.uv).rgb, 1.0); }
+  if (u.lmf.w > 1.5) { return vec4f(1.0, 1.0, 1.0, 0.5); }
+  if (u.lmf.w > 0.5) { return vec4f(0.0, 0.0, 0.0, 1.0); }
   var c = textureSample(tex, samp, i.uv);
   c = vec4f(c.rgb, c.a * i.a);
   if (c.a < 0.1) { discard; }
@@ -484,6 +487,10 @@ export class WebGpuBackend {
 
   constructor(canvas) {
     this.canvas = canvas;
+    /* 调试：?raindbg=flat 把雨柱涂成不透明黑，用来把「几何/覆盖」和「着色」分开 */
+    /* flat=不透明黑（只看覆盖）/ solid=半透明白（只看混合）/ texonly=只取贴图（只看采样） */
+    const rd = new URLSearchParams(location.search).get('raindbg');
+    this.rainFlat = rd === 'flat' ? 1 : rd === 'solid' ? 2 : rd === 'texonly' ? 3 : 0;
     this.chunks = [];
     this.uboData = new Float32Array(UBO_BYTES / 4);
     this.size = [0, 0];
@@ -1149,7 +1156,7 @@ export class WebGpuBackend {
     u[t + 60] = lm.ambient[0]; u[t + 61] = lm.ambient[1]; u[t + 62] = lm.ambient[2]; u[t + 63] = 0;
     u[t + 64] = lm.skyColor[0]; u[t + 65] = lm.skyColor[1]; u[t + 66] = lm.skyColor[2]; u[t + 67] = 0;
     u[t + 68] = lm.blockTint[0]; u[t + 69] = lm.blockTint[1]; u[t + 70] = lm.blockTint[2]; u[t + 71] = 0;
-    u[t + 72] = lm.skyFactor; u[t + 73] = lm.blockFactor; u[t + 74] = lm.brightness; u[t + 75] = 0;
+    u[t + 72] = lm.skyFactor; u[t + 73] = lm.blockFactor; u[t + 74] = lm.brightness; u[t + 75] = this.rainFlat;
     /* 云：网格原点 / 颜色+透明度 / 雾终点 */
     const co = s.cloudOrigin || [0, 192.33, 0];
     const cc = s.cloudColor || [1, 1, 1];

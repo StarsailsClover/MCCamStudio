@@ -247,7 +247,7 @@ const FS_RAIN = `#version 300 es
 precision highp float;
 in vec2 vUV; in float vA; in vec3 vW; in float vLight;
 uniform sampler2D uTex; uniform vec3 uEye; uniform vec2 uFog; uniform vec3 uFogCol;
-uniform vec3 uLmAmb, uLmSky, uLmBlk; uniform vec3 uLmF;
+uniform vec3 uLmAmb, uLmSky, uLmBlk; uniform vec3 uLmF; uniform float uRainFlat;
 out vec4 o;
 float lmB(float l) { return l / (4.0 - 3.0 * l); }
 vec3 lmNotGamma(vec3 c) {
@@ -271,6 +271,9 @@ vec3 lightColour(float p) {
 }
 void main(){
   vec4 c = texture(uTex, vUV) * vec4(1.0, 1.0, 1.0, vA);
+  if (uRainFlat > 2.5) { o = vec4(texture(uTex, vUV).rgb, 1.0); return; }
+  if (uRainFlat > 1.5) { o = vec4(1.0, 1.0, 1.0, 0.5); return; }
+  if (uRainFlat > 0.5) { o = vec4(0.0, 0.0, 0.0, 1.0); return; }
   if (c.a < 0.1) discard;
   float fog = smoothstep(uFog.x, uFog.y, length(vW - uEye)) * 0.9;
   o = vec4(mix(c.rgb * lightColour(vLight), uFogCol, fog), c.a);
@@ -318,6 +321,10 @@ export class Gl2Backend {
     this.progX = this.program(VS_SKYEXT, FS_SKYEXT);
     this.progCel = this.program(VS_CEL, FS_CEL);
     this.progRain = this.program(VS_RAIN, FS_RAIN);
+    /* 调试：?raindbg=flat 把雨柱涂成不透明黑，用来把「几何/覆盖」和「着色」分开 */
+    /* flat=不透明黑（只看覆盖）/ solid=半透明白（只看混合）/ texonly=只取贴图（只看采样） */
+    const rd = new URLSearchParams(location.search).get('raindbg');
+    this.rainFlat = rd === 'flat' ? 1 : rd === 'solid' ? 2 : rd === 'texonly' ? 3 : 0;
     this.loc = new WeakMap();
 
     /* 雨 / 雪：两张 64×256 的竖直条带纹理，T 方向必须能重复（v = y*0.25 + offset） */
@@ -956,6 +963,7 @@ export class Gl2Backend {
       gl.uniform3fv(this.u(p, 'uEye'), eye);
       gl.uniform2fv(this.u(p, 'uFog'), fog);
       gl.uniform3fv(this.u(p, 'uFogCol'), fogCol);
+      gl.uniform1f(this.u(p, 'uRainFlat'), this.rainFlat);
       const lm = s.lightmap;
       if (lm) {
         gl.uniform3fv(this.u(p, 'uLmAmb'), lm.ambient);
