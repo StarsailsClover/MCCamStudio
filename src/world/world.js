@@ -289,6 +289,25 @@ export class WorldModel {
 
   solid(nm) { return this.occludes(nm) ? 1 : 0; }
 
+  /* Block.getFriction：默认 0.6，冰 0.98，蓝冰 0.989，粘液块 0.8。
+   * motion.js 的 travelInAir 贴地时按脚下方块的摩擦算加速度。 */
+  friction(wx, wy, wz) {
+    const nm = this.blockNameAtWorld(wx, wy, wz);
+    if (!nm) return 0.6;
+    switch (nm) {
+      case 'minecraft:ice':
+      case 'minecraft:packed_ice':
+      case 'minecraft:frosted_ice':
+        return 0.98;
+      case 'minecraft:blue_ice':
+        return 0.989;
+      case 'minecraft:slime_block':
+        return 0.8;
+      default:
+        return 0.6;
+    }
+  }
+
   /* 某一列最高的实体方块（脚下地面），找不到返回 null（带缓存，热路径） */
   topSolid(wx, wz) {
     const key = wx + ',' + wz;

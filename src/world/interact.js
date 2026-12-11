@@ -1,0 +1,159 @@
+/* 交互规则：放置、攻击、拾取判定。全是纯函数 + 一层薄薄的世界适配，方便单测。
+ *
+ * 出处：
+ *   BlockItem.useOn → BlockPlaceContext：
+ *     1) 点到的格子本身 replaceable 就放它，否则放到「点到的格子 + 命中面」；
+ *     2) 新位置不能与任何实体碰撞盒相交（玩家自己也算）；
+ *     3) 放完 ItemStack.shrink(1)（创造模式不扣）。
+ *   Player.attack / GameMode：
+ *     1) 实体射线 3.0 格（`Player.getAttackRange` = 3.0），方块 4.5 / 5.0；
+ *     2) 中间隔着方块时打不到（`hasLineOfSight`）；
+ *     3) 伤害看 `Attributes.ATTACK_DAMAGE`，蓄力看 `getAttackStrengthScale`；
+ *     4) 击退 `LivingEntity.knockback`：水平 0.4，向上 0.4。
+ */
+//    GitHub@StarsailsClover
+
+import { PHYS } from './motion.js';
+import { REPLACEABLE, blockOfItem } from './items.js';
+
+export const REACH_ENTITY = 3.0;        /* Player.getAttackRange */
+export const REACH_BLOCK = 4.5;         /* survival 的方块交互距离 */
+export const KNOCKBACK = 0.4;
+
+/* 玩家 AABB（脚在 pos，宽 0.6、高 1.8 / 潜行 1.5）——和 motion.js 同一份口径 */
+export function playerBox(pos, sneaking = false) {
+  return [
+    pos[0] - PHYS.width / 2, pos[1], pos[2] - PHYS.width / 2,
+    pos[0] + PHYS.width / 2, pos[1] + (sneaking ? PHYS.sneakHeight : PHYS.height), pos[2] + PHYS.width / 2,
+  ];
+}
+
+const overlaps = (a, b) => a[0] < b[3] - 1e-7 && a[3] > b[0] + 1e-7
+  && a[1] < b[4] - 1e-7 && a[4] > b[1] + 1e-7
+  && a[2] < b[5] - 1e-7 && a[5] > b[2] + 1e-7;
+
+/* 放置目标格：命中格 replaceable → 命中的那一格；否则按命中面偏移一格。
+ * 返回 { pos:[x,y,z], replace:boolean } 或 null（没有视线命中）。 */
+export function placementFor(world, hit) {
+  if (!hit || !hit.block) return null;
+  const nm = world?.blockNameAtWorld ? world.blockNameAtWorld(...hit.block) : null;
+  if (nm && REPLACEABLE.has(nm)) return { pos: hit.block.slice(), replace: true };
+  const f = hit.face || [0, 0, 0];
+  if (!f[0] && !f[1] && !f[2]) return null;
+  return { pos: [hit.block[0] + f[0], hit.block[1] + f[1], hit.block[2] + f[2]], replace: false };
+}
+
+/* 能不能放：格子里得是空气（或 replaceable），且不能和玩家自己重叠。
+ * 原版还会跑 `BlockState.canSurvive`，这里只做「整块方块」这一档。 */
+export function canPlace(world, pos, playerPos, sneaking = false) {
+  if (!world) return false;
+  if (world.occludesAt(...pos)) return false;
+  const nm = world.blockNameAtWorld(...pos);
+  if (nm && !REPLACEABLE.has(nm)) return false;
+  const cell = [pos[0], pos[1], pos[2], pos[0] + 1, pos[1] + 1, pos[2] + 1];
+  return !overlaps(cell, playerBox(playerPos, sneaking));
+}
+
+/* 放一个方块：成功返回 true（调用方负责扣物品/重烘/播动作） */
+export function placeBlock(scene, world, playerPos, hit, itemId, { sneaking = false } = {}) {
+  const blockName = blockOfItem(itemId);
+  if (!blockName) return null;
+  const spot = placementFor(world, hit);
+  if (!spot) return null;
+  if (!canPlace(world, spot.pos, playerPos, sneaking)) return null;
+  const ok = scene.setBlock ? scene.setBlock(spot.pos[0], spot.pos[1], spot.pos[2], blockName)
+    : world.setBlock(spot.pos[0], spot.pos[1], spot.pos[2], blockName);
+  if (!ok) return null;
+  scene.rebuildAround(...spot.pos);
+  return spot.pos;
+}
+
+/* 射线-盒子（slab 法）。返回进入距离 t，没打中返回 Infinity。 */
+export function rayBox(origin, dir, box) {
+  let tmin = 0, tmax = Infinity;
+  for (let a = 0; a < 3; a++) {
+    const d = dir[a];
+    if (Math.abs(d) < 1e-9) {
+      if (origin[a] < box[a] || origin[a] > box[a + 3]) return Infinity;
+      continue;
+    }
+    let t1 = (box[a] - origin[a]) / d;
+    let t2 = (box[a + 3] - origin[a]) / d;
+    if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+    tmin = Math.max(tmin, t1);
+    tmax = Math.min(tmax, t2);
+    if (tmin > tmax) return Infinity;
+  }
+  return tmin;
+}
+
+/* 生物碰撞盒：存档里 mob 的 x/y/z 是脚底，宽高按 kind 取常见值。
+ * 26.4 里猪 0.9、牛 0.9、羊 0.9、鸡 0.4——僵尸/骷髅 0.6。 */
+const MOB_SIZE = {
+  pig: [0.9, 0.9], cow: [0.9, 1.4], sheep: [0.9, 1.3], chicken: [0.4, 0.7],
+  zombie: [0.6, 1.95], skeleton: [0.6, 1.99], creeper: [0.6, 1.7],
+  villager: [0.6, 1.95], armor_stand: [0.5, 1.975],
+};
+
+export function mobBox(m) {
+  const [w, h] = MOB_SIZE[m.kind] || [0.6, 1.8];
+  return [m.x - w / 2, m.y, m.z - w / 2, m.x + w / 2, m.y + h, m.z + w / 2];
+}
+
+/* 视线内的实体：取最近的一只；`blockDist` 之内的方块会挡住攻击。 */
+export function pickEntity(mobs, origin, dir, { reach = REACH_ENTITY, blockDist = Infinity } = {}) {
+  let best = null, bestT = Infinity;
+  for (let i = 0; i < (mobs?.length || 0); i++) {
+    const m = mobs[i];
+    if (!m || m.gone) continue;
+    const t = rayBox(origin, dir, mobBox(m));
+    if (t === Infinity || t > reach) continue;
+    if (t >= blockDist) continue;            /* 被方块挡住 */
+    if (t < bestT) { bestT = t; best = { index: i, mob: m, t }; }
+  }
+  return best;
+}
+
+/* 蓄力：`getAttackStrengthScale(0.5)` —— ticker 从 0 涨到 cooldown */
+export function attackStrength(ticker, cooldownTicks) {
+  if (cooldownTicks <= 0) return 1;
+  return Math.max(0, Math.min(1, ticker / cooldownTicks));
+}
+
+/* 这一下打多少：基础伤害 × (0.2 + 0.8 × scale²) */
+export function attackAmount(base, scale) {
+  return base * (0.2 + 0.8 * scale * scale);
+}
+
+/* 击退方向：从玩家指向目标，水平归一。返回 [dx,dy,dz]（速度增量，单位格/tick） */
+export function knockbackVector(from, to) {
+  const dx = to[0] - from[0], dz = to[2] - from[2];
+  const len = Math.hypot(dx, dz) || 1;
+  return [(dx / len) * KNOCKBACK, KNOCKBACK, (dz / len) * KNOCKBACK];
+}
+
+/* 挖掘掉落：26.4 `Block.getDrops` 的常用几档（没有精准采集附魔）。
+ * 草方块掉泥土、石头掉圆石、树叶掉树苗/苹果的概率表不在这一层做。 */
+const DROPS = {
+  'minecraft:grass_block': 'dirt',
+  'minecraft:stone': 'stone',
+  'minecraft:cobblestone': 'stone',
+  'minecraft:oak_log': 'oak_log',
+  'minecraft:oak_planks': 'oak_planks',
+  'minecraft:dirt': 'dirt',
+  'minecraft:sand': 'sandstone',
+  'minecraft:glass': null,
+  'minecraft:torch': 'torch',
+  'minecraft:crafting_table': 'crafting_table',
+  'minecraft:furnace': 'furnace',
+  'minecraft:obsidian': 'obsidian',
+  'minecraft:bricks': 'bricks',
+  'minecraft:tnt': 'tnt',
+};
+
+export function dropOfBlock(name) {
+  if (!name) return null;
+  if (name in DROPS) return DROPS[name];
+  const bare = name.replace('minecraft:', '');
+  return bare;                              /* 默认：同名物品 */
+}

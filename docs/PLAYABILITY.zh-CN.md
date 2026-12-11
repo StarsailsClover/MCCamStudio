@@ -84,3 +84,38 @@ reach 4.5 / 5.0；`scene.pickFrom(origin, dir, reach)` 暴露出来，`window.__
 顺带修了两处 merge 留下的伤口：`scene.pickFrom` 现在把仓库里漂着的两种 pick 返回（世界线的
 `{block:[x,y,z], face}` 与 UI 线补回来的桩 `{x,y,z,name,normal}`）归一成一个超集；
 `breakOverlayData` 的缓存改成存 `{verts, stage}` 对象而不是裸 `Float32Array`——之前从第二帧起就会抛错。
+
+### 操作层（`src/world/controller.js` 实现）
+
+`?play=1` 进操控模式：点画面锁指针，角色按固定 20 Hz 走 `motion.js` 的 `PlayerBody`（移植过的
+`travelInAir` / `Entity.move`），不再是旧桩子那条 4.317 m/s 直线。
+
+| 输入 | 原版行为 | 移植 |
+| --- | --- | --- |
+| W A S D | 相对镜头朝向走 | `Entity.getInputVector` + `modifyInput`，再过 `squareInput` |
+| Space | 跳（按住会连跳） | `jumpFromGround`，`jumpPower 0.42` |
+| Shift | 潜行：速度 ×0.3、视高 1.62→1.27、不会走落方块边缘 | `Attributes.SNEAKING_SPEED`、`Player.maybeBackOffFromEdge` |
+| Ctrl / 双击 W | 疾跑（+30 %），疾跑跳多 0.2 冲量 | `SPEED_MODIFIER_SPRINTING`、`jumpFromGround` |
+| 鼠标 | 锁指针转视角（Esc 释放） | `MouseHandler`，0.0024 弧度/像素 |
+| 1–9 / 滚轮 | 切快捷栏 | `Inventory.selected` |
+| 左键 | 3.0 格内有生物就打，否则挖准星方块 | `Player.attack`、`MultiPlayerGameMode` |
+| 右键 | 放手上的方块，连按间隔 4 tick | `BlockItem.useOn`，`rightClickDelay = 4` |
+| Q | 丢出选中整组 | `Player.drop`（掉落物实体在道具线） |
+
+快捷栏是 React 叠层（`Hotbar.jsx`），数据来自 `inventory.js` 的 `Inventory`；图标从 `items.json` 画——
+贴图道具直接画，方块按 30°/225° 等轴测三面贴图，和原版 GUI 的投影一致。开局给剑、镐、草方块、原木、火把、
+工作台、熔炉、面包、苹果。
+
+放置照 `BlockPlaceContext`：可替换方块（空气、水、草、雪…）就地替换，否则放到命中面上；目标格必须空、
+且不能和玩家自己的碰撞盒相交（潜行身高也算），所以对着自己脚下放会被拒绝——和原版一样。
+
+战斗用 `Player.getAttackRange = 3.0`、用方块命中的距离做 `hasLineOfSight`、原版伤害表
+（钻石剑 7、空手 1）、`getAttackStrengthScale`（剑 13 tick 冷却）和 0.4 击退。挖掉的方块按 `Block.getDrops`
+默认档转物品（草方块→泥土、玻璃→不掉），过 `ItemEntity.PICKUP_DELAY` 10 tick 进背包；掉落物实体本身由实体线渲染，
+所以这一版只保留时序、不画地面上的小方块。
+
+仍归其他线：`E` 背包屏与容器界面（HUDStudio）、掉落物实体渲染（EntityStudio/ItemStudio）、村民交易（存档 + UI）。
+
+朝向有两处照原版：身体 yaw 跟**镜头**走而不是跟移动方向（原版就是转身看哪边、横移时侧着滑），
+头部在待机姿态上叠镜头俯仰，操控者抬头低头角色跟着看。移动输入在 `PlayerBody` 里按 `−az` 旋转，
+和 `Entity.getInputVector` 用镜头 yaw 是同一个式子。

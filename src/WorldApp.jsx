@@ -28,6 +28,8 @@ import { speakPitch, bakeSpeak } from './lib/speak.js';
 import { findOnsets, speakFromOnsets } from './lib/voice.js';
 import { gazeAt } from './lib/gaze.js';
 import { attachPlayerController } from './world/controller.js';
+import { defaultInventory } from './world/inventory.js';
+import Hotbar from './world/Hotbar.jsx';
 import AtlasPicker from './components/AtlasPicker.jsx';
 import { ghostTimes, ONION_PARTS, partsOf, ONION_STEPS_FRAMES, ONION_DEFAULT_FRAMES, onionStepSec } from './lib/onion.js';
 import {
@@ -61,6 +63,15 @@ export default function App() {
   const padRef = useRef(null);
   const [digPct, setDigPct] = useState(0);
   const charRef = useRef({ pos: [0.5, 64, 0.5], yaw: 0.45 });
+  /* ?play=1：操控者模式。物品栏和热键状态挂在 ref 里，渲染循环和控制器共用 */
+  const playMode = new URLSearchParams(location.search).get('play') === '1';
+  const invRef = useRef(null);
+  if (!invRef.current) {
+    const sp = new URLSearchParams(location.search);
+    invRef.current = defaultInventory({ creative: sp.get('creative') === '1' });
+  }
+  const [hbVersion, setHbVersion] = useState(0);
+  const [hbSel, setHbSel] = useState(0);
   const secRef = useRef(6);
   /* 无头取片用 __cam/__char 钉住的机位： reload 不许把它按回默认机位 */
   const pinRef = useRef({ cam: false, char: false });
@@ -1236,7 +1247,7 @@ export default function App() {
       scene.setSkin(skin);
       const sp = scene.world.findSpawn() || { x: 0, z: 0, y: scene.world.topSolid(0, 0) ?? 64 };
       if (!pinRef.current.char) charRef.current.pos = [sp.x + 0.5, sp.y + 1, sp.z + 0.5];
-      if (!pinRef.current.cam) { camRef.current.az = 0.75; camRef.current.el = 0.14; camRef.current.dist = 5.6; }
+      if (!pinRef.current.cam) { camRef.current.az = 0.75; camRef.current.el = 0.14; camRef.current.dist = playMode ? 4.0 : 5.6; }
       setStats(s);
       setStatus(`就绪 · ${s.backend} · ${s.chunks} 区块 / ${s.quads.toLocaleString()} 面`);
     } catch (e) {
@@ -1324,6 +1335,15 @@ export default function App() {
         const tick = () => {
           if (disposed || ticking) return;
           ticking = true;
+          /* 控制器等到渲染器真的跑起来再挂：那时 sceneRef 已经有值，canvas 也拿到了 */
+          if (playMode && sceneRef.current && !padRef.current) {
+            padRef.current = attachPlayerController({
+              scene: sceneRef.current, charRef, camRef, inv: invRef.current, window, canvas: canvasRef.current,
+              onChange: (inv) => { setHbSel(inv.selected); setHbVersion((v) => v + 1); },
+            });
+            window.__pad = padRef.current;
+            window.__game = padRef.current;
+          }
           const { az, el, dist } = camRef.current;
           const { pos, yaw } = charRef.current;
           const clk = clockRef.current;
@@ -1347,6 +1367,8 @@ export default function App() {
           const eye = [look[0] + Math.sin(az) * Math.cos(el) * dist, look[1] + Math.sin(el) * dist, look[2] + Math.cos(az) * Math.cos(el) * dist];
           try {
             const { pose, face } = buildPose(t);
+            /* 操控模式下把待机姿态叠上走路/挥臂：腿和手臂跟着速度摆，站定就回待机 */
+            const poseRig = playMode && padRef.current?.walkPose ? padRef.current.walkPose(pose) : pose;
             /* 洋葱皮只在暂停时出现：播放中前后帧本来就一闪而过，叠影只会糊成一片 */
             const track = customRef.current;
             const ghosts = onionRef.current && !clk.playing && track
@@ -1355,8 +1377,9 @@ export default function App() {
               : null;
             /* 视线给选中框和挖方块用：玩家眼睛 + 相机正前方（轨道机位只是绕着看） */
             const ce = Math.cos(el);
-            const lookRay = { origin: [pos[0], pos[1] + 1.62, pos[2]], dir: [-Math.sin(az) * ce, -Math.sin(el), -Math.cos(az) * ce] };
-            scene.render({ eye, target: look, charPos: pos, charYaw: yaw, pose, face, ghosts, t, look: lookRay });
+            const eyeH = charRef.current.eye ?? 1.62;
+            const lookRay = { origin: [pos[0], pos[1] + eyeH, pos[2]], dir: [-Math.sin(az) * ce, -Math.sin(el), -Math.cos(az) * ce] };
+            scene.render({ eye, target: look, charPos: pos, charYaw: yaw, pose: poseRig, face, ghosts, t, look: lookRay });
           } catch (err) {
             /* 设备在运行中丢失（驱动崩溃 / SwiftShader 掉线）：换 canvas 退 WebGL2 */
             console.error('[render]', err);
@@ -1572,10 +1595,14 @@ export default function App() {
     window.__cam = (az, el, dist) => { pinRef.current.cam = true; camRef.current.az = az; camRef.current.el = el; camRef.current.dist = dist; };
     window.__paste = (n, x, y, z, k = 0) => sceneRef.current?.paste(n, x, y, z, k);
     window.__char = (x, y, z, yaw) => { pinRef.current.char = true; charRef.current.pos = [x, y, z]; charRef.current.yaw = yaw; };
-    /* ?play=1：把键盘接到 20 Hz 控制器上，角色由操控者走 */
-    if (new URLSearchParams(location.search).get('play') === '1' && sceneRef.current && !padRef.current) {
-      padRef.current = attachPlayerController({ scene: sceneRef.current, charRef, camRef, window });
+    /* ?play=1 的控制器在 ready 之后由单独的 effect 挂（那时 sceneRef 才有值） */
+    if (playMode && sceneRef.current && !padRef.current) {
+      padRef.current = attachPlayerController({
+        scene: sceneRef.current, charRef, camRef, inv: invRef.current, window, canvas: canvasRef.current,
+        onChange: (inv, st) => { setHbSel(inv.selected); setHbVersion((v) => v + 1); window.__hint = st?.ticks; },
+      });
       window.__pad = padRef.current;
+      window.__game = padRef.current;
     }
     window.__charState = () => ({ ...charRef.current, cam: { ...camRef.current } });
     window.__prof = () => {
@@ -2444,10 +2471,21 @@ export default function App() {
 
       <main>
         <canvas key={mount} ref={canvasRef} className="view" />
+        {playMode && <div className="crosshair" aria-hidden="true" />}
         {digPct > 0 && (
           <div className="dig-hud" aria-label="挖掘进度">
             <i style={{ width: `${Math.round(digPct * 100)}%` }} />
           </div>
+        )}
+        {playMode && (
+          <>
+            <Hotbar
+              inv={invRef.current}
+              version={hbVersion}
+              onSelect={(i) => { padRef.current?.select(i); setHbSel(i); setHbVersion((v) => v + 1); }}
+            />
+            <div className="play-hint">点击画面锁定鼠标 · WASD 走 · Shift 潜行 · Ctrl/双击 W 疾跑 · 左键挖/打 · 右键放置 · 1-9/滚轮换格 · Esc 释放</div>
+          </>
         )}
       </main>
     </div>

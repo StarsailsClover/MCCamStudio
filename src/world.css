@@ -254,3 +254,17 @@ main { display: flex; align-items: center; justify-content: center; padding: 16p
 .face-seg button.on { border-color: var(--accent); color: #cfe0ff; background: #1b2537; }
 .face-color { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .face-panel label { clear: none; }
+
+/* ── ?play=1 的操控层：准星、快捷栏、提示 ─────────────────────── */
+.crosshair { position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; transform: translate(-50%,-50%); pointer-events: none; mix-blend-mode: exclusion; }
+.crosshair::before, .crosshair::after { content: ''; position: absolute; background: #fff; }
+.crosshair::before { left: 8px; top: 0; width: 2px; height: 18px; }
+.crosshair::after { left: 0; top: 8px; width: 18px; height: 2px; }
+
+.hotbar { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); display: flex; gap: 4px; padding: 4px; border-radius: 6px; background: rgba(0,0,0,.45); pointer-events: auto; }
+.hb-slot { position: relative; width: 52px; height: 52px; padding: 2px; border: 2px solid rgba(255,255,255,.18); border-radius: 4px; background: rgba(30,30,30,.55); cursor: pointer; }
+.hb-slot.is-on { border-color: #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.6), 0 0 10px rgba(255,255,255,.35); }
+.hb-slot canvas { width: 44px; height: 44px; image-rendering: pixelated; display: block; }
+.hb-count { position: absolute; right: 3px; bottom: 1px; font: 700 12px/1 ui-monospace, monospace; color: #fff; text-shadow: 1px 1px 0 #000; }
+.hb-key { position: absolute; left: 3px; top: 1px; font: 600 9px/1 ui-monospace, monospace; color: rgba(255,255,255,.45); }
+.play-hint { position: absolute; left: 50%; bottom: 84px; transform: translateX(-50%); font-size: 11px; color: rgba(255,255,255,.55); background: rgba(0,0,0,.35); padding: 3px 8px; border-radius: 4px; pointer-events: none; white-space: nowrap; }
