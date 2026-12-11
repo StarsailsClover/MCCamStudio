@@ -51,7 +51,7 @@
 12. **动作轨道**：`BoneTree` 取代浏览器原生 `<details><input type=range>`，6 组骨骼、每轴 20px 行高、`NumberField` 拖动改选中帧；`ui:assert` 新增“动作轨道”区域，验证复制 `wave` 后 9 帧、6 组骨骼、曲线视图、状态行“正在编辑第”。
 13. **盔甲纹饰**：`ce1cf76` 的纹饰控件随完整 ItemStudio 自动进入外壳；`b485651` 把 8 段材料色收到 `shared/trim.js`，同材质走 darker 色板。断言选 `diamond_chestplate`，确认“盔甲纹饰”两个下拉和 `gold/coast` 选项。
 14. **旗帜图案回归修复**：`ce1cf76` 往 `Sampler.compose()` 塞了未定义的 `pal/LEVELS`，导致任何图案合成抛 `ReferenceError`；已恢复 `compose()` 只做 tint，调色板只走 `overlay()`。
-15. **验收**：`ui:assert` 检查内嵌编辑器（宿主、目录行数、标题、自动选中、画布宽/像素、右栏宽、返回预览卸载、陶罐花纹 `blade`、旗帜 `red + creeper`、告示牌 `oak_sign` + 文字层、全分辨率状态）、原生世界 scene、252px 右栏、舞台宽度、8 个工具区（含动作/结构/输出）、完整 WorldApp 入口、大纲漏斗与 F3 搜索（类别图标/键盘提示栏）；现在 14 个区域全绿（新增大纲过滤、动作轨道、盔甲纹饰）。
+15. **验收**：`ui:assert` 检查内嵌编辑器（宿主、目录行数、标题、自动选中、画布宽/像素、右栏宽、返回预览卸载、陶罐花纹 `blade`、旗帜 `red + creeper`、告示牌 `oak_sign` + 文字层、头颅状态墙挂 east、全分辨率状态）、原生世界 scene、252px 右栏、舞台宽度、8 个工具区（含动作/结构/输出）、完整 WorldApp 入口、大纲漏斗与 F3 搜索（类别图标/键盘提示栏）；现在 14 个区域全绿（新增大纲过滤、动作轨道、盔甲纹饰）。
 16. **曲线通道列表**：`Graph.jsx` 左侧新增 112px 通道区，4 条通道带颜色条、关键帧计数和 Eye/EyeOff 显隐；隐藏当前通道时自动切到下一条可见通道，避免坐标轴/读数停在一个看不见的通道上。`ui:assert` 动画区新增通道列表宽度、行数、显隐按钮检查。
 17. **实体盔甲/纹饰/染皮**：把独立 EntityStudio 的 `ARMOR_PIECES`、`armorFaces`、`tintMask`、皮革 `overlay` 和 8 级灰纹饰蒙版移植进 `EntityView`；`uTint` 统一处理皮革染色，纹饰层比本体外扩 0.2 texel 防共面。实体右栏新增“装备 · 盔甲”区：8 材质、18 图案、皮革染色；僵尸/骷髅/玩家可穿，村民不显示。`?armor=diamond&trim=gold&pattern=coast` 可深链；截图 `docs/assets/entity-armor.png`。
 18. **撤销/重做 UI**：`80fa2c3` 的动画历史栈已接进外壳；时间线头加 Lucide `Undo2 / Redo2`，无历史时禁用；编辑菜单同步加“撤销动画编辑 / 重做动画编辑”及快捷键，`ui:assert` 真实拖动后点按钮验证时间回退/恢复，再点重做恢复。角色关键帧拖动按每次 pointerdown 的 gid 合并，pointerup 不再提前清组，一次拖动只产生一步撤销；曲线视图补“滚轮缩放 / Shift 滚轮平移 / 全览”断言；时间线 Shift 多选、整组同 Δ 平移、Delete 批量删帧和撤销恢复都有真实 DOM 断言。
@@ -64,6 +64,7 @@
 23. **上游 alpha.39 合流 / alpha.40 截图**：rebase 吸收 TNPmeme 眼层替代 3D 眼片、虹膜夹进 2 texel 眼窝、盔甲面数 HUD、全 rig 旋转 UV 测试和 MSAA 索引色诊断；保留视频追踪 DOM 修复。版本统一到 `26.2.0-alpha.40`，17 张截图全部重拍，`alpha.36` / `alpha.38` 归档。
 24. **村民变体层**：`b15c6fb` 的群系 / 职业 / 等级三层进入实体右栏，仅 `mob=villager` 显示；`setVillager` 按 base → type → profession → level 四层重烘，等级在无职业 / 傻子职业时禁用。新增 `entity-villager.png`（沙漠 / 图书管理员 / 4 级）与 `entity-villager-baby.png`（幼年，职业 / 等级按原版跳过）。
 25. **世界原生动作轨道**：`WorldTrack` 复用一个外壳 `Curve`，在世界舞台底部开 190px 抽屉；左侧 8 个 `channelsOf()` 通道，右侧曲线带舞台播放头，支持拖值 / 切线 / 双击插帧 / Delete / 框选 / 滚轮缩放，`Space` 播放暂停，`--track-demo` 可在没有视频时复现一条 41 帧轨道。`ui:assert` 检查通道数、曲线尺寸、scrub、播放和状态栏不重叠；截图 `docs/assets/world-track.png`。
+26. **头颅方块状态**：上游 `54bdacd` 给 ItemStudio 加地面 16 档旋转、墙挂四朝向和 wither / zombie / creeper 头变体；外壳宿主自动带出控件。同步修掉头颅预览的正交平视（只剩一张正面贴图），改为透视；`ui:assert` 覆盖“头颅状态”控件与墙挂 east，截图 `docs/assets/skull-editor.png`。
 
 ## 未跟进 / 下一步
 
@@ -72,4 +73,4 @@
 - **实体盔甲架**：`80632c7` 已入库 `public/entity/armorstand.png`；统一实体下拉已列，可穿盔甲。
 - **实体扩充**：新增苦力怕、流浪者、凋灵骷髅、尸壳、溺尸、细臂玩家；苦力怕有真骨架，盔甲架走 `HumanoidArmorModel` 枢轴。
 - **样式 token 深化**：物品/方块编辑器已把 `--bg/--panel/--line/--ink/--dim/--accent` 映射到外壳 `--c-* / --line-2 / --tx*`；原生世界舞台全部走 `.wn-*` + 外壳 token，不再加载 `world.css`。下一步只清完整页残留硬编码。
-- **截图**：`docs/assets/` 当前 20 张界面截图全部刷新到 `alpha.42`。11 张主图：`ui.png`、`anim.png`、`anim-track.png`、`face-channels.png`、`item-editor.png`、`cube-editor.png`、`entity.png`、`entity-armor.png`、`struct.png`、`world-workspace.png`、`world-track.png`；9 张状态图：`entity-villager.png`（沙漠 / 图书管理员 / 4 级）、`entity-villager-baby.png`（幼年村民）、`banner-editor.png`（红染 creeper 旗）、`sign-editor.png`、`hanging-sign.png`（`rotation=0` 才看得到正面文字）、`glint-editor.png`、`armor-trim.png`（金 / coast）、`command-search.png`（F3 搜“遮幅”）、`outliner-filter.png`（只显示相机）。旧的 UI 截图归档在 `docs/assets/archive/pre-alpha22/`、`alpha.22`、`alpha.23`、`alpha.24`、`alpha.25`、`alpha.26`、`alpha.28`、`alpha.29`、`alpha.31`、`alpha.32`、`alpha.33`、`alpha.34`、`alpha.36`、`alpha.38`、`alpha.40`，只作对照，文档不引用；独立页截图仍在 `out/page-*.png`。
+- **截图**：`docs/assets/` 当前 21 张界面截图全部刷新到 `alpha.44`。11 张主图：`ui.png`、`anim.png`、`anim-track.png`、`face-channels.png`、`item-editor.png`、`cube-editor.png`、`entity.png`、`entity-armor.png`、`struct.png`、`world-workspace.png`、`world-track.png`；10 张状态图：`entity-villager.png`（沙漠 / 图书管理员 / 4 级）、`entity-villager-baby.png`（幼年村民）、`banner-editor.png`（红染 creeper 旗）、`sign-editor.png`、`hanging-sign.png`（`rotation=0` 才看得到正面文字）、`glint-editor.png`、`armor-trim.png`（金 / coast）、`command-search.png`（F3 搜“遮幅”）、`outliner-filter.png`（只显示相机）、`skull-editor.png`（墙挂 wither 头）。旧的 UI 截图归档在 `docs/assets/archive/pre-alpha22/`、`alpha.22`、`alpha.23`、`alpha.24`、`alpha.25`、`alpha.26`、`alpha.28`、`alpha.29`、`alpha.31`、`alpha.32`、`alpha.33`、`alpha.34`、`alpha.36`、`alpha.38`、`alpha.40`、`alpha.42`，只作对照，文档不引用；独立页截图仍在 `out/page-*.png`。
