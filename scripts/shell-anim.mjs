@@ -85,6 +85,57 @@ await new Promise((r) => setTimeout(r, 500));
 const f30 = await page.evaluate(() => window.__pose());
 ok('换一帧手臂角度不一样', Math.abs(f30.pose.rarm.rz - wave.pose.rarm.rz) > 0.05, `${wave.pose.rarm.rz} → ${f30.pose.rarm.rz}`);
 
+/* ── 编辑：复制成轨道、拖一根骨、打关键帧 ── */
+{
+  const btn = async (t) => page.evaluate((txt) => [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === txt)?.click(), t);
+  await page.evaluate(() => window.__frame(20));
+  await new Promise((r) => setTimeout(r, 300));
+  await btn('复制为可编辑');
+  await new Promise((r) => setTimeout(r, 500));
+  const a1 = await page.evaluate(() => window.__anim());
+  ok('复制出了可编辑轨道', !!a1.track && a1.track.keys.length > 0, JSON.stringify({ keys: a1.track?.keys.length }));
+  ok('复制之后动作名还是挥手', a1.action === 'wave', a1.action);
+
+  const before = await page.evaluate(() => window.__pose().pose.rarm.rz);
+  /* 找到 rarm.rz 那根滑杆（面板里 data-bone 标了骨.轴） */
+  const hasSlider = await page.evaluate(() => !!document.querySelector('input[data-bone="rarm.rz"]'));
+  ok('面板里有骨骼滑杆', hasSlider);
+  await page.evaluate(() => {
+    const el = document.querySelector('input[data-bone="rarm.rz"]');
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    set.call(el, '0.90'); el.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await new Promise((r) => setTimeout(r, 500));
+  const after = await page.evaluate(() => window.__pose().pose.rarm.rz);
+  ok('拖滑杆确实改了画面', Math.abs(after - before) > 0.8, `${before} → ${after}`);
+  const a2 = await page.evaluate(() => window.__anim());
+  const k = a2.track.keys[a2.sel];
+  ok('写进的是轨道里第 ' + (a2.sel + 1) + ' 帧', Math.abs((k.pose.rarm?.rz || 0) - 0.9) < 1e-6, JSON.stringify(k.pose.rarm));
+
+  /* 拖到这一帧本身：样条穿过关键帧，所以值应该就是 0.9 */
+  const keyT = k.t;
+  await page.evaluate((f) => window.__frame(f), Math.round(keyT * 30));
+  await new Promise((r) => setTimeout(r, 500));
+  const atKey = await page.evaluate(() => window.__pose().pose.rarm.rz);
+  /* 容差 0.05：待机呼吸还叠在上面（约 ±0.03 弧度），轨道只写「和静止姿态的差」 */
+  ok('在这一帧上读到的是刚改的值', Math.abs(atKey - 0.9) < 0.05, String(atKey));
+  const exp0 = await page.evaluate((f) => window.__poseAt(f), Math.round(keyT * 30));
+  ok('导出同帧同值（所见即所得）', Math.abs(exp0.pose.rarm.rz - atKey) < 1e-6, `${exp0.pose.rarm.rz} vs ${atKey}`);
+
+  /* 换一帧打新的一帧 */
+  const n0 = await page.evaluate(() => window.__animKeyCount());
+  await page.evaluate(() => window.__frame(50));
+  await new Promise((r) => setTimeout(r, 300));
+  await btn('打关键帧');
+  await new Promise((r) => setTimeout(r, 400));
+  const n1 = await page.evaluate(() => window.__animKeyCount());
+  ok('第 50 帧打了一帧新的关键帧', n1 === n0 + 1, `${n0} → ${n1}`);
+
+  /* 新加的这一帧也要能读到 */
+  const at50 = await page.evaluate(() => window.__pose().pose.rarm.rz);
+  ok('第 50 帧有姿态（不是空帧）', Number.isFinite(at50), String(at50));
+}
+
 const shot = async (name) => {
   await new Promise((r) => setTimeout(r, 900));
   const b = await page.screenshot();

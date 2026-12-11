@@ -1,0 +1,70 @@
+/* 外壳的动画状态：一份可编辑轨道 + 当前选中帧
+ *
+ * 数据形状和世界页完全一致（{duration, loop, keys:[{t, pose, face}]}），
+ * 所以 editor.js 的写入函数和 timeline.js 的求值函数可以直接拿来用 ——
+ * 外壳这边不需要第二套轨道实现，只是把「谁在改」从 ref 换成 React state。
+ */
+import { ACTION_BY_ID } from '../lib/actions.js';
+import { cloneTrack, insertKey, setChannel } from '../lib/editor.js';
+import { applyTrack } from '../lib/timeline.js';
+import { idlePose } from '../lib/pose.js';
+import { blinkAt } from '../lib/blink.js';
+import { gazeAt } from '../lib/gaze.js';
+import { previewAt } from '../lib/preview.js';
+
+export const initialAnim = { action: 'idle', track: null, sel: 0 };
+
+/** 这一秒的姿态：有轨道走轨道（待机叠在上面），没轨道走内置动作 */
+export function poseFor(anim, t) {
+  if (!anim.track) return previewAt(anim.action, t);
+  const b = blinkAt(t);
+  const g = gazeAt(t);
+  const r = applyTrack(idlePose(t), anim.track, t, { autoBlink: { L: b.L, R: b.R }, autoGaze: g });
+  return { pose: r.pose, face: r.face, action: anim.track };
+}
+
+/** 把当前内置动作复制成可编辑轨道（复制的那一刻就等同「从这里开始改编」） */
+export function copyAction(anim, id = anim.action) {
+  const a = ACTION_BY_ID[id];
+  if (!a) return anim;
+  return { ...anim, action: id, track: cloneTrack(a), sel: 0 };
+}
+
+export function dropTrack(anim) {
+  return { ...anim, track: null, sel: 0 };
+}
+
+/** 在当前时间插一帧（已有帧就不动，返回原对象，好让调用方判断） */
+export function keyAt(anim, t) {
+  if (!anim.track) return anim;
+  const { track, index } = insertKey(anim.track, t);
+  if (index < 0) return anim;
+  return { ...anim, track, sel: index };
+}
+
+/** 改选中帧的某个骨/轴 */
+export function setBone(anim, bone, axis, v) {
+  if (!anim.track || anim.sel < 0 || anim.sel >= anim.track.keys.length) return anim;
+  return { ...anim, track: setChannel(anim.track, anim.sel, bone, axis, v) };
+}
+
+/** 离 t 最近的一帧（拖时间轴时用来决定「现在在编辑哪一帧」） */
+export function nearestKey(track, t) {
+  if (!track || !track.keys.length) return -1;
+  let best = 0, bd = Infinity;
+  track.keys.forEach((k, i) => {
+    const d = Math.abs(k.t - t);
+    if (d < bd) { bd = d; best = i; }
+  });
+  return best;
+}
+
+/** 选中帧的那条关键帧（没有轨道时 null） */
+export const selectedKey = (anim) =>
+  anim.track && anim.sel >= 0 ? anim.track.keys[anim.sel] || null : null;
+
+/** 骨/轴当前值（读选中帧；没轨道读 0） */
+export function boneValue(anim, bone, axis) {
+  const k = selectedKey(anim);
+  return (k && k.pose && k.pose[bone] && k.pose[bone][axis]) || 0;
+}

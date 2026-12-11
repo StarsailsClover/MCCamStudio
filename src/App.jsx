@@ -6,6 +6,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useEngine, W, H } from './app/useEngine.js';
 import { camPose } from './lib/camPath.js';
 import { previewAt, ACTION_OPTIONS, actionDuration } from './lib/preview.js';
+import { initialAnim, poseFor, copyAction, dropTrack, keyAt, setBone, nearestKey, selectedKey, boneValue } from './state/anim.js';
 import { initialShot, evalShot, setKey, removeKey, moveKey, editKey, moveKeys, setHandle, hasKey, FPS, shotSeconds } from './state/shot.js';
 import { workspaceTree, setKind, splitArea, joinArea, findArea, resizeSplit, countKind } from './state/layout.js';
 import { encodeCanvas } from './lib/encode.js';
@@ -34,6 +35,9 @@ const fovFromLens = (mm) => 2 * Math.atan(13.5 / mm);
 
 export default function App() {
   const [shot, setShot] = useState(initialShot);
+  /* 动画：可编辑轨道（null = 只放内置动作）；sel 是当前在编辑第几帧 */
+  const [animState, setAnimState] = useState(initialAnim);
+  const animRef = useRef(animState); animRef.current = animState;
   const [frame, setFrameState] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [ui, setUi] = useState({
@@ -118,10 +122,13 @@ export default function App() {
     /* 动作预览：有动作时时间锁在帧上（拖时间轴 → 姿态确定），
      * 待机时才用真实时钟，呼吸不会因为暂停而停住 */
     const act = uiRef.current.animAction || 'idle';
-    const anim = previewAt(act, act === 'idle' ? t : frameRef.current / FPS);
+    const a = animRef.current;
+    /* 有轨道、或选了内置动作：时间锁在帧上；纯待机才用真实时钟 */
+    const animT = (a.track || act !== 'idle') ? frameRef.current / FPS : t;
+    const anim = poseFor(a, animT);
     /* 待机时保留「头部动作」滑杆那条正弦摆动：以前它是 poseFromHead 合成的，
      * 现在 pose 一定存在（走 pose 分支），得手动叠上去，否则滑杆会变成死的 */
-    if (act === 'idle' && anim.pose.head) {
+    if (!a.track && act === 'idle' && anim.pose.head) {
       const hp = Math.sin(t * 0.9) * amp;
       const hy = Math.sin(t * 0.5) * amp * 0.6;
       anim.pose.head.rx += hp;
@@ -232,7 +239,7 @@ export default function App() {
     const cam = camPose(s, offs.current, engine.charRef.current.pos);
     /* 导出必须和视口用同一条姿态路径：视口里在挥手、成片里站着不动，
      * 那种「所见非所得」比没有动作更糟。时间同样锁在帧上，逐帧可复现。 */
-    const anim = previewAt(uiRef.current.animAction || 'idle', f / FPS);
+    const anim = poseFor(animRef.current, f / FPS);
     return {
       pose: anim.pose,
       face: anim.face,
@@ -475,6 +482,11 @@ export default function App() {
     setMenu({ x, y, items });
   }, []);
 
+  /* 改帧就把「正在编辑第几帧」跟到最近的关键帧：不然拖到 40 帧还在改第 0 帧的值 */
+  useEffect(() => {
+    setAnimState((a) => (a.track ? { ...a, sel: Math.max(0, nearestKey(a.track, frame / FPS)) } : a));
+  }, [frame]);
+
   /* ── 快捷键 ── */
   useEffect(() => {
     const onKey = (e) => {
@@ -538,6 +550,9 @@ export default function App() {
     window.__pose = () => poseRef.current(performance.now());
     /* 导出/单帧走的那条姿态（和视口同源，端到端校验「所见即所得」） */
     window.__poseAt = (f) => poseAt(f);
+    /* 动画轨道（外壳可编辑）：无头测试看「有几帧、在编辑第几帧、这一帧的骨头值」 */
+    window.__anim = () => animRef.current;
+    window.__animKeyCount = () => animRef.current.track?.keys.length ?? 0;
     /* 同一帧「按曲线算出来应该是什么姿态」，和 __pose() 一比就知道渲染有没有跑偏 */
     window.__scene = () => engine.sceneRef.current;
     /* 「真的画完了」：区块数等于统计里的区块数。切工作区会重建引擎，
@@ -628,6 +643,22 @@ export default function App() {
     camPreview,
     setWorkspace, openSearch: () => setSearchOpen(true),
     modal, exporting, progress, lastExport, exportMp4,
+    /* 动画轨道：外壳里能改，不只是放 */
+    anim: animState,
+    setAnim: setAnimState,
+    /* 选动作要同时落到两处：ui.animAction 给下拉显示，anim.action 给姿态求值。
+     * 只改前者的话 poseFor 还在按旧动作算，画面上什么都不会变（踩过）。 */
+    animPick: (id) => { patchUi({ animAction: id }); setAnimState((a) => ({ ...dropTrack(a), action: id })); },
+    /* 复制完把「正在编辑哪一帧」直接落到当前时间最近的那一帧，
+     * 否则一复制就显示第 1 帧、拖滑杆改的是 t=0，画面纹丝不动 */
+    animCopy: () => setAnimState((a) => {
+      const next = copyAction(a, uiRef.current.animAction);
+      return next.track ? { ...next, sel: Math.max(0, nearestKey(next.track, frameRef.current / FPS)) } : next;
+    }),
+    animDrop: () => setAnimState(dropTrack),
+    animKey: () => setAnimState((a) => keyAt(a, frameRef.current / FPS)),
+    animSetBone: (b, ax, v) => setAnimState((a) => setBone(a, b, ax, v)),
+    animBone: (b, ax) => boneValue(animRef.current, b, ax),
     ...areaCtx,
   };
 

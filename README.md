@@ -58,7 +58,14 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   shell feeds it per frame. Time is locked to the frame while an action is selected, so scrubbing is
   deterministic and the same frame always evaluates the same pose. The export path (`poseAt`) uses the
   same function, because a viewport that waves and an MP4 that stands still is worse than no action at
-  all (`shell-anim`, 12 cases, incl. "same frame twice is identical" and "export pose equals viewport pose").
+  all.
+- **And edit it.** 复制为可编辑 clones the built-in action into a real track (`state/anim.js`, same shape as
+  the world page: `{duration, loop, keys:[{t,pose,face}]}`), so `editor.js`'s writers and `timeline.js`'s
+  evaluator are reused as-is — the shell has no second track implementation. Scrubbing moves "which key
+  am I editing" to the nearest one, so a bone slider always writes to a frame you can see; 打关键帧
+  inserts one. Two traps worth remembering: selecting an action has to update both the dropdown state
+  and the pose source (only the former means nothing moves), and the idle breathing is still merged on
+  top of the track, so a key value of 0.9 reads back as ~0.88 (`shell-anim`, 21 cases).
 - **Brows as a channel.** An 8×8 face has two information sources (eyes and mouth), and "angry" and
   "sad" are the *same* mouth arc — only the brows separate them. `brow` (−1 angry · +1 worried) and
   `browH` (0..1 raised) paint one row of skin above the eyes (not touching them — a bar glued to the

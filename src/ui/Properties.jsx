@@ -6,6 +6,7 @@ import { AreaHeader } from './AreaTree.jsx';
 import { Panel, NumberField, Slider, Toggle, Popover, MenuItem, IconButton } from './widgets.jsx';
 import { Aperture, FileVideo, Layers, Sun, Box, Camera, Download, Upload, RefreshCw, Info, Cpu, Film, Lock, Play } from './icons.jsx';
 import { ACTION_OPTIONS, actionDuration } from '../lib/preview.js';
+import { EDIT_BONES, EDIT_AXES, BEND_BONES } from '../lib/editor.js';
 import { shotSeconds } from '../state/shot.js';
 
 const TABS = [
@@ -211,7 +212,7 @@ function WorldTab({ ctx }) {
 }
 
 function ObjectTab({ ctx, fileRef }) {
-  const { engine, ui, patchUi, shot, setShot, frame, setKeyAt } = ctx;
+  const { engine, ui, patchUi, shot, setShot, frame, setKeyAt, anim, animCopy, animKey, animDrop, animSetBone, animBone } = ctx;
   return (
     <>
       <Panel title="角色" icon={Box}>
@@ -238,17 +239,45 @@ function ObjectTab({ ctx, fileRef }) {
           <select
             className="sel fill"
             value={ui.animAction}
-            onChange={(e) => patchUi({ animAction: e.target.value })}
+            onChange={(e) => ctx.animPick(e.target.value)}
             title="内置动作直接在外壳里播；时间锁在当前帧，拖时间轴就能逐帧看"
           >
             {ACTION_OPTIONS.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
           </select>
         </div>
-        <div className="hint">
-          {ui.animAction === 'idle'
-            ? '不编排：只有待机呼吸'
-            : `按帧求值 · ${actionDuration(ui.animAction).toFixed(2)}s 一循环`}
+        <div className="row tight">
+          <button className="btn wide" onClick={animCopy} disabled={ui.animAction === 'idle'} title="把当前内置动作复制成可编辑轨道">复制为可编辑</button>
+          <button className="btn" onClick={animKey} disabled={!anim.track} title="在当前帧插一帧（已有帧就跳过去）">打关键帧</button>
+          <button className="btn" onClick={animDrop} disabled={!anim.track} title="丢掉轨道，回到纯内置动作">删轨道</button>
         </div>
+        <div className="hint">
+          {anim.track
+            ? `${anim.track.keys.length} 帧 · 正在编辑第 ${anim.sel + 1} 帧（${anim.track.keys[anim.sel]?.t.toFixed(2)}s）`
+            : ui.animAction === 'idle'
+              ? '不编排：只有待机呼吸'
+              : `按帧求值 · ${actionDuration(ui.animAction).toFixed(2)}s 一循环`}
+        </div>
+        {anim.track && (
+          <details className="anim-bones">
+            <summary>骨骼</summary>
+            {EDIT_BONES.map((b) => (
+              <details key={b}>
+                <summary>{b}</summary>
+                {[...EDIT_AXES, ...(BEND_BONES.includes(b) ? ['bend'] : [])].map((ax) => {
+                  const v = animBone(b, ax);
+                  const lim = ax === 'bend' ? 2.0 : 2.8;
+                  return (
+                    <label key={ax} className="num">{ax} {v.toFixed(2)}
+                      <input type="range" min={-lim} max={lim} step="0.01" value={v}
+                        data-bone={`${b}.${ax}`}
+                        onChange={(e) => animSetBone(b, ax, +e.target.value)} />
+                    </label>
+                  );
+                })}
+              </details>
+            ))}
+          </details>
+        )}
       </Panel>
       <Panel title="头部动作" icon={Box}>
         <div className="row">
