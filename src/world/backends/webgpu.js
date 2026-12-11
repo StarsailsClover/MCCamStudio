@@ -16,6 +16,8 @@ const SAMPLES = 4;
  * 不写死总字节数：以后加骨头（BONE_COUNT 变 7）只要这个数对，UBO 和 struct 一起长 */
 const UBO_TAIL_VEC4 = 15;
 const UBO_BYTES = 128 + BONE_COUNT * 64 + UBO_TAIL_VEC4 * 16;
+/* 天体一个 quad 的顶点字节数：6 顶点 × (vec3 位置 + vec2 uv) */
+const CEL_STRIDE = 6 * 20;
 
 const U_STRUCT = `
 struct U {
@@ -47,8 +49,10 @@ fn lightMix(p: f32) -> vec3f {
   if (p >= 1000.0) { return vec3f(1.0); }
   let s15 = floor(p / 16.0);
   let b15 = p - s15 * 16.0;
-  /* sky 那一路乘天光系数（skyh.w = dayL，夜里接近 0），火把那一路不动 */
-  let k = 0.22 + 0.78 * u.skyh.w;
+  /* sky 那一路乘天光系数（skyh.w = visual/sky_light_factor，夜里 0.24），火把那一路不动。
+     以前这里写的是 0.22 + 0.78 * dayL（gameplay/sky_light_level）——那不是光照系数，
+     和 GL2 的 uSkyK 差一截，同一帧地形会整体偏亮 */
+  let k = clamp(u.skyh.w, 0.0, 1.0);
   let s = (0.16 + 0.84 * pow(s15 / 15.0, 1.8)) * k;
   let b = 0.16 + 0.84 * pow(b15 / 15.0, 1.8);
   let w = clamp((b - s) / 0.6, 0.0, 1.0) * 0.85;
@@ -654,17 +658,22 @@ export class WebGpuBackend {
     });
     this.sunTex = this.textureFromImage(sun);
     this.moonTex = this.textureFromImage(moon);
-    const mk = (tex) => this.device.createBindGroup({
+    /* 日月各一份 UBO：两者在同一个 pass 里连着画，共用一份会被后写的覆盖 */
+    this.celU = [0, 1].map(() => this.device.createBuffer({
+      size: 176, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+    }));
+    const mk = (tex, ub) => this.device.createBindGroup({
       layout: this.pipeCel.getBindGroupLayout(0),
       entries: [
-        { binding: 0, resource: { buffer: this.extBuf[0] } },
+        { binding: 0, resource: { buffer: ub } },
         { binding: 1, resource: this.celSampler },
         { binding: 2, resource: tex.createView() },
       ],
     });
-    this.bgSun = mk(this.sunTex);
-    this.bgMoon = mk(this.moonTex);
-    this.celBuf = this.device.createBuffer({ size: 6 * 20, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+    this.bgSun = mk(this.sunTex, this.celU[0]);
+    this.bgMoon = mk(this.moonTex, this.celU[1]);
+    /* 顶点也是一样：一个缓冲两格，靠 setVertexBuffer 的 offset 区分 */
+    this.celBuf = this.device.createBuffer({ size: 2 * CEL_STRIDE, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
   }
 
   setAtlas(img) {
@@ -794,7 +803,7 @@ export class WebGpuBackend {
     const atm = common.atm;
     u[t + 24] = atm.sun[0]; u[t + 25] = atm.sun[1]; u[t + 26] = atm.sun[2]; u[t + 27] = 0;
     u[t + 28] = common.charLight?.[0] ?? 1; u[t + 29] = common.charLight?.[1] ?? 0; u[t + 30] = 0; u[t + 31] = 0;
-    u[t + 32] = atm.horizon[0]; u[t + 33] = atm.horizon[1]; u[t + 34] = atm.horizon[2]; u[t + 35] = atm.dayL;
+    u[t + 32] = atm.horizon[0]; u[t + 33] = atm.horizon[1]; u[t + 34] = atm.horizon[2]; u[t + 35] = atm.skyK;
     u[t + 36] = atm.zenith[0]; u[t + 37] = atm.zenith[1]; u[t + 38] = atm.zenith[2]; u[t + 39] = atm.dayL;
     u[t + 40] = atm.cloud[0]; u[t + 41] = atm.cloud[1]; u[t + 42] = atm.cloud[2]; u[t + 43] = common.sunShade || 0;
     u[t + 44] = g.bend[0]; u[t + 45] = g.bend[1]; u[t + 46] = g.bend[2]; u[t + 47] = g.bend[3];
@@ -948,7 +957,7 @@ export class WebGpuBackend {
     const atm = common.atm;
     u[t + 24] = atm.sun[0]; u[t + 25] = atm.sun[1]; u[t + 26] = atm.sun[2]; u[t + 27] = 0;
     u[t + 28] = m.light?.[0] ?? 1; u[t + 29] = m.light?.[1] ?? 0; u[t + 30] = 0; u[t + 31] = 0;
-    u[t + 32] = atm.horizon[0]; u[t + 33] = atm.horizon[1]; u[t + 34] = atm.horizon[2]; u[t + 35] = atm.dayL;
+    u[t + 32] = atm.horizon[0]; u[t + 33] = atm.horizon[1]; u[t + 34] = atm.horizon[2]; u[t + 35] = atm.skyK;
     u[t + 36] = atm.zenith[0]; u[t + 37] = atm.zenith[1]; u[t + 38] = atm.zenith[2]; u[t + 39] = atm.dayL;
     u[t + 40] = atm.cloud[0]; u[t + 41] = atm.cloud[1]; u[t + 42] = atm.cloud[2]; u[t + 43] = common.sunShade || 0;
     u[t + 44] = 0; u[t + 45] = 0; u[t + 46] = 0; u[t + 47] = 0;
@@ -975,7 +984,7 @@ export class WebGpuBackend {
     const atm = s.atm;
     u[t + 24] = atm.sun[0]; u[t + 25] = atm.sun[1]; u[t + 26] = atm.sun[2]; u[t + 27] = 0;
     u[t + 28] = s.charLight?.[0] ?? 1; u[t + 29] = s.charLight?.[1] ?? 0; u[t + 30] = 0; u[t + 31] = 0;
-    u[t + 32] = atm.horizon[0]; u[t + 33] = atm.horizon[1]; u[t + 34] = atm.horizon[2]; u[t + 35] = atm.dayL;
+    u[t + 32] = atm.horizon[0]; u[t + 33] = atm.horizon[1]; u[t + 34] = atm.horizon[2]; u[t + 35] = atm.skyK;
     u[t + 36] = atm.zenith[0]; u[t + 37] = atm.zenith[1]; u[t + 38] = atm.zenith[2]; u[t + 39] = atm.dayL;
     u[t + 40] = atm.cloud[0]; u[t + 41] = atm.cloud[1]; u[t + 42] = atm.cloud[2]; u[t + 43] = s.sunShade || 0;
     const bd = s.bend || [0, 0, 0, 0];
@@ -1020,12 +1029,15 @@ export class WebGpuBackend {
       d[32] = s.eye[0]; d[33] = s.eye[1]; d[34] = s.eye[2]; d[35] = 0;
       d[36] = 1; d[37] = 1; d[38] = 1; d[39] = 1;
       d[40] = 1; d[41] = 0; d[42] = 0; d[43] = 0;
+      /* 两份 UBO / 两格顶点都在 pass 外一次写完：pass 内的写入会在提交前互相覆盖 */
+      this.device.queue.writeBuffer(this.celU[0], 0, d);
+      this.device.queue.writeBuffer(this.celU[1], 0, d);
+      this.device.queue.writeBuffer(this.celBuf, 0, s.celestial.sun);
+      this.device.queue.writeBuffer(this.celBuf, CEL_STRIDE, s.celestial.moon);
       pass.setPipeline(this.pipeCel);
-      for (const [quad, bg] of [[s.celestial.sun, this.bgSun], [s.celestial.moon, this.bgMoon]]) {
-        this.device.queue.writeBuffer(this.extBuf[0], 0, d);
-        this.device.queue.writeBuffer(this.celBuf, 0, quad);
+      for (const [bg, offset] of [[this.bgSun, 0], [this.bgMoon, CEL_STRIDE]]) {
         pass.setBindGroup(0, bg);
-        pass.setVertexBuffer(0, this.celBuf);
+        pass.setVertexBuffer(0, this.celBuf, offset);
         pass.draw(6);
       }
     }

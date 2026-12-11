@@ -87,5 +87,18 @@ ok('bendv 紧跟在衣服之后、bendy 紧跟 bendv', bv && by && bv.off + 16 =
 ok('ghost 紧跟 bendy', gh && by.off + 16 === gh.off);
 ok('ovl 紧跟 ghost 并收在 UBO 末尾', ov && gh.off + 16 === ov.off && total === ov.off + 16);
 
+/* 同一个 render pass 里，一块 buffer 的同一段只能写一次。
+ * queue.writeBuffer 是「立即入队」，pass 里的每个 draw 看到的都是提交前最后一次写入的内容——
+ * 日月共用 extBuf[0] 时，太阳就吃到了星野那份 cut（黄昏 ≈0），整块被 alpha 抹掉。
+ * 这条在云端跑不出来（无 adapter），只能靠静态扫描兜住 */
+const renderBody = methods.find((b) => b.startsWith('render(')) || '';
+const writes = [...renderBody.matchAll(/writeBuffer\(\s*([^,]+?)\s*,\s*([^,]+?),/g)]
+  .map((m) => `${m[1].trim()} @ ${m[2].trim()}`);
+const twice = [...new Set(writes.filter((v, i, arr) => arr.indexOf(v) !== i))];
+ok('render pass 内没有重复写同一 buffer 的同一段', renderBody !== '' && twice.length === 0, JSON.stringify(twice));
+/* 日月是同一个 pass 里连着画的两笔：uniform 各一份，顶点靠 offset 分格 */
+ok('日月各用一份 UBO', /this\.celU = \[0, 1\]\.map\(/.test(src));
+ok('日月顶点缓冲按两格开', /size: 2 \* CEL_STRIDE/.test(src));
+
 console.log(`\n${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
