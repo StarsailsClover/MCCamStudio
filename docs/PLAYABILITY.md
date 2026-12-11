@@ -85,3 +85,15 @@ Selection and feedback are in: `scene.outlineData` builds the 12 edges of the ta
 neither backend's 1px line guarantee is good enough for a 2px vanilla outline. The target comes from the same
 `Entity.pick` ray as digging (`look` = player eye + camera forward), and while a block is being mined the outline stays
 on it. A `dig-hud` bar at the bottom of the viewport shows `scene.dig.progress` at 10 Hz.
+
+The destroy-stage crack overlay is in as well: `scripts/bake-break-stages.mjs` copies
+`assets/minecraft/textures/block/destroy_stage_0..9.png` out of `client.jar` into `public/world/break/`, and
+`scene.breakOverlayData()` wraps the mined block in six quads inflated by 0.002 with `uv` 0..1, picking stage
+`floor(progress * 10)` clamped to 9 — the same ten frames `RenderType.destroyStage` uploads. Both backends gained a
+dedicated `pos + uv` pipeline that samples the stage texture and writes `vec4(0, 0, 0, alpha)` with alpha blending and
+no depth writes, drawn after water and before weather.
+
+Two merge scars were fixed along the way: `scene.pickFrom` now normalises both pick-return shapes that had drifted into
+the tree (`{block:[x,y,z], face}` from the world line, `{x,y,z,name,normal}` from the UI line's restored stub) into one
+superset, and `breakOverlayData` caches the `{verts, stage}` object instead of the raw `Float32Array`, which used to
+throw on every frame after the first.

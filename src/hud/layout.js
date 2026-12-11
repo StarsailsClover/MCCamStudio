@@ -272,24 +272,145 @@ export function airSprite(kind = 'empty') {
 }
 
 /* -------------------------------------------------------------------------
- * H3 容器族：工作台 / 熔炉 / 箱子 / 潜影盒
+ * H3 容器族：全部标准容器背景 + 熔炉家族进度
  *
- * 槽位来自 26.4：
- *   - CraftingMenu：result (124,35)，3×3 craft (30,17)，player (8,84)
- *   - AbstractFurnaceMenu：input (56,17)，fuel (56,53)，result (116,35)，player (8,84)
- *   - ChestMenu：chest (8,18) 9×rows，player y = 18 + rows*18 + 13
- *   - ShulkerBoxMenu：shulker (8,18) 9×3，player (8,84)
- * 背景可见尺寸来自对应 Screen：crafting/furnace 176×166，generic_54 176×(114+rows*18)，
- * shulker 176×167；generic_54 必须按 Screen 的两段 blit，不能直接拉整张 256×256。
+ * 槽位来自 26.4 的 Menu 构造器；可见尺寸/标题来自对应 Screen。
+ * 默认容器是 176×166；箱子按 rows 动态，漏斗 176×133，信标 230×219，
+ * 商人 276×166。槽位步进 18，槽本身 16×16。
  * ---------------------------------------------------------------------- */
 
-export const CONTAINERS = Object.freeze({
-  crafting_table: Object.freeze({ texture: 'mccs:gui/container/crafting_table', w: 176, h: 166, title: [29, 6], inventoryY: 72 }),
-  furnace: Object.freeze({ texture: 'mccs:gui/container/furnace', w: 176, h: 166, title: null, inventoryY: 72 }),
-  generic_54: Object.freeze({ texture: 'mccs:gui/container/generic_54', w: 176, h: 222, title: [8, 6], inventoryY: 128, rows: 6 }),
-  chest_3: Object.freeze({ texture: 'mccs:gui/container/generic_54', w: 176, h: 168, title: [8, 6], inventoryY: 74, rows: 3 }),
-  shulker_box: Object.freeze({ texture: 'mccs:gui/container/shulker_box', w: 176, h: 167, title: [8, 6], inventoryY: 73 }),
-});
+function screenDef(texture, groups, {
+  w = 176,
+  h = 166,
+  title = [8, 6],
+  inventoryTitle = [8, h - 94],
+  player = [8, 84],
+  progress = null,
+  rows = 0,
+  labels = true,
+} = {}) {
+  return { texture, w, h, groups, title, inventoryTitle, player, progress, rows, labels };
+}
+
+const FURNACE_GROUPS = [
+  { key: 'input', x: 56, y: 17 },
+  { key: 'fuel', x: 56, y: 53 },
+  { key: 'result', x: 116, y: 35 },
+];
+
+const CONTAINERS = {
+  crafting_table: screenDef('mccs:gui/container/crafting_table', [
+    { key: 'result', x: 124, y: 35 },
+    { key: 'crafting', prefix: 'craft', x: 30, y: 17, cols: 3, rows: 3 },
+  ], { title: [29, 6], inventoryTitle: [8, 72] }),
+
+  furnace: screenDef('mccs:gui/container/furnace', FURNACE_GROUPS, {
+    title: null, inventoryTitle: [8, 72], progress: 'furnace',
+  }),
+  blast_furnace: screenDef('mccs:gui/container/blast_furnace', FURNACE_GROUPS, {
+    title: null, inventoryTitle: [8, 72], progress: 'blast_furnace',
+  }),
+  smoker: screenDef('mccs:gui/container/smoker', FURNACE_GROUPS, {
+    title: null, inventoryTitle: [8, 72], progress: 'smoker',
+  }),
+
+  hopper: screenDef('mccs:gui/container/hopper', [
+    { key: 'hopper', x: 44, y: 20, cols: 5, rows: 1 },
+  ], { h: 133, player: [8, 51], inventoryTitle: [8, 39] }),
+
+  dispenser: screenDef('mccs:gui/container/dispenser', [
+    { key: 'dispenser', x: 62, y: 17, cols: 3, rows: 3 },
+  ], { title: null }),
+  dropper: screenDef('mccs:gui/container/dispenser', [
+    { key: 'dropper', x: 62, y: 17, cols: 3, rows: 3 },
+  ], { title: null }),
+
+  brewing_stand: screenDef('mccs:gui/container/brewing_stand', [
+    { key: 'potion.0', x: 56, y: 51 },
+    { key: 'potion.1', x: 79, y: 58 },
+    { key: 'potion.2', x: 102, y: 51 },
+    { key: 'ingredient', x: 79, y: 17 },
+    { key: 'fuel', x: 17, y: 17 },
+  ], { title: null }),
+
+  anvil: screenDef('mccs:gui/container/anvil', [
+    { key: 'input.0', x: 27, y: 47 },
+    { key: 'input.1', x: 76, y: 47 },
+    { key: 'result', x: 134, y: 47 },
+  ], { title: [60, 6] }),
+
+  enchanting_table: screenDef('mccs:gui/container/enchanting_table', [
+    { key: 'item', x: 15, y: 47 },
+    { key: 'lapis', x: 35, y: 47 },
+  ]),
+
+  beacon: screenDef('mccs:gui/container/beacon', [
+    { key: 'payment', x: 136, y: 110 },
+  ], { w: 230, h: 219, player: [36, 137], inventoryTitle: [8, 125], labels: false }),
+
+  stonecutter: screenDef('mccs:gui/container/stonecutter', [
+    { key: 'input', x: 20, y: 33 },
+    { key: 'result', x: 143, y: 33 },
+  ]),
+
+  loom: screenDef('mccs:gui/container/loom', [
+    { key: 'banner', x: 13, y: 26 },
+    { key: 'dye', x: 33, y: 26 },
+    { key: 'pattern', x: 23, y: 45 },
+    { key: 'result', x: 143, y: 57 },
+  ]),
+
+  cartography_table: screenDef('mccs:gui/container/cartography_table', [
+    { key: 'input', x: 15, y: 15 },
+    { key: 'additional', x: 15, y: 52 },
+    { key: 'result', x: 145, y: 39 },
+  ]),
+
+  grindstone: screenDef('mccs:gui/container/grindstone', [
+    { key: 'input.0', x: 49, y: 19 },
+    { key: 'input.1', x: 49, y: 40 },
+    { key: 'result', x: 129, y: 34 },
+  ]),
+
+  smithing: screenDef('mccs:gui/container/smithing', [
+    { key: 'template', x: 8, y: 48 },
+    { key: 'base', x: 26, y: 48 },
+    { key: 'addition', x: 44, y: 48 },
+    { key: 'result', x: 98, y: 48 },
+  ], { title: [44, 15] }),
+
+  crafter: screenDef('mccs:gui/container/crafter', [
+    { key: 'crafting', x: 26, y: 17, cols: 3, rows: 3 },
+    { key: 'result', x: 134, y: 35 },
+  ], { title: null }),
+
+  merchant: screenDef('mccs:gui/container/villager', [
+    { key: 'buy.0', x: 136, y: 37 },
+    { key: 'buy.1', x: 162, y: 37 },
+    { key: 'result', x: 220, y: 37 },
+  ], { w: 276, h: 166, player: [108, 84], inventoryTitle: [107, 72] }),
+
+  shulker_box: screenDef('mccs:gui/container/shulker_box', [
+    { key: 'shulker', x: 8, y: 18, cols: 9, rows: 3 },
+  ], { h: 167, inventoryTitle: [8, 73] }),
+};
+
+/* 箱子：1–6 行都可由同一个 generic_54 背景裁出。 */
+for (let rows = 1; rows <= 6; rows++) {
+  const h = 114 + rows * 18;
+  CONTAINERS[`chest_${rows}`] = screenDef('mccs:gui/container/generic_54', [
+    { key: 'chest', x: 8, y: 18, cols: 9, rows },
+  ], {
+    h,
+    rows,
+    player: [8, 18 + rows * 18 + 13],
+    inventoryTitle: [8, h - 94],
+  });
+}
+CONTAINERS.generic_54 = CONTAINERS.chest_6;
+
+Object.freeze(CONTAINERS);
+export const CONTAINER_IDS = Object.freeze(Object.keys(CONTAINERS));
 
 function playerSlots(x, y) {
   const main = [];
@@ -300,11 +421,11 @@ function playerSlots(x, y) {
   return { main, hotbar };
 }
 
-function grid(prefix, x, y, cols, rows) {
+function grid(key, x, y, cols, rows) {
   const out = [];
   for (let row = 0; row < rows; row++) {
     for (let col = 0; col < cols; col++) {
-      out.push({ id: `${prefix}.${row}.${col}`, x: x + col * 18, y: y + row * 18, w: 16, h: 16 });
+      out.push({ id: `${key}.${row}.${col}`, x: x + col * 18, y: y + row * 18, w: 16, h: 16 });
     }
   }
   return out;
@@ -316,33 +437,33 @@ export function containerLayout(screenId, guiWidth, guiHeight, { items = {} } = 
   if (!def) throw new Error(`containerLayout: unknown screen ${screenId}`);
   const x = intDiv2(guiWidth - def.w);
   const y = intDiv2(guiHeight - def.h);
-  const player = playerSlots(x + 8, y + (screenId === 'crafting_table' || screenId === 'furnace' || screenId === 'shulker_box' ? 84 : (def.rows || 6) * 18 + 31));
-  const slots = { main: player.main, hotbar: player.hotbar };
-  let all = [...player.main, ...player.hotbar];
-  if (screenId === 'crafting_table') {
-    slots.result = { id: 'result', x: x + 124, y: y + 35, w: 16, h: 16 };
-    slots.crafting = grid('craft', x + 30, y + 17, 3, 3);
-    all = [slots.result, ...slots.crafting, ...all];
-  } else if (screenId === 'furnace') {
-    slots.input = { id: 'input', x: x + 56, y: y + 17, w: 16, h: 16 };
-    slots.fuel = { id: 'fuel', x: x + 56, y: y + 53, w: 16, h: 16 };
-    slots.result = { id: 'result', x: x + 116, y: y + 35, w: 16, h: 16 };
-    all = [slots.input, slots.fuel, slots.result, ...all];
-  } else if (screenId === 'generic_54' || screenId === 'chest_3') {
-    const rows = def.rows;
-    slots.chest = grid('chest', x + 8, y + 18, 9, rows);
-    all = [...slots.chest, ...all];
-  } else if (screenId === 'shulker_box') {
-    slots.shulker = grid('shulker', x + 8, y + 18, 9, 3);
-    all = [...slots.shulker, ...all];
+  const player = playerSlots(x + def.player[0], y + def.player[1]);
+  const slots = {};
+  let all = [];
+
+  for (const g of def.groups) {
+    const cols = g.cols || 1, rows = g.rows || 1;
+    const idKey = g.prefix || g.key;
+    const group = (cols === 1 && rows === 1)
+      ? [{ id: idKey, x: x + g.x, y: y + g.y, w: 16, h: 16 }]
+      : grid(idKey, x + g.x, y + g.y, cols, rows);
+    slots[g.key] = group.length === 1 ? group[0] : group;
+    all.push(...group);
   }
+  slots.main = player.main;
+  slots.hotbar = player.hotbar;
+  all = [...all, ...player.main, ...player.hotbar];
+
   const title = def.title ? [x + def.title[0], y + def.title[1]] : null;
+  const progress = def.progress ? {
+    kind: def.progress,
+    lit: { x: x + 56, y: y + 36, w: 14, h: 14 },
+    burn: { x: x + 79, y: y + 34, w: 24, h: 16 },
+  } : null;
   return {
     screenId, x, y, w: def.w, h: def.h,
-    texture: def.texture, rows: def.rows || 0,
-    title, inventoryTitle: [x + 8, y + def.inventoryY],
-    slots, all,
-    emptyIcons: {},
-    items,
+    texture: def.texture, rows: def.rows,
+    title, inventoryTitle: [x + def.inventoryTitle[0], y + def.inventoryTitle[1]],
+    labels: def.labels, slots, all, emptyIcons: {}, items, progress,
   };
 }

@@ -362,7 +362,7 @@ GLSL 是照着 `#version 330 compatibility` 写的。现在的向前渲染器装
 最便宜且诚实的下一步是自己做一遍阴影 pass，并标明这是对原版的刻意偏离，而不是包装成「支持光影包」。
 这一轮没有落地任何代码。
 
-## 十、HUDStudio H1/H2/H3/H3.5（已落盘）
+## 十、HUDStudio H1/H2/H3/H3.6（已落盘）
 
 新开一条 2D GUI 资产线：HUD、物品栏/容器、原版控件。H1 已把 26.4 的
 `textures/gui/**` 原样落盘：`public/hud/gui/**` + `public/hud/assets.json`，共 **572 PNG / 55 mcmeta /
@@ -370,13 +370,15 @@ GLSL 是照着 `#version 330 compatibility` 写的。现在的向前渲染器装
 
 H2 已接快捷栏与玩家物品栏：`hud.html` 独立预览页、`src/hud/layout.js` 原版坐标、`drawHotbar` /
 `drawInventory`。快捷栏 182×22 / 9 槽 / 选中框 24×23；物品栏 176×166 / 46 槽 / 空盔甲与副手图标。
-H3 落生命/护甲/饥饿/氧气/经验条与准星（护甲与氧气同行），H3.5 落工作台/熔炉/箱子（3/6 行）/潜影盒：
-`containerLayout` + `drawContainer`，`generic_54` 按 Screen 两段 blit。
+H3 落生命/护甲/饥饿/氧气/经验条与准星（护甲与氧气同行），H3.6 落 26 个标准容器：
+`containerLayout` + `drawContainer`，含工作台、三个炉子、箱子 1–6 行、潜影盒、漏斗、发射器/投掷器、酿造台、
+铁砧、附魔台、信标、切石机、织布机、制图台、砂轮、锻造台、合成器、村民交易；熔炉火焰/进度按
+`AbstractFurnaceScreen` 裁剪。
 `npm run hud:layout` 校验坐标，`hud:shot` 出截图；物品图标与玩家 3D 预览留给玩法/实体线。
 
 外壳与交互仍归 UI 线，HUDStudio 只交付资产、布局常量与绘制函数。
 
-UI 线已把这份清单接成第八工作区「界面」：`src/ui/HudStudio.jsx` 直接读 `public/hud/assets.json`，按 HUD / 容器 / 控件 / 其他四类浏览 572 项资产，支持搜索、整数倍预览、九宫格/动画元数据和快捷栏组合；`ui:assert` 已覆盖 4 分类、≥80 行和 236/286 双栏。H3.5 容器族 `drawContainer` 已落盘；效果图标、Boss 条、Toast 等叠加层仍在 H4。
+UI 线已把这份清单接成第八工作区「界面」：`src/ui/HudStudio.jsx` 直接读 `public/hud/assets.json`，按 HUD / 容器 / 控件 / 其他四类浏览 572 项资产，支持搜索、整数倍预览、九宫格/动画元数据和快捷栏组合；`ui:assert` 已覆盖 4 分类、≥80 行和 236/286 双栏。H3.6 容器族 `drawContainer` 已落盘；效果图标、Boss 条、Toast 等叠加层仍在 H4。
 
 ## 十一、需要拍板的两件事
 

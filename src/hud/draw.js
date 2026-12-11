@@ -301,14 +301,54 @@ export function drawHud(ctx, opts = {}) {
 const CONTAINER_TITLES = Object.freeze({
   crafting_table: 'Crafting',
   furnace: 'Furnace',
-  generic_54: 'Chest',
-  chest_3: 'Chest',
+  blast_furnace: 'Blast Furnace',
+  smoker: 'Smoker',
+  hopper: 'Item Hopper',
+  dispenser: 'Dispenser',
+  dropper: 'Dropper',
+  brewing_stand: 'Brewing Stand',
+  anvil: 'Repair & Name',
+  enchanting_table: 'Enchant',
+  beacon: 'Beacon',
+  stonecutter: 'Stonecutter',
+  loom: 'Loom',
+  cartography_table: 'Cartography Table',
+  grindstone: 'Repair & Disenchant',
+  smithing: 'Upgrade Gear',
+  crafter: 'Crafter',
+  merchant: 'Trading',
   shulker_box: 'Shulker Box',
+  generic_54: 'Chest',
 });
 
+const containerTitle = (screenId) => (screenId.startsWith('chest_') ? 'Chest' : (CONTAINER_TITLES[screenId] || screenId));
+
+function clamp01(value) {
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 0;
+}
+
+/** 26.4 AbstractFurnaceScreen：火焰 14×14 自下而上，进度条 24×16 自左向右。 */
+function drawFurnaceProgress(ctx, assets, layout, litProgress, burnProgress) {
+  if (!layout.progress) return;
+  const kind = layout.progress.kind;
+  const lit = clamp01(litProgress);
+  if (lit > 0) {
+    const pixels = Math.min(14, Math.ceil(lit * 13) + 1);
+    const sprite = assets.get(`minecraft:container/${kind}/lit_progress`);
+    ctx.drawImage(sprite, 0, 14 - pixels, 14, pixels, layout.progress.lit.x, layout.progress.lit.y + 14 - pixels, 14, pixels);
+  }
+  const burn = clamp01(burnProgress);
+  if (burn > 0) {
+    const pixels = Math.min(24, Math.ceil(burn * 24));
+    const sprite = assets.get(`minecraft:container/${kind}/burn_progress`);
+    ctx.drawImage(sprite, 0, 0, pixels, 16, layout.progress.burn.x, layout.progress.burn.y, pixels, 16);
+  }
+}
+
 /**
- * H3 容器族：工作台 / 熔炉 / 箱子 / 潜影盒。
- * 背景和槽位按 26.4 Screen/Menu 坐标；物品图标仍由调用方传入。
+ * H3 容器族：标准容器背景 + 槽位 + 熔炉家族进度。
+ * 物品图标仍由调用方传入；进度是样例状态，不计算烧炼规则。
  */
 export function drawContainer(ctx, {
   assets,
@@ -317,36 +357,40 @@ export function drawContainer(ctx, {
   guiHeight = 240,
   items = {},
   labels = {},
-}) {
+  litProgress = 0,
+  burnProgress = 0,
+} = {}) {
   if (!assets) throw new Error('drawContainer: assets required');
   const L = containerLayout(screenId, guiWidth, guiHeight);
   ctx.save();
   ctx.imageSmoothingEnabled = false;
   const bg = assets.get(L.texture);
-  if (screenId === 'generic_54' || screenId === 'chest_3') {
+  if (screenId.startsWith('chest_') || screenId === 'generic_54') {
     const topH = L.rows * 18 + 17;
     ctx.drawImage(bg, 0, 0, L.w, topH, L.x, L.y, L.w, topH);
     ctx.drawImage(bg, 0, 126, L.w, 96, L.x, L.y + topH, L.w, 96);
   } else {
     ctx.drawImage(bg, 0, 0, L.w, L.h, L.x, L.y, L.w, L.h);
   }
+  drawFurnaceProgress(ctx, assets, L, litProgress, burnProgress);
 
   ctx.font = '8px "MC Bitmap", "MC Unifont", monospace';
   ctx.textBaseline = 'top';
-  ctx.fillStyle = '#404040';
-  const title = labels.title || CONTAINER_TITLES[screenId] || screenId;
-  if (L.title) {
-    ctx.fillText(title, L.title[0], L.title[1]);
-  } else {
-    const tw = ctx.measureText(title).width;
-    ctx.fillText(title, Math.floor(L.x + (L.w - tw) / 2), L.y + 6);
+  if (L.labels !== false) {
+    ctx.fillStyle = '#404040';
+    const title = labels.title || containerTitle(screenId);
+    if (L.title) {
+      ctx.fillText(title, L.title[0], L.title[1]);
+    } else {
+      const tw = ctx.measureText(title).width;
+      ctx.fillText(title, Math.floor(L.x + (L.w - tw) / 2), L.y + 6);
+    }
+    const inventoryTitle = labels.inventoryTitle === undefined ? 'Inventory' : labels.inventoryTitle;
+    if (inventoryTitle) ctx.fillText(inventoryTitle, L.inventoryTitle[0], L.inventoryTitle[1]);
   }
-  const inventoryTitle = labels.inventoryTitle === undefined ? 'Inventory' : labels.inventoryTitle;
-  if (inventoryTitle) ctx.fillText(inventoryTitle, L.inventoryTitle[0], L.inventoryTitle[1]);
 
   for (const s of L.all) {
-    const entry = items[s.id];
-    const img = imageOf(entry);
+    const img = imageOf(items[s.id]);
     if (img) ctx.drawImage(img, s.x, s.y, s.w, s.h);
   }
   ctx.restore();

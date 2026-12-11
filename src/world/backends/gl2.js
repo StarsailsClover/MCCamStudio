@@ -202,6 +202,22 @@ void main(){
   o = vec4(0.03, 0.04, 0.06, a);
 }`;
 
+/* 破坏裂纹：方块模型上的一层带 alpha 的贴图（原版 RenderType.destroyStage） */
+const VS_BREAK = `#version 300 es
+in vec3 aPos; in vec2 aUv; uniform mat4 uVP;
+out vec2 vUv;
+void main(){ vUv=aUv; gl_Position=uVP*vec4(aPos,1.0); }`;
+
+const FS_BREAK = `#version 300 es
+precision highp float;
+uniform sampler2D uTex;
+in vec2 vUv; out vec4 o;
+void main(){
+  vec4 c = texture(uTex, vUv);
+  if (c.a < 0.02) discard;
+  o = vec4(0.0, 0.0, 0.0, c.a);   /* destroy_stage 是黑裂纹 + alpha，原版也是这么叠上去的 */
+}`;
+
 const VS_STUDIO = `#version 300 es
 in vec3 aPos; in vec4 aCol; uniform mat4 uVP;
 out vec4 vCol;
@@ -333,6 +349,7 @@ export class Gl2Backend {
     this.progSh = this.program(VS_SHADOW, FS_SHADOW);
     /* 摄影棚地面：只有位置和颜色，不参与光照、不采纹理 */
     this.progSt = this.program(VS_STUDIO, FS_STUDIO);
+    this.progBreak = this.program(VS_BREAK, FS_BREAK);
     this.progX = this.program(VS_SKYEXT, FS_SKYEXT);
     this.progCel = this.program(VS_CEL, FS_CEL);
     this.progRain = this.program(VS_RAIN, FS_RAIN);
@@ -426,6 +443,23 @@ export class Gl2Backend {
     }
     gl.bindVertexArray(null);
 
+    /* 破坏裂纹：6 个面 × 6 顶点 × 5 float，缓冲按需扩 */
+    this.brkVao = gl.createVertexArray();
+    gl.bindVertexArray(this.brkVao);
+    this.brkBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.brkBuf);
+    this.brkCap = 6 * 6 * 5;
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(this.brkCap), gl.DYNAMIC_DRAW);
+    {
+      const bp = gl.getAttribLocation(this.progBreak, 'aPos');
+      const bu = gl.getAttribLocation(this.progBreak, 'aUv');
+      gl.enableVertexAttribArray(bp);
+      gl.vertexAttribPointer(bp, 3, gl.FLOAT, false, 20, 0);
+      gl.enableVertexAttribArray(bu);
+      gl.vertexAttribPointer(bu, 2, gl.FLOAT, false, 20, 12);
+    }
+    gl.bindVertexArray(null);
+
     /* 摄影棚：顶点数随角色位置变，缓冲按需扩容 */
     this.stVao = gl.createVertexArray();
     gl.bindVertexArray(this.stVao);
@@ -498,6 +532,32 @@ export class Gl2Backend {
       },
       extensions: exts.length,
     };
+  }
+
+  /* 破坏裂纹贴图：第一次挖方块时拉一次，失败就当没有（不挡渲染） */
+  loadBreakStages(base = 'world/break/') {
+    if (this.brkReady || this.brkLoading) return;
+    this.brkLoading = true;
+    const gl = this.gl;
+    const one = (n) => new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => {
+        const t = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, t);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+        resolve(t);
+      };
+      img.onerror = () => reject(new Error('break stage ' + n));
+      img.src = base + `stage_${n}.png`;
+    });
+    Promise.all([...Array(10)].map((_, i) => one(i)))
+      .then((tex) => { this.stageTex = tex; this.brkReady = true; })
+      .catch(() => { this.brkReady = false; })
+      .finally(() => { this.brkLoading = false; });
   }
 
   setAtlas(img) {
@@ -1036,6 +1096,27 @@ export class Gl2Backend {
         gl.bindVertexArray(c.vao);
         gl.drawArrays(gl.TRIANGLES, 0, c.n);
       }
+      gl.bindVertexArray(null);
+      gl.depthMask(true);
+    }
+
+    /* 破坏裂纹：画在方块上、水和天气之前（原版 RenderType.destroyStage） */
+    if (s.breakOverlay && this.brkReady && this.stageTex) {
+      const need = s.breakOverlay.verts.length;
+      const p = this.progBreak;
+      gl.useProgram(p);
+      gl.uniformMatrix4fv(this.u(p, 'uVP'), false, vp);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.stageTex[Math.max(0, Math.min(9, s.breakOverlay.stage))]);
+      gl.uniform1i(this.u(p, 'uTex'), 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.brkBuf);
+      if (need > this.brkCap) { this.brkCap = need; gl.bufferData(gl.ARRAY_BUFFER, s.breakOverlay.verts, gl.DYNAMIC_DRAW); }
+      else gl.bufferSubData(gl.ARRAY_BUFFER, 0, s.breakOverlay.verts);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.depthMask(false);
+      gl.bindVertexArray(this.brkVao);
+      gl.drawArrays(gl.TRIANGLES, 0, need / 5);
       gl.bindVertexArray(null);
       gl.depthMask(true);
     }

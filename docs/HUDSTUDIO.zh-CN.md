@@ -1,6 +1,6 @@
 # HUDStudio 锚点
 
-状态：**H1 资产真值、H2 快捷栏 + 玩家物品栏、H3 状态条/准星 + 工作台/熔炉/箱子/潜影盒完成**。写于 2026-12-12，基线 `26.2.0-alpha.53`。
+状态：**H1 资产真值、H2 快捷栏 + 玩家物品栏、H3 状态条/准星、H3.6 全部标准容器 + 熔炉进度完成**。写于 2026-12-12，基线 `26.2.0-alpha.54`。
 
 当前已落地：`public/hud/gui/**`（572 PNG / 55 mcmeta / 48 个九宫格）、`public/hud/assets.json`、`src/hud/catalog.js`（29 条人工命名）、`public/hud/curated.json`、`src/ui/HudStudio.jsx`（UI 线第八工作区），以及 H2 的 `src/hud/layout.js` / `assets.js` / `draw.js` 与独立验收页 `hud.html`。H3 已落生命/护甲/饥饿/氧气/经验条与准星，并补齐工作台、熔炉、箱子（3/6 行）和潜影盒的容器布局与背景绘制。UI 工作区的槽位蒙版已改为消费上游 `inventoryLayout()` / `containerLayout()`，不再保留第二套坐标。未落地：`compose.js`、`pack.js`、资源包导出；九宫格已有拉伸预览，但还不能导出拉伸后的九宫格定义。
 
@@ -141,7 +141,7 @@ hud.html                    # H2 独立资产/坐标验收页（不是统一外�
 drawHotbar(ctx, { assets, guiWidth, guiHeight, selectedSlot, hotbar, offhand })
 drawInventory(ctx, { assets, guiWidth, guiHeight, items, playerPreview })
 drawStatus(ctx, { assets, guiWidth, guiHeight, health, absorption, armor, food, airSupply, xpProgress, xpLevel, ... })
-drawContainer(ctx, { assets, screenId, guiWidth, guiHeight, items, labels })
+drawContainer(ctx, { assets, screenId, guiWidth, guiHeight, items, labels, litProgress, burnProgress })
 drawHud(ctx, state)        // 快捷栏 + 状态条组合
 ```
 
@@ -191,16 +191,29 @@ drawHotbar(ctx, { assets, guiWidth: 320, guiHeight: 240, selectedSlot: 2 });
 - `hud.html` 新增「状态 HUD」预览和生命/吸收/护甲/饥饿/氧气/经验/等级滑杆；`out/hud-status.png` 是样例截图。
 - XP 等级数字按 26.4 `ContextualBar.extractExperienceLevel` 居中；MC Bitmap 当前数字 advance 异常，
   这里用 MC Unifont 画等级数字，避免数字挤成问号。
-### H3.5 容器族（已完成，alpha.53）
+### H3.6 全部标准容器 + 熔炉进度（已完成，alpha.54）
 
-- `containerLayout(screenId, guiWidth, guiHeight)` 覆盖：
-  - 工作台 `crafting_table`：176×166，result `(124,35)`，3×3 craft `(30,17)`，player `(8,84)`，标题 x=29。
-  - 熔炉 `furnace`：176×166，input `(56,17)`，fuel `(56,53)`，result `(116,35)`，player `(8,84)`。
-  - 箱子 `generic_54`：176×222，6×9 chest `(8,18)`，player y=`18+rows*18+13`；`chest_3` 为 3 行、176×168。
-  - 潜影盒 `shulker_box`：176×167，3×9 `(8,18)`，player `(8,84)`。
-- `drawContainer` 按 Screen 可见区 blit；`generic_54` 必须两段绘制：顶部 `rows*18+17`，底部源 y=126 高 96。
-- `hud.html` 新增「容器」模式和界面选择；`out/hud-container.png`、`out/hud-container-crafting_table.png`、`out/hud-container-furnace.png`、`out/hud-container-shulker_box.png`、`out/hud-container-chest_3.png` 为样例截图。
-- 仍未做：高炉/烟熏炉/漏斗/酿造台等其他容器的专属背景、熔炉进度条动画、效果图标、Boss 条、Toast。
+- `containerLayout(screenId, guiWidth, guiHeight)` 现在覆盖 **26 个 id**，全部来自 26.4 的 Menu/Screen：
+  - 工作台 `crafting_table`：176×166，result `(124,35)`，3×3 craft `(30,17)`，标题 x=29。
+  - 熔炉家族 `furnace` / `blast_furnace` / `smoker`：176×166，input `(56,17)`，fuel `(56,53)`，result `(116,35)`；标题居中。
+  - 箱子 `chest_1..chest_6` / `generic_54`：176×(114+18×行数)，chest `(8,18)`，player y=`18+rows*18+13`。
+  - 潜影盒 `shulker_box`：176×167，3×9 `(8,18)`。
+  - 漏斗 `hopper`：176×133，5 槽 `(44,20)`，player `(8,51)`。
+  - 发射器/投掷器 `dispenser` / `dropper`：176×166，3×3 `(62,17)`，标题居中。
+  - 酿造台 `brewing_stand`：176×166，药水 `(56,51)`、`(79,58)`、`(102,51)`，材料 `(79,17)`，燃料 `(17,17)`，标题居中。
+  - 铁砧 `anvil`：176×166，input `(27,47)`、`(76,47)`，result `(134,47)`，标题 `(60,6)`。
+  - 附魔台 `enchanting_table`：176×166，item `(15,47)`，lapis `(35,47)`。
+  - 信标 `beacon`：230×219，payment `(136,110)`，player `(36,137)`；`BeaconScreen` 自己画效果标签，本层不画 title/inventory。
+  - 切石机 `stonecutter` `(20,33)/(143,33)`、织布机 `loom` `(13,26)/(33,26)/(23,45)/(143,57)`、
+    制图台 `cartography_table` `(15,15)/(15,52)/(145,39)`、砂轮 `grindstone` `(49,19)/(49,40)/(129,34)`、
+    锻造台 `smithing` `(8,48)/(26,48)/(44,48)/(98,48)`、合成器 `crafter` 3×3 `(26,17)` + result `(134,35)`。
+  - 村民交易 `merchant`：276×166，buy `(136,37)/(162,37)`，result `(220,37)`，player `(108,84)`。
+- `drawContainer` 新增 `litProgress` / `burnProgress`：
+  - 火焰：14×14，`pixels=ceil(lit*13)+1`，自下而上裁剪；dest `(x+56, y+36+14-pixels)`。
+  - 进度：24×16，`pixels=ceil(burn*24)`，自左向右裁剪；dest `(x+79, y+34)`。
+  - 三个炉子分别使用 `minecraft:container/{furnace,blast_furnace,smoker}/...` sprite。
+- `hud.html` 的「容器」模式扩成 26 项选择，并带燃烧/烧炼滑杆；截图覆盖熔炉、漏斗、信标、商人、锻造台、酿造台等。
+- 仍未做：马/鹦鹉螺的动态槽位界面、创造模式物品栏、信标效果标签与按钮、商人交易列表、容器内文字输入框。
 
 ### H4 控件与叠加层
 
@@ -224,7 +237,7 @@ drawHotbar(ctx, { assets, guiWidth: 320, guiHeight: 240, selectedSlot: 2 });
 
 ## 8. 风险与边界
 
-- **坐标已落盘**：`public/hud/`、`assets.json` 与 `src/hud/layout.js` 已可用；H2 覆盖快捷栏与玩家物品栏，H3.5 覆盖工作台/熔炉/箱子/潜影盒，其余容器仍按 sprite 原尺寸预览。
+- **坐标已落盘**：`public/hud/`、`assets.json` 与 `src/hud/layout.js` 已可用；H2 覆盖快捷栏与玩家物品栏，H3.6 覆盖 26 个标准容器与三个炉子的进度。
 - **GUI 缩放**：窗口尺寸、GUI scale、设备像素比三者混用会得到「看起来差不多但差 1 px」的结果；
   统一在 GUI 像素层算，最后只做整数放大。
 - **容器不只是贴图**：槽位、标题、玩家背包区、按钮都有原版坐标；只抽 PNG 不做布局等于没做。
@@ -247,7 +260,7 @@ UI 线需要 HUD 时，按这个顺序接：
 
 1. 直接读 `public/hud/assets.json` 确认 sprite id、尺寸、nine-slice 与动画；`npm run hud:assets` 可重建。
 2. H2 已可接 `drawHotbar` / `drawInventory`；state 由玩法线或样例提供，玩家预览与物品图标由实体/玩法线注入。
-3. H3 状态条已接 `drawStatus`；容器族完成后接 `drawContainer(ctx, screenId, state, { scale })`；物品图标走 ItemStudio 已有输出。
+3. H3 状态条已接 `drawStatus`；H3.6 容器接 `drawContainer(ctx, { screenId, litProgress, burnProgress })`；物品图标走 ItemStudio 已有输出。
 4. 需要新界面时先加 manifest 条目，不在 UI 组件里手画原版贴图。
 5. UI 线自己的外壳样式继续走 `docs/UI.zh-CN.md` 的 token，不把 HUDStudio 的预览样式带进外壳。
 

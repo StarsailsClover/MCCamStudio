@@ -637,6 +637,9 @@ export class WorldScene {
     this.selection = (look && this.world ? this.pickFrom(look.origin, look.dir, 4.5) : null);
     if (!this.selection && this.dig) this.selection = { block: this.dig.block, face: this.dig.face };
     const outline = this.outlineData(this.selection);
+    /* 裂纹贴图按需拉一次（HUDStudio 那套资产里没有，走 public/world/break/） */
+    if (this.dig && !this.backend.brkReady && !this.backend.brkLoading) this.backend.loadBreakStages?.();
+    const breakOverlay = this.breakOverlayData();
     const shadow = this.shadowData(charPos, eye);
     const _sB = performance.now(); prof.shad += _sB - _sA;
     /* 没有世界时给一块摄影棚地面，角色才有个可以站的地方 */
@@ -872,7 +875,7 @@ export class WorldScene {
       lightmap: lightmapParams(atm, { gamma: this.gamma }),
       sky: { right, up, fwd: f, tan: Math.tan(fov / 2), aspect },
       chunks: this.animHandle ? [...visible, this.animHandle] : visible, water, shadow, studio, model, bones, bend, charLight, t,
-      outline,
+      outline, breakOverlay,
       weather: wx.rain > 0.001,
       clouds: this.clouds, cloudMesh: this.cloudMesh, cloudOrigin: this.cloudVec,
       cloudColor: atm.cloud, cloudAlpha: atm.cloudA,
@@ -984,8 +987,16 @@ export class WorldScene {
   }
 
   /* 视线拾取（Entity.pick）：origin 是眼睛，dir 需归一化，reach 见 raycast.js */
+  /* 拾取结果做一次归一化：仓库里同时存在两种 pick 返回（本线的 {block:[x,y,z], face} 与
+   * UI 线补的 {x,y,z,name,normal}），调用方只认这一种，免得 merge 完就炸。 */
   pickFrom(origin, dir, reach) {
-    return this.world ? pick(this.world, origin, dir, reach) : null;
+    if (!this.world) return null;
+    const h = pick(this.world, origin, dir, reach);
+    if (!h) return null;
+    const block = Array.isArray(h.block) ? h.block : [h.x, h.y, h.z];
+    if (!block || block[0] == null) return null;
+    const face = h.face || h.normal || [0, 0, 0];
+    return { block, face, t: h.t ?? h.dist ?? 0, name: h.name || (this.world.blockNameAtWorld(...block)) };
   }
 
   /* 选中方块的描边（ShapeRenderer 那条，黑 0.4、宽 2px）。
@@ -1022,6 +1033,39 @@ export class WorldScene {
     this._outline = new Float32Array(out);
     this._outlineKey = key;
     return this._outline;
+  }
+
+  /* 破坏裂纹（原版 RenderType.destroyStage）：把方块当成 6 个面，往外胀 0.002 贴同尺寸的裂纹贴图。
+   * 级数取 floor(progress * 10)，封到 9 —— 原版 destroyStage 也是 0..9 十张。 */
+  breakOverlayData() {
+    const d = this.dig;
+    if (!d || d.progress <= 0) { this._brk = null; this._brkKey = ''; return null; }
+    const stage = Math.min(9, Math.floor(d.progress * 10));
+    const key = d.block.join(',') + ':' + stage;
+    if (this._brkKey === key && this._brk) return this._brk;
+    const [bx, by, bz] = d.block;
+    const e = 0.002;
+    const x0 = bx - e, y0 = by - e, z0 = bz - e, x1 = bx + 1 + e, y1 = by + 1 + e, z1 = bz + 1 + e;
+    const F = [
+      /* 面：四个角按逆时针，uv 从 (0,0) 到 (1,1) */
+      [[x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0]],
+      [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]],
+      [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]],
+      [[x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0]],
+      [[x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1]],
+      [[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]],
+    ];
+    const UV = [[0, 0], [0, 1], [1, 1], [1, 0]];
+    const out = [];
+    for (const q of F) {
+      for (const i of [0, 1, 2, 0, 2, 3]) {
+        const p = q[i], uv = UV[i];
+        out.push(p[0], p[1], p[2], uv[0], uv[1]);
+      }
+    }
+    this._brk = { verts: new Float32Array(out), stage };
+    this._brkKey = key;
+    return this._brk;
   }
 
   /* 挖掘：startDestroyBlock 的起手判定 + continueDestroyBlock 的逐 tick 累加 */
