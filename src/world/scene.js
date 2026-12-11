@@ -27,8 +27,9 @@ import { buildMobGeometry, mobBones, mobAnimPose, MOBS_SAMPLE, mobClipPose, clip
 import { BRAIN_SAMPLE, brainHit } from './brain.js';
 import { mat } from '../lib/mat4.js';
 import { buildBoneMatrices, poseFromHead } from '../lib/pose.js';
-import { createFaceRig, paintFace, paintFaceBase } from '../lib/face.js';
+import { createFaceRig, paintFaceBase } from '../lib/face.js';
 import { buildFaceLayers } from '../lib/faceLayers.js';
+import { eyesOf } from '../lib/tnpLid.js';
 import { buildStudio } from '../lib/studio.js';
 import { createBackend } from './backends/index.js';
 import { AnimAtlas } from './animtex.js';
@@ -465,6 +466,7 @@ export class WorldScene {
     this.lidKey = '';
     try {
       this.faceRig = createFaceRig(bytes);
+      this.irisKey = null;
     } catch (e) {
       console.warn('[face] rig 建立失败，本张皮肤只做静态脸：', e.message);
     }
@@ -478,6 +480,7 @@ export class WorldScene {
     this.faceRig.iris = { ...iris };
     this.faceRig.row = iris.y;
     this.faceRig.canShiftY = iris.h >= 2;
+    this.irisKey = null;
     this.skinKey = '';
   }
 
@@ -696,7 +699,7 @@ export class WorldScene {
       const brow = face ? (face.brow || 0) : 0;
       const browH = face ? (face.browH || 0) : 0;
       if (face) {
-        this.lastSkin = paintFaceBase(this.faceRig, mouth, open, brow, browH, { holeEyes: true });
+        this.lastSkin = paintFaceBase(this.faceRig, mouth, open, brow, browH);
         this.backend.updateSkin(this.lastSkin);
         this.lastFaceLayers = buildFaceLayers(
           this.faceRig, face.gaze, face.blinkL || 0, face.blinkR || 0,
@@ -704,11 +707,17 @@ export class WorldScene {
         );
         this.backend.setFaceDecalGeometry(this.lastFaceLayers);
         const lid = face.lidColor || this.faceRig.lid || [220, 220, 220];
-        const lk = `${lid[0]}|${lid[1]}|${lid[2]}`;
-        if (lk !== this.lidKey) {
-          this.backend.updateDecalLid(lid);
-          this.lidKey = lk;
+        /* 眼白在皮肤底图里（createFaceRig 已把虹膜列换成 sampleSclera），
+         * decal 只负责眼皮纯色 + 独立虹膜像素块。
+         * 虹膜块是静态的（动的是几何，不是贴图），按选区缓存，别每帧整图重传。 */
+        const ir = this.faceRig.iris;
+        const ik = `${ir.x}|${ir.y}|${ir.w}|${ir.h}|${this.faceRig.eye.x}|${this.faceRig.eye.w}`;
+        if (ik !== this.irisKey) {
+          this.backend.updateDecalIris?.(this.faceRig.base, ir,
+            eyesOf(this.faceRig.eye, ir));
+          this.irisKey = ik;
         }
+        this.backend.updateDecalLid(lid);
         this.skinKey = 'paint';
       } else {
         if (this.skinKey !== 'base') {

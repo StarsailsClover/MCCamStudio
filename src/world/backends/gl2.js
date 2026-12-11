@@ -737,15 +737,41 @@ export class Gl2Backend {
     this.faceDecalCount = 0;
   }
 
-  /* 眼皮色：只改 decal 的 (0,0) 一格，不重传整张图 */
+  /* 眼皮色：只改 decal 的 (0,0) 一格，不重传整张图；眼白在皮肤底图里。 */
   updateDecalLid(color) {
     const gl = this.gl;
     if (!this.decalTex) return;
-    const r = Math.max(0, Math.min(255, Math.round(color?.[0] ?? 220)));
-    const g = Math.max(0, Math.min(255, Math.round(color?.[1] ?? 220)));
-    const b = Math.max(0, Math.min(255, Math.round(color?.[2] ?? 220)));
+    const px = (c, d) => Math.max(0, Math.min(255, Math.round(c?.[d] ?? 220)));
     gl.bindTexture(gl.TEXTURE_2D, this.decalTex);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([r, g, b, 255]));
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE,
+      new Uint8Array([px(color, 0), px(color, 1), px(color, 2), 255]));
+  }
+
+  /* 独立虹膜像素块：左眼/右眼各 w 列，放在 decal x=4 起。 */
+  updateDecalIris(base, iris, eyes) {
+    const gl = this.gl;
+    if (!this.decalTex || !base || !iris || !eyes) return;
+    const w = Math.max(1, iris.w | 0);
+    const h = Math.max(1, iris.h | 0);
+    const out = new Uint8Array(64 * 64 * 4);
+    out.set(base.subarray(0, out.length));
+    const offL = iris.x - eyes[0].x;
+    const offR = eyes[1].w - iris.w - offL;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const sy = iris.y + y;
+        const s0 = ((sy * 64) + iris.x + x) * 4;
+        const s1 = ((sy * 64) + eyes[1].x + offR + x) * 4;
+        const d0 = (y * 64 + 4 + x) * 4;
+        const d1 = (y * 64 + 4 + w + x) * 4;
+        for (let k = 0; k < 4; k++) {
+          out[d0 + k] = base[s0 + k];
+          out[d1 + k] = base[s1 + k];
+        }
+      }
+    }
+    gl.bindTexture(gl.TEXTURE_2D, this.decalTex);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 64, 64, gl.RGBA, gl.UNSIGNED_BYTE, out);
   }
 
   /* 眼睛层几何：和角色共用 progC / 顶点布局，只是换 decal 贴图 */
@@ -1265,7 +1291,7 @@ export class Gl2Backend {
       gl.bindVertexArray(null);
 
       /* 眼睛层：TNPmeme 的虹膜/眼睑/睫毛 quad，贴 decal 而不是底图。
-       * 眼层在 4.01–4.04，位于脸皮孔后面、头发壳（4.52）里面；
+       * 眼层在 4.44–4.46，位于脸皮之后、头发壳（4.52）里面；
        * 因此刘海能真实遮挡眼皮，不再把眼皮画到头发上面。 */
       if (this.faceDecalVao && this.faceDecalCount && this.decalTex) {
         gl.bindTexture(gl.TEXTURE_2D, this.decalTex);

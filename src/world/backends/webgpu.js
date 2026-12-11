@@ -1026,13 +1026,43 @@ export class WebGpuBackend {
 
   updateDecalLid(color) {
     if (!this.decal) return;
-    const r = Math.max(0, Math.min(255, Math.round(color?.[0] ?? 220)));
-    const g = Math.max(0, Math.min(255, Math.round(color?.[1] ?? 220)));
-    const b = Math.max(0, Math.min(255, Math.round(color?.[2] ?? 220)));
+    const px = (c, d) => Math.max(0, Math.min(255, Math.round(c?.[d] ?? 220)));
+    /* (0,0)=眼皮色；眼白在皮肤底图里，不占 decal 格。 */
     this.device.queue.writeTexture(
       { texture: this.decal, origin: { x: 0, y: 0, z: 0 } },
-      new Uint8Array([r, g, b, 255]),
+      new Uint8Array([px(color, 0), px(color, 1), px(color, 2), 255]),
       { bytesPerRow: 4, rowsPerImage: 1 }, [1, 1, 1],
+    );
+  }
+
+  /* 独立虹膜像素块：TNPmeme 的 makeIrisTexture 同构。
+   * decal 从 x=4 开始放左眼 w 列、右眼 w 列，源像素取原始皮肤；
+   * 脸皮底图可以放心擦成眼白，不会把虹膜一起擦掉。 */
+  updateDecalIris(base, iris, eyes) {
+    if (!this.decal || !base || !iris || !eyes) return;
+    const w = Math.max(1, iris.w | 0);
+    const h = Math.max(1, iris.h | 0);
+    const out = new Uint8Array(64 * 64 * 4);
+    out.set(base.subarray(0, out.length));
+    const offL = iris.x - eyes[0].x;
+    const offR = eyes[1].w - iris.w - offL;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const sy = iris.y + y;
+        const s0 = ((sy * 64) + iris.x + x) * 4;
+        const s1 = ((sy * 64) + eyes[1].x + offR + x) * 4;
+        const d0 = (y * 64 + 4 + x) * 4;
+        const d1 = (y * 64 + 4 + w + x) * 4;
+        for (let k = 0; k < 4; k++) {
+          out[d0 + k] = base[s0 + k];
+          out[d1 + k] = base[s1 + k];
+        }
+      }
+    }
+    this.device.queue.writeTexture(
+      { texture: this.decal, origin: { x: 0, y: 0, z: 0 } },
+      out,
+      { bytesPerRow: 64 * 4, rowsPerImage: 64 }, [64, 64, 1],
     );
   }
 
@@ -1525,7 +1555,8 @@ export class WebGpuBackend {
       pass.draw(this.charCount);
 
       /* 眼睛层：和 GL2 同一条 progC / 顶点布局，只换 decal bind group。
-       * 角色本体先写深度，眼睛层 z≈4.53 在头发外壳 4.52 之前。 */
+       * 角色本体先写深度，眼睛层 z≈4.44 在脸面之后、头发外壳 4.52 之前：
+       * 刘海/头发会真实遮住眼皮和虹膜，不会像贴在头发上。 */
       if (this.faceDecalBuf && this.faceDecalCount && this.bgDecal) {
         pass.setBindGroup(0, this.bgDecal);
         pass.setVertexBuffer(0, this.faceDecalBuf);
