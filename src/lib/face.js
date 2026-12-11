@@ -334,11 +334,14 @@ export function paintFaceBase(rig, mouth = 0, open = 0, brow = 0, browH = 0) {
   return buf;
 }
 
-export function paintFace(rig, gaze, blinkL, blinkR, mouth = 0, open = 0, brow = 0, browH = 0) {
+export function paintFace(rig, gaze, blinkL, blinkR, mouth = 0, open = 0, brow = 0, browH = 0, opts = {}) {
   const { blank, buf, row, eye, irises, midX, lid } = rig;
   buf.set(blank);   /* 底图本来就不含虹膜，不用再补白 */
 
   const g = gaze || { x: 0, y: 0 };
+  const mirrorIris = opts.irisMode === 'mirror';
+  const irisDark = Math.max(0, Math.min(1, Number(opts.irisDark) || 0));
+  const irisK = 1 - 0.45 * irisDark;
   const gl = g.L || { x: 0, y: 0 };
   const gr = g.R || { x: 0, y: 0 };
   const dxL = Math.round(g.x + (gl.x || 0));
@@ -353,6 +356,11 @@ export function paintFace(rig, gaze, blinkL, blinkR, mouth = 0, open = 0, brow =
     const p = left ? blinkL : blinkR;
     const vis = 1 - p;
     if (vis <= 0.02) continue;
+    /* 镜像模式：右眼取同一行左眼的虹膜色，位置仍按右眼自己的眼窝夹。 */
+    const src = (!left && mirrorIris)
+      ? irises.find((q) => q.x < midX && q.y === c.y) || c
+      : c;
+    const cr = src.r * irisK, cg = src.g * irisK, cb = src.b * irisK;
     /* 每只眼只有 2 texel 宽（u9..10 / u13..14）；不夹的话右眼往左看会把
      * 虹膜画到鼻梁 u12 上，看起来像第三只眼。TNPmeme 的 irisOffsets 也是
      * 按 eyes.w - iris.w 夹在眼窝里。 */
@@ -363,9 +371,9 @@ export function paintFace(rig, gaze, blinkL, blinkR, mouth = 0, open = 0, brow =
     const ty = Math.max(eye.y, Math.min(eye.y + eye.h - 1, c.y + (left ? dyL : dyR)));
     if (tx < 8 || tx > 15 || ty < FACE_Y0 || ty > FACE_Y1) continue;
     const i = px(tx, ty);
-    buf[i] = Math.round(lerp(buf[i], c.r, vis));
-    buf[i + 1] = Math.round(lerp(buf[i + 1], c.g, vis));
-    buf[i + 2] = Math.round(lerp(buf[i + 2], c.b, vis));
+    buf[i] = Math.round(lerp(buf[i], cr, vis));
+    buf[i + 1] = Math.round(lerp(buf[i + 1], cg, vis));
+    buf[i + 2] = Math.round(lerp(buf[i + 2], cb, vis));
   }
 
   /* 2. 眨眼：只盖这只眼球真正落过的列（含位移），鼻梁不动。

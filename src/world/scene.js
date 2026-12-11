@@ -504,7 +504,7 @@ export class WorldScene {
         this.backend.updateSkin(this.lastSkin);
         this.lastFaceLayers = buildFaceLayers(
           this.faceRig, face.gaze, face.blinkL || 0, face.blinkR || 0,
-          { mode: face.lashMode || 'brow' },
+          { mode: face.lashMode || 'brow', irisMode: face.irisMode || 'skin', irisDark: face.irisDark || 0 },
         );
         this.backend.setFaceDecalGeometry(this.lastFaceLayers);
         const lid = face.lidColor || this.faceRig.lid || [220, 220, 220];

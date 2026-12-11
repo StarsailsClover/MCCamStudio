@@ -5,7 +5,7 @@ import { mobBones } from './world/mobs.js';
 import { WorldScene } from './world/scene.js';
 import { probe, wantedBackend, rememberBackend } from './world/backends/index.js';
 import { decodeSkin, holeCount } from './lib/skin.js';
-import { paintFace } from './lib/face.js';
+import { paintFaceBase } from './lib/face.js';
 import { encodeCanvas } from './lib/encode.js';
 import { idlePose } from './lib/pose.js';
 import { applyTrack, evaluateTrack, alignToLoops } from './lib/timeline.js';
@@ -219,10 +219,11 @@ export default function App() {
    * 这样调眼位时不会把正在编辑的关键帧改脏。 */
   const faceTuneRef = useRef({ on: false, gazeX: 0, gazeY: 0, blinkL: 0, blinkR: 0 });
   const [faceTune, setFaceTune] = useState({ on: false, gazeX: 0, gazeY: 0, blinkL: 0, blinkR: 0 });
-  const faceStyleRef = useRef({ lashMode: 'brow', lidHex: '#e8cdba', lidOn: false });
-  const [faceStyle, setFaceStyle] = useState({ lashMode: 'brow', lidHex: '#e8cdba', lidOn: false });
+  const faceStyleRef = useRef({ lashMode: 'brow', lidHex: '#e8cdba', lidOn: false, irisMode: 'skin', irisDark: 0 });
+  const [faceStyle, setFaceStyle] = useState({ lashMode: 'brow', lidHex: '#e8cdba', lidOn: false, irisMode: 'skin', irisDark: 0 });
   const facePrevRef = useRef(null);
   const facePrevTmpRef = useRef(null);
+  const faceRawTmpRef = useRef(null);
   const [rigInfo, setRigInfo] = useState(null);
   const rigInfoRef = useRef('');
   /* 无头验证用：强制闭眼量 / 强制视线位移 / 抬高镜头目标点（默认看腰，拍脸要抬到 1.75） */
@@ -1027,7 +1028,7 @@ export default function App() {
     }
     if (faceRef.current.on) {
       const st = faceStyleRef.current;
-      face = { ...face, lashMode: st.lashMode };
+      face = { ...face, lashMode: st.lashMode, irisMode: st.irisMode, irisDark: st.irisDark };
       if (st.lidOn) {
         const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(st.lidHex);
         if (m) face.lidColor = [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)];
@@ -1063,14 +1064,22 @@ export default function App() {
         setRigInfo({ row: rig.row, iris: { ...rig.iris }, eye: { ...rig.eye }, lid: rig.lid && [...rig.lid] });
       }
       const f = sc.lastFace || { gaze: { x: 0, y: 0 }, blinkL: 0, blinkR: 0 };
-      const preview = { ...rig, buf: new Uint8Array(64 * 64 * 4) };
-      const buf = paintFace(preview, f.gaze, f.blinkL || 0, f.blinkR || 0,
+      const st = faceStyleRef.current;
+      /* 底图只烘嘴/眉；虹膜按 TNPmeme 的 2×2 眼窝在 canvas 上单独合成，
+       * 和 3D 的 decal quad 同一套选区，不是重新画一对眼睛。 */
+      const buf = paintFaceBase({ ...rig, buf: new Uint8Array(64 * 64 * 4) },
         f.mouth || 0, f.open || 0, f.brow || 0, f.browH || 0);
       let tmp = facePrevTmpRef.current;
       if (!tmp) {
-        tmp = document.createElement('canvas');
-        tmp.width = 64; tmp.height = 64;
+        tmp = document.createElement('canvas'); tmp.width = 64; tmp.height = 64;
         facePrevTmpRef.current = tmp;
+      }
+      let raw = faceRawTmpRef.current;
+      if (!raw) {
+        raw = document.createElement('canvas'); raw.width = 64; raw.height = 64;
+        const rc = raw.getContext('2d');
+        rc.putImageData(new ImageData(new Uint8ClampedArray(rig.base), 64, 64), 0, 0);
+        faceRawTmpRef.current = raw;
       }
       const tc = tmp.getContext('2d');
       tc.putImageData(new ImageData(new Uint8ClampedArray(buf), 64, 64), 0, 0);
@@ -1078,18 +1087,45 @@ export default function App() {
       c.imageSmoothingEnabled = false;
       c.clearRect(0, 0, cv.width, cv.height);
       c.drawImage(tmp, 8, 8, 8, 8, 0, 0, cv.width, cv.height);
-      /* 面板辅助线：青框是 TNPmeme 的 2×2 眼窝，点跟当前 gaze 走。
-       * 只是预览标注，不画进 3D 贴图。 */
+
       const u = (tx) => (tx - 8) / 8 * cv.width;
       const v = (ty) => (ty - 8) / 8 * cv.height;
+      const gx = Math.max(-0.5, Math.min(0.5, f.gaze?.x || 0));
+      const gy = Math.max(-0.275, Math.min(0.275, (f.gaze?.y || 0) * 0.5));
+      const mirror = st.irisMode === 'mirror';
+      const darkK = 1 - 0.45 * Math.max(0, Math.min(1, Number(st.irisDark) || 0));
+      c.imageSmoothingEnabled = true;
+      if (darkK < 0.999) c.filter = `brightness(${darkK})`;
+      for (let i = 0; i < 2; i++) {
+        const socketX = i === 0 ? 9 : 13;
+        const baseX = i === 0 ? 10 : 13;
+        const srcX = (i === 1 && mirror) ? 10 : baseX;
+        const destX = baseX + gx;
+        const destY = rig.iris.y + gy;
+        c.drawImage(raw, srcX, rig.iris.y, 1, rig.iris.h,
+          u(destX), v(destY), cv.width / 8, (cv.height / 8) * rig.iris.h);
+        const p = Math.max(0, Math.min(1, i === 0 ? (f.blinkL || 0) : (f.blinkR || 0)));
+        if (p > 0.02) {
+          c.filter = 'none';
+          const lid = rig.lid || [232, 205, 186];
+          c.fillStyle = `rgba(${lid.map((q) => Math.round(q)).join(',')},${p})`;
+          c.fillRect(u(socketX), v(13), u(socketX + 2) - u(socketX), v(15) - v(13));
+        }
+      }
+      c.filter = 'none';
+      c.imageSmoothingEnabled = false;
+      /* 面板辅助线：青框是 TNPmeme 的 2×2 眼窝，点跟当前 gaze 走。
+       * 只是预览标注，不画进 3D 贴图。 */
       c.strokeStyle = 'rgba(86, 224, 255, .85)';
       c.fillStyle = 'rgba(86, 224, 255, .95)';
       c.lineWidth = 1;
-      for (const x0 of [9, 13]) {
-        c.strokeRect(u(x0) + 0.5, v(13) + 0.5, u(x0 + 2) - u(x0) - 1, v(15) - v(13) - 1);
-        const cx = u(x0 + (f.gaze?.x > 0 ? 1.5 : 0.5));
-        const cy = v(14 + (f.gaze?.y || 0) * 0.5);
-        c.beginPath(); c.arc(cx, cy, 2.2, 0, Math.PI * 2); c.fill();
+      for (let i = 0; i < 2; i++) {
+        const socketX = i === 0 ? 9 : 13;
+        const baseX = i === 0 ? 10 : 13;
+        c.strokeRect(u(socketX) + 0.5, v(13) + 0.5, u(socketX + 2) - u(socketX) - 1, v(15) - v(13) - 1);
+        c.beginPath();
+        c.arc(u(baseX + gx + 0.5), v(rig.iris.y + gy + rig.iris.h / 2), 2.2, 0, Math.PI * 2);
+        c.fill();
       }
     };
     raf = requestAnimationFrame(tick);
@@ -1751,6 +1787,16 @@ export default function App() {
                 faceTuneRef.current = next; setFaceTune(next);
               }}>自动</button>
             </div>
+            <label>虹膜来源
+              <select value={faceStyle.irisMode} onChange={(e) => applyFaceStyle({ irisMode: e.target.value })} aria-label="虹膜来源">
+                <option value="skin">原皮肤（左右各取）</option>
+                <option value="mirror">镜像左眼</option>
+              </select>
+            </label>
+            <label>虹膜加深 {faceStyle.irisDark.toFixed(2)}
+              <input type="range" min="0" max="1" step="0.05" value={faceStyle.irisDark}
+                onChange={(e) => applyFaceStyle({ irisDark: +e.target.value })} />
+            </label>
             <label className="check">
               <input type="checkbox" checked={faceStyle.lidOn} onChange={(e) => applyFaceStyle({ lidOn: e.target.checked })} />
               {' '}自定义眼皮色

@@ -26,7 +26,7 @@ export const LID_V = 0.5 / S;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const Y = (v) => 40 - v;
 
-function quad(out, x0, x1, vTop, vBot, z, u0, u1, v0, v1) {
+function quad(out, x0, x1, vTop, vBot, z, u0, u1, v0, v1, shade = SHADE) {
   /* 0.02 texel 的外扩 + UV 内缩：相邻 texel 的最近邻采样在边界上会漏出
    * 底图的眼白，屏幕上就是一条 1px 白缝。外扩遮住几何缝，UV 内缩保证
    * 边缘仍然采到目标 texel，不会把隔壁的眼白/头发拉进来。 */
@@ -42,7 +42,7 @@ function quad(out, x0, x1, vTop, vBot, z, u0, u1, v0, v1) {
   for (const [a, b, c] of [[0, 2, 1], [0, 3, 2]]) {
     for (const k of [a, b, c]) {
       const p = [A, B, C, D][k];
-      out.push(p[0], p[1], p[2], uv[k][0], uv[k][1], SHADE, HEAD, 0);
+      out.push(p[0], p[1], p[2], uv[k][0], uv[k][1], shade, HEAD, 0);
     }
   }
 }
@@ -59,12 +59,15 @@ function lidQuad(out, x0, x1, vTop, vBot) {
  * @param {{x:number,y:number,L?:object,R?:object}|null} gaze
  * @param {number} blinkL
  * @param {number} blinkR
- * @param {{mode?:'brow'|'merged'}} opts
+ * @param {{mode?:'brow'|'merged', irisMode?:'skin'|'mirror', irisDark?:number}} opts
  * @returns {Float32Array}
  */
 export function buildFaceLayers(rig, gaze, blinkL = 0, blinkR = 0, opts = {}) {
   if (!rig) return new Float32Array(0);
   const mode = opts.mode === 'merged' ? 'merged' : 'brow';
+  const mirrorIris = opts.irisMode === 'mirror';
+  const irisDark = clamp(Number(opts.irisDark) || 0, 0, 1);
+  const irisShade = SHADE * (1 - 0.45 * irisDark);
   const out = [];
   const g = gaze || { x: 0, y: 0 };
   const eyeY = rig.iris.y;
@@ -86,7 +89,10 @@ export function buildFaceLayers(rig, gaze, blinkL = 0, blinkR = 0, opts = {}) {
   const dxR = clamp((g.x || 0) + (g.R?.x || 0), -0.5, 0.5);
   const dyL = clamp(((g.y || 0) + (g.L?.y || 0)) * 0.5, -0.275, 0.275);
   const dyR = clamp(((g.y || 0) + (g.R?.y || 0)) * 0.5, -0.275, 0.275);
-  const uL = leftIrisX / S, uR = rightIrisX / S;
+  const uL = leftIrisX / S;
+  /* 镜像模式只换右眼采样的列，不换右眼的落点：Dissociate 的右眼虹膜本身
+   * 接近眼白，镜像左眼后两只眼的对比才一致。默认仍是原皮肤各采各的。 */
+  const uR = (mirrorIris ? leftIrisX : rightIrisX) / S;
   const v0 = eyeY / S, v1 = (eyeY + eyeH) / S;
   /* base 必须落在原始虹膜 u10/u13 上，不是眼窝中心：
    * 左眼虹膜占 [10,11]，静止时 quad 就是 [10,11]；±0.5 时到 [9.5,10.5]/[10.5,11.5]，
@@ -96,11 +102,11 @@ export function buildFaceLayers(rig, gaze, blinkL = 0, blinkR = 0, opts = {}) {
   quad(out,
     leftBase - irisW / 2, leftBase + irisW / 2,
     eyeY + dyL, eyeY + dyL + eyeH,
-    Z_IRIS, uL, uL + irisW / S, v0, v1);
+    Z_IRIS, uL, uL + irisW / S, v0, v1, irisShade);
   quad(out,
     rightBase - irisW / 2, rightBase + irisW / 2,
     eyeY + dyR, eyeY + dyR + eyeH,
-    Z_IRIS, uR, uR + irisW / S, v0, v1);
+    Z_IRIS, uR, uR + irisW / S, v0, v1, irisShade);
 
   const sides = [
     { x: leftEyeX, p: clamp(blinkL, 0, 1), dx: dxL, dy: dyL, u: uL },

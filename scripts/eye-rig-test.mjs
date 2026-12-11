@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import { PNG } from 'pngjs';
 import { createFaceRig, paintFace } from '../src/lib/face.js';
 import { buildEyePair } from '../src/lib/eyePair.js';
+import { buildFaceLayers } from '../src/lib/faceLayers.js';
 
 let pass = 0, fail = 0;
 const ok = (name, cond, extra = '') => {
@@ -54,12 +55,24 @@ for (const x of [10, 13]) for (const y of [13, 14]) {
   if (Math.abs(c[0] - rig.lid[0]) > 2 || Math.abs(c[1] - rig.lid[1]) > 2 || Math.abs(c[2] - rig.lid[2]) > 2) blinkIris++;
 }
 ok('闭眼后虹膜被眼皮色完全盖住（没有手画眼残留）', blinkIris === 0, String(blinkIris));
+const mir = Uint8Array.from(paintFace(rig, { x: 0, y: 0 }, 0, 0, 0, 0, 0, 0, { irisMode: 'mirror' }));
+ok('镜像模式右眼虹膜取左眼颜色', same(at(mir, 13, 13), at(base, 10, 13)), JSON.stringify([at(mir, 13, 13), at(base, 10, 13)]));
+const dark = Uint8Array.from(paintFace(rig, { x: 0, y: 0 }, 0, 0, 0, 0, 0, 0, { irisDark: 1 }));
+ok('加深模式虹膜比原皮肤更暗', lum(at(dark, 10, 13)) < lum(at(base, 10, 13)) - 20, JSON.stringify([at(dark, 10, 13), at(base, 10, 13)]));
 const gr = Uint8Array.from(paintFace(rig, { x: 1, y: 0 }, 0, 0));
 const gl = Uint8Array.from(paintFace(rig, { x: -1, y: 0 }, 0, 0));
 ok('右看时左眼虹膜不越进鼻梁 u11', same(at(gr, 11, 13), at(base, 11, 13)), JSON.stringify(at(gr, 11, 13)));
 ok('左看时右眼虹膜不越进鼻梁 u12', same(at(gl, 12, 13), at(base, 12, 13)), JSON.stringify(at(gl, 12, 13)));
 ok('右看时右眼虹膜能到 u14（外眼角）', !same(at(gr, 14, 13), at(rig.blank, 14, 13)), JSON.stringify(at(gr, 14, 13)));
 ok('左看时左眼虹膜能到 u9（外眼角）', !same(at(gl, 9, 13), at(rig.blank, 9, 13)), JSON.stringify(at(gl, 9, 13)));
+
+/* decal 眼层：镜像模式换右眼 UV，加深模式压 iris 的 shade */
+const skinLayers = buildFaceLayers(rig, { x: 0, y: 0 }, 0, 0);
+const mirrorLayers = buildFaceLayers(rig, { x: 0, y: 0 }, 0, 0, { irisMode: 'mirror' });
+const darkLayers = buildFaceLayers(rig, { x: 0, y: 0 }, 0, 0, { irisDark: 1 });
+ok('decal 默认右眼虹膜采 u13', Math.abs(skinLayers[6 * 8 + 3] - (13 + 0.06) / 64) < 1e-6, String(skinLayers[6 * 8 + 3]));
+ok('decal 镜像后右眼虹膜采 u10', Math.abs(mirrorLayers[6 * 8 + 3] - (10 + 0.06) / 64) < 1e-6, String(mirrorLayers[6 * 8 + 3]));
+ok('decal 加深后 iris shade 变小', darkLayers[5] < skinLayers[5] - 0.1, `${darkLayers[5]} / ${skinLayers[5]}`);
 
 /* 3D 眼屏是可选实验，不再进主脸；这里只钉住它的落点，防止以后误接 */
 const pair = buildEyePair({ sclera: rig.sclera, lid: rig.lid, iris: [181, 133, 152], eyeRect: rig.eye, irisRect: rig.iris });
