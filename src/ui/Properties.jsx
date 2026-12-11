@@ -1,13 +1,14 @@
 /* 属性编辑器：左侧竖排图标页签 + 可折叠面板（Blender 的属性列）
  * 每个页签都连着真实状态，不是摆设
  */
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AreaHeader } from './AreaTree.jsx';
 import { Panel, NumberField, Slider, Toggle, Popover, MenuItem, IconButton } from './widgets.jsx';
 import { Aperture, FileVideo, Layers, Sun, Box, Camera, Download, Upload, RefreshCw, Info, Cpu, Film, Lock, Play, ChevronRight, Bone, Eye } from './icons.jsx';
 import { ACTION_OPTIONS, actionDuration } from '../lib/preview.js';
 import { EDIT_BONES, EDIT_AXES, BEND_BONES, FACE_CHANNELS } from '../lib/editor.js';
 import { channelAt } from '../state/anim.js';
+import { channelsOf } from '../lib/curve.js';
 import Curve from './Curve.jsx';
 import { shotSeconds } from '../state/shot.js';
 
@@ -261,6 +262,38 @@ function BoneTree({ anim, onSet, onEnd }) {
 
 /* 面部通道：和骨骼同一套折叠树与数字字段。八个通道都是连续量，
  * 拖数字比拖滑杆更接近「调表情」而不是「拉一个量」。 */
+/* 多选时的整组数值偏移：字段拖多少就实时加到每一帧上，
+ * 一次拖动由 NumberField.onEnd 断组，撤销一步回整组。 */
+function MultiAdjust({ anim, ctx }) {
+  const [bias, setBias] = useState(0);
+  const applied = useRef(0);
+  const chs = anim.track ? channelsOf(anim.track) : [];
+  const ch = chs.find((c) => anim.ch && c.bone === anim.ch.bone && c.axis === anim.ch.axis) || chs[0];
+  const on = (anim.multi?.length || 0) > 1 && ch;
+  useEffect(() => { setBias(0); applied.current = 0; }, [ch?.id]);
+  if (!on) return null;
+  return (
+    <div className="row tight multi-adjust" title="把 Δ 加到选中的每一帧上（不是只改主帧）">
+      <label>整组 {anim.multi.length}</label>
+      <span className="mono" style={{ color: 'var(--tx-3)', flex: '1 1 auto', overflow: 'hidden', textOverflow: 'ellipsis' }}>{ch.label}</span>
+      <NumberField
+        value={bias}
+        onChange={(v) => {
+          const dv = v - applied.current;
+          applied.current = v;
+          setBias(v);
+          if (Math.abs(dv) > 1e-9) ctx.animNudgeValues?.(ch.bone, ch.axis, anim.multi, dv);
+        }}
+        onEnd={() => { setBias(0); applied.current = 0; }}
+        digits={2}
+        step={0.02}
+        unit="Δ"
+        style={{ width: 66 }}
+      />
+    </div>
+  );
+}
+
 function FaceTree({ anim, onSet, onEnd }) {
   return (
     <details className="anim-bones anim-face">
@@ -390,6 +423,7 @@ function ObjectTab({ ctx, fileRef }) {
             /* 曲线的每步撤销按「按下次数」的 gid 分组，不用 endGesture 断组 */
           />
         )}
+        {anim.track && <MultiAdjust anim={anim} ctx={ctx} />}
         {anim.track && <BoneTree anim={anim} onSet={animSetBone} onEnd={ctx.animEndGesture} />}
         {anim.track && <FaceTree anim={anim} onSet={ctx.animSetFace} onEnd={ctx.animEndGesture} />}
       </Panel>

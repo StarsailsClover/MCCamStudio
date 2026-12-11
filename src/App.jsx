@@ -765,6 +765,7 @@ export default function App() {
     animDeleteKey: (i) => applyAnim((a) => (Array.isArray(i) ? deleteKeys(a, i) : deleteAt(a, i))),
     /* 面部通道：写进当前选中帧，和骨骼滑杆同一个落点 */
     animSetValueMany: (b, ax, ids, dv, gid, lo, hi) => applyAnim((a) => setValueMany(a, ids, b, ax, dv, lo, hi), `curve-value:${gid ?? 0}`),
+    animNudgeValues: (b, ax, ids, dv) => applyAnim((a) => setValueMany(a, ids, b, ax, dv), 'multi-field'),
     animSetFace: (ch, v) => applyAnim((a) => setValueAt(a, a.sel, 'face', ch, v), 'face-field'),
     /* 时间轴点通道行 → 曲线跟着切过去 */
     animPickChannel: (b, ax) => setAnimState((a) => pickChannel(a, b, ax)),

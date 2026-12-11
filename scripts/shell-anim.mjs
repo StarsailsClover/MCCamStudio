@@ -580,6 +580,35 @@ ok('换一帧手臂角度不一样', Math.abs(f30.pose.rarm.rz - wave.pose.rarm.
   const restored = await page.evaluate(() => window.__anim().track.keys.length);
   ok('批量删也能一步撤销', restored === beforeDel, `${restored} vs ${beforeDel}`);
 
+  /* ── 多选整组数值偏移 ── */
+  const multiIds = await page.evaluate(() => (window.__anim().multi || []).slice(0, 2));
+  const fieldBox = await page.evaluate(() => {
+    const el = document.querySelector('.multi-adjust .nf');
+    if (!el) return null;
+    el.scrollIntoView({ block: 'center' });
+    const r = el.getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  });
+  if (multiIds.length > 1 && fieldBox) {
+    const before = await page.evaluate((ids) => ids.map((i) => window.__anim().track.keys[i]?.pose?.rarm?.rz || 0), multiIds);
+    await new Promise((r) => setTimeout(r, 250));
+    const fb = await page.evaluate(() => { const r = document.querySelector('.multi-adjust .nf').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+    await page.mouse.move(fb.x, fb.y);
+    await page.mouse.down();
+    await page.mouse.move(fb.x + 18, fb.y, { steps: 4 });
+    await page.mouse.up();
+    await new Promise((r) => setTimeout(r, 300));
+    const after = await page.evaluate((ids) => ids.map((i) => window.__anim().track.keys[i]?.pose?.rarm?.rz || 0), multiIds);
+    const d0 = after[0] - before[0], d1 = after[1] - before[1];
+    ok('整组 Δ 字段拖动加到每一帧', Math.abs(d0) > 0.05 && Math.abs(d1 - d0) < 0.005, `${before.map((v) => v.toFixed(2))} → ${after.map((v) => v.toFixed(2))}`);
+    await page.keyboard.down('Control'); await page.keyboard.press('z'); await page.keyboard.up('Control');
+    await new Promise((r) => setTimeout(r, 250));
+    const back = await page.evaluate((ids) => ids.map((i) => window.__anim().track.keys[i]?.pose?.rarm?.rz || 0), multiIds);
+    ok('整组 Δ 一步撤销', back.every((v, n) => Math.abs(v - before[n]) < 0.002), JSON.stringify(back));
+    const propsEl = await page.$('.props');
+    if (propsEl) await propsEl.screenshot({ path: 'out/shell-multi-delta.png' });
+  }
+
   /* ── 时间轴框选关键帧 ── */
   const rowBox = await page.evaluate(() => {
     const el = document.querySelector('.tl-lane[data-ch="rarm.rz"]');
