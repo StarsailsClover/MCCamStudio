@@ -67,7 +67,10 @@ export function voxelizeBlock(name, faces, sampler, tint = null) {
         const b = (d1[0] * e3[0] + d1[1] * e3[1] + d1[2] * e3[2]) / l3;
         const u = u0 + b * (u1 - u0);
         const v = v1 - a * (v1 - v0);
-        const rgba = sampler.at(s, Math.min(15.99, Math.max(0, u)), Math.min(15.99, Math.max(0, v)));
+        /* uv 用的是贴图自身的像素坐标（16 的贴图就正好 0..16），
+         * 所以上界要按贴图真实尺寸来——旗帜布面在 64×64 上，uv 到 41。 */
+        const [tw, th] = sampler.sizeOf ? sampler.sizeOf(s) : [16, 16];
+        const rgba = sampler.at(s, Math.min(tw - 0.01, Math.max(0, u)), Math.min(th - 0.01, Math.max(0, v)));
 
         /* 染色：顶面只吃 top，其余吃 all；overlay 面跟着顶面走 */
         const overlay = /_overlay$/.test(face.tex);
