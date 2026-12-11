@@ -71,6 +71,12 @@ export function hotbarLayout(guiWidth, guiHeight, selectedSlot = 0, mainArm = 'r
     selection: { x: x - 1 + slot * HOTBAR.slotStep, y: y - 1, w: HOTBAR.selectionW, h: HOTBAR.selectionH },
     slots,
     offhand,
+    attack: {
+      x: left ? cx - 91 - 22 : cx + 91 + 6,
+      y: guiHeight - 20,
+      w: STATUS.hotbarAttackW,
+      h: STATUS.hotbarAttackH,
+    },
     selectedSlot: slot,
     textures: HOTBAR.textures,
   };
@@ -126,3 +132,140 @@ export const INVENTORY_LABELS = Object.freeze({
   title: INVENTORY.title,
   inventoryTitle: INVENTORY.inventoryTitle,
 });
+
+/* -------------------------------------------------------------------------
+ * H3 状态条 / 准星 / 经验条
+ *
+ * 出处（反编译 26.4 client.jar）：
+ *   - net.minecraft.client.gui.Hud#extractPlayerHealth
+ *     left = guiWidth/2 - 91，right = guiWidth/2 + 91
+ *     hearts 基准 y = guiHeight - 39；armor y = guiHeight - 49（多行时再上移）
+ *     food   y = guiHeight - 39；air y = guiHeight - 49
+ *     心/饥饿/护甲 stride = 8，图标 9×9
+ *   - net.minecraft.client.gui.Hud#extractCrosshair
+ *     crosshair = ((guiWidth-15)/2, (guiHeight-15)/2)，15×15
+ *     crosshair 攻击指示器 = (guiWidth/2-8, guiHeight/2+9)，16×4 / 16×16
+ *   - net.minecraft.client.gui.contextualbar.ContextualBar / ExperienceBar
+ *     xp = ((guiWidth-182)/2, guiHeight-24-5)，182×5
+ *     等级文本 y = guiHeight-24-9-2；进度宽 = floor(progress*183)
+ *   - net.minecraft.client.gui.Hud#extractItemHotbar（hotbar 攻击指示器）
+ *     y = guiHeight-20；右手时 x = guiWidth/2-91-22，否则 +97；18×18
+ * ---------------------------------------------------------------------- */
+
+export const STATUS = Object.freeze({
+  heartSize: 9,
+  iconStride: 8,
+  heartsBaseY: 39,
+  armorOffsetY: 10,
+  airOffsetY: 10,
+  foodIcons: 10,
+  armorIcons: 10,
+  airIcons: 10,
+  xpW: 182,
+  xpH: 5,
+  xpMarginBottom: 24,
+  levelHeight: 9,
+  levelGap: 2,
+  crosshairSize: 15,
+  attackW: 16,
+  attackH: 4,
+  attackFullH: 16,
+  hotbarAttackW: 18,
+  hotbarAttackH: 18,
+});
+
+const clamp01 = (n) => Math.max(0, Math.min(1, Number(n) || 0));
+
+/** 状态条布局；只依赖数值，不依赖贴图。 */
+export function statusLayout(guiWidth, guiHeight, {
+  health = 20,
+  maxHealth = 20,
+  absorption = 0,
+  armor = 0,
+  food = 20,
+  airSupply = 300,
+  maxAir = 300,
+  xpProgress = 0,
+  xpLevel = 0,
+  attackIndicator = 'crosshair',
+  attackProgress = 0,
+  attackFull = false,
+  showAir = null,
+  mainArm = 'right',
+} = {}) {
+  const cx = intDiv2(guiWidth);
+  const left = cx - 91;
+  const right = cx + 91;
+  const heartsY = guiHeight - STATUS.heartsBaseY;
+  const healthRows = Math.max(1, Math.ceil((Math.max(Number(maxHealth) || 0, Number(health) || 0) + Math.max(0, Number(absorption) || 0)) / 2 / 10));
+  const rowHeight = Math.max(10 - (healthRows - 2), 3);
+  const armorY = heartsY - (healthRows - 1) * rowHeight - STATUS.armorOffsetY;
+  const airY = heartsY - STATUS.airOffsetY;
+  const xpX = intDiv2(guiWidth - STATUS.xpW);
+  const xpY = guiHeight - STATUS.xpMarginBottom - STATUS.xpH;
+  const crossX = intDiv2(guiWidth - STATUS.crosshairSize);
+  const crossY = intDiv2(guiHeight - STATUS.crosshairSize);
+  const hotbarAttack = {
+    y: guiHeight - 20,
+    x: mainArm === 'left' ? cx + 91 + 6 : cx - 91 - 22,
+    w: STATUS.hotbarAttackW,
+    h: STATUS.hotbarAttackH,
+  };
+  return {
+    left, right, cx,
+    hearts: {
+      x: left, y: heartsY, w: STATUS.heartSize, h: STATUS.heartSize,
+      count: Math.ceil((Number(health) || 0) / 2) + Math.ceil((Number(absorption) || 0) / 2),
+      rows: healthRows, rowHeight,
+    },
+    armor: { x: left, y: armorY, value: Math.max(0, Number(armor) || 0) },
+    food: { x: right, y: heartsY, value: Math.max(0, Math.min(20, Number(food) || 0)) },
+    air: {
+      x: right, y: airY, value: Math.max(0, Number(airSupply) || 0),
+      max: Math.max(1, Number(maxAir) || 300),
+      visible: showAir == null ? Number(airSupply) < Number(maxAir) : !!showAir,
+    },
+    xp: {
+      x: xpX, y: xpY, w: STATUS.xpW, h: STATUS.xpH,
+      progress: clamp01(xpProgress), level: Math.max(0, Math.floor(Number(xpLevel) || 0)),
+      barW: Math.min(STATUS.xpW, Math.floor(clamp01(xpProgress) * 183)),
+      levelY: guiHeight - STATUS.xpMarginBottom - STATUS.levelHeight - STATUS.levelGap,
+    },
+    crosshair: { x: crossX, y: crossY, w: STATUS.crosshairSize, h: STATUS.crosshairSize },
+    attack: {
+      x: cx - 8, y: intDiv2(guiHeight) + 9,
+      w: STATUS.attackW, h: STATUS.attackH,
+      indicator: attackIndicator,
+      progress: clamp01(attackProgress),
+      full: !!attackFull,
+      pixels: Math.min(17, Math.floor(clamp01(attackProgress) * 17)),
+    },
+    hotbarAttack: {
+      ...hotbarAttack,
+      indicator: attackIndicator,
+      progress: clamp01(attackProgress),
+      pixels: Math.min(19, Math.floor(clamp01(attackProgress) * 19)),
+    },
+  };
+}
+
+/** 心形 sprite 名；type: normal / poisoned / withered / frozen / absorbing / vehicle。 */
+export function heartSprite(type = 'normal', { hardcore = false, half = false, blinking = false, container = false } = {}) {
+  if (type === 'vehicle') return `minecraft:hud/heart/vehicle_${container ? 'container' : (half ? 'half' : 'full')}`;
+  if (container) return `minecraft:hud/heart/container${hardcore ? '_hardcore' : ''}${blinking ? '_blinking' : ''}`;
+  const prefix = type === 'normal' ? '' : `${type}_`;
+  return `minecraft:hud/heart/${prefix}${hardcore ? 'hardcore_' : ''}${half ? 'half' : 'full'}${blinking ? '_blinking' : ''}`;
+}
+
+/** 饥饿 sprite；hunger 效果换用 food_*_hunger。 */
+export function foodSprite(kind = 'empty', hunger = false) {
+  return `minecraft:hud/food_${kind}${hunger ? '_hunger' : ''}`;
+}
+
+export function armorSprite(kind = 'empty') {
+  return `minecraft:hud/armor_${kind}`;
+}
+
+export function airSprite(kind = 'empty') {
+  return kind === 'full' ? 'minecraft:hud/air' : `minecraft:hud/air_${kind}`;
+}

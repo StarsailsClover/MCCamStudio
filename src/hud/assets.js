@@ -77,3 +77,27 @@ export const H2_ASSETS = Object.freeze([
   'minecraft:container/slot/boots',
   'minecraft:container/slot/shield',
 ]);
+
+/** H3 状态条 / 准星 / 经验条所需资产；心形变体一次全载，避免状态切换时闪空。 */
+export const H3_ASSETS = Object.freeze([
+  'minecraft:hud/experience_bar_background',
+  'minecraft:hud/experience_bar_progress',
+  'minecraft:hud/crosshair',
+  'minecraft:hud/crosshair_attack_indicator_background',
+  'minecraft:hud/crosshair_attack_indicator_progress',
+  'minecraft:hud/crosshair_attack_indicator_full',
+  'minecraft:hud/hotbar_attack_indicator_background',
+  'minecraft:hud/hotbar_attack_indicator_progress',
+  'minecraft:hud/food_empty', 'minecraft:hud/food_half', 'minecraft:hud/food_full',
+  'minecraft:hud/food_empty_hunger', 'minecraft:hud/food_half_hunger', 'minecraft:hud/food_full_hunger',
+  'minecraft:hud/armor_empty', 'minecraft:hud/armor_half', 'minecraft:hud/armor_full',
+  'minecraft:hud/air', 'minecraft:hud/air_empty', 'minecraft:hud/air_bursting',
+  'minecraft:hud/heart/container', 'minecraft:hud/heart/container_blinking',
+  'minecraft:hud/heart/container_hardcore', 'minecraft:hud/heart/container_hardcore_blinking',
+  'minecraft:hud/heart/vehicle_container', 'minecraft:hud/heart/vehicle_full', 'minecraft:hud/heart/vehicle_half',
+  ...['', 'poisoned_', 'withered_', 'frozen_', 'absorbing_'].flatMap((prefix) =>
+    ['full', 'half'].flatMap((half) =>
+      [false, true].flatMap((hardcore) =>
+        [false, true].map((blinking) =>
+          `minecraft:hud/heart/${prefix}${hardcore ? 'hardcore_' : ''}${half}${blinking ? '_blinking' : ''}`)))),
+]);

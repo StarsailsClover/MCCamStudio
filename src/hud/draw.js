@@ -5,7 +5,10 @@
  * 物品图标由调用方传 CanvasImageSource；HUD 不实现物品模型渲染。
  */
 //    GitHub@StarsailsClover
-import { hotbarLayout, inventoryLayout } from './layout.js';
+import {
+  hotbarLayout, inventoryLayout, statusLayout as layoutStatus,
+  heartSprite as heartId, foodSprite as foodId, armorSprite as armorId, airSprite as airId,
+} from './layout.js';
 
 const imageOf = (v) => (v && (v.image || v)) || null;
 
@@ -28,6 +31,9 @@ export function drawHotbar(ctx, {
   mainArm = 'right',
   hotbar = [],
   offhand = null,
+  attackIndicator = 'none',
+  attackProgress = 0,
+  attackFull = false,
 }) {
   if (!assets) throw new Error('drawHotbar: assets required');
   const L = hotbarLayout(guiWidth, guiHeight, selectedSlot, mainArm);
@@ -47,6 +53,16 @@ export function drawHotbar(ctx, {
     const it = L.offhand.item;
     ctx.drawImage(frame, f.x, f.y, f.w, f.h);
     drawSlotItem(ctx, assets, offhand, it);
+  }
+
+  /* 26.4 Hud#extractItemHotbar：hotbar 攻击指示器在快捷栏外角，从底部向上填充。 */
+  if (attackIndicator === 'hotbar' && !attackFull && attackProgress < 1) {
+    const pixels = Math.max(0, Math.min(19, Math.floor(Math.max(0, attackProgress) * 19)));
+    if (pixels > 0) {
+      const a = L.attack;
+      ctx.drawImage(assets.get('minecraft:hud/hotbar_attack_indicator_background'), a.x, a.y, 18, 18);
+      ctx.drawImage(assets.get('minecraft:hud/hotbar_attack_indicator_progress'), 0, 18 - pixels, 18, pixels, a.x, a.y + 18 - pixels, 18, pixels);
+    }
   }
   ctx.restore();
   return L;
@@ -94,4 +110,190 @@ export function drawInventory(ctx, {
   return L;
 }
 
-export const drawHud = drawHotbar;
+
+/* -------------------------------------------------------------------------
+ * H3：生命 / 护甲 / 饥饿 / 氧气 / 经验条 / 准星
+ *
+ * 所有坐标来自 statusLayout；这里只负责按原版 sprite 叠加。
+ * 不计算玩法（伤害、回血、饥饿消耗），只消费调用方给的样例状态。
+ * ---------------------------------------------------------------------- */
+
+const num = (v, fallback = 0) => (Number.isFinite(Number(v)) ? Number(v) : fallback);
+
+function drawArmor(ctx, assets, L, state) {
+  const value = Math.max(0, Math.floor(num(state.armor, L.armor.value)));
+  if (value <= 0) return;
+  for (let i = 0; i < 10; i++) {
+    const threshold = i * 2 + 1;
+    const kind = threshold < value ? 'full' : (threshold === value ? 'half' : 'empty');
+    const img = assets.get(armorId(kind));
+    ctx.drawImage(img, L.armor.x + i * 8, L.armor.y, 9, 9);
+  }
+}
+
+function drawHearts(ctx, assets, L, state) {
+  const health = Math.max(0, num(state.health, 20));
+  const absorption = Math.max(0, num(state.absorption, 0));
+  const normalHearts = Math.ceil(health / 2);
+  const absorptionHearts = Math.ceil(absorption / 2);
+  const total = normalHearts + absorptionHearts;
+  if (total <= 0) return;
+
+  const hardcore = !!state.hardcore;
+  const blink = !!state.blink;
+  const type = state.vehicle ? 'vehicle' : (state.wither ? 'withered' : (state.poison ? 'poisoned' : (state.frozen ? 'frozen' : 'normal')));
+  /* 原版从高 index 往上画；同一格先容器再填充。 */
+  for (let idx = total - 1; idx >= 0; idx--) {
+    const row = Math.floor(idx / 10);
+    const col = idx % 10;
+    let y = L.hearts.y - row * L.hearts.rowHeight;
+    if (state.jitter && health + absorption <= 4) y += (idx * 5) % 2;
+    const x = L.hearts.x + col * 8;
+
+    const container = assets.get(heartId(state.vehicle ? 'vehicle' : 'normal', { hardcore, blinking: blink, container: true }));
+    ctx.drawImage(container, x, y, 9, 9);
+
+    let kind = null;
+    let fillType = type;
+    let fillHardcore = hardcore;
+    if (idx < normalHearts) {
+      const remaining = health - idx * 2;
+      if (remaining >= 2) kind = 'full';
+      else if (remaining > 0) kind = 'half';
+    } else {
+      const remaining = absorption - (idx - normalHearts) * 2;
+      fillType = 'absorbing';
+      if (remaining >= 2) kind = 'full';
+      else if (remaining > 0) kind = 'half';
+    }
+    if (kind) {
+      const fill = assets.get(heartId(fillType, { hardcore: fillHardcore, half: kind === 'half', blinking: blink }));
+      ctx.drawImage(fill, x, y, 9, 9);
+    }
+  }
+}
+
+function drawFood(ctx, assets, L, state) {
+  const value = Math.max(0, Math.min(20, num(state.food, 20)));
+  const hunger = !!state.hunger;
+  for (let i = 0; i < 10; i++) {
+    const x = L.food.x - i * 8 - 9;
+    const threshold = i * 2 + 1;
+    const empty = assets.get(foodId('empty', hunger));
+    ctx.drawImage(empty, x, L.food.y, 9, 9);
+    if (threshold < value) {
+      ctx.drawImage(assets.get(foodId('full', hunger)), x, L.food.y, 9, 9);
+    } else if (threshold === value) {
+      ctx.drawImage(assets.get(foodId('half', hunger)), x, L.food.y, 9, 9);
+    }
+  }
+}
+
+function drawAir(ctx, assets, L, state) {
+  if (!L.air.visible) return;
+  const value = Math.max(0, num(state.airSupply, L.air.value));
+  const max = Math.max(1, num(state.maxAir, L.air.max));
+  const full = Math.max(0, Math.min(10, Math.ceil(value * 10 / max)));
+  for (let i = 0; i < 10; i++) {
+    const x = L.air.x - i * 8 - 9;
+    const img = assets.get(airId(i < full ? 'full' : 'empty'));
+    ctx.drawImage(img, x, L.air.y, 9, 9);
+  }
+}
+
+function drawXp(ctx, assets, L, state) {
+  const xp = L.xp;
+  if (xp.progress <= 0 && xp.level <= 0) return;
+  const bg = assets.get('minecraft:hud/experience_bar_background');
+  ctx.drawImage(bg, xp.x, xp.y, 182, 5);
+  if (xp.barW > 0) {
+    const fg = assets.get('minecraft:hud/experience_bar_progress');
+    ctx.drawImage(fg, 0, 0, xp.barW, 5, xp.x, xp.y, xp.barW, 5);
+  }
+  if (xp.level > 0) {
+    ctx.font = '8px "MC Unifont", monospace';
+    ctx.textBaseline = 'top';
+    /* MC Bitmap 的数字 advance 在当前 TTF 里会挤在一起；按原版数字 6px 格宽逐字画。 */
+    const text = String(xp.level);
+    const cell = 8;
+    const tx = Math.floor((L.cx - (text.length * cell) / 2) + 1);
+    const ty = xp.levelY;
+    const at = (color, dx, dy) => {
+      ctx.fillStyle = color;
+      for (let i = 0; i < text.length; i++) ctx.fillText(text[i], tx + i * cell + dx, ty + dy);
+    };
+    at('#000000', -1, 0);
+    at('#000000', 1, 0);
+    at('#000000', 0, -1);
+    at('#000000', 0, 1);
+    at('#80ff20', 0, 0);
+  }
+}
+
+function drawCrosshair(ctx, assets, L, state) {
+  if (state.crosshair === false) return;
+  const c = L.crosshair;
+  ctx.drawImage(assets.get('minecraft:hud/crosshair'), c.x, c.y, c.w, c.h);
+  if ((state.attackIndicator || L.attack.indicator) !== 'crosshair') return;
+  const p = state.attackProgress == null ? L.attack.progress : num(state.attackProgress);
+  const full = state.attackFull == null ? L.attack.full : !!state.attackFull;
+  if (full) {
+    ctx.drawImage(assets.get('minecraft:hud/crosshair_attack_indicator_full'), L.attack.x, L.attack.y, 16, 16);
+    return;
+  }
+  const pixels = Math.max(0, Math.min(17, Math.floor(Math.max(0, Math.min(1, p)) * 17)));
+  if (pixels <= 0) return;
+  ctx.drawImage(assets.get('minecraft:hud/crosshair_attack_indicator_background'), L.attack.x, L.attack.y, 16, 4);
+  ctx.drawImage(assets.get('minecraft:hud/crosshair_attack_indicator_progress'), 0, 0, pixels, 4, L.attack.x, L.attack.y, pixels, 4);
+}
+
+export function drawStatus(ctx, {
+  assets,
+  guiWidth = 320,
+  guiHeight = 240,
+  health = 20,
+  maxHealth = 20,
+  absorption = 0,
+  armor = 0,
+  food = 20,
+  airSupply = 300,
+  maxAir = 300,
+  xpProgress = 0,
+  xpLevel = 0,
+  hardcore = false,
+  poison = false,
+  wither = false,
+  frozen = false,
+  hunger = false,
+  vehicle = false,
+  blink = false,
+  jitter = false,
+  showAir = null,
+  crosshair = true,
+  attackIndicator = 'crosshair',
+  attackProgress = 0,
+  attackFull = false,
+} = {}) {
+  if (!assets) throw new Error('drawStatus: assets required');
+  const L = layoutStatus(guiWidth, guiHeight, {
+    health, maxHealth, absorption, armor, food, airSupply, maxAir,
+    xpProgress, xpLevel, attackIndicator, attackProgress, attackFull, showAir,
+  });
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  drawArmor(ctx, assets, L, { armor });
+  drawHearts(ctx, assets, L, { health, absorption, hardcore, blink, jitter, poison, wither, frozen, vehicle });
+  drawFood(ctx, assets, L, { food, hunger });
+  drawAir(ctx, assets, L, { airSupply, maxAir });
+  drawXp(ctx, assets, L, { xpProgress, xpLevel });
+  drawCrosshair(ctx, assets, L, { crosshair, attackIndicator, attackProgress, attackFull });
+  ctx.restore();
+  return L;
+}
+
+/** 完整样例 HUD：快捷栏 + 状态条。玩法线传 state；这里不推演状态。 */
+export function drawHud(ctx, opts = {}) {
+  const hotbar = drawHotbar(ctx, opts);
+  const status = drawStatus(ctx, opts);
+  return { hotbar, status };
+}

@@ -3,7 +3,11 @@
  */
 //    GitHub@StarsailsClover
 import assert from 'node:assert/strict';
-import { hotbarLayout, inventoryLayout, INVENTORY } from '../src/hud/layout.js';
+import fs from 'node:fs';
+import {
+  hotbarLayout, inventoryLayout, INVENTORY, statusLayout, heartSprite, foodSprite, armorSprite, airSprite,
+} from '../src/hud/layout.js';
+import { H3_ASSETS } from '../src/hud/assets.js';
 
 const h0 = hotbarLayout(320, 240, 0);
 assert.equal(h0.x, 69, 'hotbar x = 160 - 91');
@@ -48,13 +52,19 @@ assert.equal(inv.emptyIcons.offhand, 'minecraft:container/slot/shield');
 assert.equal(INVENTORY.imageW, 176);
 assert.equal(INVENTORY.imageH, 166);
 
+/* H3 固定资产必须在 manifest 里，不能在预览时才发现缺图。 */
+const manifest = JSON.parse(fs.readFileSync('public/hud/assets.json', 'utf8'));
+const manifestIds = new Set(manifest.assets.map((a) => a.id));
+for (const id of H3_ASSETS) assert.ok(manifestIds.has(id), `H3 asset missing: ${id}`);
+
 /* 绘制顺序：背景先画，槽位/空图标后画。用假 ctx 记录 drawImage。 */
-const { drawHotbar, drawInventory } = await import('../src/hud/draw.js');
+const { drawHotbar, drawInventory, drawStatus } = await import('../src/hud/draw.js');
 const calls = [];
 const labels = [];
 const ctx = {
   save() {}, restore() {}, imageSmoothingEnabled: true, font: '', textBaseline: '', fillStyle: '',
   drawImage(img, ...args) { calls.push([img.id, ...args]); },
+  measureText(text) { return { width: String(text).length * 6 }; },
   fillText(text, x, y) { labels.push([text, x, y]); },
 };
 const fake = (id) => ({ id, width: 16, height: 16 });
@@ -72,4 +82,41 @@ assert.equal(calls.length, 6, 'background + 4 armor + offhand empty icons');
 assert.deepEqual(labels, [['Crafting', 169, 43]], 'InventoryScreen 只画 Crafting 标题');
 assert.equal(il.all.length, 46);
 
-console.log(`hud layout: hotbar 9 / inventory 46 / selection 24×23 / 176×166 · 坐标通过`);
+/* H3：状态条 / 准星 / 经验条，常量来自 Hud + ContextualBar。 */
+const st = statusLayout(320, 240, { health: 16, absorption: 4, armor: 12, food: 14, airSupply: 180, xpProgress: 0.62, xpLevel: 7 });
+assert.equal(st.left, 69);
+assert.equal(st.right, 251);
+assert.equal(st.hearts.y, 201, 'hearts base = 240 - 39');
+assert.equal(st.hearts.count, 10, '8 health + 2 absorption hearts');
+assert.equal(st.hearts.rows, 2);
+assert.equal(st.hearts.rowHeight, 10);
+assert.equal(st.armor.y, 181, 'armor above two heart rows');
+assert.equal(st.food.y, 201);
+assert.equal(st.air.y, 191, 'air above hunger');
+assert.deepEqual(st.xp, { x: 69, y: 211, w: 182, h: 5, progress: 0.62, level: 7, barW: 113, levelY: 205 });
+assert.deepEqual(st.crosshair, { x: 152, y: 112, w: 15, h: 15 });
+assert.deepEqual(st.attack, { x: 152, y: 129, w: 16, h: 4, indicator: 'crosshair', progress: 0, full: false, pixels: 0 });
+assert.deepEqual(st.hotbarAttack, { y: 220, x: 47, w: 18, h: 18, indicator: 'crosshair', progress: 0, pixels: 0 });
+assert.equal(statusLayout(320, 240, { health: 20, absorption: 0 }).armor.y, 191, 'single row armor = 240 - 49');
+assert.equal(statusLayout(320, 240, { health: 40, absorption: 20 }).armor.y, 173, 'three rows armor shifts up');
+assert.equal(heartSprite('normal', { hardcore: true, half: true, blinking: true }), 'minecraft:hud/heart/hardcore_half_blinking');
+assert.equal(heartSprite('poisoned', { half: true }), 'minecraft:hud/heart/poisoned_half');
+assert.equal(heartSprite('absorbing', { hardcore: true }), 'minecraft:hud/heart/absorbing_hardcore_full');
+assert.equal(heartSprite('vehicle', { container: true }), 'minecraft:hud/heart/vehicle_container');
+assert.equal(heartSprite('normal', { container: true }), 'minecraft:hud/heart/container');
+assert.equal(foodSprite('full', true), 'minecraft:hud/food_full_hunger');
+assert.equal(armorSprite('half'), 'minecraft:hud/armor_half');
+assert.equal(airSprite('empty'), 'minecraft:hud/air_empty');
+
+calls.length = 0;
+labels.length = 0;
+const sx = drawStatus(ctx, { assets, guiWidth: 320, guiHeight: 240, health: 20, absorption: 0, armor: 20, food: 20, airSupply: 300, xpProgress: 0.5, xpLevel: 7 });
+assert.equal(sx.hearts.count, 10);
+assert.equal(calls.filter((c) => c[0] === 'minecraft:hud/armor_full').length, 10, '10 full armor icons');
+assert.equal(calls.filter((c) => c[0] === 'minecraft:hud/heart/container').length, 10, '10 heart containers');
+assert.equal(calls.filter((c) => c[0] === 'minecraft:hud/heart/full').length, 10, '10 full hearts');
+assert.equal(calls.filter((c) => c[0] === 'minecraft:hud/food_empty').length, 10, '10 food backgrounds');
+assert.equal(calls.filter((c) => c[0] === 'minecraft:hud/food_full').length, 10, '10 full food');
+assert.equal(calls.filter((c) => c[0] === 'minecraft:hud/crosshair').length, 1);
+assert.equal(labels.filter((l) => l[0] === '7').length, 5, 'XP level 7 has 4 shadows + 1 fill');
+console.log(`hud layout: hotbar 9 / inventory 46 / status 10 hearts / 176×166 · 坐标通过`);

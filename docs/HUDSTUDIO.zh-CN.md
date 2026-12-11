@@ -1,8 +1,8 @@
 # HUDStudio 锚点
 
-状态：**H1 资产真值、H2 快捷栏 + 玩家物品栏布局完成，H3 未开工**。写于 2026-12-12，基线 `26.2.0-alpha.51`。
+状态：**H1 资产真值、H2 快捷栏 + 玩家物品栏、H3 状态条/准星完成；容器族未开工**。写于 2026-12-12，基线 `26.2.0-alpha.52`。
 
-当前已落地：`public/hud/gui/**`（572 PNG / 55 mcmeta / 48 个九宫格）、`public/hud/assets.json`、`src/hud/catalog.js`（29 条人工命名）、`public/hud/curated.json`、`src/ui/HudStudio.jsx`（UI 线第八工作区），以及 H2 的 `src/hud/layout.js` / `assets.js` / `draw.js` 与独立验收页 `hud.html`。H3 的完整 HUD 与容器族未开工。
+当前已落地：`public/hud/gui/**`（572 PNG / 55 mcmeta / 48 个九宫格）、`public/hud/assets.json`、`src/hud/catalog.js`（29 条人工命名）、`public/hud/curated.json`、`src/ui/HudStudio.jsx`（UI 线第八工作区），以及 H2 的 `src/hud/layout.js` / `assets.js` / `draw.js` 与独立验收页 `hud.html`。H3 已落生命/护甲/饥饿/氧气/经验条与准星；工作台、箱子等容器族尚未开工。
 
 HUDStudio 是第四条资产线：把 26.4 的 HUD、物品栏/容器界面、原版控件从客户端资源里取出，
 做成可预览、可组合、可导出的 2D GUI 资产。**不是玩法线**，也不接管 UI 线的外壳与交互。
@@ -106,7 +106,7 @@ scripts/bake-hud.mjs        # jar → gui/** + assets.json
 scripts/hud-manifest.mjs    # catalog.js → curated.json
 src/hud/layout.js           # 快捷栏 / 物品栏原版坐标
 src/hud/assets.js           # manifest + 懒加载
-src/hud/draw.js             # drawHotbar / drawInventory
+src/hud/draw.js             # drawHotbar / drawInventory / drawStatus / drawHud
 hud.html                    # H2 独立资产/坐标验收页（不是统一外壳）
 ```
 
@@ -140,6 +140,8 @@ hud.html                    # H2 独立资产/坐标验收页（不是统一外�
 ```js
 drawHotbar(ctx, { assets, guiWidth, guiHeight, selectedSlot, hotbar, offhand })
 drawInventory(ctx, { assets, guiWidth, guiHeight, items, playerPreview })
+drawStatus(ctx, { assets, guiWidth, guiHeight, health, absorption, armor, food, airSupply, xpProgress, xpLevel, ... })
+drawHud(ctx, state)        // 快捷栏 + 状态条组合
 ```
 
 ## 6. 里程碑
@@ -186,11 +188,16 @@ drawHotbar(ctx, { assets, guiWidth: 320, guiHeight: 240, selectedSlot: 2 });
 ```
 
 
-### H3 完整 HUD 与容器族
+### H3 状态条 / 准星（已完成，alpha.52）
 
-- 心/饥饿/护甲/氧气/经验条；准星与攻击指示器；效果图标。
-- 工作台、熔炉、箱子（`generic_54`）、潜行者盒等容器背景与空槽。
-- 样例状态滑杆（生命 0–20、饥饿、护甲、氧气、经验、选中槽）。
+- `src/hud/layout.js` 新增 `statusLayout`：心/护甲/饥饿/氧气 stride 8、9×9；生命基准 `guiHeight-39`，
+  护甲与氧气 `guiHeight-49`（多行生命再上移），经验条 `(guiWidth-182)/2, guiHeight-29`。
+- `drawStatus` 画 10 心/10 饥饿/10 护甲/10 气泡、XP 背景与进度、准星与 crosshair 攻击指示器；
+  支持普通/中毒/凋零/冰冻/硬核/载具心形、伤害吸收、饥饿效果、闪烁变体。
+- `hud.html` 新增「状态 HUD」预览和生命/吸收/护甲/饥饿/氧气/经验/等级滑杆；`out/hud-status.png` 是样例截图。
+- XP 等级数字按 26.4 `ContextualBar.extractExperienceLevel` 居中；MC Bitmap 当前数字 advance 异常，
+  这里用 MC Unifont 画等级数字，避免数字挤成问号。
+- 未做：工作台、熔炉、箱子（`generic_54`）、潜行者盒等容器背景与空槽；效果图标、Boss 条、Toast。
 
 ### H4 控件与叠加层
 
@@ -237,7 +244,7 @@ UI 线需要 HUD 时，按这个顺序接：
 
 1. 直接读 `public/hud/assets.json` 确认 sprite id、尺寸、nine-slice 与动画；`npm run hud:assets` 可重建。
 2. H2 已可接 `drawHotbar` / `drawInventory`；state 由玩法线或样例提供，玩家预览与物品图标由实体/玩法线注入。
-3. H3 完成后接 `drawContainer(ctx, screenId, state, { scale })`；物品图标走 ItemStudio 已有输出。
+3. H3 状态条已接 `drawStatus`；容器族完成后接 `drawContainer(ctx, screenId, state, { scale })`；物品图标走 ItemStudio 已有输出。
 4. 需要新界面时先加 manifest 条目，不在 UI 组件里手画原版贴图。
 5. UI 线自己的外壳样式继续走 `docs/UI.zh-CN.md` 的 token，不把 HUDStudio 的预览样式带进外壳。
 
