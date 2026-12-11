@@ -1,0 +1,108 @@
+/* Sky / fog / cloud environment, straight from the vanilla attribute stack.
+ *
+ * Chain in 26.4 (all verified against the decompiled client):
+ *   dimension_type/overworld.json  ->  default attribute values (sky #78a7ff, fog #c0d8ff, cloud #ccffffff)
+ *   biome json                     ->  per-biome overrides (data/minecraft/worldgen/biome/*.json)
+ *   Timelines.OVERWORLD_DAY        ->  time-of-day modifiers, baked into timelines.min.json
+ *   AtmosphericFogEnvironment      ->  fog colour = lerp(fog_color, sky_color, 1 - pow(...))
+ *
+ * Everything here is a formula from the game code; nothing is hand-tuned.
+ */
+//    GitHub@StarsailsClover
+import { Track, easingOf } from './timeline.js';
+
+const rgb24 = (c) => [((c >>> 16) & 255) / 255, ((c >>> 8) & 255) / 255, (c & 255) / 255];
+const alpha8 = (c) => ((c >>> 24) & 255) / 255;
+
+/* ARGB.vector3fFromRGB24 / vector4fFromARGB32 */
+export const rgbOf = (argb) => rgb24(argb >>> 0);
+export const rgbaOf = (argb) => [...rgb24(argb >>> 0), alpha8(argb >>> 0)];
+
+const lerpVec = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+const lerpNum = (a, b, t) => a + (b - a) * t;
+
+/* ColorModifier.MULTIPLY_RGB / MULTIPLY_ARGB / FloatModifier.MULTIPLY / MAXIMUM */
+const applyModifier = (mod, base, arg) => {
+  switch (mod) {
+    case 'multiply_rgb': return [base[0] * arg[0], base[1] * arg[1], base[2] * arg[2], base[3] ?? 1];
+    case 'multiply_argb': return base.map((v, i) => v * arg[i]);
+    case 'multiply': return base * arg;
+    case 'maximum': return Math.max(base, arg);
+    case 'override': return arg;
+    default: throw new Error(`unknown modifier ${mod}`);
+  }
+};
+
+export class SkyEnv {
+  constructor(json) {
+    this.period = json.period_ticks;
+    this.source = json.source;
+    this.tracks = {};
+    for (const [name, c] of Object.entries(json.curves)) {
+      const isVec = Array.isArray(c.keys[0][1]);
+      this.tracks[name] = {
+        modifier: c.modifier,
+        track: new Track(c.keys, {
+          period: this.period,
+          easing: easingOf(c.easing),
+          lerp: isVec ? lerpVec : lerpNum,
+        }),
+      };
+    }
+  }
+
+  /* every curve at one tick */
+  raw(tick) {
+    const out = {};
+    for (const [name, t] of Object.entries(this.tracks)) out[name] = t.track.sample(tick);
+    return out;
+  }
+
+  /* tick + base colours (biome attribute or dimension default) -> final values */
+  at(tick, base) {
+    const r = this.raw(tick);
+    const m = (name, b) => applyModifier(this.tracks[name].modifier, b, r[name]);
+    return {
+      tick,
+      sky: m('sky_color', base.sky).slice(0, 3),
+      fog: m('fog_color', base.fog).slice(0, 3),
+      cloud: m('cloud_color', base.cloud ?? [1, 1, 1, 1]),
+      sunriseSunset: r.sunrise_sunset_color,
+      starBrightness: r.star_brightness,
+      skyLightColor: m('sky_light_color', [1, 1, 1, 1]).slice(0, 3),
+      skyLightFactor: m('sky_light_factor', 1),
+      skyLightLevel: m('sky_light_level', 15),
+      sunAngle: r.sun_angle,
+      moonAngle: r.moon_angle,
+      starAngle: r.star_angle,
+    };
+  }
+}
+
+export async function loadTimelines(url = 'world/timelines.min.json') {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`timelines: ${res.status} ${url}`);
+  return new SkyEnv(await res.json());
+}
+
+/* Hour (0..24, 6 = sunrise) -> vanilla tick (0 = 06:00, 6000 = noon). */
+export function tickFromHour(hour) {
+  const t = Math.round((hour - 6) * 1000);
+  return ((t % 24000) + 24000) % 24000;
+}
+
+/* AtmosphericFogEnvironment.getBaseColor, minus the rain/sun-glare terms we do not model. */
+export function atmosphericFog({ fog, sky, renderDistanceChunks, skyFogEnd = 512 }) {
+  const skyFogEndChunks = Math.min(skyFogEnd / 16, renderDistanceChunks);
+  let mix = Math.max(0, Math.min(1, skyFogEndChunks / 32));
+  mix = 0.25 + (1 - 0.25) * mix;          // Mth.clampedLerp(x, 0.25, 1)
+  mix = 1 - Math.pow(mix, 0.25);
+  return lerpVec(fog, sky, mix);
+}
+
+/* FogRenderer.setupFog: the render-distance term is the one that hides the chunk edge. */
+export function renderDistanceFog(radiusChunks) {
+  const blocks = radiusChunks * 16;
+  const span = Math.max(4, Math.min(64, blocks / 10));
+  return [blocks - span, blocks];
+}

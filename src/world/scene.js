@@ -11,7 +11,8 @@ import { buildLight, lightFactor } from './light.js';
 import { buildCharGeometry, BONE_COUNT, BONE_INDEX, BONES } from '../lib/charGeom.js';
 import { makeCloudTexture } from './clouds.js';
 import { applyProps } from './props.js';
-import { skyAt } from './sky.js';
+import { loadTimelines, tickFromHour, atmosphericFog, renderDistanceFog, rgbOf } from './env.js';
+import { sunDir } from './sky.js';
 import { buildMobGeometry, mobBones, mobAnimPose, MOBS_SAMPLE, mobClipPose, clipLength, WORLD_CLIPS } from './mobs.js';
 import { BRAIN_SAMPLE, brainHit } from './brain.js';
 import { mat } from '../lib/mat4.js';
@@ -75,11 +76,14 @@ export class WorldScene {
     const assets = await loadAssets(base);
     /* ?tint=flat：不挂群系表，退回旧的固定近似色 —— 只用来拍「着色前/后」对照 */
     const flatTint = new URLSearchParams(location.search).get('tint') === 'flat';
-    const [world, biomes] = await Promise.all([
+    const [world, biomes, env] = await Promise.all([
       loadWorld({ base, regions, radius }),
       flatTint ? null : loadBiomes(base),
+      loadTimelines(`${base}/timelines.min.json`),
     ]);
     world.biomes = biomes;
+    /* 天空/雾/云的时间曲线（Timelines.OVERWORLD_DAY 烘出来的） */
+    this.env = env;
     if (!world.chunks.size) throw new Error('no chunks in radius ' + radius);
     world.palette = assets.palette;
     world.noLight = new URLSearchParams(location.search).get('light') === 'off';  // 调试：关光照做对照
@@ -114,9 +118,10 @@ export class WorldScene {
     this.loadMs = loadMs;
     this.backend.setAtlas(assets.atlas);
     if (this.clouds !== false) this.backend.setClouds(this.cloudTex || (this.cloudTex = makeCloudTexture()));
-    /* 视距边缘要藏进雾里，否则会看到世界的「切面」 */
-    const far = radius * 16;
-    this.fog = [far * 0.30, far * 0.88];
+    /* 视距边缘要藏进雾里，否则会看到世界的「切面」。距离按 FogRenderer.setupFog 的
+     * 渲染距离项算（rd - clamp(rd/10,4,64) .. rd），不是手挑的比例。 */
+    this.radius = radius;
+    this.fog = renderDistanceFog(radius);
     this.stats = { chunks: list.length, quads: this.quads, waterQuads: wq, props: this.props, loadMs, meshMs: this.meshMs, mb: this.vertBytes / 1048576, lightMs: world.light?.ms || 0, backend: this.backendName };
     return this.stats;
   }
@@ -241,6 +246,40 @@ export class WorldScene {
     }
   }
 
+  /* ── 天空 / 雾 / 云 ──
+   * 全部来自 biomes.min.json（群系属性）+ timelines.min.json（时间曲线），
+   * 基色缺省取 dimension_type/overworld.json 的值，没有任何手挑常数。
+   * 原版的 attribute probe 在相机处做空间插值，这里按相机所在群系单点取样。
+   */
+  atmosphere(hour, eye) {
+    const tick = tickFromHour(hour);
+    const bt = this.world?.biomes;
+    const id = this.world ? this.world.biomeAtWorld(eye[0], eye[1], eye[2]) : 'minecraft:plains';
+    const base = {
+      sky: rgbOf(bt ? bt.skyColor(id) : 0xff78a7ff),        // dimension_type visual/sky_color
+      fog: rgbOf(bt ? bt.fogColor(id) : 0xffc0d8ff),        // dimension_type visual/fog_color
+      cloud: [1, 1, 1, 0xcc / 255],                          // dimension_type visual/cloud_color #ccffffff
+    };
+    const env = this.env
+      ? this.env.at(tick, base)
+      : { sky: base.sky, fog: base.fog, cloud: base.cloud, skyLightFactor: 1, skyLightLevel: 15, starBrightness: 0, sunriseSunset: [1, 1, 1, 0] };
+    const sun = sunDir(hour);
+    return {
+      tick,
+      sun,
+      /* 地平线那圈是雾色，不是天色：AtmosphericFogEnvironment 把二者按视距混过 */
+      horizon: atmosphericFog({ fog: env.fog, sky: env.sky, renderDistanceChunks: this.radius || 8 }),
+      zenith: env.sky,
+      cloud: env.cloud.slice(0, 3),
+      skyK: env.skyLightFactor,                              // visual/sky_light_factor：1 → 0.24
+      dayL: Math.max(0, Math.min(1, env.skyLightLevel / 15)), // gameplay/sky_light_level：15 → 4
+      stars: env.starBrightness,
+      sunrise: env.sunriseSunset,
+      /* 太阳落到地平线以下就别再给方块打方向光了 */
+      sunUp: Math.max(0, Math.min(1, (sun[1] + 0.02) / 0.10)),
+    };
+  }
+
   /* ── 渲染 ──
    * pose：{ head: {rx,ry,rz,tx,ty,tz}, body: {...}, ... }（缺省骨按零变换）
    * 仍接受旧的 headPitch / headYaw 两参数，内部合成一份只有头的 pose。
@@ -296,7 +335,7 @@ export class WorldScene {
     const pk = this.world ? this.world.lightPacked(charPos[0], charPos[1] + 1, charPos[2]) : 15 * 16;
     const cSky = Math.floor(pk / 16), cBlk = pk - cSky * 16;
     /* 天光要跟着时刻走：夜里站在露天也是暗的，火把那份照旧 */
-    const atm = skyAt(hour);
+    const atm = this.atmosphere(hour, eye);
     const charLight = [lightFactor(cSky) * atm.skyK, lightFactor(cBlk)];
     /* 玩家 0.9375（AvatarRenderer.scale），怪物在 mobs.js 里用 1/16 */
     const model = mat.trs(charPos, charYaw, 0.9375 / 16);
