@@ -10,7 +10,8 @@
 //    GitHub@StarsailsClover
 import { evaluateTrack, EASE_IDS, BONE_KEYS } from './timeline.js';
 
-export const EDIT_BONES = ['body', 'head', 'rarm', 'larm', 'rleg', 'lleg'];
+/* 顺序跟着 pose.js 的 EVAL_ORDER：手掌排在右臂后面，面板上就贴着右臂展开 */
+export const EDIT_BONES = ['body', 'head', 'rarm', 'rhand', 'larm', 'rleg', 'lleg'];
 export const EDIT_AXES = ['rx', 'ry', 'rz'];
 /* 只有四肢能弯：bend 不是骨矩阵的通道，交给顶点着色器折下半段（见 lib/bend.js） */
 export const BEND_BONES = ['rarm', 'larm', 'rleg', 'lleg'];

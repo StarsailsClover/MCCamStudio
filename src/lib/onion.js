@@ -27,7 +27,7 @@ export const ONION_TINTS = {
 export const ONION_PARTS = [
   { id: 'all', name: '全身', bones: null },
   { id: 'head', name: '头', bones: ['head'] },
-  { id: 'arms', name: '双臂', bones: ['rarm', 'larm'] },
+  { id: 'arms', name: '双臂', bones: ['rarm', 'rhand', 'larm'] },
   { id: 'legs', name: '双腿', bones: ['rleg', 'lleg'] },
   { id: 'body', name: '躯干', bones: ['body'] },
 ];

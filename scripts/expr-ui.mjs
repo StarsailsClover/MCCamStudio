@@ -171,13 +171,32 @@ await btn('撤销');
 await new Promise((r) => setTimeout(r, 300));
 ok('撤销回到大笑（表情是一步，不是两步）', (await faceAt()).mouth === 1 && (await faceAt()).open > 0.5, JSON.stringify(await faceAt()));
 
+/* 逐像素差：文件大小只能说明「压缩后不一样」，而压缩率对一块纯色特别不敏感 */
+const pixDiff = async (fa, fb) => page.evaluate(async (a, b) => {
+  const load = (src) => new Promise((res) => { const im = new Image(); im.onload = () => res(im); im.src = src; });
+  const [ia, ib] = await Promise.all([load(a), load(b)]);
+  const cv = document.createElement('canvas');
+  cv.width = ia.width; cv.height = ia.height;
+  const g = cv.getContext('2d');
+  g.drawImage(ia, 0, 0); const da = g.getImageData(0, 0, cv.width, cv.height).data;
+  g.drawImage(ib, 0, 0); const db = g.getImageData(0, 0, cv.width, cv.height).data;
+  let n = 0;
+  for (let i = 0; i < da.length; i += 4) {
+    if (Math.abs(da[i] - db[i]) + Math.abs(da[i + 1] - db[i + 1]) + Math.abs(da[i + 2] - db[i + 2]) > 12) n++;
+  }
+  return n;
+}, 'data:image/png;base64,' + fs.readFileSync(fa).toString('base64'), 'data:image/png;base64,' + fs.readFileSync(fb).toString('base64'));
+
 /* 脸上真的变了：三张图两两不同（不是只在数据里改了） */
 const bytes = (f) => fs.statSync(f).size;
 const hash = (f) => crypto.createHash('md5').update(fs.readFileSync(f)).digest('hex').slice(0, 10);
 ok('微笑 / 大笑 / 难过的画面各不相同（真的画出来了）',
   new Set([smilePng, laughPng, sadPng].map(hash)).size === 3,
   [smilePng, laughPng, sadPng].map((f) => hash(f) + ':' + bytes(f)).join(' / '));
-ok('有表情和原版皮肤也不一样', Math.abs(bytes(smilePng) - bytes(nonePng)) > 200, `${bytes(nonePng)} → ${bytes(smilePng)}`);
+{
+  const n = await pixDiff(nonePng, smilePng);
+  ok('有表情和原版皮肤也不一样（逐像素）', n > 300, `${n} px 不同`);
+}
 
 await browser.close();
 server.close();

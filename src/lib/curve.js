@@ -10,8 +10,8 @@
 //    GitHub@StarsailsClover
 import { evaluateTrack, BONE_KEYS, tangentIn, tangentOut } from './timeline.js';
 
-export const CURVE_BONES = ['body', 'head', 'rarm', 'larm', 'rleg', 'lleg'];
-export const BONE_NAME = { body: '身', head: '头', rarm: '右臂', larm: '左臂', rleg: '右腿', lleg: '左腿' };
+export const CURVE_BONES = ['body', 'head', 'rarm', 'rhand', 'larm', 'rleg', 'lleg'];
+export const BONE_NAME = { body: '身', head: '头', rarm: '右臂', rhand: '右手', larm: '左臂', rleg: '右腿', lleg: '左腿' };
 export const AXIS_NAME = { rx: 'X', ry: 'Y', rz: 'Z', tx: 'TX', ty: 'TY', tz: 'TZ', bend: '弯' };
 
 /* 总览时每条轴一个颜色。固定表而不是按顺序取色：同一根骨骼今天多了条轴，
