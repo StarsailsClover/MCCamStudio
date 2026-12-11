@@ -330,8 +330,14 @@ export function paintFace(rig, gaze, blinkL, blinkR, mouth = 0, open = 0, brow =
     const p = left ? blinkL : blinkR;
     const vis = 1 - p;
     if (vis <= 0.02) continue;
-    const tx = c.x + (left ? dxL : dxR);
-    const ty = c.y + (left ? dyL : dyR);
+    /* 每只眼只有 2 texel 宽（u9..10 / u13..14）；不夹的话右眼往左看会把
+     * 虹膜画到鼻梁 u12 上，看起来像第三只眼。TNPmeme 的 irisOffsets 也是
+     * 按 eyes.w - iris.w 夹在眼窝里。 */
+    const box = left ? [9, 10] : [13, 14];
+    const tx = Math.max(box[0], Math.min(box[1], c.x + (left ? dxL : dxR)));
+    /* 纵向也只许待在眼带里：两行眼带没有余量，整格位移会把下半行推到
+     * 脸颊 y15 上，看起来像眼下多了一颗痣。夹住后上下看只会压成一行。 */
+    const ty = Math.max(eye.y, Math.min(eye.y + eye.h - 1, c.y + (left ? dyL : dyR)));
     if (tx < 8 || tx > 15 || ty < FACE_Y0 || ty > FACE_Y1) continue;
     const i = px(tx, ty);
     buf[i] = Math.round(lerp(buf[i], c.r, vis));

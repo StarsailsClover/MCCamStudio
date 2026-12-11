@@ -41,19 +41,25 @@ ok('虹膜两列 y=13..14 已擦成眼白', irisLeft === 0, String(irisLeft));
 ok('虹膜颜色不是睫毛色（不能是一对黑条）', lum(rig.irises.reduce((a, c) => [a[0] + c.r, a[1] + c.g, a[2] + c.b], [0, 0, 0]).map((v) => v / rig.irises.length)) > lum([138, 93, 112]) + 20);
 
 /* 贴图路线：静帧必须和原皮肤逐像素一致；眨眼不能留下虹膜 */
-const still = paintFace(rig, { x: 0, y: 0 }, 0, 0);
+const still = Uint8Array.from(paintFace(rig, { x: 0, y: 0 }, 0, 0));
 let stillDiff = 0;
 for (let y = 12; y <= 14; y++) for (let x = 8; x <= 15; x++) {
   if (!same(at(base, x, y), at(still, x, y))) stillDiff++;
 }
 ok('静帧贴图与原皮肤逐像素一致（不放大、不重画）', stillDiff === 0, String(stillDiff));
-const blink = paintFace(rig, { x: 0, y: 0 }, 1, 1);
+const blink = Uint8Array.from(paintFace(rig, { x: 0, y: 0 }, 1, 1));
 let blinkIris = 0;
 for (const x of [10, 13]) for (const y of [13, 14]) {
   const c = at(blink, x, y);
   if (Math.abs(c[0] - rig.lid[0]) > 2 || Math.abs(c[1] - rig.lid[1]) > 2 || Math.abs(c[2] - rig.lid[2]) > 2) blinkIris++;
 }
 ok('闭眼后虹膜被眼皮色完全盖住（没有手画眼残留）', blinkIris === 0, String(blinkIris));
+const gr = Uint8Array.from(paintFace(rig, { x: 1, y: 0 }, 0, 0));
+const gl = Uint8Array.from(paintFace(rig, { x: -1, y: 0 }, 0, 0));
+ok('右看时左眼虹膜不越进鼻梁 u11', same(at(gr, 11, 13), at(base, 11, 13)), JSON.stringify(at(gr, 11, 13)));
+ok('左看时右眼虹膜不越进鼻梁 u12', same(at(gl, 12, 13), at(base, 12, 13)), JSON.stringify(at(gl, 12, 13)));
+ok('右看时右眼虹膜能到 u14（外眼角）', !same(at(gr, 14, 13), at(rig.blank, 14, 13)), JSON.stringify(at(gr, 14, 13)));
+ok('左看时左眼虹膜能到 u9（外眼角）', !same(at(gl, 9, 13), at(rig.blank, 9, 13)), JSON.stringify(at(gl, 9, 13)));
 
 /* 3D 眼屏是可选实验，不再进主脸；这里只钉住它的落点，防止以后误接 */
 const pair = buildEyePair({ sclera: rig.sclera, lid: rig.lid, iris: [181, 133, 152], eyeRect: rig.eye, irisRect: rig.iris });
