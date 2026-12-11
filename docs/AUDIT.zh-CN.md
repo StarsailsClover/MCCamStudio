@@ -1,6 +1,6 @@
 # 项目完成度审计 · `26.2.0-alpha.1`
 
-审计时间：2026-12-11 · 分支 `ui/workbench` · 基线 `6d01425` + 本轮 D 阶段改动
+审计时间：2026-12-11 · 分支 `v26.1`（新外壳已合并）· 基线 `46e2fb4` · 版本 `26.2.0-alpha.1`
 
 ## 结论
 
@@ -46,9 +46,10 @@
    - ✅ 方块 16³ 体素、`?block=` 深链、特殊物品按方块打开、体素拾取坐标。
    - ✅ `pack.js` 资源包烘焙已接 UI（alpha.44）；`item:pack` 通过 zip 结构 / CRC 验收。
    - ⏳ 仍有：特殊物品（`player_head`）仍不支持、只在原版资产里是 synth 立方体；待原版实机验收。
-2. **E · 分支收口（未开始）**
-   - `ui/workbench` 与 `origin/v26.1` 已分叉：本分支 40+ 提交，远端 96 提交（alpha.68）。
-   - 剩余冲突预计只剩 README / package / lock；但**合并方向需要产品决策**，不能直接 merge / force push。
+2. **E · 分支收口（已完成，26.2.0-alpha.1）**
+   - 以 `origin/v26.1` 为第二父提交合并，`index.html` 默认进入六工作区外壳；旧世界页保留 `/world.html`。
+   - 引擎侧取主线 alpha.84/85/86（体素、结构、实体、方块状态、水面、陶罐 UV）；外壳侧保留 `src/ui` / `src/state` / `src/app`。
+   - 合并提交：`0571fc0`（首次合入）、`534d4db`（alpha.85 同步）、`46e2fb4`（alpha.86 同步）。
 
 ### P1 · 影响完成度与可信度
 
@@ -56,7 +57,7 @@
 4. **实体 AI 成本**：`simulate(mob, t)` 每帧从 0 重算到 `aiT`（最长 24s × 30Hz），属于演示级实现；应换 `advance()` 增量推进。
 5. **实体状态同步**：右栏 180ms 轮询 `setState`；AI 切片段已同步，但没有逐帧性能钩子 / URL 状态回写。
 6. **WebGPU 真机未复验**：B2 的 11 float 光照、水透明 pass、云层代码只过了构建与 SwiftShader；真机在用户本地 Windows（ZC / STRIKE6）。
-7. ✅ `package-lock.json` 已同步到 alpha.44（`npm install --package-lock-only`）。
+7. ✅ `package-lock.json` 已同步到 `26.2.0-alpha.1`（含 `lucide-react` 与 `pngjs`）。
 8. **`public/entity/atlas.json` 不在仓库**：远端说明从 client.jar 解出、不入库；本分支的 `EntityView` 不依赖它，但文档仍提到。
 
 ### P2 · 体验/整洁
@@ -67,15 +68,17 @@
 12. 中文 README 的正文仍停在 alpha.14，增量和版本号已更新，但历史章节没有逐节重写。
 13. ✅ 本轮已顺手修：`MERGE-PLAN` 的 B 段标题与水面说明不再写“B2 待做”。
 
-## 建议顺序
+## 合并后的遗留与规划
 
-1. **D**：先移植 `grid / voxelize / mesh / catalog / pick`，给 `createItemView` 写适配层；`ItemStudio` 现有 47 物品与批量图作为回归基线。
-2. **E**：D 验收后只处理 README / package / lock，版本统一到 `26.2.0-alpha.1`，跑全量 `check` 再推送。
-3. **C 收尾**（可并行）：真机 WebGPU 复验、实体 AI 增量、苦力怕/玩家行为决策、真实皮肤替换。
-4. 每步单独提交、单独跑 `npm run check`；不 force push，不动 `origin/v26.1`。
+1. **主线能力回迁外壳**（P0）：`/world.html` 目前保留贴结构、60fps 导出、语音驱动等主线能力；下一步按「道具 → 结构 → 世界」逐项搬进六工作区，搬一项删一项，旧页只做兜底。
+2. **两套 ItemStudio 收口**（P0）：`src/item/ItemStudio.jsx` 是主线独立页（已支持 cube state picker），`src/ui/ItemStudio.jsx` 是外壳版（体素 + 资源包）；先把状态选择、方块面编辑接进外壳，再决定独立页去留。
+3. **真机 WebGPU 复验**（P1）：云端只有 SwiftShader；在本地 Windows（ZC / STRIKE6）跑 WebGPU 首帧、光照、水面、云层与 60fps 导出。
+4. **提交信息语言**（P1）：`.githooks/commit-msg` 已拒中文主题；历史 `ui/workbench` 线仍有非英文提交，重写需要 force-push，未执行。新提交一律英文，合并提交已按此执行；`npm run commit:lint` 最近 60 条仍有 29 条中文，均来自已推送的 UI 历史线，未改写。
+5. **实体/结构收尾**（P1）：实体 AI 增量推进、真实皮肤替换；结构组 id 兜底已加，后续把分组写回样本元数据。
+6. 每步单独提交、单独跑 `npm run check`；不 force push，不覆盖其他 agent 的在线提交。
 
 ## 本轮验收记录
 
-- `npm run check`：构建 + 尺寸审计 + **10 区断言** + 动画居中（最大 2.8px）+ 导出 60 帧 / 2.0s / H.264 High，RMSE 11.9 / 12.3 / 13.7，全部通过。
+- `npm run check`：构建 + 尺寸审计 + **10 区断言** + 动画居中（最大 3.8px）+ 导出 60 帧 / 2.0s / H.264 High，RMSE 12.1 / 12.8 / 14.1，全部通过。
 - `npm run ui:audit`：六工作区全部合规。
 - 实体：42 面、`texOk=true`、画布有像素；僵尸 / 骷髅 / 村民三张皮肤均能加载。
