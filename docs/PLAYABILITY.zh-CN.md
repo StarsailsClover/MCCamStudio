@@ -41,6 +41,20 @@
 
 1. **操控与运动** —— 键位、固定 20 Hz tick、走/跑/潜行/跳/跑跳，常数照上表；碰撞用现成的方块查询。
    验收：脚本跑 200 tick，位置与黄金轨迹逐 tick 对齐（轨迹由同一份移植生成后冻结为回归）。
+
+### 第 1 步现状（2026-12-12）
+
+`src/world/motion.js` 把物理单独移植出来，不依赖渲染：`PHYS`、`squareInput`（`modifyInputSpeedForSquareMovement`）、
+`inputVector`、`frictionInfluencedSpeed`、`aabbOf`、`sweepBox` 与 `PlayerBody.tick`。`src/world/controller.js` 把键盘
+（WASD / 空格 / Shift / Ctrl）接到固定 20 Hz tick 上，`?play=1` 打开。
+
+三个不依赖我们自己轨迹的锚点：跳跃峰高 **1.2522**、行走 **4.317 m/s**、疾跑 **5.612 m/s**（潜行 **1.295 m/s**）。
+移植全部命中；`scripts/motion-test.mjs` 把这四个数连同冻结的 200 tick 剧本（走 60 + 疾跑 60 + 潜行 40 + 跳 40 →
+平地 32.489891 格，摩擦 0.6）一起钉住。
+
+已知近似：方块一律当满方块（没有半砖/栅栏）、不处理实体碰撞、蛛网与气泡柱；方块摩擦在方块表落地前写死 0.6；
+`Entity.move` 的上台阶分支还没接通。
+
 2. **头/臂动画钩子** —— 头朝向、挥手计时、潜行姿态，全部由 tick 状态驱动，替掉现在的手调滑杆。
 3. **方块交互** —— `Entity.pick` 射线（生存 4.5 / 创造 5）、破坏进度、方块掉落成 `ItemEntity`。
 4. **物品** —— 原版拾取延迟的掉落物、背包槽位、手持切换。
@@ -48,3 +62,10 @@
 6. **界面** —— 箱子 / 熔炉 / 合成台 / 村民交易面板。
 
 第 1–2 步归世界线；3–6 需要实体线与 UI 线的模型、物品渲染与界面排版，所以这份文件只定契约和常数。
+
+### 第 3 步现状（部分）
+
+`src/world/raycast.js` 按原版 `Entity.pick` 的体素走法（三轴 `tMax`/`tDelta`，先到边界者优先）对碰撞形状做拾取，
+reach 4.5 / 5.0；`scene.pickFrom(origin, dir, reach)` 暴露出来，`window.__pickLook()` 沿当前相机方向跑一次。
+破坏进度与方块编辑还缺硬度表——硬度写在 `Blocks.java` 的注册里，不在数据文件里，得先把反编译出来的类解析成表，
+`Block.getDestroyProgress` 才谈得上照搬。

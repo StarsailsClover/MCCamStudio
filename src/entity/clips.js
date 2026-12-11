@@ -70,4 +70,18 @@ export const LOOK = {
   },
 };
 
-export const CLIPS = { walk: WALK, run: RUN, wave: WAVE, idle: IDLE, shoot: SHOOT, ignite: IGNITE, look: LOOK };
+/* 马：AbstractEquineModel.setupAnim 的步态观感。四腿对角相位（左前/右后、右前/左后），
+ * 头和尾巴做低幅跟随；时间 1.2s 一个完整步周期。 */
+export const HORSE_WALK = {
+  length: 1.2,
+  parts: {
+    head_parts: [[0, 0, 0, 0], [0.3, 4, 0, 0], [0.6, 0, 0, 0], [0.9, -4, 0, 0], [1.2, 0, 0, 0]],
+    left_front_leg: [[0, 26, 0, 0], [0.3, 8, 0, 0], [0.6, -26, 0, 0], [0.9, -8, 0, 0], [1.2, 26, 0, 0]],
+    right_hind_leg: [[0, 26, 0, 0], [0.3, 8, 0, 0], [0.6, -26, 0, 0], [0.9, -8, 0, 0], [1.2, 26, 0, 0]],
+    right_front_leg: [[0, -26, 0, 0], [0.3, -8, 0, 0], [0.6, 26, 0, 0], [0.9, 8, 0, 0], [1.2, -26, 0, 0]],
+    left_hind_leg: [[0, -26, 0, 0], [0.3, -8, 0, 0], [0.6, 26, 0, 0], [0.9, 8, 0, 0], [1.2, -26, 0, 0]],
+    tail: [[0, 0, 0, 0], [0.6, 6, 0, 0], [1.2, 0, 0, 0]],
+  },
+};
+
+export const CLIPS = { walk: WALK, run: RUN, wave: WAVE, idle: IDLE, shoot: SHOOT, ignite: IGNITE, look: LOOK, horse_walk: HORSE_WALK };

@@ -16,6 +16,7 @@ const bounds = (faces) => {
 for (const id of [
   'skeleton_skull', 'wither_skeleton_skull', 'zombie_head', 'creeper_head',
   'skeleton_wall_skull', 'wither_skeleton_wall_skull', 'zombie_wall_head', 'creeper_wall_head',
+  'player_head', 'player_wall_head',
 ]) {
   assert.equal(skullFor('minecraft:' + id)?.faces.length, 6, `${id} 不是 6 面 SkullModel`);
 }
@@ -54,7 +55,21 @@ const dragonWall = skullFor('minecraft:dragon_wall_head');
 const dw = bounds(dragonWall.faces);
 assert.ok(dw.lo[1] >= 3.99 && dw.lo[1] <= 4.01, '墙挂龙首 y 未抬到 4');
 
-for (const f of ['skull_skeleton.png', 'skull_dragon.png']) {
+/* PiglinHeadModel：头 10×8×8 + 鼻 + 2 獠牙 + 2 耳 = 6 盒 × 6 面；
+ * 耳朵是 head 的子骨，静态 ±30° 必须已经烘进几何（z 范围会比头宽）。 */
+for (const id of ['piglin_head', 'piglin_wall_head']) {
+  const p = skullFor('minecraft:' + id);
+  assert.ok(p, `${id} 未注册`);
+  assert.equal(p.faces.length, 36, `${id} 不是 6 盒 × 6 面`);
+  assert.ok(p.faces.every((f) => f.uvs?.length === 4), `${id} 缺少逐角点 UV`);
+}
+const pig = skullFor('minecraft:piglin_head');
+const pb = bounds(pig.faces);
+assert.ok(pb.lo[0] < 1 && pb.hi[0] > 15, '猪灵头没有按 10 texel 宽居中');
+assert.ok(pb.lo[1] >= -0.01 && pb.hi[1] <= 8.01, '猪灵头 y 未落在 0..8');
+assert.ok(pb.lo[0] < 1 && pb.hi[0] > 15, '猪灵耳没有形成外扩轮廓');
+
+for (const f of ['skull_skeleton.png', 'skull_dragon.png', 'piglin.png', 'player_steve.png']) {
   const p = `public/entity/${f}`;
   assert.ok(fs.existsSync(p), `${p} 缺失`);
   const b = fs.readFileSync(p);

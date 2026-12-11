@@ -13,6 +13,7 @@ import { CLIPS } from './clips.js';
 import { MOBS, simulate } from './ai.js';
 import { TRIM_HEX, TRIM_PATTERNS, trimHex } from '../shared/trim.js';
 import { backRig, backTexture, isPlayer } from './back.js';
+import { HORSE_ARMOR_PARTS } from './animalParts.js';
 
 const VS = `#version 300 es
 in vec3 aPos; in vec2 aUV; uniform mat4 uMVP; out vec2 vUV;
@@ -37,6 +38,7 @@ export const ENTITY_TEXTURES = {
   player: '/skins/character.png',
   player_slim: '/skins/character.png',
   armor_stand: '/entity/armorstand.png',
+  horse: '/entity/horse_brown.png',
 };
 
 export const ENTITY_MOBS = [
@@ -51,6 +53,7 @@ export const ENTITY_MOBS = [
   { id: 'player', name: '玩家（粗臂）' },
   { id: 'player_slim', name: '玩家（细臂）' },
   { id: 'armor_stand', name: '盔甲架' },
+  { id: 'horse', name: '马（皮革马铠）' },
 ];
 
 /* 26.4 单独烘焙的外层：
@@ -65,6 +68,8 @@ export const ENTITY_OVERLAYS = {
 
 /* 26.4 equipment/humanoid 的材质；盔甲架也挂 HumanoidArmorLayer，只是骨架不同。 */
 export const ARMOR_MATS = ['leather', 'chainmail', 'copper', 'diamond', 'gold', 'iron', 'netherite', 'turtle_scute'];
+/* 26.4 equipment/horse_body；皮革马铠是皮革底 + 缝线 overlay。 */
+export const HORSE_ARMOR_MATS = ['leather', 'copper', 'diamond', 'gold', 'iron', 'netherite'];
 export const ARMOR_MOBS = new Set(['zombie', 'husk', 'drowned', 'skeleton', 'stray', 'wither_skeleton', 'player', 'player_slim', 'armor_stand']);
 /* 有行为机数据的实体；盔甲架/玩家不走 AI 演示。 */
 export const AI_MOBS = new Set(['zombie', 'husk', 'drowned', 'skeleton', 'stray', 'wither_skeleton', 'creeper', 'villager']);
@@ -95,6 +100,11 @@ export class EntityView {
     /* 背部装备是独立层：不改玩家皮肤/骨架，只按 PlayerCapeModel / ElytraModel 叠几何。 */
     this.back = { item: '', cape: 'migrator', open: false };
     this.backTex = new Map();
+    /* 马铠是独立装备层：默认皮革，切马时自动挂上；几何用 HORSE_ARMOR_PARTS（0.1 外扩）。 */
+    this.horseArmor = 'leather';
+    this.horseDye = '#a06540';
+    this.horseArmorTex = new Map();
+    this._horseArmorSerial = 0;
     this.villager = { ...VILLAGER_DEFAULT };
     this.armorMain = new Map();
     this.armorLegs = new Map();
@@ -302,6 +312,63 @@ export class EntityView {
     return this.back;
   }
 
+  /* 马铠：26.4 HorseRenderer 用 SimpleEquipmentLayer(HORSE_BODY)，模型是
+   * HORSE_ARMOR 层（HorseModel + CubeDeformation 0.1）。皮革底是灰阶染色图，
+   * leather_overlay 是独立缝线层；两者和本体共面，绘制时用 polygon offset 防闪烁。 */
+  async _prepareHorseArmor() {
+    const mat = this.horseArmor;
+    if (!mat || this.state.mob !== 'horse') return;
+    const jobs = [];
+    if (!this.horseArmorTex.has(mat)) {
+      jobs.push(this._loadImage(`/entity/horse_armor/${mat}.png`).then((img) => {
+        if (img) this.horseArmorTex.set(mat, this._makeTexture(img));
+      }));
+    }
+    if (mat === 'leather' && !this.horseArmorTex.has('leather:overlay')) {
+      jobs.push(this._loadImage('/entity/horse_armor/leather_overlay.png').then((img) => {
+        if (img) this.horseArmorTex.set('leather:overlay', this._makeTexture(img));
+      }));
+    }
+    await Promise.all(jobs);
+  }
+
+  setHorseArmor(mat = '', dye) {
+    this.horseArmor = HORSE_ARMOR_MATS.includes(mat) ? mat : '';
+    if (this.horseArmor === 'leather' && /^#[0-9a-f]{6}$/i.test(dye || '')) this.horseDye = dye;
+    const serial = ++this._horseArmorSerial;
+    this._prepareHorseArmor().then(() => {
+      if (serial === this._horseArmorSerial) this._draw();
+    });
+    return this.horseArmor;
+  }
+
+  _horseArmorFaces() {
+    if (this.state.mob !== 'horse' || !this.horseArmor) return null;
+    return buildRig(HORSE_ARMOR_PARTS, this._angles || {});
+  }
+
+  _drawHorseArmor() {
+    if (this.state.mob !== 'horse' || !this.horseArmor) return;
+    const base = this.horseArmorTex.get(this.horseArmor);
+    const rig = this._horseArmorFaces();
+    if (!base || !rig) return;
+    const gl = this.gl;
+    const tint = this.horseArmor === 'leather'
+      ? (this.horseDye && this.horseDye.toLowerCase() !== '#a06540' ? hexTint(this.horseDye) : LEATHER_UNDYED)
+      : WHITE;
+    gl.enable(gl.POLYGON_OFFSET_FILL);
+    gl.polygonOffset(-1, -1);
+    this._drawMesh(rig, base, 64, 64, false, tint);
+    if (this.horseArmor === 'leather') {
+      const ov = this.horseArmorTex.get('leather:overlay');
+      if (ov) {
+        gl.polygonOffset(-2, -2);
+        this._drawMesh(rig, ov, 64, 64, false);
+      }
+    }
+    gl.disable(gl.POLYGON_OFFSET_FILL);
+  }
+
   _backFaces(pose) {
     if (!this.back.item || !isPlayer(this.state.mob)) return null;
     return backRig(this.back.item, {
@@ -329,6 +396,7 @@ export class EntityView {
   }
 
   setMob(id) {
+    const wasHorse = this.state.mob === 'horse';
     this.state.mob = id;
     this.state.time = 0;
     this.state.tex = this._mobTexture(id);
@@ -336,6 +404,15 @@ export class EntityView {
     this._loadOverlays(id);
     this.aiT = 0;
     if (!AI_MOBS.has(id)) { this.state.ai = false; this.aiState = ''; this.aiDist = null; }
+    if (id === 'horse') {
+      this.cam.target = [0, 1.05, 0];
+      this.cam.dist = Math.max(this.cam.dist, 5.2);
+      this._prepareHorseArmor().then(() => this._draw());
+    } else if (wasHorse) {
+      this.cam.target = [0, 0.95, 0];
+      this.cam.dist = 4.0;
+    }
+    if (id !== 'horse' && this.state.clip === 'horse_walk') this.state.clip = 'idle';
     this.clipDef = CLIPS[this.state.clip] || CLIPS.idle;
   }
 
@@ -380,14 +457,18 @@ export class EntityView {
 
   stats() {
     const armorFaces = this._armorFaceCount();
+    const horseArmorFaces = this.state.mob === 'horse' && this.horseArmor
+      ? HORSE_ARMOR_PARTS.reduce((n, p) => n + (p.boxes?.length || 1), 0) * 6 : 0;
     return {
       mob: this.state.mob, clip: this.state.clip, time: +this.state.time.toFixed(2),
-      length: this.clipDef.length, faces: this.faces + armorFaces, baseFaces: this.faces, armorFaces,
+      length: this.clipDef.length, faces: this.faces + armorFaces + horseArmorFaces, baseFaces: this.faces, armorFaces,
       texOk: !!this.texOk, texW: this.texW, texH: this.texH,
       ai: this.state.ai, aiState: this.aiState || '', aiDist: this.aiDist ?? null,
       angles: this._angles || {},
       gear: { ...this.gear }, back: { ...this.back }, backFaces: (this._backFaces(this._angles || {})?.faces.length || 0),
-      canBack: isPlayer(this.state.mob), canArmor: ARMOR_MOBS.has(this.state.mob), villager: { ...this.villager },
+      canBack: isPlayer(this.state.mob), canArmor: ARMOR_MOBS.has(this.state.mob),
+      canHorseArmor: this.state.mob === 'horse', horseArmor: this.horseArmor, horseDye: this.horseDye, horseArmorFaces,
+      villager: { ...this.villager },
     };
   }
 
@@ -550,6 +631,7 @@ export class EntityView {
       this._drawMesh(ov, layer.tex, layer.info.tw, layer.info.th, false);
     }
     this._drawGear(pose);
+    this._drawHorseArmor();
     this._drawBack(pose);
   }
 
@@ -580,7 +662,7 @@ export class EntityView {
     cv.removeEventListener('pointerup', this._up);
     cv.removeEventListener('pointermove', this._move);
     cv.removeEventListener('wheel', this._wheel);
-    const extra = new Set([...this.armorMain.values(), ...this.armorLegs.values(), ...this.overlayMain.values(), ...this.overlayLegs.values(), ...this.trimTex.values(), ...this.backTex.values()]);
+    const extra = new Set([...this.armorMain.values(), ...this.armorLegs.values(), ...this.overlayMain.values(), ...this.overlayLegs.values(), ...this.trimTex.values(), ...this.backTex.values(), ...this.horseArmorTex.values()]);
     for (const t of extra) this.gl.deleteTexture(t);
     for (const layer of this.overlayLayers) this.gl.deleteTexture(layer.tex);
     this.gl.deleteTexture(this.tex);

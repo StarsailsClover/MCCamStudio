@@ -129,6 +129,24 @@ export function placeAnimDemo(world) {
     put(x, y, z, 'minecraft:polished_andesite');
     put(x, y + 1, z, 'minecraft:campfire', { facing, lit });
   }
+  /* 楼梯 shape / half、门上下半、熔炉 lit 的状态对照排：
+   * 这些状态在 blocks.min 里各自有面表，摆出来才能肉眼检查，而不是只看单测。 */
+  const state = at(8, 4);
+  if (state) {
+    const [sx, sy, sz] = state;
+    for (let dx = 0; dx < 6; dx++) {
+      for (let dz = 0; dz < 2; dz++) {
+        put(sx + dx, sy, sz + dz, 'minecraft:polished_andesite');
+        for (let h = 1; h <= 3; h++) put(sx + dx, sy + h, sz + dz, 'minecraft:air');
+      }
+    }
+    put(sx, sy + 1, sz, 'minecraft:oak_stairs', { facing: 'east', half: 'bottom', shape: 'straight' });
+    put(sx + 1, sy + 1, sz, 'minecraft:oak_stairs', { facing: 'east', half: 'bottom', shape: 'inner_left' });
+    put(sx + 2, sy + 1, sz, 'minecraft:oak_stairs', { facing: 'east', half: 'top', shape: 'straight' });
+    put(sx + 4, sy + 1, sz, 'minecraft:oak_door', { half: 'lower', hinge: 'left', open: 'false', facing: 'east' });
+    put(sx + 4, sy + 2, sz, 'minecraft:oak_door', { half: 'upper', hinge: 'left', open: 'false', facing: 'east' });
+    put(sx + 5, sy + 1, sz + 1, 'minecraft:furnace', { facing: 'west', lit: 'true' });
+  }
   /* L5 自发光对照：沿出生点后方摆一排，白天看材质，夜里看自发光。
    * 只用原生方块，不改 demo 以外的世界。 */
   const l5 = [

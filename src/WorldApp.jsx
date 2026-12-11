@@ -27,6 +27,7 @@ import { blinkAt } from './lib/blink.js';
 import { speakPitch, bakeSpeak } from './lib/speak.js';
 import { findOnsets, speakFromOnsets } from './lib/voice.js';
 import { gazeAt } from './lib/gaze.js';
+import { attachPlayerController } from './world/controller.js';
 import { ghostTimes, ONION_PARTS, partsOf, ONION_STEPS_FRAMES, ONION_DEFAULT_FRAMES, onionStepSec } from './lib/onion.js';
 import {
   channelsOf, channelsOfBone, sampleChannel, fitRange, normalizeSeries, handleAt,
@@ -56,6 +57,7 @@ export default function App() {
   /* 相机初值就是「载入世界之后」那一套：现在首屏不自动拉地形，
    * 但角色已经站在那儿了，初值再给个远景会显得它很远很小 */
   const camRef = useRef({ az: 0.75, el: 0.20, dist: 5.6 });
+  const padRef = useRef(null);
   const charRef = useRef({ pos: [0.5, 64, 0.5], yaw: 0.45 });
   const secRef = useRef(6);
   /* 无头取片用 __cam/__char 钉住的机位： reload 不许把它按回默认机位 */
@@ -1203,7 +1205,10 @@ export default function App() {
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    canvas.width = W; canvas.height = H;
+    /* 分辨率缩放：`?scale=0.75` 让画布 backing store 小一圈，CSS 再拉满 —— 填充率吃紧时最划算的一刀 */
+    const sc = Math.max(0.4, Math.min(1, Number(new URLSearchParams(location.search).get('scale')) || 1));
+    canvas.width = Math.round(W * sc); canvas.height = Math.round(H * sc);
+    canvas.style.width = '100%'; canvas.style.height = '100%';
     let scene = null, raf = 0, timer = 0, disposed = false;
     sceneRef.current = null;
 
@@ -1516,7 +1521,30 @@ export default function App() {
     window.__cam = (az, el, dist) => { pinRef.current.cam = true; camRef.current.az = az; camRef.current.el = el; camRef.current.dist = dist; };
     window.__paste = (n, x, y, z, k = 0) => sceneRef.current?.paste(n, x, y, z, k);
     window.__char = (x, y, z, yaw) => { pinRef.current.char = true; charRef.current.pos = [x, y, z]; charRef.current.yaw = yaw; };
+    /* ?play=1：把键盘接到 PlayerBody 上（20 Hz 固定 tick），角色由操控者走 */
+    if (new URLSearchParams(location.search).get('play') === '1' && sceneRef.current && !padRef.current) {
+      padRef.current = attachPlayerController({ scene: sceneRef.current, charRef, camRef, window });
+      window.__pad = padRef.current;
+    }
     window.__charState = () => ({ ...charRef.current, cam: { ...camRef.current } });
+    window.__prof = () => {
+      const p = sceneRef.current?.prof;
+      if (!p || !p.n) return null;
+      const r = (v) => +(v / p.n).toFixed(2);
+      return { frames: p.n, preMs: r(p.pre), drawMs: r(p.draw), totalMs: r(p.total), face: r(p.face), mobs: r(p.mobs), shad: r(p.shad), sky: r(p.sky) };
+    };
+    window.__profReset = () => { const sc = sceneRef.current; if (sc?.prof) sc.prof = null; };
+    window.__pickLook = (reach = 4.5) => {
+      const s = sceneRef.current;
+      if (!s) return null;
+      const { az, el, dist } = camRef.current;
+      const c = charRef.current.pos;
+      const look = [c[0], c[1] + 1.6, c[2]];
+      const eye = [look[0] + Math.sin(az) * Math.cos(el) * dist, look[1] + Math.sin(el) * dist, look[2] + Math.cos(az) * Math.cos(el) * dist];
+      const d = [look[0] - eye[0], look[1] - eye[1], look[2] - eye[2]];
+      const n = Math.hypot(...d) || 1;
+      return s.pickFrom(eye, d.map((v) => v / n), Math.max(reach, n + 1));
+    };
     window.__world = () => ({ stats, scene: sceneRef.current });
     /* 调试：直接改一格方块 + 重建网格（无头取片摆头颅/方块实体样例用） */
     window.__block = (x, y, z, name, props = null) => sceneRef.current ? setBlock(sceneRef.current.world, x, y, z, name, props) : false;

@@ -444,19 +444,20 @@ struct VOut {
 
 const WGSL_SHADOW = `
 ${U_STRUCT}
-struct VIn { @location(0) pos: vec3f, @location(1) uv: vec2f };
-struct VOut { @builtin(position) clip: vec4f, @location(0) uv: vec2f };
+struct VIn { @location(0) pos: vec3f, @location(1) uv: vec2f, @location(2) alpha: f32 };
+struct VOut { @builtin(position) clip: vec4f, @location(0) uv: vec2f, @location(1) alpha: f32 };
 
 @vertex fn vs(v: VIn) -> VOut {
   var o: VOut;
   o.clip = u.vp * vec4f(v.pos, 1.0);
   o.uv = v.uv;
+  o.alpha = v.alpha;
   return o;
 }
 
 @fragment fn fs(i: VOut) -> @location(0) vec4f {
   let r = length(i.uv);
-  let a = (1.0 - smoothstep(0.28, 1.0, r)) * 0.66;
+  let a = (1.0 - smoothstep(0.28, 1.0, r)) * i.alpha;
   if (a < 0.004) { discard; }
   return vec4f(0.03, 0.04, 0.06, a);
 }
@@ -640,10 +641,11 @@ export class WebGpuBackend {
     }, { depth: true, blend: true, sky: true });
     this.pipeShadow = await this.pipeline(WGSL_SHADOW, {
       buffers: [{
-        arrayStride: 20,
+        arrayStride: 24,
         attributes: [
           { shaderLocation: 0, offset: 0, format: 'float32x3' },
           { shaderLocation: 1, offset: 12, format: 'float32x2' },
+          { shaderLocation: 2, offset: 20, format: 'float32' },
         ],
       }],
     }, { depth: true, blend: true, bias: true });
@@ -693,7 +695,7 @@ export class WebGpuBackend {
       layout: this.pipeShadow.getBindGroupLayout(0),
       entries: [{ binding: 0, resource: { buffer: this.ubo } }],
     });
-    this.shadowCap = 6 * 20;
+    this.shadowCap = 6 * 24;
     this.shadowBuf = device.createBuffer({ size: this.shadowCap, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
     /* 摄影棚：顶点数随角色位置变，缓冲按需扩容 */
     this.bgStudio = device.createBindGroup({
@@ -1397,7 +1399,7 @@ export class WebGpuBackend {
       pass.setPipeline(this.pipeShadow);
       pass.setBindGroup(0, this.bgShadow);
       pass.setVertexBuffer(0, this.shadowBuf);
-      pass.draw(s.shadow.length / 5);
+      pass.draw(s.shadow.length / 6);
     }
 
     if (this.charBuf && this.bgChar) {

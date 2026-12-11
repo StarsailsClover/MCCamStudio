@@ -44,6 +44,23 @@ const DRAGON_HEAD = [{
   ],
 }];
 
+/* PiglinHeadModel.createHeadModel -> PiglinModel.addHead：
+ * 头 10×8×8（tex 0,0），猪鼻 4×4×1（31,1），两颗獠牙（2,4 / 2,0）。
+ * 耳朵是 head 的子节点：局部 pivot ±4.5,-6,0，静态绕 Z ±30°；用 preRot/prePivot
+ * 把子骨变换烘进盒子，之后仍随 head 一起做地面/墙挂旋转。 */
+const PIGLIN_HEAD = [{
+  name: 'head',
+  pose: [0, 0, 0],
+  boxes: [
+    { tex: [0, 0], box: [-5, -8, -4, 10, 8, 8] },
+    { tex: [31, 1], box: [-2, -4, -5, 4, 4, 1] },
+    { tex: [2, 4], box: [2, -2, -5, 1, 2, 1] },
+    { tex: [2, 0], box: [-3, -2, -5, 1, 2, 1] },
+    { tex: [51, 6], box: [0, 0, -2, 1, 5, 4], preRot: [0, 0, -30], prePivot: [4.5, -6, 0] },
+    { tex: [39, 6], box: [-1, 0, -2, 1, 5, 4], preRot: [0, 0, 30], prePivot: [-4.5, -6, 0] },
+  ],
+}];
+
 const MODELS = {
   skeleton_skull: { model: SKULL_HEAD, tex: 'entity/skeleton/skeleton', file: 'skull_skeleton.png', fit: false },
   skeleton_wall_skull: { model: SKULL_HEAD, tex: 'entity/skeleton/skeleton', file: 'skull_skeleton.png', fit: false, wall: true },
@@ -53,6 +70,10 @@ const MODELS = {
   zombie_wall_head: { model: SKULL_HEAD, tex: 'entity/zombie/zombie', file: 'zombie.png', fit: false, wall: true },
   creeper_head: { model: SKULL_HEAD, tex: 'entity/creeper/creeper', file: 'creeper.png', fit: false },
   creeper_wall_head: { model: SKULL_HEAD, tex: 'entity/creeper/creeper', file: 'creeper.png', fit: false, wall: true },
+  piglin_head: { model: PIGLIN_HEAD, tex: 'entity/piglin/piglin', file: 'piglin.png', fit: false },
+  piglin_wall_head: { model: PIGLIN_HEAD, tex: 'entity/piglin/piglin', file: 'piglin.png', fit: false, wall: true },
+  player_head: { model: SKULL_HEAD, tex: 'entity/player/wide/steve', file: 'player_steve.png', fit: false },
+  player_wall_head: { model: SKULL_HEAD, tex: 'entity/player/wide/steve', file: 'player_steve.png', fit: false, wall: true },
   dragon_head: { model: DRAGON_HEAD, tex: 'entity/enderdragon/dragon', file: 'skull_dragon.png', fit: true },
   dragon_wall_head: { model: DRAGON_HEAD, tex: 'entity/enderdragon/dragon', file: 'skull_dragon.png', fit: true, wall: true },
 };

@@ -50,6 +50,15 @@ function mesh(name, props) {
   return { ...m, pts };
 }
 
+/* 新头颅也必须走同一套：猪灵 36 面（6 盒 × 6），玩家 6 面。 */
+const pig = mesh('minecraft:piglin_head', { rotation: '0' });
+assert.equal(pig.quads, 36, 'piglin_head 应是 36 面');
+const player = mesh('minecraft:player_head', { rotation: '0' });
+assert.equal(player.quads, 6, 'player_head 应是 6 面');
+const pigWall = mesh('minecraft:piglin_wall_head', { facing: 'south' });
+assert.equal(pigWall.quads, 36, 'piglin_wall_head 应是 36 面');
+assert.ok(Math.min(...pigWall.pts.map((p) => p[1])) >= 0.24, '墙挂猪灵头应抬到 y=4/16 以上');
+
 const sk = mesh(BLOCK, { rotation: '0' });
 assert.equal(sk.quads, 6, 'skeleton_skull 应是 6 面');
 assert.ok(sk.data.length > 0, 'skeleton_skull 没有顶点');
@@ -66,4 +75,4 @@ const wall = mesh('minecraft:dragon_wall_head', { facing: 'south' });
 assert.equal(wall.quads, 42, 'dragon_wall_head 应是 42 面');
 assert.ok(Math.min(...wall.pts.map((p) => p[1])) >= 0.24, '墙挂龙首应抬到 y=4/16 以上');
 
-console.log('world skull: skull 6 面 / dragon 42 面 · 地面 rotation 与墙挂 facing 生效');
+console.log('world skull: 骷髅 6 / 龙 42 / 猪灵 36 / 玩家 6 面 · 地面 rotation 与墙挂 facing 生效');

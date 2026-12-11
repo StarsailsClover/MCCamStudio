@@ -18,7 +18,7 @@ const DIRS = [
 ];
 const NEI = ['up', 'down', 'north', 'south', 'west', 'east'];
 const DIR_BY_NAME = { up: [0, 1, 0], down: [0, -1, 0], north: [0, 0, -1], south: [0, 0, 1], west: [-1, 0, 0], east: [1, 0, 0] };
-const SKULL_RE = /^minecraft:(skeleton|wither_skeleton|zombie|creeper|dragon)_(wall_)?(skull|head)$/;
+const SKULL_RE = /^minecraft:(skeleton|wither_skeleton|zombie|creeper|dragon|piglin|player)_(wall_)?(skull|head)$/;
 
 /* 调试开关：?hide=cross 不画十字植被，用来定位场景里可疑的几何体 */
 const HIDE = new Set((new URLSearchParams(location.search).get('hide') || '').split(',').filter(Boolean));
