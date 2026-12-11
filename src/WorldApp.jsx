@@ -1126,19 +1126,6 @@ export default function App() {
       }
       c.filter = 'none';
       c.imageSmoothingEnabled = false;
-      /* 面板辅助线：青框是 TNPmeme 的 2×2 眼窝，点跟当前 gaze 走。
-       * 只是预览标注，不画进 3D 贴图。 */
-      c.strokeStyle = 'rgba(86, 224, 255, .85)';
-      c.fillStyle = 'rgba(86, 224, 255, .95)';
-      c.lineWidth = 1;
-      for (let i = 0; i < 2; i++) {
-        const socketX = i === 0 ? 9 : 13;
-        const baseX = i === 0 ? 10 : 13;
-        c.strokeRect(u(socketX) + 0.5, v(13) + 0.5, u(socketX + 2) - u(socketX) - 1, v(15) - v(13) - 1);
-        c.beginPath();
-        c.arc(u(baseX + gx + 0.5), v(rig.iris.y + gy + rig.iris.h / 2), 2.2, 0, Math.PI * 2);
-        c.fill();
-      }
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
