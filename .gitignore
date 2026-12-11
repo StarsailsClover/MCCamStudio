@@ -22,6 +22,9 @@ public/entity/*.png
 !public/entity/creeper.png
 !public/entity/villager.png
 !public/entity/armorstand.png
+!public/entity/stray_overlay.png
+!public/entity/drowned_outer_layer.png
+!public/entity/villager_type_plains.png
 
 # 18MB 的中间产物，仓库只留 woff2
 public/font/mc-unifont.ttf

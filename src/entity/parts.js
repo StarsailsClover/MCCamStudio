@@ -61,6 +61,33 @@ export const ARMOR_STAND = [
   { name: 'base_plate',       tex: [0, 32],  box: [-6, 11, -6, 12, 1, 12], pose: [0, 12, 0] },
 ];
 
+/* 村民：不是人形骨架。26.4 VillagerModel.createBodyModel 里鼻/帽檐是 head 的子节点，
+ * 两条手臂和交叉臂都挂在同一个 arms 部件上，腿比人形短。贴图 64×64。
+ * 常量来自 javap net.minecraft.client.model.npc.VillagerModel。 */
+export const VILLAGER = [
+  { name: 'head', pose: [0, 0, 0], boxes: [
+    { tex: [0, 0], box: [-4, -10, -4, 8, 10, 8] },
+    { tex: [32, 0], box: [-4.51, -10.51, -4.51, 9.02, 11.02, 9.02], uv: { w: 8, h: 10, d: 8 } },
+  ] },
+  { name: 'hat_rim', pose: [0, 0, 0], rot: [-90, 0, 0], boxes: [
+    { tex: [30, 47], box: [-8, -8, -6, 16, 16, 1] },
+  ] },
+  { name: 'nose', pose: [0, -2, 0], boxes: [
+    { tex: [24, 0], box: [-1, -1, -6, 2, 4, 2] },
+  ] },
+  { name: 'body', pose: [0, 0, 0], boxes: [
+    { tex: [16, 20], box: [-4, 0, -3, 8, 12, 6] },
+    { tex: [0, 38], box: [-4.5, -0.5, -3.5, 9, 21, 7], uv: { w: 8, h: 20, d: 6 } },
+  ] },
+  { name: 'arms', pose: [0, 3, -1], rot: [-42.9718, 0, 0], boxes: [
+    { tex: [44, 22], box: [-8, -2, -2, 4, 8, 4] },
+    { tex: [44, 22], box: [4, -2, -2, 4, 8, 4], mirror: true },
+    { tex: [40, 38], box: [-4, 2, -2, 8, 4, 4] },
+  ] },
+  { name: 'right_leg', pose: [-2, 12, 0], boxes: [{ tex: [0, 22], box: [-2, 0, -2, 4, 12, 4] }] },
+  { name: 'left_leg', pose: [2, 12, 0], boxes: [{ tex: [0, 22], box: [-2, 0, -2, 4, 12, 4], mirror: true }] },
+];
+
 /* 苦力怕：头 8³、身 8×12×4、四条 4×6×4 的腿，贴图 64×32。
  * 常量来自 26.4 CreeperModel.createMesh（世界端 mobs.js 原先也抄了一份）。 */
 export const CREEPER = [
@@ -72,11 +99,13 @@ export const CREEPER = [
   { name: 'leg_br', tex: [0, 16],  box: [-2, 0, -2, 4, 6, 4],  pose: [2, 18, 4],   parent: null },
 ];
 
-/* 按实体取骨架：僵尸/玩家用 HUMANOID（可 slim），骷髅用 SKELETON，盔甲架用 ARMOR_STAND */
+/* 按实体取骨架：僵尸/玩家用 HUMANOID（可 slim），骷髅用 SKELETON，村民用 VILLAGER，
+ * 盔甲架用 ARMOR_STAND，苦力怕用 CREEPER。 */
 export function rigFor(kind = 'zombie') {
   if (kind === 'skeleton' || kind === 'stray' || kind === 'wither_skeleton') return SKELETON;
   if (kind === 'armor_stand') return ARMOR_STAND;
   if (kind === 'creeper') return CREEPER;
+  if (kind === 'villager') return VILLAGER;
   if (kind === 'player_slim') return humanoid({ slim: true });
   return HUMANOID;
 }

@@ -330,6 +330,11 @@ function draw() {
   gl.uniform4f(uTint, 1, 1, 1, 1);
   if (!NOBASE) gl.drawArrays(gl.TRIANGLES, 0, n);
 
+  if (mobLayerTex && mobLayerInfo) {
+    const rig = buildRig(rigFor(mobSel.value).map((p) => growPart(p, mobLayerInfo.grow)), mapPose(mobSel.value, pose));
+    drawMesh(rig, mobLayerTex, mobLayerInfo.tw, mobLayerInfo.th, false);
+  }
+
   /* 盔甲：先装备本体，再叠纹饰；纹饰比本体再外扩 0.2 texel，避免共面 z-fighting。
    * 苦力怕不是人形骨架，不穿盔甲。 */
   if (ARMOR_MOBS.has(mobSel.value) && gear.mat) {
@@ -386,6 +391,33 @@ function loadTex(kind) {
   const file = kind === 'armor_stand' ? 'armorstand' : kind;
   i.onerror = () => { hud.textContent = `缺 public/entity/${file}.png`; draw(); };
   i.src = `/entity/${file}.png`;
+  loadMobLayer(kind);
+}
+
+/* 26.4 的额外层：流浪者破布衣、溺尸外套、村民类型长袍。
+ * 都复用同一骨架；前两个外扩 0.25，村民类型层只偏 0.02 防共面。 */
+const MOB_LAYERS = {
+  stray: { src: '/entity/stray_overlay.png', grow: 0.25, tw: 64, th: 32 },
+  drowned: { src: '/entity/drowned_outer_layer.png', grow: 0.25, tw: 64, th: 64 },
+  villager: { src: '/entity/villager_type_plains.png', grow: 0.02, tw: 64, th: 64 },
+};
+let mobLayerTex = null, mobLayerInfo = null;
+function loadMobLayer(kind) {
+  mobLayerInfo = MOB_LAYERS[kind] || null;
+  mobLayerTex = null;
+  if (!mobLayerInfo) return;
+  const img = new Image();
+  img.onload = () => { mobLayerTex = newTex(); putImage(mobLayerTex, img); draw(); };
+  img.src = mobLayerInfo.src;
+}
+
+function growPart(p, grow) {
+  const growOne = (b) => {
+    if (!b.box) return b;
+    const [x, y, z, w, h, d] = b.box;
+    return { ...b, box: [x - grow, y - grow, z - grow, w + grow * 2, h + grow * 2, d + grow * 2], uv: b.uv || { w, h, d } };
+  };
+  return { ...p, boxes: p.boxes ? p.boxes.map(growOne) : [growOne({ tex: p.tex, box: p.box })] };
 }
 /* URL 参数：?mob=skeleton&clip=wave&yaw=3.4&armor=diamond&trim=gold&pattern=coast */
 const q = new URLSearchParams(location.search);

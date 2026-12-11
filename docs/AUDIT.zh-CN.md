@@ -59,7 +59,7 @@
 
 - `src/entity/*` 从远端移植，`EntityStudio.js` 的 `#cv` 单页脚本抽成 `EntityView` 类。
 - 第六工作区接进 `layout` / `AREA_KINDS` / `App` / `TopBar`，右栏：模型 / 片段 / 时间 / 贴图 / 骨骼。
-- `public/entity/{zombie,skeleton,villager}.png` 三张 64×64 皮肤；玩家仍用 `public/skins/character.png`。
+- 实体贴图从 26.4 `client.jar` 逐张解出：`zombie/husk/drowned/skeleton/stray/wither_skeleton/creeper/villager/armorstand.png`；骷髅 64×32，其余 64×64；流浪者/溺尸/村民另有 `stray_overlay`、`drowned_outer_layer`、`villager_type_plains` 层；玩家仍用 `public/skins/character.png`。
 - 深链 `?mob=skeleton&clip=shoot&yaw=3.6`；AI 状态与距离显示；贴图缺失回退提示。
 - `ui:assert` 新增实体区（面数 42、贴图就绪、画布像素）；`ui:audit` 新增 `.entity-row` 20px。
 - 文档图 `docs/assets/entity.png`；`README` / `UI` / `DEV` / `MERGE-PLAN` 同步 alpha.42。
@@ -88,7 +88,7 @@
 
 3. ✅ **实体盔甲/纹饰/染皮已进统一外壳（P1）**：`EntityView` 已移植 `setGear` / `armorFaces` / `tintMask` / 皮革 overlay；右栏 8 材质、18 图案、染皮可用。盔甲架贴图已补，统一下拉已列。
 4. ✅ **盔甲架贴图已补（P1）**：`80632c7` 真正入库 `public/entity/armorstand.png`；统一实体下拉已列“盔甲架”，可穿盔甲。
-5. **实体贴图不是 jar 原图**：三张皮肤是按 64×64 皮肤布局手绘的近似图；骷髅原版是 64×32，苦力怕没有对应 `rigFor`，当前不列。
+5. **实体贴图不是 jar 原图**：已改为从 26.4 `client.jar` 提取；骷髅 64×32，苦力怕已有 `CREEPER` 真骨架。
 6. **实体 AI 成本**：`simulate(mob, t)` 每帧从 0 重算到 `aiT`（最长 24s × 30Hz），属于演示级实现；应换 `advance()` 增量推进。
 7. **实体状态同步**：右栏 180ms 轮询 `setState`；AI 切片段已同步，但没有逐帧性能钩子 / URL 状态回写。
 8. ✅ **WebGPU 真机已复验**：`e4498c6` 记录了 Iris Xe 的第一次真机通过（21/21）；云端 SwiftShader 的回归仍保留。
@@ -116,4 +116,4 @@
 
 - `npm run ui:assert` + `npm run ui:audit`：14 区断言全绿、尺寸全合规；`npm run check` 的动画居中 / 导出仍是 alpha.17 基线，未在本轮重跑。
 - `npm run ui:audit`：七个工作区全部合规；原生世界舞台的右栏与控件走 `.wn-*` 外壳 token。
-- 实体：42 面、`texOk=true`、画布有像素；僵尸 / 骷髅 / 村民三张皮肤均能加载。
+- 实体：11 种实体可加载，`texOk=true`；村民 66 面、苦力怕 36 面、骷髅 36 面，画布均有像素。

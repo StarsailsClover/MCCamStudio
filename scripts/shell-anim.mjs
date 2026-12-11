@@ -593,6 +593,7 @@ ok('换一帧手臂角度不一样', Math.abs(f30.pose.rarm.rz - wave.pose.rarm.
     await page.mouse.move(rowBox.x + 2, rowBox.y + 2);
     await page.mouse.down();
     await page.mouse.move(rowBox.x + rowBox.w * 0.8, rowBox.y + rowBox.h - 2, { steps: 5 });
+    await new Promise((r) => setTimeout(r, 200));
     const tlShot = await page.screenshot();
     fs.writeFileSync(path.join(out, 'shell-tl-marq.png'), tlShot);
     await page.mouse.up();

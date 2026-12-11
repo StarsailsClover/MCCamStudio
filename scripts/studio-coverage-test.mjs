@@ -7,7 +7,9 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { ENTITY_MOBS, ENTITY_TEXTURES, ARMOR_MOBS, AI_MOBS } from '../src/entity/EntityView.js';
+import { ENTITY_MOBS, ENTITY_TEXTURES, ARMOR_MOBS, AI_MOBS, ENTITY_OVERLAYS } from '../src/entity/EntityView.js';
+import { VILLAGER } from '../src/entity/parts.js';
+import { buildRig } from '../src/entity/rig.js';
 
 let fail = 0;
 const ok = (cond, msg) => { console.log((cond ? '  ok   ' : '  FAIL ') + msg); if (!cond) fail++; };
@@ -43,6 +45,9 @@ ok(missingTex.length === 0, `实体贴图缺失 ${missingTex.length} 个${missin
 ok(ARMOR_MOBS.has('armor_stand') && ARMOR_MOBS.has('player_slim'), '盔甲架与细臂玩家可穿盔甲');
 ok(AI_MOBS.has('creeper') && !AI_MOBS.has('armor_stand'), '苦力怕有 AI，盔甲架没有');
 ok(ENTITY_TEXTURES.creeper && fs.existsSync(path.resolve('public/entity/creeper.png')), '苦力怕贴图已入库/可读');
+const missingLayer = Object.values(ENTITY_OVERLAYS).flat().filter((l) => !fs.existsSync(path.resolve('public', l.src.replace(/^\//, ''))));
+ok(missingLayer.length === 0, `实体外层贴图缺失 ${missingLayer.length} 个`);
+ok(VILLAGER.length === 7 && buildRig(VILLAGER).length === 66, '村民真 VillagerModel 66 面');
 
 console.log(`\nstudio coverage: ${fail ? fail + ' fail' : '全部通过'}`);
 process.exit(fail ? 1 : 0);
