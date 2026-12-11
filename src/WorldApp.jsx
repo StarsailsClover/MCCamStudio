@@ -27,6 +27,7 @@ import { blinkAt } from './lib/blink.js';
 import { speakPitch, bakeSpeak } from './lib/speak.js';
 import { findOnsets, speakFromOnsets } from './lib/voice.js';
 import { gazeAt } from './lib/gaze.js';
+import { attachPlayerController } from './world/controller.js';
 import { ghostTimes, ONION_PARTS, partsOf, ONION_STEPS_FRAMES, ONION_DEFAULT_FRAMES, onionStepSec } from './lib/onion.js';
 import {
   channelsOf, channelsOfBone, sampleChannel, fitRange, normalizeSeries, handleAt,
@@ -56,6 +57,7 @@ export default function App() {
   /* 相机初值就是「载入世界之后」那一套：现在首屏不自动拉地形，
    * 但角色已经站在那儿了，初值再给个远景会显得它很远很小 */
   const camRef = useRef({ az: 0.75, el: 0.20, dist: 5.6 });
+  const padRef = useRef(null);
   const charRef = useRef({ pos: [0.5, 64, 0.5], yaw: 0.45 });
   const secRef = useRef(6);
   /* 无头取片用 __cam/__char 钉住的机位： reload 不许把它按回默认机位 */
@@ -1516,6 +1518,11 @@ export default function App() {
     window.__cam = (az, el, dist) => { pinRef.current.cam = true; camRef.current.az = az; camRef.current.el = el; camRef.current.dist = dist; };
     window.__paste = (n, x, y, z, k = 0) => sceneRef.current?.paste(n, x, y, z, k);
     window.__char = (x, y, z, yaw) => { pinRef.current.char = true; charRef.current.pos = [x, y, z]; charRef.current.yaw = yaw; };
+    /* ?play=1：把键盘接到 PlayerBody 上（20 Hz 固定 tick），角色由操控者走 */
+    if (new URLSearchParams(location.search).get('play') === '1' && sceneRef.current && !padRef.current) {
+      padRef.current = attachPlayerController({ scene: sceneRef.current, charRef, camRef, window });
+      window.__pad = padRef.current;
+    }
     window.__charState = () => ({ ...charRef.current, cam: { ...camRef.current } });
     window.__world = () => ({ stats, scene: sceneRef.current });
     /* 调试：直接改一格方块 + 重建网格（无头取片摆头颅/方块实体样例用） */
