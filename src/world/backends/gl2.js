@@ -1137,9 +1137,9 @@ export class Gl2Backend {
        * 头发外壳 z=4.52 会自然把它们盖住。 */
       if (this.faceDecalVao && this.faceDecalCount && this.decalTex) {
         gl.bindTexture(gl.TEXTURE_2D, this.decalTex);
-        /* 眼层贴在 4.03，外壳的体素侧壁偶尔会插进眼窝，用 polygon offset 把
-         * 深度往镜头方向偏一点，比继续抬 z 稳——抬 z 会在远处飘出头发。
-         * 同时开背面剔除：从后脑看时这几片 2×2 的眼皮/虹膜不该透出来。 */
+        /* 眼层在 4.53（头发壳 4.52 外 0.01），和 TNPmeme 的 irisQuads 同一层高。
+         * polygon offset 只处理同高度的深度抖动；不要退回 4.03，那里会被
+         * 头部外壳的体素侧壁插进眼窝，远处直接变白块。 */
         gl.enable(gl.POLYGON_OFFSET_FILL);
         gl.polygonOffset(-2, -2);
         gl.bindVertexArray(this.faceDecalVao);
