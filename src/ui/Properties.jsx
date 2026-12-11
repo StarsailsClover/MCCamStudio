@@ -371,9 +371,12 @@ function ObjectTab({ ctx, fileRef }) {
           <Curve
             track={anim.track}
             sel={anim.sel}
+            multi={anim.multi || [anim.sel]}
             ch={anim.ch}
             onCh={ctx.animPickChannel}
             onPick={ctx.animPickKey}
+            onPickMany={(ids, additive) => ctx.animPickKeys(ids, additive)}
+            onValueMany={(b, ax, ids, dv, gid, lo, hi) => ctx.animSetValueMany(b, ax, ids, dv, gid, lo, hi)}
             onValue={(b, ax, i, v, gid) => ctx.animSetValue(b, ax, i, v, gid)}
             onTangent={(b, ax, i, v, side, gid) => ctx.animSetTangent(b, ax, i, v, side, gid)}
             onInsert={ctx.animInsertKey}

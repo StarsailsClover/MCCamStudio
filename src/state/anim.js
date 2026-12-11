@@ -16,7 +16,7 @@ import { gazeAt } from '../lib/gaze.js';
 import { previewAt } from '../lib/preview.js';
 
 /* ch：曲线视图当前看的通道。放在状态里而不是组件里，时间轴上点一行也能切过去。 */
-export const initialAnim = { action: 'idle', track: null, sel: 0, ch: null };
+export const initialAnim = { action: 'idle', track: null, sel: 0, multi: [], ch: null };
 
 /** 这一秒的姿态：有轨道走轨道（待机叠在上面），没轨道走内置动作 */
 export function poseFor(anim, t) {
@@ -31,7 +31,7 @@ export function poseFor(anim, t) {
 export function copyAction(anim, id = anim.action) {
   const a = ACTION_BY_ID[id];
   if (!a) return anim;
-  return { ...anim, action: id, track: cloneTrack(a), sel: 0 };
+  return { ...anim, action: id, track: cloneTrack(a), sel: 0, multi: [] };
 }
 
 /** 把某个动作接在轨道末尾。没有轨道时等同复制（第一段不需要过渡）。 */
@@ -39,12 +39,12 @@ export function appendAction(anim, id = anim.action, blend = 0.35, trim = 'full'
   const src = ACTION_BY_ID[id];
   if (!src) return anim;
   const b = trimTrack(src, trim);
-  if (!anim.track) return { ...anim, action: id, track: cloneTrack(b), sel: 0, ch: null };
+  if (!anim.track) return { ...anim, action: id, track: cloneTrack(b), sel: 0, multi: [], ch: null };
   const at = anim.track.keys[anim.track.keys.length - 1]?.t ?? 0;
   const track = joinTracks(anim.track, b, { blend });
   /* 选中接缝那一帧：拼接完第一件事通常是看「跨过去」顺不顺 */
   const sel = Math.max(0, track.keys.findIndex((k) => Math.abs(k.t - at) < 0.006));
-  return { ...anim, action: id, track, sel, ch: null };
+  return { ...anim, action: id, track, sel, multi: [], ch: null };
 }
 
 /** 拖接缝带：改这一处过渡的长度 */
@@ -57,11 +57,11 @@ export function setSeamGap(anim, t, gap) {
 export function moveAnimKey(anim, i, t) {
   if (!anim.track) return anim;
   const track = moveKeyTime(anim.track, i, t);
-  return { ...anim, track, sel: i };
+  return { ...anim, track, sel: i, multi: [i] };
 }
 
 export function dropTrack(anim) {
-  return { ...anim, track: null, sel: 0, ch: null };
+  return { ...anim, track: null, sel: 0, multi: [], ch: null };
 }
 
 /** 选一个曲线通道（null = 回到默认的第一条） */
@@ -74,7 +74,7 @@ export function keyAt(anim, t) {
   if (!anim.track) return anim;
   const { track, index } = insertKey(anim.track, t);
   if (index < 0) return anim;
-  return { ...anim, track, sel: index };
+  return { ...anim, track, sel: index, multi: [index] };
 }
 
 /** 改选中帧的某个骨/轴 */
@@ -87,7 +87,8 @@ export function setBone(anim, bone, axis, v) {
 export function setValueAt(anim, i, bone, axis, v) {
   if (!anim.track || !anim.track.keys[i]) return anim;
   const track = bone === 'face' ? setFace(anim.track, i, axis, v) : setChannel(anim.track, i, bone, axis, v);
-  return { ...anim, track, sel: i };
+  const multi = anim.multi && anim.multi.includes(i) ? anim.multi : [i];
+  return { ...anim, track, sel: i, multi };
 }
 
 /** 读选中帧上的一个通道（骨骼或面部），给滑杆回显 */
@@ -100,7 +101,7 @@ export function channelAt(anim, i, bone, axis) {
 /** 改第 i 帧某通道的切线；side = 'in' | 'out' | 'both' */
 export function setTangentAt(anim, i, bone, axis, m, side = 'out') {
   if (!anim.track || !anim.track.keys[i]) return anim;
-  return { ...anim, track: setTangent(anim.track, i, bone, axis, m, side), sel: i };
+  return { ...anim, track: setTangent(anim.track, i, bone, axis, m, side), sel: i, multi: anim.multi?.length ? anim.multi : [i] };
 }
 
 /** 把第 i 帧该通道的切线恢复自动 */
@@ -109,13 +110,56 @@ export function clearTangentAt(anim, i, bone, axis) {
   return { ...anim, track: clearTangent(anim.track, i, bone, axis) };
 }
 
+/** 选一帧：additive = Shift 点选，切换它在集合里的去留 */
+export function pickKey(anim, i, additive = false) {
+  if (!anim.track || !anim.track.keys[i]) return anim;
+  if (!additive) return { ...anim, sel: i, multi: [i] };
+  const cur = anim.multi && anim.multi.length ? anim.multi : [anim.sel];
+  const has = cur.includes(i);
+  const multi = has ? cur.filter((j) => j !== i) : [...cur, i].sort((a, b) => a - b);
+  return { ...anim, sel: i, multi: multi.length ? multi : [i] };
+}
+
+/** 框选一组帧（additive = 按住 Shift 追加） */
+export function pickKeys(anim, idxs, additive = false) {
+  if (!anim.track) return anim;
+  const list = [...new Set(idxs)].filter((i) => anim.track.keys[i]).sort((a, b) => a - b);
+  if (!list.length) return anim;
+  const multi = additive ? [...new Set([...(anim.multi || []), ...list])].sort((a, b) => a - b) : list;
+  return { ...anim, sel: multi.includes(anim.sel) ? anim.sel : multi[0], multi };
+}
+
+/** 批量删帧：一次 removeKeys，索引不会在删的过程中错位 */
+export function deleteKeys(anim, idxs) {
+  if (!anim.track) return anim;
+  const list = [...new Set(idxs)].filter((i) => anim.track.keys[i]);
+  if (!list.length) return anim;
+  const track = removeKeys(anim.track, list);
+  if (track === anim.track) return anim;
+  const first = Math.min(...list);
+  return { ...anim, track, sel: Math.max(0, Math.min(first, track.keys.length - 1)), multi: [] };
+}
+
+/** 批量改值：同一个 Δ 加到每个选中帧上（曲线多选拖动） */
+export function setValueMany(anim, idxs, bone, axis, dv, lo = -Infinity, hi = Infinity) {
+  if (!anim.track) return anim;
+  const list = [...new Set(idxs)].filter((i) => anim.track.keys[i]);
+  if (!list.length) return anim;
+  let track = anim.track;
+  for (const i of list) {
+    const v = Math.max(lo, Math.min(hi, channelAt(anim, i, bone, axis) + dv));
+    track = bone === 'face' ? setFace(track, i, axis, v) : setChannel(track, i, bone, axis, v);
+  }
+  return { ...anim, track, multi: list };
+}
+
 /** 在 t 处插一帧，并把当前通道写成 v（曲线视图双击空白处用） */
 export function insertAt(anim, bone, axis, t, v) {
   if (!anim.track) return anim;
   const { track, index } = insertKey(anim.track, t);
   if (index < 0) return anim;           /* 这个时间点上已经有一帧，不重复插 */
   const withV = bone === 'face' ? setFace(track, index, axis, v) : setChannel(track, index, bone, axis, v);
-  return { ...anim, track: withV, sel: index };
+  return { ...anim, track: withV, sel: index, multi: [index] };
 }
 
 /** 删掉第 i 帧（曲线视图里选中后按 Delete） */

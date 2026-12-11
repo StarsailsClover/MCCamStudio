@@ -460,6 +460,16 @@ ok('换一帧手臂角度不一样', Math.abs(f30.pose.rarm.rz - wave.pose.rarm.
     }, { dx, dy, shift });
   };
   const full = await page.evaluate(() => ({ ...window.__curve(), dur: window.__anim().track.duration }));
+  /* 先选中最靠近画布中心的一帧：缩放后它还在中间，截图里能看到方块和手柄 */
+  const cbox = await page.evaluate(() => { const r = document.querySelector('canvas.curve').getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width }; });
+  const nearMid = await page.evaluate((mid) => {
+    const c = window.__curve();
+    return c.keys.filter((k) => k.t >= c.t0 && k.t <= c.t1).sort((a, b) => Math.abs(a.x - mid) - Math.abs(b.x - mid))[0] || null;
+  }, cbox.w / 2);
+  if (nearMid) {
+    await page.mouse.click(cbox.x + nearMid.x, cbox.y + nearMid.y);
+    await new Promise((r) => setTimeout(r, 200));
+  }
   for (let i = 0; i < 6; i++) await wheel(0, -120);
   await new Promise((r) => setTimeout(r, 250));
   const zoomed = await page.evaluate(() => window.__curve());
@@ -476,6 +486,77 @@ ok('换一帧手臂角度不一样', Math.abs(f30.pose.rarm.rz - wave.pose.rarm.
   await new Promise((r) => setTimeout(r, 250));
   const reset = await page.evaluate(() => window.__curve());
   ok('全览回到整条轨道', reset.t0 === 0 && Math.abs(reset.t1 - full.dur) < 1e-6, `${reset.t0}–${reset.t1}`);
+
+  /* ── 多选关键帧：Shift 点选 / 框选 / 批量拖值 / 批量删 ── */
+  await page.evaluate(() => document.querySelector('.tl-name.anim-row[data-ch="rarm.rz"]')?.click());
+  await new Promise((r) => setTimeout(r, 250));
+  const mbox = await page.evaluate(() => {
+    const c = document.querySelector('canvas.curve');
+    c.scrollIntoView({ block: 'center' });
+    const r = c.getBoundingClientRect();
+    return { x: r.x, y: r.y, w: r.width, h: r.height };
+  });
+  const mkeys = await page.evaluate(() => window.__curve().keys.filter((k) => k.visible));
+  const ka = mkeys[1], kb = mkeys[Math.min(mkeys.length - 1, 7)];
+  await page.mouse.click(mbox.x + ka.x, mbox.y + ka.y);
+  await new Promise((r) => setTimeout(r, 150));
+  await page.keyboard.down('Shift');
+  await page.mouse.click(mbox.x + kb.x, mbox.y + kb.y);
+  await page.keyboard.up('Shift');
+  await new Promise((r) => setTimeout(r, 200));
+  const msel = await page.evaluate(() => window.__anim());
+  ok('Shift 点选选中两帧', msel.multi?.length === 2 && msel.multi.includes(ka.i) && msel.multi.includes(kb.i),
+    JSON.stringify({ multi: msel.multi, a: ka.i, b: kb.i }));
+
+  const valAt = (i) => page.evaluate((i) => window.__anim().track.keys[i]?.pose?.rarm?.rz || 0, i);
+  const av0 = await valAt(ka.i), bv0 = await valAt(kb.i);
+  await page.mouse.move(mbox.x + ka.x, mbox.y + ka.y);
+  await page.mouse.down();
+  await page.mouse.move(mbox.x + ka.x, mbox.y + ka.y - 14, { steps: 4 });
+  await page.mouse.up();
+  await new Promise((r) => setTimeout(r, 300));
+  const av1 = await valAt(ka.i), bv1 = await valAt(kb.i);
+  const dvA = av1 - av0, dvB = bv1 - bv0;
+  ok('拖一帧带动整组', Math.abs(dvA) > 0.03 && Math.abs(dvB - dvA) < 0.02, `${av0.toFixed(3)}→${av1.toFixed(3)} / ${bv0.toFixed(3)}→${bv1.toFixed(3)}`);
+  await page.keyboard.down('Control'); await page.keyboard.press('z'); await page.keyboard.up('Control');
+  await new Promise((r) => setTimeout(r, 250));
+  ok('批量拖值一步撤销', Math.abs((await valAt(ka.i)) - av0) < 0.002 && Math.abs((await valAt(kb.i)) - bv0) < 0.002);
+
+  const empty = await page.evaluate(() => {
+    const el = document.querySelector('canvas.curve');
+    const w = el.getBoundingClientRect().width;
+    const h = el.getBoundingClientRect().height;
+    const keys = window.__curve().keys.filter((k) => k.visible);
+    let best = { x: 4, y: h - 4 }, bd = -1;
+    for (let x = 4; x <= w - 4; x += 3) {
+      for (const y of [4, h - 4]) {
+        const d = Math.min(...keys.map((k) => Math.hypot(k.x - x, k.y - y)), 999);
+        if (d > bd) { bd = d; best = { x, y }; }
+      }
+    }
+    return { ...best, d: bd };
+  });
+  await page.mouse.move(mbox.x + empty.x, mbox.y + empty.y);
+  await page.mouse.down();
+  await page.mouse.move(mbox.x + 4, mbox.y + 6, { steps: 5 });
+  const shooting = await page.screenshot();
+  fs.writeFileSync(path.join(out, 'shell-anim-marquee.png'), shooting);
+  await page.mouse.up();
+  await new Promise((r) => setTimeout(r, 250));
+  const boxed = await page.evaluate(() => window.__anim());
+  ok('空白拖框选到一组帧', (boxed.multi?.length || 0) >= 3, String(boxed.multi?.length));
+  const multiEl = await page.$('.curve-wrap');
+  if (multiEl) await multiEl.screenshot({ path: 'out/shell-anim-multi.png' });
+  const beforeDel = await page.evaluate(() => window.__anim().track.keys.length);
+  const wantDel = boxed.multi.length;
+  await page.keyboard.press('Delete');
+  await new Promise((r) => setTimeout(r, 300));
+  const afterDel = await page.evaluate(() => window.__anim().track.keys.length);
+  ok('Delete 一次删掉整组', afterDel === beforeDel - wantDel, `${beforeDel} - ${wantDel} = ${afterDel}`);
+  await page.keyboard.down('Control'); await page.keyboard.press('z'); await page.keyboard.up('Control');
+  await new Promise((r) => setTimeout(r, 250));
+  const restored = await page.evaluate(() => window.__anim().track.keys.length);
+  ok('批量删也能一步撤销', restored === beforeDel, `${restored} vs ${beforeDel}`);
 
   /* ── 撤销 / 重做 ── */
   const histBefore = await page.evaluate(() => window.__animHist());

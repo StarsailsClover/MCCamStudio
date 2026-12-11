@@ -27,6 +27,7 @@ fs.mkdirSync(OUT, { recursive: true });
 const TESTS = [
   { name: 'curve-test', kind: 'node', file: 'scripts/curve-test.mjs' },
   { name: 'curve-view-test', kind: 'node', file: 'scripts/curve-view-test.mjs' },
+  { name: 'anim-multi-test', kind: 'node', file: 'scripts/anim-multi-test.mjs' },
   { name: 'stitch-test', kind: 'node', file: 'scripts/stitch-test.mjs' },
   { name: 'hole-test', kind: 'node', file: 'scripts/hole-test.mjs' },
   { name: 'loop-align-test', kind: 'node', file: 'scripts/loop-align-test.mjs' },

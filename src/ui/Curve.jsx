@@ -11,7 +11,7 @@ import { Spline, MousePointer2, Plus, Trash2 } from './icons.jsx';
 
 const H = 110;
 
-export default function Curve({ track, sel, ch: chProp, onCh, onValue, onTangent, onPick, onInsert, onDelete, onGestureStart, onGestureEnd, height = H }) {
+export default function Curve({ track, sel, multi = [], ch: chProp, onCh, onValue, onValueMany, onTangent, onPick, onPickMany, onInsert, onDelete, onGestureStart, onGestureEnd, height = H }) {
   const gid = useRef(0);
   const cvRef = useRef(null);
   const [w, setW] = useState(280);
@@ -20,6 +20,8 @@ export default function Curve({ track, sel, ch: chProp, onCh, onValue, onTangent
   const layRef = useRef(null);
   /* null = 整条轨道；[t0,t1] = 放大到这一段（滚轮缩放、Shift 滚轮/中键平移） */
   const [view, setView] = useState(null);
+  /* 框选矩形（画布局部坐标）。null = 没有正在进行的框选 */
+  const [marq, setMarq] = useState(null);
   const channels = channelsOf(track);
   /* 受控：外部（时间轴/状态）选的通道优先；找不到就落回第一条 */
   const want = chProp ? channels.find((c) => c.bone === chProp.bone && c.axis === chProp.axis) : null;
@@ -136,12 +138,23 @@ export default function Curve({ track, sel, ch: chProp, onCh, onValue, onTangent
     }
     for (const k of lay.keys) {
       if (!k.visible) continue;
-      const on = k.i === sel;
+      const on = multi.includes(k.i);
       g.fillStyle = on ? C.keyOn : C.key;
       g.fillRect(k.x - 3.5, k.y - 3.5, 7, 7);
       if (on) { g.strokeStyle = C.curve; g.lineWidth = 2; g.strokeRect(k.x - 5, k.y - 5, 10, 10); }
     }
-  }, [track, ch, w, sel, height, view]);
+
+    if (marq) {
+      const x = Math.min(marq.x0, marq.x1), y = Math.min(marq.y0, marq.y1);
+      const rw = Math.abs(marq.x1 - marq.x0), rh = Math.abs(marq.y1 - marq.y0);
+      g.fillStyle = 'rgba(92,138,212,0.14)';
+      g.fillRect(x, y, rw, rh);
+      g.strokeStyle = C.curve; g.lineWidth = 1;
+      g.setLineDash([3, 3]);
+      g.strokeRect(x + 0.5, y + 0.5, rw, rh);
+      g.setLineDash([]);
+    }
+  }, [track, ch, w, sel, multi, height, view, marq]);
 
   /* 无头测试要能点到某个关键帧：把画布坐标系里的落点递出去 */
   useEffect(() => {
@@ -149,7 +162,7 @@ export default function Curve({ track, sel, ch: chProp, onCh, onValue, onTangent
       w, ch: ch && ch.id,
       lo: layRef.current?.lo, hi: layRef.current?.hi,
       t0: layRef.current?.t0, t1: layRef.current?.t1,
-      keys: (layRef.current?.keys || []).map((k) => ({ i: k.i, x: k.x, y: k.y, t: k.t, v: k.v, hIn: k.hIn, hOut: k.hOut })),
+      keys: (layRef.current?.keys || []).map((k) => ({ i: k.i, x: k.x, y: k.y, t: k.t, v: k.v, visible: k.visible, hIn: k.hIn, hOut: k.hOut })),
     });
   }, [w, ch, track, sel]);
 
@@ -170,19 +183,42 @@ export default function Curve({ track, sel, ch: chProp, onCh, onValue, onTangent
       return;
     }
     const hit = hitTest(lay, x, y, 7, sel);
-    if (!hit) return;
     cvRef.current.focus?.();
     onGestureStart?.();
     cvRef.current.setPointerCapture?.(e.pointerId);
-    drag.current = { ...hit, x0: x };
-    gid.current += 1;   /* 每次按下算一次手势：撤销栈按 gid 分组 */
-    if (hit.kind === 'key') onPick?.(hit.i);
+    if (!hit) {
+      /* 空白处按下：框选。矩形从按下点长到抬起点 */
+      drag.current = { kind: 'marquee', x0: x, y0: y, x1: x, y1: y, shift: e.shiftKey };
+      setMarq({ x0: x, y0: y, x1: x, y1: y });
+      return;
+    }
+    if (hit.kind === 'key') {
+      /* Shift 点选只切选择，不开始拖值：多选时最怕手一抖把整组值带跑 */
+      if (e.shiftKey) { onPick?.(hit.i, true); return; }
+      const ids = multi.includes(hit.i) && multi.length > 1 ? multi : [hit.i];
+      if (!multi.includes(hit.i)) onPick?.(hit.i, false);
+      gid.current += 1;   /* 每次按下算一次手势：撤销栈按 gid 分组 */
+      const kv = lay.keys.find((k) => k.i === hit.i);
+      drag.current = { kind: 'keys', ids, y0: y, v0: kv ? kv.v : 0 };
+      return;
+    }
+    if (hit.kind === 'handle') {
+      gid.current += 1;
+      drag.current = { ...hit, x0: x };
+      return;
+    }
   };
 
   const move = (e) => {
     const d = drag.current, lay = layRef.current;
     if (!d || !lay || !ch) return;
     const { x, y } = at(e);
+    if (d.kind === 'marquee') { d.x1 = x; d.y1 = y; setMarq({ x0: d.x0, y0: d.y0, x1: x, y1: y }); return; }
+    if (d.kind === 'keys') {
+      const v = dragKeyValue(lay, y);
+      onValueMany?.(ch.bone, ch.axis, d.ids, v - d.v0, gid.current, lay.lo, lay.hi);
+      return;
+    }
     if (d.kind === 'pan') {
       const span = d.t1 - d.t0;
       const dt = -((x - d.x0) / lay.iw) * span;
@@ -194,7 +230,18 @@ export default function Curve({ track, sel, ch: chProp, onCh, onValue, onTangent
     else onTangent?.(ch.bone, ch.axis, d.i, dragTangent(lay, d.i, d.side, x, y), d.side, gid.current);
   };
 
-  const up = () => { if (drag.current) onGestureEnd?.(); drag.current = null; };
+  const up = () => {
+    const d = drag.current, lay = layRef.current;
+    if (d?.kind === 'marquee' && lay) {
+      const x0 = Math.min(d.x0, d.x1 ?? d.x0), x1 = Math.max(d.x0, d.x1 ?? d.x0);
+      const y0 = Math.min(d.y0, d.y1 ?? d.y0), y1 = Math.max(d.y0, d.y1 ?? d.y0);
+      const ids = lay.keys.filter((k) => k.visible && k.x >= x0 && k.x <= x1 && k.y >= y0 && k.y <= y1).map((k) => k.i);
+      onPickMany?.(ids, !!d.shift);
+      setMarq(null);
+    }
+    if (drag.current) onGestureEnd?.();
+    drag.current = null;
+  };
 
   /* 双击空白：在那一刻打一帧，值取点了多高。落在已有帧/手柄上不插，
      否则双击方块会莫名其妙多出一帧贴在上面 */
@@ -211,7 +258,7 @@ export default function Curve({ track, sel, ch: chProp, onCh, onValue, onTangent
     if (!ch || !onDelete) return;
     if (e.key === 'Delete' || e.key === 'Backspace') {
       e.preventDefault();
-      onDelete(sel);
+      onDelete(multi.length > 1 ? multi : sel);
     }
   };
 
@@ -235,7 +282,7 @@ export default function Curve({ track, sel, ch: chProp, onCh, onValue, onTangent
         <Spline size={9} /> 切线
         <Plus size={9} /> 双击插帧
         <Trash2 size={9} /> Del
-        <span className="curve-zoom">滚轮缩放 · Shift 滚轮平移</span>
+        <span className="curve-zoom">Shift 点选/框选 · 滚轮缩放</span>
         {view && <button type="button" className="curve-fit" onClick={() => setView(null)}>全览</button>}
       </div>
       <canvas

@@ -7,7 +7,7 @@ import { useEngine, W, H } from './app/useEngine.js';
 import { camPose } from './lib/camPath.js';
 import { previewAt, ACTION_OPTIONS, actionDuration } from './lib/preview.js';
 import { createHistory, record, endGesture, undo, redo, canUndo, canRedo } from './lib/history.js';
-import { initialAnim, poseFor, copyAction, dropTrack, appendAction, keyAt, setBone, setValueAt, setTangentAt, insertAt, deleteAt, pickChannel, setSeamGap, moveAnimKey, nearestKey, selectedKey, boneValue } from './state/anim.js';
+import { initialAnim, poseFor, copyAction, dropTrack, appendAction, keyAt, setBone, setValueAt, setTangentAt, insertAt, deleteAt, pickKey, pickKeys, deleteKeys, setValueMany, pickChannel, setSeamGap, moveAnimKey, nearestKey, selectedKey, boneValue } from './state/anim.js';
 import { initialShot, evalShot, setKey, removeKey, moveKey, editKey, moveKeys, setHandle, hasKey, FPS, shotSeconds } from './state/shot.js';
 import { workspaceTree, setKind, splitArea, joinArea, findArea, resizeSplit, countKind } from './state/layout.js';
 import { encodeCanvas } from './lib/encode.js';
@@ -724,10 +724,12 @@ export default function App() {
     /* 曲线视图：按帧号写值 / 写切线（拖方块、拖手柄） */
     animSetValue: (b, ax, i, v, gid) => applyAnim((a) => setValueAt(a, i, b, ax, v), `curve-value:${gid ?? 0}`),
     animSetTangent: (b, ax, i, m, side, gid) => applyAnim((a) => setTangentAt(a, i, b, ax, m, side), `curve-tan:${gid ?? 0}`),
-    animPickKey: (i) => setAnimState((a) => ({ ...a, sel: i })),
+    animPickKey: (i, additive) => setAnimState((a) => pickKey(a, i, additive)),
+    animPickKeys: (idxs, additive) => setAnimState((a) => pickKeys(a, idxs, additive)),
     animInsertKey: (b, ax, t, v) => applyAnim((a) => insertAt(a, b, ax, t, v)),
-    animDeleteKey: (i) => applyAnim((a) => deleteAt(a, i)),
+    animDeleteKey: (i) => applyAnim((a) => (Array.isArray(i) ? deleteKeys(a, i) : deleteAt(a, i))),
     /* 面部通道：写进当前选中帧，和骨骼滑杆同一个落点 */
+    animSetValueMany: (b, ax, ids, dv, gid, lo, hi) => applyAnim((a) => setValueMany(a, ids, b, ax, dv, lo, hi), `curve-value:${gid ?? 0}`),
     animSetFace: (ch, v) => applyAnim((a) => setValueAt(a, a.sel, 'face', ch, v), 'face-field'),
     /* 时间轴点通道行 → 曲线跟着切过去 */
     animPickChannel: (b, ax) => setAnimState((a) => pickChannel(a, b, ax)),

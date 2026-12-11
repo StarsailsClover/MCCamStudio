@@ -211,7 +211,7 @@ export default function Timeline({ node, ctx }) {
                         return (
                           <span
                             key={i}
-                            className={`key ${isDrag ? 'dragging' : ''}`}
+                            className={`key ${isDrag ? 'dragging' : ''} ${(anim.multi || []).includes(i) ? 'multi' : ''}`}
                             data-i={i}
                             style={{ left: at(Math.round(k.t * FPS)), background: AXIS_COLOR[c.axis] || '#c9c9c9' }}
                             title={`${c.label} @ ${k.t.toFixed(2)}s · 左右拖改时间`}
@@ -219,7 +219,7 @@ export default function Timeline({ node, ctx }) {
                               e.stopPropagation();
                               e.currentTarget.setPointerCapture(e.pointerId);
                               ctx.animPickChannel(c.bone, c.axis);
-                              ctx.animPickKey(i);
+                              ctx.animPickKey(i, e.shiftKey);
                               setFrame(Math.round(k.t * FPS));
                               charGid.current += 1;
                               charDrag.current = { i, x: e.clientX, moved: false };

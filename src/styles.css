@@ -710,3 +710,5 @@ input[type="range"]:hover::-webkit-slider-thumb { background: #e6e6e6; }
 .curve-hint .curve-zoom { margin-left: auto; opacity: .8; }
 .curve-hint .curve-fit { border: 0; background: none; color: var(--sel-hi); font-size: 9.5px; padding: 0 2px; cursor: pointer; }
 .curve-hint .curve-fit:hover { text-decoration: underline; }
+.tl-lane .key.multi { box-shadow: 0 0 0 1.5px var(--sel-hi); }
+.curve-hint { white-space: nowrap; overflow: hidden; }
