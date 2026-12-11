@@ -133,3 +133,8 @@ skips the visual and keeps the timing.
 
 Still owned by other lines: the `E` inventory screen and container menus (HUDStudio), the item entity renderer
 (EntityStudio/ItemStudio), villager offers (save data + UI).
+
+Two orientation details follow the vanilla model: the body yaw tracks the **camera**, not the movement vector
+(`Player` turns with the look direction; strafing slides sideways while the torso keeps facing forward), and the head
+adds the camera pitch on top of the idle pose so the avatar looks up/down with the operator. Movement input is rotated
+by `−az` inside `PlayerBody`, which is the same expression as `Entity.getInputVector` with the camera yaw.

@@ -115,3 +115,7 @@ reach 4.5 / 5.0；`scene.pickFrom(origin, dir, reach)` 暴露出来，`window.__
 所以这一版只保留时序、不画地面上的小方块。
 
 仍归其他线：`E` 背包屏与容器界面（HUDStudio）、掉落物实体渲染（EntityStudio/ItemStudio）、村民交易（存档 + UI）。
+
+朝向有两处照原版：身体 yaw 跟**镜头**走而不是跟移动方向（原版就是转身看哪边、横移时侧着滑），
+头部在待机姿态上叠镜头俯仰，操控者抬头低头角色跟着看。移动输入在 `PlayerBody` 里按 `−az` 旋转，
+和 `Entity.getInputVector` 用镜头 yaw 是同一个式子。

@@ -233,15 +233,12 @@ export function attachPlayerController({ scene, charRef, camRef, inv, window: wi
     state.sprinting = sprint;
     state.eye = sneak ? PHYS.sneakEye : PHYS.eye;
 
-    /* 镜头朝向 → 世界方向：W 沿镜头正前方，D 沿镜头右手 */
-    const fx = -Math.sin(cam.az), fz = -Math.cos(cam.az);
-    const rx = Math.cos(cam.az), rz = -Math.sin(cam.az);
-    let mx = fx * f + rx * s, mz = fz * f + rz * s;
-    const len = Math.hypot(mx, mz);
-    if (len > 1e-4) {
-      body.yaw = (Math.atan2(mx, -mz) * 180) / Math.PI;
-      c.yaw = Math.atan2(-mx, -mz);
-    }
+    /* 原版玩家的身体朝向跟着镜头（不是跟着移动方向）：横着走是身体正对前方侧移。
+     * motion 的 yaw 约定是「前 = (sinθ, −cosθ)」，镜头正前方 = (−sin az, −cos az)，
+     * 所以 θ = −az；场景里的 charYaw 用 az 本身（0 面向 −z）。 */
+    body.yaw = (-cam.az * 180) / Math.PI;
+    /* 场景里的 charYaw 是 MC 口径（0 = 朝 +z）：镜头正前方是 −z 方向，所以是 π − az */
+    c.yaw = Math.PI - cam.az;
 
     body.tick({ forward: f, strafe: s, jump: keys.has('Space'), sneak, sprint }, phys);
     c.pos = body.pos.slice();
@@ -295,6 +292,11 @@ export function attachPlayerController({ scene, charRef, camRef, inv, window: wi
     if (p.rarm) p.rarm = { ...copy('rarm'), rx: (base.rarm?.rx || 0) - swing * 0.9 };
     if (p.larm) p.larm = { ...copy('larm'), rx: (base.larm?.rx || 0) + swing * 0.9 };
     if (p.body) p.body = { ...copy('body'), ty: (base.body?.ty || 0) + Math.abs(Math.sin(t * 0.9)) * 0.03 * amp };
+    /* 头跟着镜头俯仰：站定/走路都用同一份，别让角色一直平视 */
+    if (p.head) {
+      const el = Math.max(-0.9, Math.min(0.9, camRef.current.el));
+      p.head = { ...(base.head || {}), ...p.head, rx: (p.head.rx || 0) + el };
+    }
     /* 挥臂：6 tick 的余弦弧线盖掉右臂 */
     if (state.swingT > 0 && p.rarm) {
       const k = 1 - state.swingT / 6;
