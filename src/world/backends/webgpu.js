@@ -957,6 +957,8 @@ export class WebGpuBackend {
     u.set(s.vp, 0);
     u.set(s.model, 16);
     u.set(s.bones, 32);                                    /* 6 × 64 B = 384 B，到 512 */
+    /* 尾部字段的起点跟着骨骼数走：6 根骨时是 32 + 6×16 = 128 */
+    const t = 32 + BONE_COUNT * 16;
     u[t + 0] = s.eye[0]; u[t + 1] = s.eye[1]; u[t + 2] = s.eye[2]; u[t + 3] = 0;
     u[t + 4] = s.fog[0]; u[t + 5] = s.fog[1]; u[t + 6] = 0; u[t + 7] = 0;
     u[t + 8] = s.sky.tan; u[t + 9] = s.sky.aspect; u[t + 10] = s.t || 0; u[t + 11] = 0;

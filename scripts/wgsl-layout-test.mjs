@@ -53,6 +53,22 @@ console.log('writeUniform 最大下标', maxIdx, '→', (maxIdx + 1) * 4, 'B');
 ok('写的下标都在 UBO 内', (maxIdx + 1) * 4 <= ubo, `${(maxIdx + 1) * 4} > ${ubo}`);
 ok('写的下标覆盖到 UBO 末尾', (maxIdx + 1) * 4 === ubo, `${(maxIdx + 1) * 4} vs ${ubo}`);
 
+/* u[t + n] 全靠 t 指到尾部起点；t 少写一行，读出来就是 ReferenceError，
+ * 而且要等到真机第一次 draw 才炸（云端没有 adapter，跑不出来）。这里按方法体扫一遍 */
+const methods = src.split(/\n  (?=[A-Za-z_$][\w$]*\s*\([^)]*\)\s*\{)/).slice(1);
+const missingT = methods
+  .filter((body) => /\bu\[t \+ /.test(body))
+  .filter((body) => !/const t = 32 \+ BONE_COUNT \* 16;/.test(body))
+  .map((body) => body.slice(0, body.indexOf('(')));
+ok('每个写 u[t + n] 的方法都声明了 t', missingT.length === 0, JSON.stringify(missingT));
+
+/* 反向：声明了 t 却没用到（改名/holdover 留下的死行） */
+const deadT = methods
+  .filter((body) => /const t = 32 \+ BONE_COUNT \* 16;/.test(body))
+  .filter((body) => !/\bu\[t \+ /.test(body))
+  .map((body) => body.slice(0, body.indexOf('(')));
+ok('没有只声明不用的 t', deadT.length === 0, JSON.stringify(deadT));
+
 /* 反向检查：struct 里每个字段都得被 shader 用到，写了不用的字段等于白占 uniform
  * （u.set 是 Float32Array 的方法，不是 uniform 字段） */
 const used = new Set([...src.matchAll(/\bu\.(\w+)/g)].map((m) => m[1]));
