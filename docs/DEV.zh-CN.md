@@ -97,7 +97,7 @@ SWIFTSHADER=1 node scripts/ui-shot.mjs out/studio-sunset.png 1440 900 --studio -
 自查三件事：`__scene().stats.studio` 为 `true`、`__scene().debug.hour` 等于 18、画面里没有区块；
 默认 `?time=` 不传时 `hour` 是 9.5，天空颜色应与 alpha.37 截图一致（`skyAt(9.5)` 就是原 `palette.js` 的常量）。
 改完跑 `npm run anim:center`，摄影棚只换了地面与天空，角色居中不应变化（仍应 ≤ 2.6px）。
-云层单独验：`__scene().clouds` 为 `true`、`?clouds=off` 后画面上方应恢复纯渐变；云不建几何，面数不应变化。
+云层单独验：`__scene().clouds` 为 `true`、`?clouds=off` 后画面上方应恢复纯渐变；`__op('view.o.clouds')` 来回切两次应回到原状态。云不建几何，面数不应变化。
 
 ## 本地验证 WebGPU
 

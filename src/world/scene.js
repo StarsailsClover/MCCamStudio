@@ -193,6 +193,13 @@ export class WorldScene {
     this.time = t;
   }
 
+  /* 运行时开关云层：菜单勾选后不用重载页面 */
+  setClouds(on) {
+    this.clouds = !!on;
+    if (this.clouds && !this.cloudTex) this.cloudTex = makeCloudTexture();
+    if (this.clouds) this.backend.setClouds?.(this.cloudTex);
+  }
+
   /* 摄影棚没有地形，脚下一块固定大小的软阴影，角色才不像悬空 */
   studioShadow([cx, cy, cz]) {
     const R = 0.68, y = cy - 1 + 0.004;

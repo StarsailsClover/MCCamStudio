@@ -21,7 +21,7 @@ npm run build          # static bundle in dist/
 Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x, y, z, yaw)`,
 `window.__fog(near, far)`, `window.__world()`, `window.__sec(s)`, `window.__exportB64()`.
 
-## What works today (v26.1.0-alpha.39)
+## What works today (v26.1.0-alpha.40)
 
 - **Real save → real geometry.** Region files are parsed (header table, zlib chunk, NBT), sections become a
   6-face-culled mesh with per-corner AO, one VAO per chunk. Radius 4 on the bundled save:
@@ -42,7 +42,7 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   shares the same sky shader.
 - **Clouds.** `clouds.js` bakes a 128×128 tileable block-noise texture; the backends sample it with
   REPEAT + nearest and intersect the view ray with the y=192 plane in the fragment shader, so clouds are
-  geometry-free and never clip at the far plane. `?clouds=off` disables them.
+  geometry-free and never clip at the far plane. `?clouds=off` disables them; View → Overlay → Clouds toggles them live.
 - **Studio mode.** View → 摄影棚（无世界） (or `?world=off`) skips the save and draws a 1-unit ring floor
   with eight fading grid lines and a centre accent, keeping the contact shadow under the feet.
 - **Frame budget on the status bar.** Clicking `帧 P50 / P95 ms` opens the last 240 raw frame intervals,

@@ -47,7 +47,7 @@ export default function App() {
     autoKey: false,
     selection: 'character',
     hidden: {},
-    overlay: { stats: true, axes: true, third: false, safe: false, center: false, frame: true, path: true, pathCone: true },
+    overlay: { stats: true, axes: true, third: false, safe: false, center: false, frame: true, path: true, pathCone: true, clouds: new URLSearchParams(location.search).get('clouds') !== 'off' },
     /* ItemStudio：当前物品、图标尺寸、背景、预览/图标机位 */
     item: { name: 'grass_block', size: 128, bg: 'checker', mode: 'preview', pixelated: true },
     itemPanel: true,
@@ -393,6 +393,7 @@ export default function App() {
     { id: 'view.max', label: '最大化区域', menu: '视图', key: 'Ctrl+Space', run: () => setUi((u) => ({ ...u, maxId: u.maxId ? null : (findArea(u.tree, 'view3d')?.id || u.maxId) })) },
 
     /* 叠加层：全部走同一条 patchUi，菜单里显示勾选状态 */
+    { id: 'view.o.clouds', label: '叠加层 · 云层', menu: '视图', checked: ui.overlay.clouds !== false, run: () => { const on = ui.overlay.clouds === false; patchUi({ overlay: { ...ui.overlay, clouds: on } }); engine.setClouds(on); } },
     { id: 'view.o.stats', label: '叠加层 · 统计信息', menu: '视图', cat: '叠加层', checked: !!ui.overlay.stats, run: () => patchUi({ overlay: { ...ui.overlay, stats: !ui.overlay.stats } }) },
     { id: 'view.o.axes', label: '叠加层 · 方位球', menu: '视图', checked: !!ui.overlay.axes, run: () => patchUi({ overlay: { ...ui.overlay, axes: !ui.overlay.axes } }) },
     { id: 'view.o.frame', label: '叠加层 · 相机遮幅', menu: '视图', checked: ui.overlay.frame !== false, run: () => patchUi({ overlay: { ...ui.overlay, frame: ui.overlay.frame === false } }) },

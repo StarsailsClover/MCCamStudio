@@ -237,7 +237,7 @@ SWIFTSHADER=1 node scripts/ui-shot.mjs out/perf-pop.png 1440 900 --workspace=动
 `clouds.js` 生成一张 128×128 可平铺的块状噪声，后端用 REPEAT + 最近邻采样：片元把视线和 y=192 平面求交，
 命中才取 alpha，所以不建几何、也不会在远平面被切掉。云的颜色来自 `skyAt(hour).cloud`，日落会自动变暖。
 GL2 用 `progCloud` + 单独 VAO；WebGPU 用 `pipeCloud` + `bgCloud`（UBO / texture / sampler 三个 binding）。
-调 `?clouds=off` 可做无云对照；`__scene().clouds` 是当前开关。
+调 `?clouds=off` 可做无云对照；视图 → 叠加层 · 云层可当场开关（`__op('view.o.clouds')`），`__scene().clouds` 是当前状态。
 
 ### 摄影棚模式
 

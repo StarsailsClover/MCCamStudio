@@ -223,6 +223,7 @@ export function useEngine({ poseRef, tickRef }) {
   }, []);
 
   return {
+    setClouds: (on) => sceneRef.current?.setClouds(on),
     canvasRef, hostRef, sceneRef, charRef, headRef, secRef, sizeRef, perf, perfSeries,
     mountKey, prefer, setPrefer, stats, status, setStatus, busy, progress,
     backendInfo, caps, fps, radius, setRadius, player, setPlayer, head, setHead,
