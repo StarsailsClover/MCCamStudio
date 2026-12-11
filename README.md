@@ -21,7 +21,7 @@ npm run build          # static bundle in dist/
 Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x, y, z, yaw)`,
 `window.__fog(near, far)`, `window.__world()`, `window.__sec(s)`, `window.__exportB64()`.
 
-## What works today (v26.2.0-alpha.23)
+## What works today (v26.2.0-alpha.24)
 
 - **Real save → real geometry.** Region files are parsed (header table, zlib chunk, NBT), sections become a
   6-face-culled mesh with per-corner AO, one VAO per chunk. Radius 4 on the bundled save:
@@ -97,20 +97,24 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   geometry-free and never clip at the far plane. `?clouds=off` disables them; View → Overlay → Clouds toggles them live.
 - **Studio mode.** View → 摄影棚（无世界） (or `?world=off`) skips the save and draws a 1-unit ring floor
   with eight fading grid lines and a centre accent, keeping the contact shadow under the feet.
-- **Unified shell merged.** `index.html` now boots the seven-workspace Blender-style shell; the legacy world
-  application is mounted in the **世界** workspace as a same-origin iframe while its panels migrate into the shell.
+- **Unified shell merged.** `index.html` boots the seven-workspace Blender-style shell. The **世界** workspace
+  now mounts a native `WorldScene` stage (orbit camera, load / reload, time of day, teleport, skin, PNG);
+  the legacy `world.html` stays reachable for video tracking, voice, 60 fps export and structure pasting.
 - **Item resource pack.** A voxel block exports as a `.zip` with `pack.mcmeta`, an `item_model` entry,
   per-face baked textures and a model, ready for `resourcepacks/`; `npm run item:pack` checks the zip
   structure and CRC.
 - **Voxel item engine.** Blocks now render as 16³ vertex-coloured voxel shells (`catalog` / `voxelize` /
   `mesh` / `pick`), while the 47 curated sprites keep the quad renderer. `?block=minecraft:stone`
   opens any block; hovering reports voxel coordinates.
-- **World workspace (transitional).** A seventh tab mounts the legacy WorldApp in a same-origin iframe,
-  so every world tool stays reachable without duplicating its engine. Its internal title is hidden when embedded;
-  the shell header keeps the area menu and a new-window escape hatch.
+- **World workspace (native stage).** A seventh tab owns its own `WorldScene` and canvas: backend picker,
+  radius load, day cycle, X/Y/Z teleport, skin apply/upload, orbit camera and current-frame PNG. WebGPU
+  device loss falls back to WebGL2 by remounting the canvas. Full WorldApp (video tracking / voice / 60 fps
+  export / structure paste) is one header link away.
 - **Entity workspace.** A sixth workspace renders the real humanoid rig (head / body / arms / legs, 42 quads)
-  with box UVs, seven animation clips, a scrubber and an AI demo; zombie / skeleton / villager / player
-  have their own 64×64 skins. Drag to orbit, wheel to zoom.
+  with box UVs, seven animation clips, a scrubber, an AI demo and the full 26.4 gear stack: 8 armor materials,
+  trims with 18 patterns, leather dye and the leather overlay pass; zombie / skeleton / villager / player
+  have their own 64×64 skins. Drag to orbit, wheel to zoom; `?armor=diamond&trim=gold&pattern=coast` deep-links
+  a dressed character.
 - **Frame budget on the status bar.** Clicking `帧 P50 / P95 ms` opens the last 240 raw frame intervals,
   with 16.7 / 33.3 ms budget lines, a P50 rule and max — spikes are visible, not averaged away.
   `npm run perf:check` plays 4 s and compares timeline advance (29.1 fps of 30) against frame timing.

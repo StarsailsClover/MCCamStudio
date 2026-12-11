@@ -1,23 +1,23 @@
-# 项目完成度审计 · `26.2.0-alpha.23`
+# 项目完成度审计 · `26.2.0-alpha.24`
 
-审计时间：2026-12-11 · 分支 `v26.1`（新外壳已合并）· 基线 `cad2aa4`（盔甲架 / 盔甲染色）· 版本 `26.2.0-alpha.23`
+审计时间：2026-12-11 · 分支 `v26.1`（新外壳已合并）· 基线 `99f5d48`（alpha.24） · 版本 `26.2.0-alpha.24`
 
 ## 结论
 
-统一外壳的 **七个工作区已经能一起跑**：布局 / 动画 / 渲染 / 物品 / 结构 / 实体 / 世界。世界页目前是旧 WorldApp 的同源 iframe 过渡宿主，不是重写引擎。
+统一外壳的 **七个工作区已经能一起跑**：布局 / 动画 / 渲染 / 物品 / 结构 / 实体 / 世界。世界页已经换成原生 `WorldNative` 舞台，直接持有 `WorldScene`；完整 WorldApp 仍保留 `/world.html` 作为视频追踪、语音、60fps 导出和贴结构的入口。
 按 `docs/MERGE-PLAN.zh-CN.md` 的 A→E 主线，**A–E 已全部完成**；新外壳已并入 `v26.1`，
-当前整体完成度约 **95%**，剩余工作是主线新能力逐步搬进外壳与真机验收。
+当前整体完成度约 **96%**，剩余工作是主线新能力逐步搬进外壳与真机验收。
 
 | 模块 | 完成度 | 状态 |
 | --- | --- | --- |
 | 统一外壳 / 布局 / 操作表 | 100% | 七工作区、区域拆分、F3、尺寸规范全绿 |
 | 世界引擎（A + B） | 100% | 压缩资产、摄影棚、天空、云、光照、道具、水面 |
-| 实体工作区（C） | 88% | 真骨架 / 片段 / AI / 四张皮肤已接；盔甲/纹饰/染皮/盔甲架仍只在独立 EntityStudio |
+| 实体工作区（C） | 96% | 真骨架 / 片段 / AI / 四张皮肤 + 8 材质盔甲 / 18 图案纹饰 / 皮革染色已原生；盔甲架贴图缺失 |
 | 物品工作区 | 98% | 预览 / 图标 / 资源包 + 完整 ItemStudio / CubeStudio 宿主；待原版实机验收 |
 | 结构工作区 | 95% | 6 样本、缩略图、分组、批量图；无编辑能力（按设计） |
 | 动画工作区 | 90% | 曲线 / 时间线 / 小地图 / 导出闭环 |
 | 验收链 | 96% | 14 区断言（含动作轨道、盔甲纹饰）+ 尺寸审计；动画居中 / 导出 RMSE 仍是 alpha.17 基线 |
-| 发布 / 分支收口 | 90% | 已并入 `v26.1`（26.2.0-alpha.23），旧世界页保留 `/world.html` |
+| 发布 / 分支收口 | 92% | 已并入 `v26.1`（26.2.0-alpha.24），旧世界页保留 `/world.html` |
 
 ## 本轮 UI 跟进：其他线新增界面
 
@@ -31,16 +31,19 @@
 - **动作预览 / 动作轨道**：`4d12cc2` 给统一外壳加“动作预览”，`7384625` 让内置动作可复制成可编辑轨道。UI 用 `BoneTree` 取代浏览器原生 `<details>/<input type=range>`：6 组骨骼、每轴 20px、`NumberField` 拖动改选中帧；`ui:assert` 新增“动作轨道”，验证复制 `wave` 后 9 帧、6 组、曲线视图和状态行。截图 `docs/assets/anim-track.png`。
 - **面部通道树**：`ccb7cac` 把闭眼、视线、嘴形、眉毛等 8 个面部通道并入可编辑轨道，UI 以 `FaceTree` 接在骨骼树下方，字段沿用 `NumberField`；`ui:assert` 动作轨道区检查 `.anim-face` 与 8 行；截图 `docs/assets/face-channels.png`。
 - **曲线通道列表**：`Graph.jsx` 左侧新增 112px 通道区，4 行通道带颜色条、关键帧计数和 Eye/EyeOff 显隐；点行切换当前通道，隐藏当前通道会自动切到下一条可见通道。`ui:assert` 动画区新增列表宽度/行数/显隐按钮检查，截图 `docs/assets/anim.png`。
+- **实体装备进统一外壳**：`EntityView` 移植 `ARMOR_PIECES` / `armorFaces` / `tintMask` / 皮革 overlay / `setGear`，新增 `uTint`；右栏装备区接 8 材质、18 图案、皮革染色，支持 `?armor=diamond&trim=gold&pattern=coast` 深链。僵尸/骷髅/玩家可穿，村民隐藏；盔甲架仍因 `public/entity/armorstand.png` 缺失不列。
+- **世界原生化**：`WorldNative.jsx` 直接挂 `WorldScene`，舞台支持指针轨道、滚轮缩放、后端选择、半径载入、时刻/日夜、XYZ 传送、皮肤应用/上传、当前帧 PNG；WebGPU 设备丢失自动回退 WebGL2。`WorldHost` 不再有 iframe，完整 WorldApp 只留右上角入口。`ui:assert` 世界区改为检查原生 scene、252px 右栏、舞台宽度和 5 个工具区。
+- **上游时间线 / 拼接跟进**：`c449b60` 的角色通道（角色动作 + 相机分组、点击行动态切曲线通道）和 `ba6dc20` 的“接 / 过渡 / 拼到末尾”已随 rebase 进入外壳；`anim.png`、`anim-track.png`、`face-channels.png` 已重拍 alpha.24。
 - **曲线视图**：`b0d613c` 给动作预览下方加按通道曲线，`28ea677` 支持双击空白插帧、选中后 Delete 删帧。UI 把 canvas 的硬编码蓝灰换成 `--c-*/--line/--sel-hi/--warn` token，`curve-wrap/curve-head` 采用 20px 行高；`ui:assert` 同时检查 `.curve` 与 `window.__curve().keys`。
 - **上游 L4/L5 跟进**：`b64f8fe` 加入贴图帧动画与自发光，目前是渲染层能力、没有新增面板/控件；UI 侧只把版本对齐到 `alpha.22`，并把世界嵌入态变量显式对齐外壳 token，避免 iframe 里出现另一套灰阶。`ui-shot` 新增 `--load-world`，世界工作区截图会先在 iframe 里点「载入/重载」再拍真实场景。
 - **曲线头部规范化**：补 `Spline` Lucide 图标、通道计数和图标化操作提示；`Graph` 的网格/零线/播放头/框选、`Timeline` 自动关键帧红点收进 `--graph-* / --red / --tx-3` token，避免同一套深色界面里再出现散落色值。
 - **盔甲纹饰（物品）**：`ce1cf76` 的纹饰控件随完整 ItemStudio 自动进入外壳；`b485651` 把材料色收到 `shared/trim.js`，同材质走 darker 色板。断言选 `diamond_chestplate`，确认“盔甲纹饰”两个下拉与 `gold/coast`；截图 `docs/assets/armor-trim.png`。
 - **旗帜图案回归**：`ce1cf76` 给 `Sampler.compose()` 插入了未定义的 `pal / LEVELS`，任何图案合成都会 `ReferenceError`，表现是状态行不再更新、布面仍白/灰。已恢复 `compose()` 只做 tint；8 段调色板只走 `overlay()`。这是 UI 跟进里必须修的引擎回归，否则纹饰提交会连带打坏旗帜/陶罐。
-- **实体盔甲仍缺统一 UI**：`b1ada25` / `b485651` / `cad2aa4` 的盔甲、纹饰、皮革染色、盔甲架只在 `EntityStudio.js` + `entity.html`；`EntityView` 没有 `setGear`，统一实体工作区仍是裸人形。没有只加空控件；接它需要搬 `armorFaces` / `overlayTex`，属于引擎工作。
+- **实体盔甲统一 UI**：已完成 `setGear` / `armorFaces` / `tintMask` / 皮革 overlay 移植；统一实体右栏可直接换材质、纹饰和染皮。
 - **旗帜图案**：`bf61e05` 给 ItemStudio 加了 44 张旗帜花纹和 20×40 布面；`456eca0` 又把旗帜切到全分辨率 quad，布面不再被 16³ 裁切；断言会切到 `red + creeper` 并检查「全分辨率」；告示牌还会写入 4 行文字并确认文字层；全分辨率时体素工具置灰，厚度滑杆禁用。**已修**：全分辨率旗帜的「图案颜色」现在会对图案蒙版乘 RGB（之前只改状态、布面仍是白/灰）；告示牌文字改色/改字会让 `sign__text_front/back` 的 Sampler 缓存失效并重传。alpha.13 把 CJK 字距改到 11px（对齐位图拉丁 8px 视觉高度），并补齐正面/背面、普通/悬挂告示牌文字；UI 现在是两个 textarea + 两套颜色/发光。alpha.15 烘了悬挂牌全部 22.5° 旋转姿态；alpha.17 的 `c02aac5` 让文字层随板面旋转，UI 已撤掉 `rotation>0` 的说明和输入框门控，正/背文字在任意档位都可编辑。洋葱皮预设改为 1/3/6/12 帧、默认 3 帧并记在 localStorage（旧世界页 iframe 内自动生效）。
-- **世界工作区（过渡）**：顶栏第七页签“世界”用同源 iframe 挂旧 WorldApp，嵌入参数隐藏旧页标题；不复制世界引擎，区域头保留“新窗口打开”。
-- **验收**：`ui:assert` 新增“内嵌编辑器”（宿主、目录行、标题、自动选中、画布像素、右栏宽、返回预览卸载、陶罐花纹、旗帜全分辨率）和“世界”（iframe 面板挂载），现 **14 区全绿**（新增大纲过滤、动作轨道、盔甲纹饰）。
-- **截图归档**：旧的 UI 截图存到 `docs/assets/archive/pre-alpha22/`（`39c89c8^`）和 `docs/assets/archive/alpha.22/`，根目录只保留当前 `alpha.23` 截图；`docs/UI.zh-CN.md` 记录了“先归档再覆盖”的流程。`ui-shot` 新增 `--kind` 分类参数与 `--face` 面部树展开，旗帜等方块类 ItemStudio 截图可直接打开对应目录。
+- **世界工作区（原生）**：顶栏第七页签“世界”挂 `WorldNative`，舞台直接持 `WorldScene`；完整 WorldApp 从右上角进入，不再用 iframe。
+- **验收**：`ui:assert` 新增“内嵌编辑器”（宿主、目录行、标题、自动选中、画布像素、右栏宽、返回预览卸载、陶罐花纹、旗帜全分辨率）和“世界”（原生 scene / 252px 右栏 / 5 个工具区），现 **14 区全绿**（新增大纲过滤、动作轨道、盔甲纹饰）。
+- **截图归档**：旧的 UI 截图存到 `docs/assets/archive/pre-alpha22/`（`39c89c8^`）、`docs/assets/archive/alpha.22/` 和 `docs/assets/archive/alpha.23/`，根目录只保留当前 `alpha.24` 截图；`docs/UI.zh-CN.md` 记录了“先归档再覆盖”的流程。`ui-shot` 新增 `--kind` 分类参数与 `--face` 面部树展开，旗帜等方块类 ItemStudio 截图可直接打开对应目录。
 - 详细矩阵见 `docs/UI-INVENTORY.zh-CN.md`。
 
 ## 本轮已补齐（D）
@@ -63,7 +66,7 @@
 
 ## 本轮验证
 
-- `npm run ui:assert`（`out/ui-assert-alpha21.log`）：**14 区全绿**（含动作轨道、盔甲纹饰）；`npm run ui:audit`（`out/ui-audit-alpha21.log`）全部合规。
+- `npm run ui:assert`（`out/ui-assert-alpha24.log`）：**14 区全绿**，新增实体盔甲控件和原生世界 scene / 右栏检查；`npm run ui:audit`（`out/ui-audit-alpha24.log`）全部合规。
 - `npm run check` 的旧 alpha.17 记录仍在 `out/ui-alpha17-check.log` + `out/ui-alpha17-export.log`：资源包 CRC、动画最大偏离 3.2px、H.264 60 帧 / 2.0s / 2.12 MB、RMSE 12.7 / 13.4 / 15.1；这些数字尚未在 alpha.21 重跑，不能当作当前 HEAD 的完整验收。
 - 新增断言：动作轨道复制 `wave` 后 9 帧、6 组骨骼、曲线视图、`NumberField` 可改选中帧；`diamond_chestplate` 的“盔甲纹饰”两个下拉与 `gold/coast` 选项；全分辨率旗帜 `red + creeper` 必须真的有红像素上屏；告示牌文字改 `red` 必须真的有红像素；告示牌必须有正面/背面两个文字框；悬挂牌旋转姿态必须保留正/背文字框，且不再显示 pose 0 说明；附魔光效开关必须存在。
 
@@ -83,13 +86,13 @@
 
 ### P1 · 影响完成度与可信度
 
-3. **实体盔甲/纹饰/盔甲架未进统一外壳（P1）**：`EntityStudio` 已支持 8 材质、18 图案、8 段 darker 色板、皮革染色与盔甲架；统一 `EntityView` 没有 `setGear`，只能显示裸人形。不能只加空控件；下一步把 `armorFaces` / `overlayTex` / `gear` 搬进 `EntityView`，再接右栏装备区。
+3. ✅ **实体盔甲/纹饰/染皮已进统一外壳（P1）**：`EntityView` 已移植 `setGear` / `armorFaces` / `tintMask` / 皮革 overlay；右栏 8 材质、18 图案、染皮可用。仅剩盔甲架贴图缺失。
 4. **盔甲架贴图缺失（P1）**：`cad2aa4` 期望 `public/entity/armorstand.png`，当前仓库没有；统一实体下拉暂不列“盔甲架”，避免回退玩家皮肤。
 5. **实体贴图不是 jar 原图**：三张皮肤是按 64×64 皮肤布局手绘的近似图；骷髅原版是 64×32，苦力怕没有对应 `rigFor`，当前不列。
 6. **实体 AI 成本**：`simulate(mob, t)` 每帧从 0 重算到 `aiT`（最长 24s × 30Hz），属于演示级实现；应换 `advance()` 增量推进。
 7. **实体状态同步**：右栏 180ms 轮询 `setState`；AI 切片段已同步，但没有逐帧性能钩子 / URL 状态回写。
 8. ✅ **WebGPU 真机已复验**：`e4498c6` 记录了 Iris Xe 的第一次真机通过（21/21）；云端 SwiftShader 的回归仍保留。
-9. ✅ `package-lock.json` 已同步到 `26.2.0-alpha.23`（含 `lucide-react` 与 `pngjs`）。
+9. ✅ `package.json` / `package-lock.json` / `src/app/version.js` 已同步到 `26.2.0-alpha.24`（含 `lucide-react` 与 `pngjs`）。
 10. **`public/entity/atlas.json` 不在仓库**：远端说明从 client.jar 解出、不入库；本分支的 `EntityView` 不依赖它，但文档仍提到。
 
 ### P2 · 体验/整洁
@@ -102,7 +105,7 @@
 
 ## 合并后的遗留与规划
 
-1. **主线能力回迁外壳**（P0）：`/world.html` 目前保留贴结构、60fps 导出、语音驱动等主线能力；世界页已作为“世界”工作区过渡宿主，下一步按面板逐个搬成原生区域，搬一项删一项，旧页只做兜底。
+1. **主线能力回迁外壳**（P0）：`/world.html` 目前保留贴结构、60fps 导出、语音驱动等主线能力；世界工作区已原生化到舞台/传送/时刻/皮肤/相机/PNG，下一步按面板把剩余重型工具搬进原生右栏，搬一项删一项。
 2. **两套 ItemStudio 收口**（P0，界面已通）：`src/item/ItemStudio.jsx` 的完整编辑器已通过“物品编辑 / 方块编辑”接进外壳，状态选择、花纹、画笔、层片、作品库都可直接用；剩下的是组件层去重（保留预览版还是让独立页只做宿主），不是 UI 缺口。
 3. **真机 WebGPU 复验**（P1）：云端只有 SwiftShader；在本地 Windows（ZC / STRIKE6）跑 WebGPU 首帧、光照、水面、云层与 60fps 导出。
 4. **提交信息语言**（P1）：`.githooks/commit-msg` 已拒中文主题；历史 `ui/workbench` 线仍有非英文提交，重写需要 force-push，未执行。新提交一律英文，合并提交已按此执行；`npm run commit:lint` 最近 60 条仍有 29 条中文，均来自已推送的 UI 历史线，未改写。
@@ -112,5 +115,5 @@
 ## 本轮验收记录
 
 - `npm run ui:assert` + `npm run ui:audit`：14 区断言全绿、尺寸全合规；`npm run check` 的动画居中 / 导出仍是 alpha.17 基线，未在本轮重跑。
-- `npm run ui:audit`：六个原生工作区全部合规；世界页只审外壳区域头。
+- `npm run ui:audit`：七个工作区全部合规；原生世界舞台的右栏与控件走 `.wn-*` 外壳 token。
 - 实体：42 面、`texOk=true`、画布有像素；僵尸 / 骷髅 / 村民三张皮肤均能加载。

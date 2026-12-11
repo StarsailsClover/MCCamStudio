@@ -1,6 +1,6 @@
 # UI 盘点：其他工作线新增界面与外壳覆盖
 
-> UI 线只做界面与交互，不把引擎功能搬进外壳。这里的“接入”指界面可见、可操作、样式隔离，不改变渲染/建模实现。
+> UI 线优先界面与交互；为让界面不是空壳，实体装备和世界舞台这类直接依赖渲染内核的能力按用户要求一起移植。这里的“接入”指界面可见、可操作、样式隔离。
 
 ## 现状矩阵
 
@@ -25,12 +25,12 @@
 | 资源包导出 | `src/item/pack.js` | 完整编辑器右栏 + 原预览顶栏 | ✅ |
 | 物品编辑器主题 token | `src/item/item-embed.css` | `.mccs-studio` 的 `--bg/--panel/--line/--ink/--dim/--accent` 已映射外壳 `--c-*/--line-2/--tx*` | ✅ 深色控件/选中态/文本域已换灰阶，独立页不受影响 |
 | F3 操作搜索 | `src/ui/SearchMenu.jsx` | 全局 F3 / 顶栏“搜索” | ✅ Blender 式分组、类别 Lucide 图标、↑↓/Enter/Esc、最近操作；选中行/高亮色走 token |
-| 世界嵌入皮肤 | `WorldHost.jsx` + `src/world.css` 的 `.app.embedded` | 世界工作区 | ✅ iframe 不能继承外壳变量，`.app.embedded` 显式对齐 `--c-0 / --c-1 / --line-2 / --tx-*`；旧 WorldApp 仍保留自己的变量名，避免整页重写 |
+| 原生世界舞台皮肤 | `WorldNative.jsx` + `.wn-*` | 世界工作区 | ✅ 舞台/右栏直接继承外壳 token，不再加载 `world.css`；只保留完整页 `world.html` 的独立皮肤 |
 | 动画曲线 / 时间线 token | `Graph.jsx` / `Timeline.jsx` | 动画工作区 | ✅ 网格、零线、播放头、框选、自动关键帧红点改走 `--graph-*` / `--red` / `--tx-3`，不在 UI 里散落十六进制 |
 | 大纲漏斗与搜索 | `src/ui/Outliner.jsx` | 大纲区域头 | ✅ 相机/物体漏斗真过滤（不再只调暗）、行内清除搜索、空态图标 |
 | StructStudio 独立页 | `src/struct/StructStudio.jsx`（209 行） | 结构工作区 `src/ui/Struct.jsx`（365 行） | ✅ 外壳为超集：样本轨、分组、批量图、生成器 |
-| EntityStudio 独立页（盔甲/纹饰/染皮） | `src/entity/EntityStudio.js`（496 行，非 React） | 实体工作区 `src/ui/Entity.jsx` + 时间线 | ◐ 模型/片段/骨骼/贴图/AI 已原生；盔甲、纹饰、皮革染色、盔甲架仍只在独立页，`EntityView` 没有 `setGear` |
-| WorldApp 旧世界页 | `src/WorldApp.jsx`（2,153 行） | 第七工作区“世界”同源 iframe | ◐ 过渡宿主；旧页内工具全可达，未原生化 |
+| EntityStudio 独立页（盔甲/纹饰/染皮） | `src/entity/EntityStudio.js`（496 行，非 React） | 实体工作区 `src/ui/Entity.jsx` + 时间线 | ✅ 模型/片段/骨骼/贴图/AI 已原生；`EntityView` 已移植 `setGear` / `armorFaces` / `tintMask` / 皮革 overlay，右栏 8 材质、18 图案、染皮；盔甲架仍因贴图缺失不列 |
+| WorldApp 旧世界页 | `src/WorldApp.jsx`（2,153 行） | 第七工作区“世界”原生 `WorldNative` | ✅ 原生舞台直挂 `WorldScene`：后端、载入、时刻、传送、皮肤、相机、当前帧 PNG；视频追踪/语音/60fps 导出/贴结构保留完整页入口 |
 | gltest | `gltest.html` | 不进入产品外壳 | — 开发页 |
 
 ## 这轮做了什么
@@ -44,19 +44,21 @@
 7. **旧世界页入口**：`帮助 → 打开旧世界页`，保留其他线的世界工具，不把功能线的工作丢掉。
 8. **告示牌 / 旗帜全分辨率**：`e739fb1` 让告示牌优先走烘好的方块几何，`456eca0` 的全分辨率 quad 现在覆盖 `_sign` / `_wall_sign`；`c528bb9` 又加了 4 行文字、16 色文字色和发光文字层。嵌入版按实际几何选 `oak_sign`，断言会写入 `Hello MC / 你好，方块` 并确认文字框与全分辨率状态。
 9. **旗帜图案 / 图案颜色**：`bf61e05` 增加“旗帜图案”下拉，`bc52582` 补了 16 色染料“图案颜色”，`456eca0` 把旗帜切到全分辨率 quad 通路；嵌入后两个下拉都由 `item-embed.css` 统一成深色 select，断言切到 `red + creeper` 并检查状态行「全分辨率」；全分辨率时体素工具置灰并显示「体素工具已停用」。
-10. **世界工作区（过渡）**：顶栏第七页签“世界”把旧 WorldApp 装进同源 iframe；`?embed=1` 隐藏旧页标题和跨页链接，外壳保留区域头和“新窗口打开”。嵌入态把旧页面板压到 300px、圆角和控件密度对齐 Blender 皮肤，视口改为满幅；文件选择按钮、复选框、`select` 箭头和语音行换行已按外壳灰阶收紧，冻结竖排的语音提示重新变成两行；上游新增的追踪精度档、对齐整循环按钮随 iframe 自动出现，`ui:assert` 会检查它们存在，并核对文件按钮灰度 `rgb(56,56,56)` 与语音行 `white-space: normal`；alpha.15 的洋葱皮预设（1/3/6/12 帧，默认 3，localStorage 记忆）也在 iframe 内自动生效；`2c5b394` 的日出扇面/星场、`4662eb0` 的原版太阳/八相月盘都随 iframe 自动可见，无需外壳再加控件。
+10. **世界工作区（原生化）**：`WorldNative` 不再用 iframe，直接在第七工作区创建 `WorldScene`；舞台、相机轨道、后端选择、半径载入、时刻/日夜、传送、皮肤和当前帧 PNG 都是外壳原生控件。WebGPU 设备丢失会自动换 canvas 回退 WebGL2；旧 `world.html` 保留为完整工具入口。`ui:assert` 的世界区改为检查 `window.__worldNative().scene`、252px 右栏、舞台宽度和 5 个工具区；`ui-shot --load-world` 支持原生舞台点“载入世界”后截真实场景。
 11. **附魔光效**：`29da302` 给完整编辑器加“附魔光效”开关，紫色脉冲按时间和位置滚动；UI 把它纳入右栏“体素 AO / 正交”同一行，断言检查开关存在。
 12. **动作轨道**：`BoneTree` 取代浏览器原生 `<details><input type=range>`，6 组骨骼、每轴 20px 行高、`NumberField` 拖动改选中帧；`ui:assert` 新增“动作轨道”区域，验证复制 `wave` 后 9 帧、6 组骨骼、曲线视图、状态行“正在编辑第”。
 13. **盔甲纹饰**：`ce1cf76` 的纹饰控件随完整 ItemStudio 自动进入外壳；`b485651` 把 8 段材料色收到 `shared/trim.js`，同材质走 darker 色板。断言选 `diamond_chestplate`，确认“盔甲纹饰”两个下拉和 `gold/coast` 选项。
 14. **旗帜图案回归修复**：`ce1cf76` 往 `Sampler.compose()` 塞了未定义的 `pal/LEVELS`，导致任何图案合成抛 `ReferenceError`；已恢复 `compose()` 只做 tint，调色板只走 `overlay()`。
-15. **验收**：`ui:assert` 检查内嵌编辑器（宿主、目录行数、标题、自动选中、画布宽/像素、右栏宽、返回预览卸载、陶罐花纹 `blade`、旗帜 `red + creeper`、告示牌 `oak_sign` + 文字层、全分辨率状态）、世界 iframe 面板（宽 300、旧标题隐藏、视口铺满、追踪档、整循环、文件按钮灰度、语音行换行）、大纲漏斗与 F3 搜索（类别图标/键盘提示栏）；现在 14 个区域全绿（新增大纲过滤、动作轨道、盔甲纹饰）。
+15. **验收**：`ui:assert` 检查内嵌编辑器（宿主、目录行数、标题、自动选中、画布宽/像素、右栏宽、返回预览卸载、陶罐花纹 `blade`、旗帜 `red + creeper`、告示牌 `oak_sign` + 文字层、全分辨率状态）、原生世界 scene、252px 右栏、舞台宽度、5 个工具区、完整 WorldApp 入口、大纲漏斗与 F3 搜索（类别图标/键盘提示栏）；现在 14 个区域全绿（新增大纲过滤、动作轨道、盔甲纹饰）。
 16. **曲线通道列表**：`Graph.jsx` 左侧新增 112px 通道区，4 条通道带颜色条、关键帧计数和 Eye/EyeOff 显隐；隐藏当前通道时自动切到下一条可见通道，避免坐标轴/读数停在一个看不见的通道上。`ui:assert` 动画区新增通道列表宽度、行数、显隐按钮检查。
+17. **实体盔甲/纹饰/染皮**：把独立 EntityStudio 的 `ARMOR_PIECES`、`armorFaces`、`tintMask`、皮革 `overlay` 和 8 级灰纹饰蒙版移植进 `EntityView`；`uTint` 统一处理皮革染色，纹饰层比本体外扩 0.2 texel 防共面。实体右栏新增“装备 · 盔甲”区：8 材质、18 图案、皮革染色；僵尸/骷髅/玩家可穿，村民不显示。`?armor=diamond&trim=gold&pattern=coast` 可深链；截图 `docs/assets/entity-armor.png`。
+18. **上游 UI 跟进**：`c449b60` 的时间线角色通道（角色动作/相机分组、点击行切曲线通道）、`ba6dc20` 的“接”动作 + “过渡” + “拼到末尾”已随 rebase 进入外壳；`anim-track.png`、`anim.png`、`face-channels.png` 已按 alpha.24 重拍。
 
 ## 未跟进 / 下一步
 
-- **WorldApp 原生化**：旧页 2,153 行里有贴结构、60fps 导出、语音驱动等外壳没有的工具面板。现在有“世界”过渡宿主，下一步按“面板”逐个搬成原生区域（先渲染后端 / 世界传送 / 贴结构），搬一个删一个；不要为了 UI 重写引擎。过渡期旧页的 `?embed=1` 还会请求可选的 `/entity/atlas.png`，断言已忽略这条资源 404。
+- **WorldApp 深度工具**：原生舞台已覆盖渲染后端 / 世界传送 / 时刻 / 皮肤 / 相机 / 当前帧；贴结构、视频动作追踪、语音驱动、60fps 导出仍在 `world.html`，下一步按面板搬进原生右栏。
 - **两套 ItemStudio 去留**：现在外壳通过宿主复用独立页，代码仍有两套入口（`src/ui/ItemStudio.jsx` 预览版、`src/item/ItemStudio.jsx` 完整版）。UI 线先保证两套视觉与入口一致；是否合并组件由后续架构决定。
-- **实体盔甲/纹饰未进统一外壳**：`b1ada25` / `b485651` / `cad2aa4` 的盔甲材质、8 段纹饰、皮革染色、盔甲架只在 `src/entity/EntityStudio.js` + `entity.html`；统一 `EntityView` 仍是裸人形。UI 线没有只加空控件；要接必须先把 `armorFaces` / `overlayTex` / `setGear` 搬进 `EntityView`，这属于引擎工作，不能在 UI 提交里假装完成。
+- **实体盔甲架**：`cad2aa4` 的盔甲架逻辑已在独立页，但 `public/entity/armorstand.png` 仍缺失；统一实体下拉暂不列“盔甲架”，避免回退成玩家皮肤。
 - **盔甲架贴图缺失**：`cad2aa4` 期望 `public/entity/armorstand.png`，仓库里没有；因此统一实体下拉也暂不列“盔甲架”，避免回退成玩家皮肤。
-- **样式 token 深化**：物品/方块编辑器已把 `--bg/--panel/--line/--ink/--dim/--accent` 映射到外壳 `--c-* / --line-2 / --tx*`；世界 iframe 仍用它自己的 `world.css`，但嵌入态色值已与外壳同灰阶，文件/复选/语音/`select` 控件皮肤已对齐。下一步只清旧页残留硬编码。
-- **截图**：`docs/assets/` 根目录是当前 `alpha.23` 截图：`ui.png`、`anim.png`、`anim-track.png`、`face-channels.png`、`item-editor.png`、`cube-editor.png`、`banner-editor.png`、`sign-editor.png`、`hanging-sign.png`、`glint-editor.png`、`entity.png`、`command-search.png`、`outliner-filter.png`、`struct.png`、`armor-trim.png`、`world-workspace.png`。旧的 UI 截图归档在 `docs/assets/archive/pre-alpha22/` 和 `docs/assets/archive/alpha.22/`，只作对照，文档不引用；独立页截图仍在 `out/page-*.png`。
+- **样式 token 深化**：物品/方块编辑器已把 `--bg/--panel/--line/--ink/--dim/--accent` 映射到外壳 `--c-* / --line-2 / --tx*`；原生世界舞台全部走 `.wn-*` + 外壳 token，不再加载 `world.css`。下一步只清完整页残留硬编码。
+- **截图**：`docs/assets/` 根目录是当前 `alpha.24` 截图：`ui.png`、`anim.png`、`anim-track.png`、`face-channels.png`、`item-editor.png`、`cube-editor.png`、`banner-editor.png`、`sign-editor.png`、`hanging-sign.png`、`glint-editor.png`、`entity.png`、`entity-armor.png`、`command-search.png`、`outliner-filter.png`、`struct.png`、`armor-trim.png`、`world-workspace.png`。旧的 UI 截图归档在 `docs/assets/archive/pre-alpha22/`、`alpha.22`、`alpha.23`，只作对照，文档不引用；独立页截图仍在 `out/page-*.png`。
