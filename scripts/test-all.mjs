@@ -48,6 +48,7 @@ const TESTS = [
   { name: 'world-light', kind: 'node', file: 'scripts/world-light-test.mjs' },
   { name: 'biome-tint', kind: 'node', file: 'scripts/biome-tint-test.mjs' },
   { name: 'sky-env', kind: 'node', file: 'scripts/sky-env-test.mjs' },
+  { name: 'sky-mesh', kind: 'node', file: 'scripts/sky-mesh-test.mjs' },
   { name: 'firstpaint', kind: 'gpu', file: 'scripts/firstpaint.mjs' },
   { name: 'studio-floor', kind: 'gpu', file: 'scripts/studio-floor.mjs' },
   { name: 'pose-video', kind: 'gpu', file: 'scripts/pose-video.mjs' },

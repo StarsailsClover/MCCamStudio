@@ -87,9 +87,19 @@
    （`fog = lerp(fog_color, sky_color, 1 - pow(...))`）。原来手画的 `sky.js` 渐变表和
    0.83 rad 太阳倾角都删了 —— 太阳现在走原版 `(cos a, sin a, 0)` 平面，雾距来自
    `FogRenderer.setupFog` 的渲染距离项。回归：`scripts/sky-env-test.mjs`（36 条）。
-   **这根轴上还缺：** 日出日落的扇形光晕和星空（`SUNRISE_SUNSET_COLOR` 与
-   `STAR_BRIGHTNESS` 已算出来但没人画）；太阳角度曲线的相位也还没跟真客户端核对，
-   所以打光仍按时钟算。
+   **日出日落扇形 + 星空：已画。** `src/world/skymesh.js` 移植了 `SkyRenderer.buildStars`
+   （1500 个种子四边形，`RandomSource(10842)`、JOML `rotateTowards` 基底、半径 100 —— 过单位
+   球壳后剩 780 个）与 `buildSunriseFan`（18 顶点扇，中心白不透明、环白透明，因为 WebGPU 没有
+   triangle-fan，这里展开成三角列表）。把原版 `rotateDegrees(XP, 90) · rotateDegrees(ZP, 90|270)`
+   推到底会发现它不是竖着的圆盘，而是**贴地平的楔形**：顶点 100·u、环 120·u + 120·side − 40·up
+   （u 指向太阳方位）；`scale(1,1,alpha)` 那一步在局部空间里压扁竖向，所以太阳升高时楔形跟着塌，
+   混合用 `BlendFunction.TRANSLUCENT`。星点用 `OVERLAY`（`SRC_ALPHA, ONE`），而原版喂的
+   `ColorModulator` 是 `(b,b,b,b)`，叠上去是 `b²` 不是 `b`。两个后端都在天球之后、云之前画。
+   回归：`scripts/sky-mesh-test.mjs`（29 条：种子确定性、780 颗、半径 100、顶点/环透明度、
+   环的范围、黎明与黄昏朝向、星野旋转）。`?skyext=off` 可整体关掉做 A/B。
+   **这根轴上还缺：** 太阳和月亮的**贴图圆面**（原版用 `textures/environment/sun.png` /
+   `moon_phases.png` 画四边形，现在天空着色器里那团暖光是替身）；太阳角度曲线的相位也还没跟
+   真客户端核对，所以打光仍按时钟算。
 4. **维度抽象 + 下界**：见 `NETHER.md`，验收就是那里列的三张定格。
 5. **WebGPU 真机验证 —— 已完成。** 本地 Windows、Edge 158 headless new、Intel Iris Xe
    (Gen-12LP)。两个后端都能载入演示存档（65 区块 / 180 880 面）并冻结同一帧；画布区域
