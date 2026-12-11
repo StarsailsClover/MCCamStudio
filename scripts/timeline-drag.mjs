@@ -38,10 +38,14 @@ await page.waitForFunction('window.__mccam && window.__mccam.scene', { timeout: 
 await page.waitForFunction("document.querySelector('.status')?.textContent?.includes('就绪')", { timeout: 300000 });
 
 /* 复制一个内置动作成可编辑副本：点「复制『挥手』」 */
+/* 面板在长（贴结构、旋转角都是 select），别按下标取；
+ * 按「哪个 select 里有『挥手』这一项」找，再把它的 value 设成那一项 */
 await page.evaluate(() => {
-  const s = document.querySelectorAll('select')[1];
+  const s = [...document.querySelectorAll('select')].find((x) => [...x.options].some((o) => o.textContent.includes('挥手')));
+  if (!s) throw new Error('no action select');
+  const opt = [...s.options].find((o) => o.textContent.includes('挥手'));
   const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
-  set.call(s, 'wave'); s.dispatchEvent(new Event('change', { bubbles: true }));
+  set.call(s, opt.value); s.dispatchEvent(new Event('change', { bubbles: true }));
 });
 await new Promise((r) => setTimeout(r, 400));
 await page.evaluate(() => {

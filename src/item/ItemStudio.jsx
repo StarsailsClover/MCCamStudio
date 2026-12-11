@@ -42,6 +42,9 @@ export default function ItemStudio({ mode = 'item' } = {}) {
   /* 方块状态：楼梯/门/台阶同一 id 有很多变体，CubeStudio 要能挑 */
   const [variant, setVariant] = useState('');
   const [facing, setFacing] = useState(0);
+  /* 陶片花纹：侧图 + 图案叠出来的虚拟贴图，编号 '' 表示素坯 */
+  const [pattern, setPattern] = useState('');
+  const patternRef = useRef('');
   const variantRef = useRef('');
   const facingRef = useRef(0);
   const [ver, setVer] = useState(0);          // 网格变了就 +1，触发 React 重绘 2D 层片
@@ -191,6 +194,17 @@ export default function ItemStudio({ mode = 'item' } = {}) {
           faces = spinFaces(def.shapes[vk], facingRef.current);
           note = ` · ${vk}${facingRef.current ? ' · ' + facingRef.current * 90 + '°' : ''}`;
         }
+        if (/:?decorated_pot$/.test(rec.b || id) && patternRef.current) {
+          const tex = c.sampler.compose(
+            `pot__${patternRef.current}`,
+            'entity/decorated_pot/decorated_pot_side',
+            `entity/decorated_pot/${patternRef.current}_pottery_pattern`,
+          );
+          if (tex) {
+            faces = faces.map((f) => (f.tex === 'entity/decorated_pot/decorated_pot_side' ? { ...f, tex } : f));
+            note += ` · ${patternRef.current}`;
+          }
+        }
         g = voxelizeBlock(rec.b || id, faces, c.sampler, tintOf(rec.b || id));
       }
     }
@@ -224,6 +238,7 @@ export default function ItemStudio({ mode = 'item' } = {}) {
 
   useEffect(() => { window.__itemLoad = load; }, [load]);
   useEffect(() => {
+    window.__itemPattern = (p) => { patternRef.current = p; setPattern(p); return load(itemIdRef.current); };
     window.__itemState = (vk, k = 0) => {
       variantRef.current = vk; facingRef.current = k;
       setVariant(vk); setFacing(k);
@@ -743,6 +758,24 @@ export default function ItemStudio({ mode = 'item' } = {}) {
       <aside className="is-right">
         <section>
           <h2>工具</h2>
+          {catalog && /:?decorated_pot$/.test(itemId || '') && (
+            <>
+              <label className="dim">陶片花纹 {pattern ? `· ${pattern}` : '· 素坯'}</label>
+              <div className="row2">
+                <select value={pattern} onChange={(e) => {
+                  patternRef.current = e.target.value;
+                  setPattern(e.target.value);
+                  load(itemId);
+                }}>
+                  <option value="">（素坯）</option>
+                  {Object.keys(catalog.uv || {})
+                    .filter((k) => /_pottery_pattern$/.test(k))
+                    .map((k) => k.replace(/^.*\//, '').replace('_pottery_pattern', ''))
+                    .map((n) => <option key={n} value={n}>{n}</option>)}
+                </select>
+              </div>
+            </>
+          )}
           {catalog && itemId && catalog.blocks[itemId]?.shapes && (
             <>
               <label className="dim">方块状态 {variant ? `· ${variant}` : ''}</label>

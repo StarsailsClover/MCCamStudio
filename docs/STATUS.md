@@ -64,9 +64,13 @@ Ordered by "what unblocks the most".
 
 1. ~~Creeper swell to vanilla~~ — done, see defect 5.
 
-2. **Read lighting from the save** (`SkyLight`/`BlockLight`) instead of re-running BFS, keeping BFS
-   as the fallback for missing chunks. Acceptance: a cave with a lamp looks the same as in game;
-   a hidden-but-lit spot stays lit.
+2. **Save lighting** — implemented behind `?lightsrc=save|bake|auto` (default auto) and covered by
+   `scripts/world-light-test.mjs`. `auto` only trusts the save when every chunk is `isLightOn` and
+   every section carries both light arrays; otherwise it bakes.
+   **Finding: the demo save cannot exercise it.** 24 chunks hold 576 sections but only 31 sky
+   arrays and 30 block-light arrays, and the arrays that exist are stale (a section at Y=4 reports
+   full skylight 15 underground). Forcing `?lightsrc=save` turns the world almost black — which is
+   the proof the gate is doing its job. Need a save from a played session to validate for real.
 3. **Biome tints** — parse the section `biomes` palette, sample per (x,z), swap the model
    constants for the biome table. Acceptance: snow plains grass is white-green, swamp water murky,
    cherry leaves pink.

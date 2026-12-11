@@ -297,10 +297,15 @@ function synthBlock(name) {
     const SIDE = 'entity/decorated_pot/decorated_pot_side';
     const BASE = 'entity/decorated_pot/decorated_pot_base';
     const side = (f) => ({ ...f, tex: SIDE, uv: [0, 0, 16, 16] });
-    const cap = (f) => ({ ...f, tex: BASE, uv: f.dir === 'up' ? [0, 0, 8, 4] : [8, 12, 16, 16] });
+    /* 顶/底用整块陶土：base 图里那两处有小块透明，体素化会当成洞，
+     * 罐口的沿就碎成一片，看起来像散架。 */
+    const cap = (f) => ({ ...f, tex: 'block/terracotta', uv: [0, 0, 16, 16] });
+    /* 罐体只到 y=14，罐口再叠上去：两段不重叠，且口是封住的。
+     * 之前罐体做到 16、罐口又盖在上面，重叠处 z-fighting，口又是通的，
+     * 从外面能看进空壳里，看起来像四面墙散了。 */
     return {
       faces: [
-        ...boxFaces([1, 0, 1], [15, 16, 15], SIDE).map((f) => (f.dir === 'up' || f.dir === 'down' ? cap(f) : side(f))),
+        ...boxFaces([1, 0, 1], [15, 14, 15], SIDE).map((f) => (f.dir === 'up' || f.dir === 'down' ? cap(f) : side(f))),
         ...boxFaces([4, 14, 4], [12, 16, 12], SIDE).map((f) => (f.dir === 'up' || f.dir === 'down' ? cap(f) : side(f))),
       ],
       synth: 1,
@@ -376,12 +381,22 @@ function synthBlock(name) {
     return { faces: [...boxFaces([1, 0, 1], [15, 10, 15], t), ...boxFaces([1, 10, 1], [15, 14, 15], t, ['down'])], synth: 1 };
   }
   if (/_wall_banner$/.test(name)) {
+    /* 墙旗：布贴着墙面（z=1 一侧），杆横在上沿 */
     const color = name.replace(/^.*:/, '').replace(/_wall_banner$/, '');
-    return { faces: boxFaces([7, 2, 0], [15, 14, 1], `block/${color}_wool`), synth: 1 };
+    return {
+      faces: [...boxFaces([1, 1, 1], [15, 15, 2], `block/${color}_wool`),
+        ...boxFaces([1, 14, 0], [15, 16, 1], 'block/oak_planks')],
+      synth: 1,
+    };
   }
   if (/_banner$/.test(name)) {
+    /* 立旗：布 14x14x1 + 中轴木杆，杆比方块高一点（16） */
     const color = name.replace(/^.*:/, '').replace(/_banner$/, '');
-    return { faces: boxFaces([7, 2, 7], [15, 14, 9], `block/${color}_wool`), synth: 1 };
+    return {
+      faces: [...boxFaces([1, 1, 8], [15, 15, 9], `block/${color}_wool`),
+        ...boxFaces([7, 0, 6], [9, 16, 8], 'block/oak_planks')],
+      synth: 1,
+    };
   }
   if (/_golem_statue$/.test(name)) {
     return { faces: boxFaces([3, 0, 3], [13, 12, 13], 'block/copper_block'), synth: 1 };
@@ -401,7 +416,17 @@ for (const f of blockstates) {
   blocks[name] = baked.cross ? { cross: true, tex: baked.tex }
     : { faces: baked.faces, ...(baked.shapes ? { shapes: baked.shapes } : {}), ...(baked.parts ? { parts: baked.parts } : {}), ...(baked.translucent ? { t: 1 } : {}) };
 }
-console.log('blocks baked', Object.keys(blocks).length, 'textures used', used.size);
+/* 陶片花纹：物品/方块本身不带花纹，但挑花纹时要在运行时叠在侧面上，
+ * 所以这些 16x16 的小图也要进图集，否则采样器拿不到像素。 */
+let potPatterns = [];
+try {
+  potPatterns = fs.readdirSync(`${A}/textures/entity/decorated_pot`)
+    .filter((f) => /_pottery_pattern\.png$/.test(f))
+    .map((f) => 'entity/decorated_pot/' + f.replace(/\.png$/, ''));
+  for (const t of potPatterns) used.add(t);
+} catch { /* 资源里没有就跳过 */ }
+
+console.log('blocks baked', Object.keys(blocks).length, 'textures used', used.size, 'pot patterns', potPatterns.length);
 
 /* ---- 打包图集 ---- */
 const TILE = 16, COLS = 32;

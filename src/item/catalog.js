@@ -31,11 +31,49 @@ export class Sampler {
     this.b = worldAtlas ? pixels(worldAtlas) : null;
     this.bu = worldUv || {};
     this.cache = new Map();
+    this.raw = {};          // 运行时合成的贴图（花纹叠加等），不进图集
   }
 
   /* tex: 'item/apple' / 'block/stone'（不带命名空间） */
+  /* 把 over 按 alpha 叠到 base 上，得到一张 16×16 的虚拟贴图。
+   * 陶片花纹、旗帜图案都是这个形状：底图 + 半透明覆盖层。 */
+  compose(name, baseTex, overTex) {
+    if (this.raw[name]) return name;
+    const b = this.get(baseTex), o = this.get(overTex);
+    if (!b || !o) return null;
+    const data = new Uint8ClampedArray(16 * 16 * 4);
+    for (let y = 0; y < 16; y++) {
+      for (let x = 0; x < 16; x++) {
+        const cb = this.at(b, x + 0.5, y + 0.5), co = this.at(o, x + 0.5, y + 0.5);
+        const a = co[3] / 255;
+        const i = (y * 16 + x) * 4;
+        data[i] = cb[0] * (1 - a) + co[0] * a;
+        data[i + 1] = cb[1] * (1 - a) + co[1] * a;
+        data[i + 2] = cb[2] * (1 - a) + co[2] * a;
+        data[i + 3] = Math.max(cb[3], co[3]);
+      }
+    }
+    /* 侧面贴图是给「一整面」画的，四周留了透明圆角；贴到方块的四个独立侧面后，
+     * 这些透明像素会在体素化时被丢掉，四个墙就互不相连（看起来像散架）。
+     * 方块面不该有洞：透明像素用底图的主色补上。 */
+    let ar = 0, ag = 0, ab = 0, n = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] > 200) { ar += data[i]; ag += data[i + 1]; ab += data[i + 2]; n++; }
+    }
+    if (n) {
+      ar /= n; ag /= n; ab /= n;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i + 3] >= 8) continue;
+        data[i] = ar; data[i + 1] = ag; data[i + 2] = ab; data[i + 3] = 255;
+      }
+    }
+    this.raw[name] = { data, W: 16, H: 16, uv: [0, 0, 1, 1] };
+    return name;
+  }
+
   get(tex) {
     if (this.cache.has(tex)) return this.cache.get(tex);
+    if (this.raw[tex]) { this.cache.set(tex, this.raw[tex]); return this.raw[tex]; }
     let s = null;
     if (this.au[tex]) s = { ...this.a, uv: this.au[tex] };
     else if (this.b && this.bu[tex]) s = { ...this.b, uv: this.bu[tex] };
@@ -66,7 +104,7 @@ export async function loadCatalog(base = '') {
     loadImage(`${base}world/atlas.png`),
   ]);
   const sampler = new Sampler(atlas, cat.uv, worldAtlas, worldBlocks.uv);
-  return { ...cat, blocks: worldBlocks.blocks, sampler };
+  return { ...cat, blocks: worldBlocks.blocks, uv: worldBlocks.uv || {}, sampler };
 }
 
 /* 目录里能编辑的类别（其余灰掉） */
