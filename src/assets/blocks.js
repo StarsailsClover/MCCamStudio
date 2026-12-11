@@ -111,6 +111,17 @@ export function makePalette(defs) {
         }
         if (best !== null) faces = d.shapes[best];
       }
+      /* facing 不是独立模型，而是整体绕 y 转 90° 的整数倍（east 为基准） */
+      const SPIN = { east: 0, south: 1, west: 2, north: 3 };
+      const k = SPIN[props.facing];
+      if (k) {
+        const rot = ([x, y, z]) => {
+          let X = x - 8, Z = z - 8;
+          for (let i = 0; i < k; i++) { const nx = -Z, nz = X; X = nx; Z = nz; }
+          return [X + 8, y, Z + 8];
+        };
+        faces = faces.map((f) => ({ ...f, corners: f.corners.map(rot) }));
+      }
       const i = mats.length;
       const b = mats[base];
       mats.push({ ...b, faces, occ: false, name: key });
