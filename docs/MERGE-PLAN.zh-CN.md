@@ -28,7 +28,7 @@ git -C /tmp/mccs-merge diff --name-only --diff-filter=U
 
 | 文件 | 冲突块 | 差异 | 建议 |
 | --- | --- | --- | --- |
-| `package.json` | 2 | 版本 alpha.34 vs .68，脚本各有新增 | 版本取 `26.2.0-alpha.2`，脚本取并集 |
+| `package.json` | 2 | 版本 alpha.34 vs .68，脚本各有新增 | 版本取 `26.2.0-alpha.3`，脚本取并集 |
 | `package-lock.json` | 2 | 依赖树 | **不手合**，删掉重跑 `npm install` |
 | `README.md` / `README.zh-CN.md` | 2 / 1 | 各自追加功能段 | 以本分支为底，补远端的摄影棚 / EntityStudio / 时间线拖动 |
 | `docs/ITEMSTUDIO.zh-CN.md` | 1 | 两边各写一份 | 以本分支为主，吸收远端的 `?block=` 与特殊物品说明 |
@@ -73,7 +73,7 @@ git -C /tmp/mccs-merge diff --name-only --diff-filter=U
 - ✅ **D · 物品引擎升级（alpha.43/44）**：移植 `catalog / grid / voxelize / mesh / pick / render`，新增 `VoxelItemView`；
   方块走 16³ 体素壳，平板物品保留旧四边形；`?block=` 深链与特殊物品按方块打开；`item:voxel` 对照验收；
   `pack.js` 导出原版 `item_model` 资源包，`item:pack` 校验 zip / CRC。
-- ✅ **E · 收口合并（26.2.0-alpha.2）**：`ui/workbench` 并入 `v26.1`，新外壳成为 `index.html`；
+- ✅ **E · 收口合并（26.2.0-alpha.3）**：`ui/workbench` 并入 `v26.1`，新外壳成为 `index.html`；
   旧世界页保留 `/world.html`，防止世界侧新工具在迁移期丢失。
 
 ## 推荐路线：以本分支为壳，分四批移植
@@ -105,7 +105,7 @@ git -C /tmp/mccs-merge diff --name-only --diff-filter=U
 - ✅ 以 `origin/v26.1` 为第二父提交合并；引擎侧取主线的 alpha.84/85，外壳侧保留 `src/ui` / `src/state` / `src/app`。
 - ✅ 旧世界 App 保留为 `src/WorldApp.jsx` + `/world.html`，不丢粘贴结构 / 60fps 导出 / 语音驱动等能力。
 - ✅ package 脚本取并集，`lucide-react` 与 `pngjs` 同时保留；lockfile 重新生成。
-- 版本统一到 `26.2.0-alpha.2`，三处同步；`npm run check` 全绿后推送
+- 版本统一到 `26.2.0-alpha.3`，三处同步；`npm run check` 全绿后推送
 
 ## 不推荐的做法
 
