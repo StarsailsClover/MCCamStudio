@@ -132,6 +132,15 @@ import { fileURLToPath } from 'node:url';
   ok('gl2 uploads the four lightmap uniforms',
     /uLmAmb/.test(gl2) && /uLmF/.test(gl2) && /lm\.brightness/.test(gl2));
   ok('webgpu writes the lightmap tail', /u\[t \+ 72\] = lm\.skyFactor/.test(gpu));
+  /* 没有 timelines 时 atmosphere 走兜底对象：那里漏一项就会带着 undefined 进 UBO。
+   * GL2 的 uniform 位置为空只是静默，WebGPU 直接读数组崩掉、整页退回 WebGL2——踩过 */
+  const scene = fs.readFileSync(path.join(ROOT, 'src/world/scene.js'), 'utf8');
+  ok('atmosphere fallback spreads base (no hand-picked key list)',
+    /:\s*\{\s*\.\.\.base,/.test(scene));
+  ok('lightmapParams survives a bare atmosphere object',
+    lightmapParams({}).blockTint.length === 3
+    && lightmapParams({}).skyColor.length === 3
+    && lightmapParams({}).ambient.length === 3);
   ok('both backends keep the emissive short-circuit',
     /p >= 1000\.0\) return vec3\(1\.0\)/.test(gl2) && /packed >= 1000\.0/.test(gpu));
 }

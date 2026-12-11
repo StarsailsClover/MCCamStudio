@@ -51,6 +51,10 @@ Nothing is listed as done on the strength of it compiling.
 - `__mob(kind, x, y, z, yaw, pose, anim)` takes **seven** arguments. An extra `0` shifts `pose`
   into `anim` and the legs simply never move — which looks exactly like "the animation is not wired
   up". Check argument count before debugging animation.
+- A uniform that does not exist is **silent in GL2 and fatal in WebGPU**. The lightmap parameters
+  were missing on the `!this.env` fallback path; `gl.uniform3fv(null, …)` just did nothing, while the
+  WGSL backend threw on `lm.ambient[0]`, lost the device and bounced the page back to WebGL2 — which
+  looks exactly like "WebGPU is not available today". Spread the base object instead of listing keys.
 - `out/still.mjs` evaluates a **synchronous** `new Function`; anything that needs to await must go
   through `out/probe3.mjs`, or use the `waitMs` argument.
 - `?time=` only changes the sky colour, it does not advance the scene clock. Freeze a pose with

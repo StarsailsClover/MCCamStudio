@@ -298,9 +298,15 @@ export class WorldScene {
       blockLightTint: rgbOf(0xffd88c),
       ambientLightColor: rgbOf(0x0a0a0a),
     };
+    /* 没有 timelines 时的兜底：把 base 整个展开，别只挑三个颜色——
+     * 漏掉 blockLightTint 会让光照贴图参数带 undefined，GL2 的位置为空只是静默，
+     * WebGPU 那边是直接读数组崩掉（踩过一次，整页退回 WebGL2） */
     const env = this.env
       ? this.env.at(tick, base)
-      : { sky: base.sky, fog: base.fog, cloud: base.cloud, skyLightFactor: 1, skyLightLevel: 15, starBrightness: 0, sunriseSunset: [1, 1, 1, 0] };
+      : {
+        ...base, skyLightFactor: 1, skyLightLevel: 15, starBrightness: 0,
+        sunriseSunset: [1, 1, 1, 0], skyLightColor: [1, 1, 1],
+      };
     const sun = sunDir(hour);
     return {
       tick,

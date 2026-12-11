@@ -30,9 +30,10 @@ export function lightmapParams(atm, { gamma = 0.5, flicker = 0 } = {}) {
     /* scene.atmosphere() 里叫 skyK，env.at() 里叫 skyLightFactor，两个入口都收 */
     skyFactor: atm.skyK ?? atm.skyLightFactor ?? 1,
     blockFactor: 1.4 + flicker,
-    blockTint: atm.blockTint,
-    skyColor: atm.skyLightColor,
-    ambient: atm.ambient,
+    /* 这三项缺一项，WebGPU 那边会在写 UBO 时炸（GL2 只是静默传了个空位置），所以兜底 */
+    blockTint: atm.blockTint || atm.blockLightTint || [1, 1, 1],
+    skyColor: atm.skyLightColor || [1, 1, 1],
+    ambient: atm.ambient || atm.ambientLightColor || [0, 0, 0],
     brightness: Math.max(0, Math.min(1, gamma)),
   };
 }
