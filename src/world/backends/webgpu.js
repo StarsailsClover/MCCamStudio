@@ -1426,7 +1426,7 @@ export class WebGpuBackend {
       pass.draw(this.charCount);
 
       /* 眼睛层：和 GL2 同一条 progC / 顶点布局，只换 decal bind group。
-       * 角色本体先写深度，眼睛层 z≈4.03–4.05 在脸前、头发外壳 4.52 之后。 */
+       * 角色本体先写深度，眼睛层 z≈4.53 在头发外壳 4.52 之前。 */
       if (this.faceDecalBuf && this.faceDecalCount && this.bgDecal) {
         pass.setBindGroup(0, this.bgDecal);
         pass.setVertexBuffer(0, this.faceDecalBuf);

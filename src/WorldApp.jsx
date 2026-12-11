@@ -219,8 +219,8 @@ export default function App() {
    * 这样调眼位时不会把正在编辑的关键帧改脏。 */
   const faceTuneRef = useRef({ on: false, gazeX: 0, gazeY: 0, blinkL: 0, blinkR: 0 });
   const [faceTune, setFaceTune] = useState({ on: false, gazeX: 0, gazeY: 0, blinkL: 0, blinkR: 0 });
-  const faceStyleRef = useRef({ lashMode: 'brow', lidHex: '#e8cdba', lidOn: false, irisMode: 'mirror', irisDark: 0.35 });
-  const [faceStyle, setFaceStyle] = useState({ lashMode: 'brow', lidHex: '#e8cdba', lidOn: false, irisMode: 'mirror', irisDark: 0.35 });
+  const faceStyleRef = useRef({ lashMode: 'brow', lidHex: '#e8cdba', lidOn: false, irisMode: 'skin', irisDark: 0 });
+  const [faceStyle, setFaceStyle] = useState({ lashMode: 'brow', lidHex: '#e8cdba', lidOn: false, irisMode: 'skin', irisDark: 0 });
   const facePrevRef = useRef(null);
   const facePrevTmpRef = useRef(null);
   const faceRawTmpRef = useRef(null);
@@ -1754,56 +1754,80 @@ export default function App() {
             <input type="checkbox" checked={faceOn} onChange={(e) => { faceRef.current.on = e.target.checked; setFaceOn(e.target.checked); }} />
             {' '}眨眼 / 眼动
           </label>
-          <details className="face-panel" open>
-            <summary>面部 / 眼动</summary>
+          <section className="face-panel">
+            <h2>面部 / 眼动</h2>
             <div className="face-preview">
-              <canvas ref={facePrevRef} width="144" height="144" aria-label="面部放大预览" />
-              <p className="mono dim">8×8 放大 · 贴图近似</p>
+              <canvas ref={facePrevRef} width="168" height="168" aria-label="面部放大预览" />
+              <p className="mono dim">8×8 · 真实皮肤像素合成</p>
               {rigInfo && <p className="mono dim">眼带 y{rigInfo.row} · 虹膜 ({rigInfo.iris.x},{rigInfo.iris.y}) {rigInfo.iris.w}×{rigInfo.iris.h} · 眼窝 2×2</p>}
             </div>
-            <label>视线 X {faceTune.gazeX.toFixed(2)}
-              <input type="range" min="-1" max="1" step="0.01" value={faceTune.gazeX}
-                onChange={(e) => setTune({ gazeX: +e.target.value })} />
-            </label>
-            <label>视线 Y {faceTune.gazeY.toFixed(2)}
-              <input type="range" min="-1" max="1" step="0.01" value={faceTune.gazeY}
-                onChange={(e) => setTune({ gazeY: +e.target.value })} />
-            </label>
-            <label>闭眼 L {faceTune.blinkL.toFixed(2)}
-              <input type="range" min="0" max="1" step="0.01" value={faceTune.blinkL}
-                onChange={(e) => setTune({ blinkL: +e.target.value })} />
-            </label>
-            <label>闭眼 R {faceTune.blinkR.toFixed(2)}
-              <input type="range" min="0" max="1" step="0.01" value={faceTune.blinkR}
-                onChange={(e) => setTune({ blinkR: +e.target.value })} />
-            </label>
-            <div className="row">
-              <select value={faceStyle.lashMode} onChange={(e) => applyFaceStyle({ lashMode: e.target.value })} aria-label="睫毛模式">
-                <option value="brow">睫毛跟眉线</option>
-                <option value="merged">睫毛并眼窝</option>
-              </select>
-              <button onClick={() => {
-                const next = { ...faceTuneRef.current, on: false };
-                faceTuneRef.current = next; setFaceTune(next);
-              }}>自动</button>
+
+            <div className="face-block">
+              <div className="face-block-head">
+                <b>① 视线</b>
+                <button className={faceTune.on ? '' : 'on'} onClick={() => {
+                  const next = { ...faceTuneRef.current, on: false };
+                  faceTuneRef.current = next; setFaceTune(next);
+                }}>自动</button>
+              </div>
+              <div className="face-sl"><b>X</b>
+                <input type="range" min="-1" max="1" step="0.01" value={faceTune.gazeX}
+                  onChange={(e) => setTune({ gazeX: +e.target.value })} />
+                <output>{faceTune.gazeX.toFixed(2)}</output>
+              </div>
+              <div className="face-sl"><b>Y</b>
+                <input type="range" min="-1" max="1" step="0.01" value={faceTune.gazeY}
+                  onChange={(e) => setTune({ gazeY: +e.target.value })} />
+                <output>{faceTune.gazeY.toFixed(2)}</output>
+              </div>
             </div>
-            <label>虹膜来源
-              <select value={faceStyle.irisMode} onChange={(e) => applyFaceStyle({ irisMode: e.target.value })} aria-label="虹膜来源">
-                <option value="skin">原皮肤（左右各取）</option>
-                <option value="mirror">镜像左眼</option>
-              </select>
-            </label>
-            <label>虹膜加深 {faceStyle.irisDark.toFixed(2)}
-              <input type="range" min="0" max="1" step="0.05" value={faceStyle.irisDark}
-                onChange={(e) => applyFaceStyle({ irisDark: +e.target.value })} />
-            </label>
-            <label className="check">
-              <input type="checkbox" checked={faceStyle.lidOn} onChange={(e) => applyFaceStyle({ lidOn: e.target.checked })} />
-              {' '}自定义眼皮色
-            </label>
-            <input type="color" value={faceStyle.lidHex} disabled={!faceStyle.lidOn}
-              onChange={(e) => applyFaceStyle({ lidHex: e.target.value })} />
-          </details>
+
+            <div className="face-block">
+              <div className="face-block-head"><b>② 闭眼</b><span className="mono dim">0 睁 · 1 闭</span></div>
+              <div className="face-sl"><b>L</b>
+                <input type="range" min="0" max="1" step="0.01" value={faceTune.blinkL}
+                  onChange={(e) => setTune({ blinkL: +e.target.value })} />
+                <output>{faceTune.blinkL.toFixed(2)}</output>
+              </div>
+              <div className="face-sl"><b>R</b>
+                <input type="range" min="0" max="1" step="0.01" value={faceTune.blinkR}
+                  onChange={(e) => setTune({ blinkR: +e.target.value })} />
+                <output>{faceTune.blinkR.toFixed(2)}</output>
+              </div>
+            </div>
+
+            <div className="face-block">
+              <div className="face-block-head"><b>③ 睫毛 / 眼皮</b></div>
+              <div className="face-seg">
+                <button aria-pressed={faceStyle.lashMode === 'brow'} className={faceStyle.lashMode === 'brow' ? 'on' : ''}
+                  onClick={() => applyFaceStyle({ lashMode: 'brow' })}>眉毛下滑</button>
+                <button aria-pressed={faceStyle.lashMode === 'merged'} className={faceStyle.lashMode === 'merged' ? 'on' : ''}
+                  onClick={() => applyFaceStyle({ lashMode: 'merged' })}>睫毛合并</button>
+              </div>
+              <div className="face-color">
+                <label className="check"><input type="checkbox" checked={faceStyle.lidOn}
+                  onChange={(e) => applyFaceStyle({ lidOn: e.target.checked })} /> 自定义眼皮色</label>
+                <input type="color" value={faceStyle.lidHex} disabled={!faceStyle.lidOn}
+                  onChange={(e) => applyFaceStyle({ lidHex: e.target.value })} />
+              </div>
+            </div>
+
+            <div className="face-block">
+              <div className="face-block-head"><b>④ 虹膜</b><span className="mono dim">默认原皮肤</span></div>
+              <div className="face-seg">
+                <button aria-pressed={faceStyle.irisMode === 'skin'} className={faceStyle.irisMode === 'skin' ? 'on' : ''}
+                  onClick={() => applyFaceStyle({ irisMode: 'skin' })}>原皮肤</button>
+                <button aria-pressed={faceStyle.irisMode === 'mirror'} className={faceStyle.irisMode === 'mirror' ? 'on' : ''}
+                  onClick={() => applyFaceStyle({ irisMode: 'mirror' })}>镜像左眼</button>
+              </div>
+              <div className="face-sl"><b>加深</b>
+                <input type="range" min="0" max="1" step="0.05" value={faceStyle.irisDark}
+                  onChange={(e) => applyFaceStyle({ irisDark: +e.target.value })} />
+                <output>{faceStyle.irisDark.toFixed(2)}</output>
+              </div>
+              <p className="mono dim">镜像会把 UV 水平翻转，高光不会反着指。</p>
+            </div>
+          </section>
           <label className="check" title="MC 的脸只有 8×8，嘴表达不了「在说话」；动画圈的做法是每个音节点一下头">
             <input type="checkbox" checked={speakOn}
               onChange={(e) => { speakRef.current = e.target.checked; setSpeakOn(e.target.checked); }} />

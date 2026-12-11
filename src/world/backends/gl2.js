@@ -1143,8 +1143,8 @@ export class Gl2Backend {
       gl.bindVertexArray(null);
 
       /* 眼睛层：TNPmeme 的虹膜/眼睑/睫毛 quad，贴 decal 而不是底图。
-       * 必须在角色本体之后画：本体已经写深度，眼睛层只在脸前一点点，
-       * 头发外壳 z=4.52 会自然把它们盖住。 */
+       * 必须在角色本体之后画。眼层在 4.53，高于头发壳；眼皮的几何
+       * 只从眼窝顶开始，睁眼零高，因此不会盖住刘海/眉毛。 */
       if (this.faceDecalVao && this.faceDecalCount && this.decalTex) {
         gl.bindTexture(gl.TEXTURE_2D, this.decalTex);
         /* 眼层在 4.53（头发壳 4.52 外 0.01），和 TNPmeme 的 irisQuads 同一层高。

@@ -228,9 +228,21 @@ main { display: flex; align-items: center; justify-content: center; padding: 16p
 }
 
 /* 面部 / 眼动面板：预览靠右浮，滑杆占左边，窄面板也能一眼看到眼睛 */
-.face-panel { margin: 6px 0 8px; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
-.face-panel > summary { cursor: pointer; color: var(--dim); font-size: 11px; text-transform: uppercase; letter-spacing: .12em; }
-.face-preview { float: right; width: 144px; margin: 4px 0 6px 8px; }
-.face-preview canvas { width: 144px; height: 144px; image-rendering: pixelated; background: #111; border: 1px solid var(--line); border-radius: 3px; display: block; }
-.face-preview p { font-size: 10px; margin: 2px 0 0; }
+.panel section.face-panel { margin: 8px 0 10px; border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; background: #0f1319; }
+.face-panel h2 { margin: 0 0 8px; font-size: 12px; letter-spacing: .08em; }
+.face-preview { margin: 0 0 8px; }
+.face-preview canvas { width: 100%; max-width: 190px; aspect-ratio: 1; image-rendering: pixelated; background: #111; border: 1px solid var(--line); border-radius: 4px; display: block; }
+.face-preview p { font-size: 10px; margin: 3px 0 0; line-height: 1.35; }
+.face-block { border-top: 1px solid var(--line); padding: 7px 0 2px; }
+.face-block-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 5px; }
+.face-block-head b { font-size: 11px; color: var(--fg); font-weight: 600; }
+.face-block-head button { font-size: 10px; padding: 2px 8px; }
+.face-sl { display: grid; grid-template-columns: 34px 1fr 40px; align-items: center; gap: 6px; margin: 4px 0; }
+.face-sl b { font-size: 10px; color: var(--dim); font-weight: 500; }
+.face-sl input[type="range"] { width: 100%; min-width: 0; margin: 0; }
+.face-sl output { font: 10px/1 ui-monospace, monospace; color: var(--dim); text-align: right; }
+.face-seg { display: flex; gap: 4px; margin: 3px 0 6px; }
+.face-seg button { flex: 1; font-size: 10px; padding: 4px 5px; border: 1px solid var(--line); background: #141a22; color: var(--dim); border-radius: 4px; }
+.face-seg button.on { border-color: var(--accent); color: #cfe0ff; background: #1b2537; }
+.face-color { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .face-panel label { clear: none; }
