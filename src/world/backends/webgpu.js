@@ -695,6 +695,8 @@ export class WebGpuBackend {
       layout: this.pipeShadow.getBindGroupLayout(0),
       entries: [{ binding: 0, resource: { buffer: this.ubo } }],
     });
+    this.lineCap = 24 * 28;
+    this.lineBuf = device.createBuffer({ size: this.lineCap, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
     this.shadowCap = 6 * 24;
     this.shadowBuf = device.createBuffer({ size: this.shadowCap, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
     /* 摄影棚：顶点数随角色位置变，缓冲按需扩容 */
@@ -721,7 +723,7 @@ export class WebGpuBackend {
       layout: opts.layout || 'auto',
       vertex: { module, entryPoint: 'vs', buffers: vertex?.buffers || [] },
       fragment: { module, entryPoint: 'fs', targets: [{ format: this.format, blend: opts.additive ? BLEND_ADD : opts.blend ? BLEND : undefined }] },
-      primitive: { topology: 'triangle-list', cullMode: 'none' },
+      primitive: { topology: opts.lines ? 'line-list' : 'triangle-list', cullMode: 'none' },
       depthStencil: opts.sky
         ? { ...DEPTH, depthWriteEnabled: false, depthCompare: 'always' }
         /* 叠影：深度照样测（被本体挡住），但不写，免得两张叠影互相遮 */
@@ -1372,6 +1374,20 @@ export class WebGpuBackend {
         pass.setBindGroup(0, this.bgSnowTex);
         pass.draw(this.snowCount, 1, this.rainCount);
       }
+    }
+
+    if (s.outline && s.outline.length) {
+      const need = s.outline.byteLength;
+      if (need > this.lineCap) {
+        this.lineCap = need;
+        this.lineBuf.destroy();
+        this.lineBuf = this.device.createBuffer({ size: need, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+      }
+      this.device.queue.writeBuffer(this.lineBuf, 0, s.outline);
+      pass.setPipeline(this.pipeStudio);
+      pass.setBindGroup(0, this.bgStudio);
+      pass.setVertexBuffer(0, this.lineBuf);
+      pass.draw(s.outline.length / 7);
     }
 
     if (s.studio && s.studio.length) {

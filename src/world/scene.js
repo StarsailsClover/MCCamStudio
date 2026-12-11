@@ -563,7 +563,7 @@ export class WorldScene {
    * 仍接受旧的 headPitch / headYaw 两参数，内部合成一份只有头的 pose。
    * face：{ gaze, blinkL, blinkR }；给了就先烘一帧表情贴图再上传，否则用静态皮肤。
    */
-  render({ eye, target, fov = 0.9, charPos = [0.5, 64, 0.5], charYaw = Math.PI, pose = null, headPitch, headYaw, face = null, ghosts: ghostIn = null, t = 0 }) {
+  render({ eye, target, fov = 0.9, charPos = [0.5, 64, 0.5], charYaw = Math.PI, pose = null, headPitch, headYaw, face = null, ghosts: ghostIn = null, t = 0, look = null }) {
     const prof = this.prof || (this.prof = { n: 0, pre: 0, draw: 0, total: 0, lastPre: 0, lastDraw: 0, face: 0, mobs: 0, shad: 0, sky: 0, mesh: 0 });
     const _t0 = performance.now();
     const W = this.canvas.width, H = this.canvas.height;
@@ -620,6 +620,12 @@ export class WorldScene {
     /* 炸掉的/消失的生物不画也不投影 */
     this.mobFrame = this.mobFrame.filter((m) => m && !m.gone);
     const _sA = performance.now();
+    /* 选中方块：视线（玩家眼睛 + 相机朝向，由 WorldApp 传进来）打到的那一格 */
+    this._lastLook = look;
+    /* 正在挖的方块永远描边（原版也是这样：视线飘一下不会让框闪走） */
+    this.selection = (look && this.world ? this.pickFrom(look.origin, look.dir, 4.5) : null);
+    if (!this.selection && this.dig) this.selection = { block: this.dig.block, face: this.dig.face };
+    const outline = this.outlineData(this.selection);
     const shadow = this.shadowData(charPos, eye);
     const _sB = performance.now(); prof.shad += _sB - _sA;
     /* 没有世界时给一块摄影棚地面，角色才有个可以站的地方 */
@@ -855,6 +861,7 @@ export class WorldScene {
       lightmap: lightmapParams(atm, { gamma: this.gamma }),
       sky: { right, up, fwd: f, tan: Math.tan(fov / 2), aspect },
       chunks: this.animHandle ? [...visible, this.animHandle] : visible, water, shadow, studio, model, bones, bend, charLight, t,
+      outline,
       weather: wx.rain > 0.001,
       clouds: this.clouds, cloudMesh: this.cloudMesh, cloudOrigin: this.cloudVec,
       cloudColor: atm.cloud, cloudAlpha: atm.cloudA,
@@ -968,6 +975,42 @@ export class WorldScene {
   /* 视线拾取（Entity.pick）：origin 是眼睛，dir 需归一化，reach 见 raycast.js */
   pickFrom(origin, dir, reach) {
     return this.world ? pick(this.world, origin, dir, reach) : null;
+  }
+
+  /* 选中方块的描边（ShapeRenderer 那条，黑 0.4、宽 2px）。
+   * 后端只保证 1px 的 GL 线，WebGPU 的 line-list 更是写死 1px，
+   * 所以这里直接把 12 条边做成 0.03 粗的细长三棱柱——两条后端共用三角形管线，粗细也一致。 */
+  outlineData(sel) {
+    if (!sel) { this._outline = null; this._outlineKey = null; return null; }
+    const key = sel.block.join(',');
+    if (this._outlineKey === key && this._outline) return this._outline;
+    const [bx, by, bz] = sel.block;
+    const e = 0.002, t = 0.05;
+    const x0 = bx - e, y0 = by - e, z0 = bz - e, x1 = bx + 1 + e, y1 = by + 1 + e, z1 = bz + 1 + e;
+    const P = [
+      [x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1],
+      [x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1],
+    ];
+    const EDGES = [[0, 1], [1, 2], [2, 3], [3, 0], [4, 5], [5, 6], [6, 7], [7, 4], [0, 4], [1, 5], [2, 6], [3, 7]];
+    const out = [];
+    const quad = (a, b, c, d) => {
+      for (const p of [a, b, c, a, c, d]) out.push(p[0], p[1], p[2], 0, 0, 0, 0.5);
+    };
+    for (const [ia, ib] of EDGES) {
+      const A = P[ia], B = P[ib];
+      const axis = Math.abs(B[0] - A[0]) > 1e-6 ? 0 : Math.abs(B[1] - A[1]) > 1e-6 ? 1 : 2;
+      /* 垂直于这条边的两个方向 */
+      const u = axis === 0 ? [0, t, 0] : [t, 0, 0];
+      const v = axis === 2 ? [0, t, 0] : [0, 0, t];
+      const c = (p, su, sv) => [p[0] + u[0] * su + v[0] * sv, p[1] + u[1] * su + v[1] * sv, p[2] + u[2] * su + v[2] * sv];
+      quad(c(A, -1, -1), c(A, 1, -1), c(B, 1, -1), c(B, -1, -1));
+      quad(c(A, 1, -1), c(A, 1, 1), c(B, 1, 1), c(B, 1, -1));
+      quad(c(A, 1, 1), c(A, -1, 1), c(B, -1, 1), c(B, 1, 1));
+      quad(c(A, -1, 1), c(A, -1, -1), c(B, -1, -1), c(B, -1, 1));
+    }
+    this._outline = new Float32Array(out);
+    this._outlineKey = key;
+    return this._outline;
   }
 
   /* 挖掘：startDestroyBlock 的起手判定 + continueDestroyBlock 的逐 tick 累加 */

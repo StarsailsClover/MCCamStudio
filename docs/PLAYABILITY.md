@@ -79,3 +79,9 @@ Breaking is now wired end to end: `scripts/extract-hardness.mjs` parses `Blocks.
 `getDestroyProgress = speed / hardness / (canHarvest ? 30 : 100)` plus `MultiPlayerGameMode.destroyDelay = 5`, and
 `scene.digStart / digTick / breakAt` cut the block and re-mesh its chunk (neighbours too when the edit sits on a border).
 Hand-held numbers come out exactly: grass block 18 ticks, stone 150 ticks, torch instant, bedrock never.
+
+Selection and feedback are in: `scene.outlineData` builds the 12 edges of the targeted block as 0.05-thick prisms
+(black, alpha 0.5) drawn with the existing studio triangle pipeline, so WebGL2 and WebGPU share the same geometry —
+neither backend's 1px line guarantee is good enough for a 2px vanilla outline. The target comes from the same
+`Entity.pick` ray as digging (`look` = player eye + camera forward), and while a block is being mined the outline stays
+on it. A `dig-hud` bar at the bottom of the viewport shows `scene.dig.progress` at 10 Hz.

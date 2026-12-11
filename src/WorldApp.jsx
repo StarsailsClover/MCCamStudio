@@ -58,6 +58,7 @@ export default function App() {
    * 但角色已经站在那儿了，初值再给个远景会显得它很远很小 */
   const camRef = useRef({ az: 0.75, el: 0.20, dist: 5.6 });
   const padRef = useRef(null);
+  const [digPct, setDigPct] = useState(0);
   const charRef = useRef({ pos: [0.5, 64, 0.5], yaw: 0.45 });
   const secRef = useRef(6);
   /* 无头取片用 __cam/__char 钉住的机位： reload 不许把它按回默认机位 */
@@ -1313,7 +1314,10 @@ export default function App() {
               ? ghostTimes(t, track.duration, onionStepSec(onionStepRef.current))
                 .map((g) => ({ pose: buildPose(g.t).pose, tint: g.tint, parts: partsOf(onionPartRef.current) }))
               : null;
-            scene.render({ eye, target: look, charPos: pos, charYaw: yaw, pose, face, ghosts, t });
+            /* 视线给选中框和挖方块用：玩家眼睛 + 相机正前方（轨道机位只是绕着看） */
+            const ce = Math.cos(el);
+            const lookRay = { origin: [pos[0], pos[1] + 1.62, pos[2]], dir: [-Math.sin(az) * ce, -Math.sin(el), -Math.cos(az) * ce] };
+            scene.render({ eye, target: look, charPos: pos, charYaw: yaw, pose, face, ghosts, t, look: lookRay });
           } catch (err) {
             /* 设备在运行中丢失（驱动崩溃 / SwiftShader 掉线）：换 canvas 退 WebGL2 */
             console.error('[render]', err);
@@ -1333,6 +1337,9 @@ export default function App() {
           /* 播放头每 100 ms 回写一次：60 fps 逐帧 setState 会把整个面板重渲染 */
           if (now - headTick > 100) {
             headTick = now;
+            /* 挖掘进度：只在按住时更新，松手会自动回到 0 */
+            const dg = scene.dig;
+            setDigPct(dg ? Math.min(1, dg.progress) : 0);
             const d = durRef.current;
             /* 只有**在播**时才取模。暂停时也取模的话，把播放头拖到正好等于
              * duration 会被写成 0 —— 也就是拖到最右端就弹回开头。 */
@@ -2364,6 +2371,11 @@ export default function App() {
 
       <main>
         <canvas key={mount} ref={canvasRef} className="view" />
+        {digPct > 0 && (
+          <div className="dig-hud" aria-label="挖掘进度">
+            <i style={{ width: `${Math.round(digPct * 100)}%` }} />
+          </div>
+        )}
       </main>
     </div>
   );
