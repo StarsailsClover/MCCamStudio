@@ -114,10 +114,79 @@ export const CHICKEN_PARTS = [
   { name: 'left_wing', pose: [4, 13, 0], boxes: [{ tex: [24, 13], box: [-1, 0, -3, 1, 4, 6] }] },
 ];
 
+/* 马：AbstractEquineModel.createBodyMesh —— 26.4 的 `animal/equine`。
+ * 身体自身固定 0.05 texel 外扩；头、鬃、腿、尾、耳的 CubeDeformation 由参数传入：
+ *   HORSE        -> 0（普通马）
+ *   HORSE_ARMOR  -> 0.1（马铠层，LayerDefinitions 里同一份 mesh 换 deformation）
+ * 因此马铠不是第二套盒子，而是同一组盒子按 0.1 外扩；UV 仍用未膨胀的尺寸。
+ * 头部（head / mane / upper_mouth / 耳）都挂在 head_parts 下，head_parts 绕 X 30°；
+ * 尾巴挂在 body 下，原版局部 pivot (0,-5,2) + 30°；这里把 body 的 pivot 烘进尾巴，
+ * 静态姿态与子骨骼关系保持等价。 */
+const horseBox = (box, tex, grow = 0, extra = {}) => ({
+  tex,
+  box: [box[0] - grow, box[1] - grow, box[2] - grow, box[3] + grow * 2, box[4] + grow * 2, box[5] + grow * 2],
+  uv: { w: box[3], h: box[4], d: box[5] },
+  ...extra,
+});
+
+function makeHorseParts(armor) {
+  const g = armor ? 0.1 : 0;
+  return [
+    {
+      name: 'body',
+      pose: [0, 11, 5],
+      boxes: [horseBox([-5, -8, -17, 10, 10, 22], [0, 32], 0.05)],
+    },
+    {
+      name: 'head_parts',
+      pose: [0, 4, -12],
+      rot: [30, 0, 0],
+      boxes: [
+        horseBox([-2.05, -6, -2, 4, 12, 7], [0, 35], g),
+        horseBox([-3, -11, -2, 6, 5, 7], [0, 13], g),
+        horseBox([-1, -11, 5.01, 2, 16, 2], [56, 36], g),
+        horseBox([-2, -11, -7, 4, 5, 5], [0, 25], g),
+        horseBox([0.55, -13, 4, 2, 3, 1], [19, 16], -0.001),
+        horseBox([-2.55, -13, 4, 2, 3, 1], [19, 16], -0.001),
+      ],
+    },
+    {
+      name: 'left_hind_leg',
+      pose: [4, 14, 7],
+      boxes: [horseBox([-3, -1.01, -1, 4, 11, 4], [48, 21], g, { mirror: true })],
+    },
+    {
+      name: 'right_hind_leg',
+      pose: [-4, 14, 7],
+      boxes: [horseBox([-1, -1.01, -1, 4, 11, 4], [48, 21], g)],
+    },
+    {
+      name: 'left_front_leg',
+      pose: [4, 14, -10],
+      boxes: [horseBox([-3, -1.01, -1.9, 4, 11, 4], [48, 21], g, { mirror: true })],
+    },
+    {
+      name: 'right_front_leg',
+      pose: [-4, 14, -10],
+      boxes: [horseBox([-1, -1.01, -1.9, 4, 11, 4], [48, 21], g)],
+    },
+    {
+      name: 'tail',
+      pose: [0, 6, 7],
+      rot: [30, 0, 0],
+      boxes: [horseBox([-1.5, 0, 0, 3, 14, 4], [42, 36], g)],
+    },
+  ];
+}
+
+export const HORSE_PARTS = makeHorseParts(false);
+export const HORSE_ARMOR_PARTS = makeHorseParts(true);
+
 /* 盔甲架用 src/entity/parts.js 的 ARMOR_STAND（和 EntityStudio 同一份），这里只登记图集格子 */
 export const ANIMAL_PARTS = {
   pig: PIG_PARTS,
   cow: COW_PARTS,
   sheep: SHEEP_PARTS,
   chicken: CHICKEN_PARTS,
+  horse: HORSE_PARTS,
 };

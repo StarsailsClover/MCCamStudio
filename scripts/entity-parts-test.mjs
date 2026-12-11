@@ -3,6 +3,7 @@
 import { HUMANOID, humanoid, SKELETON, CREEPER, VILLAGER, BABY_VILLAGER, rigFor, mapPose, boxOf, texOf } from '../src/entity/parts.js';
 import { boxUV } from '../src/entity/boxUV.js';
 import { VILLAGER_NO_HAT, BABY_VILLAGER_NO_HAT, VILLAGER_DEFAULT, villagerOverlaySpecs } from '../src/entity/villager.js';
+import { HORSE_PARTS, HORSE_ARMOR_PARTS } from '../src/entity/animalParts.js';
 import { buildRig, rotateAboutPivot } from '../src/entity/rig.js';
 
 let fail = 0;
@@ -157,6 +158,22 @@ ok(Math.min(...ys) === -8 && Math.max(...ys) === 24, `模型空间 y ${Math.min(
   const baby = villagerOverlaySpecs({ type: 'snow', profession: 'librarian', level: 5, baby: true });
   ok(baby.length === 1 && baby[0].src.endsWith('/villager_baby_snow.png') && baby[0].baby === true, '幼年只叠 baby/snow，不画职业/等级');
   ok(villagerOverlaySpecs({ type: 'plains', profession: 'farmer', level: 3, baby: true })[0].noHat === false, '幼年 type 层仍按职业 hat 判定');
+}
+
+/* 马：AbstractEquineModel 的 7 个 part / 12 盒 = 72 面；马铠同几何只放大盒子，
+ * 身体固定 0.05，其余 +0.1，UV 尺寸保持未膨胀。 */
+{
+  ok(rigFor('horse') === HORSE_PARTS, 'rigFor horse 返回 AbstractEquineModel');
+  const base = buildRig(HORSE_PARTS);
+  const armor = buildRig(HORSE_ARMOR_PARTS);
+  ok(base.length === 72 && armor.length === 72, `马 ${base.length} 面 / 马铠 ${armor.length} 面`);
+  const ys = base.flatMap((f) => f.corners.map((c) => c[1]));
+  ok(Math.min(...ys) < -9 && Math.max(...ys) > 23.5, `马 y 跨 ${Math.min(...ys).toFixed(2)}..${Math.max(...ys).toFixed(2)}`);
+  const headBase = HORSE_PARTS.find((p) => p.name === 'head_parts').boxes[0];
+  const headArmor = HORSE_ARMOR_PARTS.find((p) => p.name === 'head_parts').boxes[0];
+  ok(headBase.uv.w === 4 && headArmor.uv.w === 4 && headArmor.box[3] > headBase.box[3], '马铠头部盒子放大但 UV 仍 4×12×7');
+  const head = HORSE_PARTS.find((p) => p.name === 'head_parts');
+  ok(head.rot[0] === 30 && head.boxes.length === 6, '马头 30° 静态旋转，头/鬃/吻/耳 6 盒');
 }
 
 /* 僵尸默认双臂向前平举，片段摆动叠加在 -90° 上 */

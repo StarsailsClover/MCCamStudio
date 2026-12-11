@@ -610,6 +610,8 @@ const ENTITY_FALLBACK = {
   'entity/zombie/zombie': 'public/entity/zombie.png',
   'entity/creeper/creeper': 'public/entity/creeper.png',
   'entity/enderdragon/dragon': 'public/entity/skull_dragon.png',
+  'entity/piglin/piglin': 'public/entity/piglin.png',
+  'entity/player/wide/steve': 'public/entity/player_steve.png',
 };
 for (const t of texList) {
   const gen = GEN.get(t);

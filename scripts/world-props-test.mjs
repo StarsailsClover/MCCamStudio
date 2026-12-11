@@ -83,6 +83,43 @@ function slabWorld(type) {
 const dbl = slabWorld('double'), sgl = slabWorld('bottom');
 ok(dbl.m.quads < sgl.m.quads, `double slab culls the neighbour face (${dbl.m.quads} < ${sgl.m.quads})`);
 
+/* ── 楼梯 shape / half，门上下半，熔炉 lit：同一套 ofState 也要真的换面表 ── */
+function stateWorld(name, props) {
+  const sec = {
+    Y: 0,
+    pal: ['minecraft:air', name],
+    props: [null, props],
+    ids: new Uint16Array(4096).fill(0),
+  };
+  sec.ids[0] = 1;
+  const chunk = { cx: 0, cz: 0, secs: new Map([[0, sec]]) };
+  const world = {
+    palette: makePalette(defs),
+    blockNameAt(p, lx, wy, lz) { const i = p.ids[((wy & 15) * 16 + lz) * 16 + lx]; const n = p.pal[i]; return n === 'minecraft:air' ? null : n; },
+    blockNameAtWorld() { return null; },
+    propsAtWorld(wx, wy, wz) { return (wx === 0 && wy === 0 && wz === 0) ? props : null; },
+    occludes() { return false; }, occludesAt() { return false; },
+    solid() { return 0; }, lightPacked() { return 0; }, lightAt() { return 15; },
+  };
+  return meshChunk(chunk, world);
+}
+const stairMesh = (shape, half) => stateWorld('minecraft:oak_stairs', { facing: 'north', half, shape });
+const straight = stairMesh('straight', 'bottom');
+const inner = stairMesh('inner_left', 'bottom');
+const top = stairMesh('straight', 'top');
+ok(inner.quads > straight.quads, `inner_left 比 straight 多转角面（${inner.quads} > ${straight.quads}）`);
+ok(JSON.stringify(top.data) !== JSON.stringify(straight.data), 'half=top 的楼梯几何与 bottom 不同');
+const pal = makePalette(defs);
+const lowerDoor = pal.ofState('minecraft:oak_door', { half: 'lower', hinge: 'left', open: 'false', facing: 'north' });
+const upperDoor = pal.ofState('minecraft:oak_door', { half: 'upper', hinge: 'left', open: 'false', facing: 'north' });
+ok(pal.mats[lowerDoor].faces[0].tex.includes('door_bottom'), '门下半使用 door_bottom 贴图');
+ok(pal.mats[upperDoor].faces[0].tex.includes('door_top'), '门上半使用 door_top 贴图');
+ok(lowerDoor !== upperDoor, '门上下半命中不同状态');
+const furnaceOff = pal.ofState('minecraft:furnace', { facing: 'north', lit: 'false' });
+const furnaceOn = pal.ofState('minecraft:furnace', { facing: 'north', lit: 'true' });
+ok(furnaceOff !== furnaceOn, '熔炉 lit=true 命中独立状态');
+ok(JSON.stringify(pal.mats[furnaceOff].faces) !== JSON.stringify(pal.mats[furnaceOn].faces), '熔炉 lit 状态面表/贴图不同');
+
 /* ── 结构旋转：2×1×3 的单块，转 90° 后应落在 (sz-1-z, x) ── */
 {
   const { WorldModel } = await import('../src/world/world.js');

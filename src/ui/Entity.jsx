@@ -8,16 +8,17 @@ import React, { useEffect, useRef, useState } from 'react';
 import { AreaHeader } from './AreaTree.jsx';
 import { IconButton } from './widgets.jsx';
 import { Bone, Image as ImageIcon, PersonStanding, Play, Pause, RotateCw, Palette, Shapes, Layers } from './icons.jsx';
-import { EntityView, ENTITY_MOBS, ENTITY_TEXTURES, ARMOR_MATS, ARMOR_MOBS, AI_MOBS } from '../entity/EntityView.js';
+import { EntityView, ENTITY_MOBS, ENTITY_TEXTURES, ARMOR_MATS, ARMOR_MOBS, HORSE_ARMOR_MATS, AI_MOBS } from '../entity/EntityView.js';
 import { BACK_ITEMS, CAPE_STYLES, isPlayer } from '../entity/back.js';
 import { CLIPS } from '../entity/clips.js';
 import { TRIM_HEX, TRIM_PATTERNS } from '../shared/trim.js';
 import { VILLAGER_TYPES, VILLAGER_PROFESSIONS, VILLAGER_LEVELS, VILLAGER_DEFAULT } from '../entity/villager.js';
 
 const fmt = (n, d = 0) => Number(n).toFixed(d);
-const CLIP_NAMES = { idle: '待机', walk: '行走', run: '奔跑', wave: '挥手', shoot: '射击', ignite: '点燃', look: '张望' };
+const CLIP_NAMES = { idle: '待机', walk: '行走', run: '奔跑', wave: '挥手', shoot: '射击', ignite: '点燃', look: '张望', horse_walk: '马行走' };
 const STATE_NAMES = { idle: '待机', walk: '行走', run: '奔跑', attack: '攻击', fuse: '引信', dead: '消失' };
 const ARMOR_NAMES = { leather: '皮革', chainmail: '锁链', copper: '铜', diamond: '钻石', gold: '金', iron: '铁', netherite: '下界合金', turtle_scute: '海龟壳' };
+const HORSE_ARMOR_NAMES = { leather: '皮革', copper: '铜', diamond: '钻石', gold: '金', iron: '铁', netherite: '下界合金' };
 const TRIM_NAMES = { bolt: '闪电', coast: '海岸', dune: '沙丘', eye: '眼眸', flow: '流纹', host: '宿主', raiser: '攀升', rib: '肋骨', sentry: '哨兵', shaper: '塑形', silence: '寂静', snout: '鼻吻', spire: '尖塔', tide: '潮汐', vex: '恼鬼', ward: '守卫', wayfinder: '寻路', wild: '荒野' };
 
 /* 深链：?mob=skeleton&clip=wave&ai=1&yaw=3.4 —— 截图与分享视角用 */
@@ -38,8 +39,10 @@ function fromQuery() {
   const vbaby = q.get('baby') === '1';
   const backItem = BACK_ITEMS.some((b) => b.id === q.get('back')) ? q.get('back') : '';
   const cape = CAPE_STYLES.some((c) => c.id === q.get('cape')) ? q.get('cape') : 'migrator';
+  const horseArmor = q.get('horsearmor') === 'none' ? '' : (HORSE_ARMOR_MATS.includes(q.get('horsearmor')) ? q.get('horsearmor') : 'leather');
+  const horseDye = /^#[0-9a-f]{6}$/i.test(q.get('horsedye') || '') ? q.get('horsedye') : '#a06540';
   return { mob, clip, ai: q.get('ai') === '1', yaw: q.get('yaw') != null ? +q.get('yaw') : undefined, pitch: q.get('pitch') != null ? +q.get('pitch') : undefined, gear,
-    back: { item: backItem, cape, open: q.get('backopen') === '1' },
+    back: { item: backItem, cape, open: q.get('backopen') === '1' }, horseArmor, horseDye,
     villager: { type: vtype, profession: vprof, level: vlevel, baby: vbaby } };
 }
 
@@ -56,6 +59,8 @@ export default function Entity({ node, ctx }) {
   const [status, setStatus] = useState('准备中…');
   const [gear, setGear] = useState(init.current.gear);
   const [back, setBack] = useState(init.current.back);
+  const [horseArmor, setHorseArmor] = useState(init.current.horseArmor);
+  const [horseDye, setHorseDye] = useState(init.current.horseDye);
 
   useEffect(() => {
     const cv = canvasRef.current;
@@ -68,6 +73,7 @@ export default function Entity({ node, ctx }) {
       v.setVillager(init.current.villager);
       if (init.current.gear.mat) v.setGear(init.current.gear);
       if (init.current.back.item) v.setBack(init.current.back);
+      if (init.current.horseArmor) v.setHorseArmor(init.current.horseArmor, init.current.horseDye);
       /* 调试钩子：断言与截图脚本只读这里 */
       window.__entity = () => ({ ...v.stats(), view: v });
       window.__entitySet = (o = {}) => {
@@ -77,6 +83,8 @@ export default function Entity({ node, ctx }) {
         if (o.ai != null) { setAi(o.ai); v.setAi(o.ai); }
         if (o.gear) { setGear((g) => ({ ...g, ...o.gear })); v.setGear(o.gear); }
         if (o.back) { setBack((b) => ({ ...b, ...o.back })); v.setBack(o.back); }
+        if (o.horseArmor != null) { setHorseArmor(o.horseArmor); v.setHorseArmor(o.horseArmor, horseDye); }
+        if (o.horseDye) { setHorseDye(o.horseDye); v.setHorseArmor(horseArmor, o.horseDye); }
         if (o.villager) { setVillager((x) => ({ ...x, ...o.villager })); v.setVillager(o.villager); }
       };
     } catch (e) {
@@ -97,8 +105,10 @@ export default function Entity({ node, ctx }) {
 
   const chooseMob = (id) => {
     setMob(id);
+    if (id !== 'horse' && clip === 'horse_walk') { setClip('idle'); viewRef.current?.setClip('idle'); }
     viewRef.current?.setMob(id);
     if (!AI_MOBS.has(id)) { setAi(false); viewRef.current?.setAi(false); }
+    if (id === 'horse') viewRef.current?.setHorseArmor(horseArmor, horseDye);
     setTime(0);
   };
   const chooseClip = (name) => {
@@ -133,10 +143,16 @@ export default function Entity({ node, ctx }) {
     setBack(next);
     viewRef.current?.setBack(next);
   };
+  const applyHorseArmor = (mat, dye = horseDye) => {
+    setHorseArmor(mat);
+    viewRef.current?.setHorseArmor(mat, dye);
+  };
   const canArmor = ARMOR_MOBS.has(mob);
   const canBack = isPlayer(mob);
-  const armorLabel = gear.mat ? ` · ${ARMOR_NAMES[gear.mat] || gear.mat}${gear.trim ? `/${TRIM_NAMES[gear.pattern] || gear.pattern}/${gear.trim}` : ''}` : '';
+  const canHorseArmor = mob === 'horse';
+  const armorLabel = canHorseArmor ? (horseArmor ? ` · ${HORSE_ARMOR_NAMES[horseArmor] || horseArmor}马铠` : '') : gear.mat ? ` · ${ARMOR_NAMES[gear.mat] || gear.mat}${gear.trim ? `/${TRIM_NAMES[gear.pattern] || gear.pattern}/${gear.trim}` : ''}` : '';
 
+  const clipKeys = Object.keys(CLIPS).filter((k) => (mob === 'horse' ? k === 'idle' || k === 'horse_walk' : k !== 'horse_walk'));
   const angles = Object.entries(stats?.angles || {});
   const warn = stats && stats.texOk === false ? '贴图缺失 · 回退角色皮肤' : '';
 
@@ -148,7 +164,7 @@ export default function Entity({ node, ctx }) {
         right={
           <>
             <span className="mono" style={{ color: 'var(--tx-3)' }}>
-              {stats ? `${stats.faces} 面${stats.armorFaces ? `（含盔甲 ${stats.armorFaces}）` : ''}${stats.backFaces ? `（含背部 ${stats.backFaces}）` : ''} · ${fmt(stats.length, 2)}s` : status}
+              {stats ? `${stats.faces} 面${stats.armorFaces ? `（含盔甲 ${stats.armorFaces}）` : ''}${stats.horseArmorFaces ? `（含马铠 ${stats.horseArmorFaces}）` : ''}${stats.backFaces ? `（含背部 ${stats.backFaces}）` : ''} · ${fmt(stats.length, 2)}s` : status}
             </span>
             {warn ? <span className="entity-warn">{warn}</span> : null}
           </>
@@ -160,7 +176,7 @@ export default function Entity({ node, ctx }) {
           {ENTITY_MOBS.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
         </select>
         <select className="sel" value={clip} onChange={(e) => chooseClip(e.target.value)} title="动画片段">
-          {Object.keys(CLIPS).map((k) => <option key={k} value={k}>{CLIP_NAMES[k] || k}</option>)}
+          {clipKeys.map((k) => <option key={k} value={k}>{CLIP_NAMES[k] || k}</option>)}
         </select>
         <button type="button" className={`ch-chip ${ai ? 'on' : ''}`} onClick={toggleAi} disabled={!AI_MOBS.has(mob)} title={AI_MOBS.has(mob) ? 'AI 演示：行为机推片段' : '该实体没有行为机'}>
           <RotateCw size={12} strokeWidth={1.8} /> AI
@@ -188,7 +204,7 @@ export default function Entity({ node, ctx }) {
           </section>
           <section className="entity-sec">
             <h4><Play size={12} /> 片段</h4>
-            {Object.keys(CLIPS).map((k) => (
+            {clipKeys.map((k) => (
               <button key={k} type="button" className={`entity-row ${clip === k ? 'on' : ''}`} onClick={() => chooseClip(k)}>
                 <span>{CLIP_NAMES[k] || k}</span>
                 <span className="mono">{fmt(CLIPS[k].length, 2)}s</span>
@@ -239,6 +255,28 @@ export default function Entity({ node, ctx }) {
                 </label>
               ) : null}
               <div className="entity-hint">body 子节点 · 不改玩家皮肤 / 专用 UV · 披风 10×16×1，鞘翅 2×(10×20×2 +1 texel)</div>
+            </section>
+          ) : null}
+          {canHorseArmor ? (
+            <section className="entity-sec entity-gear">
+              <h4><Layers size={12} /> 装备 · 马铠</h4>
+              <label className="entity-field">
+                <span>材质</span>
+                <select className="sel" value={horseArmor} onChange={(e) => applyHorseArmor(e.target.value)} title="26.4 equipment/horse_body：皮革底 + 缝线 overlay">
+                  <option value="">无</option>
+                  {HORSE_ARMOR_MATS.map((m) => <option key={m} value={m}>{HORSE_ARMOR_NAMES[m] || m}</option>)}
+                </select>
+              </label>
+              {horseArmor === 'leather' ? (
+                <label className="entity-field">
+                  <span>染皮</span>
+                  <span className="entity-dye">
+                    <input type="color" value={horseDye} onChange={(e) => { setHorseDye(e.target.value); applyHorseArmor('leather', e.target.value); }} title="皮革马铠染色" />
+                    <span className="mono">{horseDye.toUpperCase()}</span>
+                  </span>
+                </label>
+              ) : null}
+              <div className="entity-hint">HorseModel + CubeDeformation 0.1 · 皮革染色底 + leather_overlay 缝线 · 与本体共面用 polygon offset</div>
             </section>
           ) : null}
           {canArmor ? (

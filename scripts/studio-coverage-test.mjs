@@ -10,6 +10,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { ENTITY_MOBS, ENTITY_TEXTURES, ARMOR_MOBS, AI_MOBS, ENTITY_OVERLAYS } from '../src/entity/EntityView.js';
 import { VILLAGER, BABY_VILLAGER } from '../src/entity/parts.js';
+import { HORSE_PARTS, HORSE_ARMOR_PARTS } from '../src/entity/animalParts.js';
 import { buildRig } from '../src/entity/rig.js';
 import { skullFor } from '../src/item/skulls.js';
 import { backRig, BACK_ITEMS, CAPE_STYLES } from '../src/entity/back.js';
@@ -101,6 +102,12 @@ const ENTITY_TEXTURE_SHA = {
   'villager_type_taiga.png': 'e33847bf1a573175aa264980c20f1ac5f1d1513cc7e5d7817f44b3ab36f7330e',
   'skull_skeleton.png': '854dd39acb1d8852db3b9e5d3d2bdc032070e37f421b53661ff48d0c1ddf290a',
   'skull_dragon.png': '6133c12916bb6e4bfdc35389d52e79763d934bae827de90d66fdce2199f9d2f9',
+  'piglin.png': '6ba539fa4ae905fd95f95984aec2845992fa92c748765ac9da0c01800d8ce69f',
+  'player_steve.png': '06628f9cef88520da742ab280a01677ce17c99717f964ed89ed791673121094c',
+  'horse_brown.png': '5d2cf500dea09acc4e7fb996fc402735caf57f62b747d9ed62ea6b204b91a549',
+  'horse_armor/leather.png': '77bd043e9c70ca30b410da4beaa2d243c20faebf116ca6362dec8579adc79596',
+  'horse_armor/leather_overlay.png': '2f45caec60e59a04b85662a17486980efece9bb9290ddac16f6b1d05f2b4f81d',
+  'horse_armor/iron.png': '3151bb0f29c6cc45f609cd3f635f78b166bc3164e5d9dfeb7cdcba441ebbb13e',
 };
 const badTex = Object.entries(ENTITY_TEXTURE_SHA).filter(([f, want]) => {
   const p = path.resolve('public/entity', f);
@@ -113,6 +120,11 @@ const skullSkel = skullFor('minecraft:skeleton_skull');
 const skullDragon = skullFor('minecraft:dragon_head');
 ok(skullSkel && skullSkel.faces.length === 6, '骷髅头 SkullModel 6 面');
 ok(skullDragon && skullDragon.faces.length === 42, '龙首 DragonHeadModel 42 面');
+ok(skullFor('minecraft:piglin_head')?.faces.length === 36, '猪灵头 PiglinHeadModel 36 面');
+ok(skullFor('minecraft:player_head')?.faces.length === 6, '玩家头 SkullModel 6 面');
+ok(buildRig(HORSE_PARTS).length === 72, '马 AbstractEquineModel 72 面');
+ok(buildRig(HORSE_ARMOR_PARTS).length === 72, '马铠层同几何 72 面');
+ok(HORSE_ARMOR_PARTS.every((p) => p.boxes.every((b) => b.uv)), '马铠盒子保留未膨胀 UV');
 const cape = backRig('cape', {});
 const elytra = backRig('elytra', {});
 ok(BACK_ITEMS.length === 2 && CAPE_STYLES.length === 4, '背部装备 2 类、官方披风样式 4 种');

@@ -36,3 +36,9 @@ public/entity/*.png
 
 # 18MB 的中间产物，仓库只留 woff2
 public/font/mc-unifont.ttf
+
+!public/entity/horse_brown.png
+!public/entity/horse_armor/
+!public/entity/horse_armor/*.png
+!public/entity/piglin.png
+!public/entity/player_steve.png

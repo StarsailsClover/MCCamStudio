@@ -5,6 +5,7 @@
  * 僵尸 / 骷髅 / 村民的静态站姿都从这张表起步，只差贴图与个别尺寸。
  */
 //    GitHub@StarsailsClover
+import { ANIMAL_PARTS } from './animalParts.js';
 
 export const HUMANOID = [
   { name: 'head',       tex: [0, 0],    box: [-4, -8, -4, 8, 8, 8],  pose: [0, 0, 0],    parent: null },
@@ -129,6 +130,7 @@ export function rigFor(kind = 'zombie', { baby = false } = {}) {
   if (kind === 'armor_stand') return ARMOR_STAND;
   if (kind === 'creeper') return CREEPER;
   if (kind === 'villager') return baby ? BABY_VILLAGER : VILLAGER;
+  if (ANIMAL_PARTS[kind]) return ANIMAL_PARTS[kind];
   if (kind === 'player_slim') return humanoid({ slim: true });
   if (kind === 'player') return humanoid({ slim: false });
   return HUMANOID;
