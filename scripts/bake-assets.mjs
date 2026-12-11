@@ -291,6 +291,26 @@ function synthBlock(name) {
     };
   }
   if (/:decorated_pot$/.test(name)) {
+    /* 陶罐罐体：原版 DecoratedPotRenderer 用 texOffs(-14,13) 的 14x16x14 盒子，
+     * 贴图 32x32。boxUV 就是原版的 Cube 展开算法，负偏移按 32 环绕后裁到图内。 */
+    const T = 'entity/decorated_pot/decorated_pot_base';
+    const uv = boxUV({ u: -14, v: 13, w: 14, h: 16, d: 14, texW: 32, texH: 32 });
+    const clamp = (r) => [Math.max(0, r[0]), Math.max(0, r[1]), Math.min(32, r[2]), Math.min(32, r[3])];
+    return { faces: boxFaces([1, 0, 1], [15, 16, 15], T).map((f) => ({ ...f, uv: clamp(uv[f.dir]) })), synth: 1 };
+  }
+  if (/:conduit$/.test(name)) {
+    /* 潮涌核心：3x3x3 的壳 + 中间的眼睛，这里按 8 夫的立方近似 */
+    return { faces: boxFaces([4, 4, 4], [12, 12, 12], 'entity/conduit/base'), synth: 1 };
+  }
+  if (/(^|:)shulker_box$|_shulker_box$/.test(name)) {
+    const short = name.replace(/^.*:/, '');
+    const tex = `block/${short === 'shulker_box' ? 'shulker_box' : short}`;
+    return {
+      faces: [...boxFaces([1, 0, 1], [15, 14, 15], tex), ...boxFaces([1, 14, 1], [15, 16, 15], tex, ['down'])],
+      synth: 1,
+    };
+  }
+  if (/:decorated_pot$/.test(name)) {
     /* 陶罐：罐身 + 罐口两段盒子，陶土色近似。
      * 实体贴图 decorated_pot_base 是 32x32 的专用展开图，不是方块式六面布局，
      * 按四等分贴过去会采到透明区（试过，voxelize 出 0 个 texel），所以暂不接。 */
