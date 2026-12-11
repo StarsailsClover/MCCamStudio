@@ -87,3 +87,8 @@ scale(0.0140625, -0.0140625, 0.0140625)
 ```
 
 换算：文字中心 (8, 4.88, 9.168)，1 字体像素 = 0.225 texel；背面 z = 6.832。立牌背面是 `TEXT_OFFSET` 反向：z = 7.253；墙挂正面 1.747、背面 0.253。背面文字要把 u 方向翻过来，否则是镜像。
+
+## 悬挂牌姿态
+
+- 普通悬挂牌 blockstate 是 `attached=false/true × rotation=0..15`。按 `<wood>_hanging_sign_rot_0` 与 `<wood>_hanging_sign_attached_rot_0` 烤成 `shapes.attached=false/true`，CubeStudio 里可切。
+- 墙挂悬挂牌 blockstate 默认变体带 `y=270`，预览里板被转偏、文字层对不上；改为直接用未旋转的 `<wood>_wall_hanging_sign` 模型（板 z7..9、上方墙板 z6..10、四根短吊杆 y10..14）。

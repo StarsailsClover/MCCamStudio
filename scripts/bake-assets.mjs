@@ -513,6 +513,33 @@ const blocks = {};
 const used = new Set();
 for (const f of blockstates) {
   const name = 'minecraft:' + f.replace('.json', '');
+  /* 墙挂悬挂牌：blockstate 的默认变体带 y=270（贴墙朝向），预览里会把板转偏，
+   * 文字层就跟不上；这里直接用未旋转的模型，板面和文字都在同一坐标系。 */
+  if (/_wall_hanging_sign$/.test(name)) {
+    const wood = name.replace(/^.*:/, '').replace(/_wall_hanging_sign$/, '');
+    try {
+      const m = loadModel(`block/${wood}_wall_hanging_sign`);
+      const r = m && modelFaces(m, 0, false, used);
+      if (r) { blocks[name] = { faces: r.faces }; continue; }
+    } catch { /* 掉回通用流程 */ }
+  }
+  /* 悬挂告示牌有 attached 状态（直接吊在方块下 / 用链条），几何不同，烤成 shapes */
+  if (/(^|:)\w+_hanging_sign$/.test(name) && !/_wall_hanging_sign$/.test(name)) {
+    const wood = name.replace(/^.*:/, '').replace(/_hanging_sign$/, '');
+    const one = (tpl) => {
+      try {
+        const m = loadModel(`block/${tpl}`);
+        const r = m && modelFaces(m, 0, false, used);
+        return r ? r.faces : null;
+      } catch { return null; }
+    };
+    const loose = one(`${wood}_hanging_sign_rot_0`);
+    const attached = one(`${wood}_hanging_sign_attached_rot_0`);
+    if (loose && attached) {
+      blocks[name] = { faces: loose, shapes: { 'attached=false': loose, 'attached=true': attached } };
+      continue;
+    }
+  }
   const syn = synthBlock(name);
   if (syn) { for (const fa of syn.faces) used.add(fa.tex); blocks[name] = syn; continue; }
   const baked = bakeBlock(readJ(`${A}/blockstates/${f}`), used);
