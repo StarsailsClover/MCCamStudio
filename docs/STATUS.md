@@ -136,13 +136,26 @@ Ordered by "what unblocks the most".
    **Still missing on this axis:** nothing that the reverse-engineered sources define — what's left
    is the dimension abstraction below.
 4. **Dimension abstraction + Nether** — see `NETHER.md`. Acceptance: the three stills listed there.
-5. **WebGPU on real hardware — verified.** Local Windows box, Edge 158 headless new, Intel Iris Xe
-   (Gen-12LP). Both backends load the demo save (65 chunks / 180 880 quads) and freeze the same
-   frame; over the canvas region (591 358 px) the two images differ by mean |d| 0.54 and 41 pixels
-   above 32 — every one of them a one-pixel silhouette edge, i.e. MSAA resolve rounding, not a
-   feature difference. A same-backend control taken 3 s apart is bit-identical, so the scene itself
-   is deterministic. Long runs on that machine: 71–125 fps depending on what is on screen.
+5. **WebGPU on real hardware — verified, and two real bugs fell out of it.** Local Windows box,
+   Edge headless new, Intel Iris Xe (Gen-12LP). Both backends load the demo save (65 chunks /
+   180 880 quads) and freeze the same frame at 17:33 (`time=17.55`); over the canvas region
+   (591 358 px) the two images differ by mean |d| 0.543, max 45 and 0.001 % of pixels above 32 —
+   a handful of one-pixel edges on the sun's glow rim, i.e. MSAA resolve rounding, not a feature
+   difference. A same-backend control taken 3 s apart is bit-identical, so the scene itself is
+   deterministic. Long runs on that machine: 71–177 fps depending on what is on screen.
    Harness: raw-CDP scripts on the local box (`_webgpu/`, no puppeteer needed) — not in the repo yet.
+   Until `2428456` the same comparison read mean 6.78 / 23 % above 8 at dusk, and two independent
+   faults were behind it:
+   - **One pass, one uniform.** Sun and moon were drawn back to back inside a single render pass
+     while sharing `extBuf[0]` and `celBuf`. `queue.writeBuffer` is queued immediately, so both
+     draws saw the last write — the star pass's uniform, whose `cut.x` is `starCut`. At dusk that
+     is ~0, so the entire sun quad was alpha'd out: WebGPU showed sky where WebGL2 showed a disc.
+     Each body now owns a `celU` slot and a `CEL_STRIDE` slice of `celBuf`, all written before the
+     first draw. `wgsl-layout-test` scans `render()` and fails if any buffer region is written twice.
+   - **Two different sky-light factors.** The terrain shader multiplied the sky light term by
+     `0.22 + 0.78 * dayL` (`gameplay/sky_light_level`), while the GL2 backend used
+     `visual/sky_light_factor` (`atm.skyK`). Same frame, same save: WebGPU terrain came out about
+     +7/+6/+4 levels per channel brighter. Both backends now read `atm.skyK`.
 
 ## 5. Open questions for the owner
 

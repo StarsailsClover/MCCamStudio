@@ -110,11 +110,21 @@
    月亮亮度取 `rainBrightness`（现在是 1，还没天气），月相钉在 0（`full_moon`）——演示存档没有日历。
    **这根轴上还缺：** 逆向源里定义的东西已经没有了，剩下的是下面的维度抽象。
 4. **维度抽象 + 下界**：见 `NETHER.md`，验收就是那里列的三张定格。
-5. **WebGPU 真机验证 —— 已完成。** 本地 Windows、Edge 158 headless new、Intel Iris Xe
-   (Gen-12LP)。两个后端都能载入演示存档（65 区块 / 180 880 面）并冻结同一帧；画布区域
-   （591 358 像素）平均差 0.54，超过 32 的只有 41 个像素，且全部落在轮廓边缘一个像素上
-   （MSAA resolve 的舍入差，不是功能差）。同后端相隔 3 秒的对照逐位相同，说明场景本身是确定的。
-   同一台机器长跑 71–125 fps。采集脚本在本地 `_webgpu/`（裸 CDP，不依赖 puppeteer），暂未入库。
+5. **WebGPU 真机验证 —— 已完成，并因此揪出两个真 bug。** 本地 Windows、Edge headless new、
+   Intel Iris Xe (Gen-12LP)。两个后端都能载入演示存档（65 区块 / 180 880 面）并冻结同一帧
+   （17:33，`time=17.55`）；画布区域（591 358 像素）平均差 0.543、最大 45，超过 32 的只占
+   0.001%，是太阳光晕边上零星几个单像素差（MSAA resolve 的舍入，不是功能差）。同后端相隔 3 秒的
+   对照逐位相同，说明场景本身是确定的。同一台机器长跑 71–177 fps。采集脚本在本地 `_webgpu/`
+   （裸 CDP，不依赖 puppeteer），暂未入库。
+   在 `2428456` 之前，同一组对照在黄昏读出来是平均 6.78、23% 像素差 >8，背后是两个独立故障：
+   - **一个 pass、一份 uniform。** 日月在同一个 render pass 里连着画，却共用 `extBuf[0]` 和
+     `celBuf`。`queue.writeBuffer` 是立即入队的，所以两笔 draw 读到的都是最后一次写入——星野那份，
+     它的 `cut.x` 是 `starCut`；黄昏时 `starCut` ≈ 0，整个太阳 quad 被 alpha 抹掉：WebGL2 有圆面，
+     WebGPU 只剩天空。现在日月各占一份 `celU`、各占 `celBuf` 里一段 `CEL_STRIDE`，且都在第一笔
+     draw 之前写完。`wgsl-layout-test` 会扫 `render()`，同一段 buffer 被写两次就直接失败。
+   - **两个不同的天光系数。** 地形着色器把天光项乘 `0.22 + 0.78 * dayL`（`gameplay/sky_light_level`），
+     而 GL2 用的是 `visual/sky_light_factor`（`atm.skyK`）。同一帧同一存档，WebGPU 的地形三个通道
+     整体偏亮约 +7/+6/+4。现在两个后端都读 `atm.skyK`。
 
 ## 五、需要拍板的两件事
 
