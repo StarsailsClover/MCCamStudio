@@ -1,6 +1,6 @@
-# 项目完成度审计 · `26.2.0-alpha.36`
+# 项目完成度审计 · `26.2.0-alpha.38`
 
-审计时间：2026-12-11 · 分支 `v26.1`（新外壳已合并）· 基线 `dad4e46`（alpha.25） · 版本 `26.2.0-alpha.36`
+审计时间：2026-12-11 · 分支 `v26.1`（新外壳已合并）· 基线 `dad4e46`（alpha.25） · 版本 `26.2.0-alpha.38`
 
 ## 结论
 
@@ -17,7 +17,7 @@
 | 结构工作区 | 95% | 6 样本、缩略图、分组、批量图；无编辑能力（按设计） |
 | 动画工作区 | 90% | 曲线 / 时间线 / 小地图 / 导出闭环 |
 | 验收链 | 96% | 14 区断言（含动作轨道、盔甲纹饰）+ 尺寸审计；动画居中 / 导出 RMSE 仍是 alpha.17 基线 |
-| 发布 / 分支收口 | 92% | 已并入 `v26.1`（26.2.0-alpha.36），旧世界页保留 `/world.html` |
+| 发布 / 分支收口 | 92% | 已并入 `v26.1`（26.2.0-alpha.38），旧世界页保留 `/world.html` |
 
 ## 本轮 UI 跟进：其他线新增界面
 
@@ -43,7 +43,7 @@
 - **旗帜图案**：`bf61e05` 给 ItemStudio 加了 44 张旗帜花纹和 20×40 布面；`456eca0` 又把旗帜切到全分辨率 quad，布面不再被 16³ 裁切；断言会切到 `red + creeper` 并检查「全分辨率」；告示牌还会写入 4 行文字并确认文字层；全分辨率时体素工具置灰，厚度滑杆禁用。**已修**：全分辨率旗帜的「图案颜色」现在会对图案蒙版乘 RGB（之前只改状态、布面仍是白/灰）；告示牌文字改色/改字会让 `sign__text_front/back` 的 Sampler 缓存失效并重传。alpha.13 把 CJK 字距改到 11px（对齐位图拉丁 8px 视觉高度），并补齐正面/背面、普通/悬挂告示牌文字；UI 现在是两个 textarea + 两套颜色/发光。alpha.15 烘了悬挂牌全部 22.5° 旋转姿态；alpha.17 的 `c02aac5` 让文字层随板面旋转，UI 已撤掉 `rotation>0` 的说明和输入框门控，正/背文字在任意档位都可编辑。洋葱皮预设改为 1/3/6/12 帧、默认 3 帧并记在 localStorage（旧世界页 iframe 内自动生效）。
 - **世界工作区（原生）**：顶栏第七页签“世界”挂 `WorldNative`，舞台直接持 `WorldScene`；完整 WorldApp 从右上角进入，不再用 iframe。
 - **验收**：`ui:assert` 新增“内嵌编辑器”（宿主、目录行、标题、自动选中、画布像素、右栏宽、返回预览卸载、陶罐花纹、旗帜全分辨率）和“世界”（原生 scene / 252px 右栏 / 6 个工具区），现 **14 区全绿**（新增大纲过滤、动作轨道、盔甲纹饰）。
-- **截图归档**：旧的 UI 截图存到 `docs/assets/archive/pre-alpha22/`（`39c89c8^`）、`docs/assets/archive/alpha.22/`、`alpha.23/`、`alpha.24/`、`alpha.25/`、`alpha.26/`、`alpha.28/`、`alpha.29/`、`alpha.31/`、`alpha.32/`、`alpha.33/` 和 `alpha.34/`，根目录只保留当前 `alpha.36` 截图；`docs/UI.zh-CN.md` 记录了“先归档再覆盖”的流程。`ui-shot` 新增 `--kind` 分类参数与 `--face` 面部树展开，旗帜等方块类 ItemStudio 截图可直接打开对应目录。
+- **截图归档**：旧的 UI 截图存到 `docs/assets/archive/pre-alpha22/`（`39c89c8^`）、`docs/assets/archive/alpha.22/`、`alpha.23/`、`alpha.24/`、`alpha.25/`、`alpha.26/`、`alpha.28/`、`alpha.29/`、`alpha.31/`、`alpha.32/`、`alpha.33/`、`alpha.34/` 和 `alpha.36/`，根目录只保留当前 `alpha.38` 截图；`docs/UI.zh-CN.md` 记录了“先归档再覆盖”的流程。`ui-shot` 新增 `--kind` 分类参数与 `--face` 面部树展开，旗帜等方块类 ItemStudio 截图可直接打开对应目录。
 - 详细矩阵见 `docs/UI-INVENTORY.zh-CN.md`。
 
 ## 本轮已补齐（D）
@@ -92,7 +92,7 @@
 6. **实体 AI 成本**：`simulate(mob, t)` 每帧从 0 重算到 `aiT`（最长 24s × 30Hz），属于演示级实现；应换 `advance()` 增量推进。
 7. **实体状态同步**：右栏 180ms 轮询 `setState`；AI 切片段已同步，但没有逐帧性能钩子 / URL 状态回写。
 8. ✅ **WebGPU 真机已复验**：`e4498c6` 记录了 Iris Xe 的第一次真机通过（21/21）；云端 SwiftShader 的回归仍保留。
-9. ✅ `package.json` / `package-lock.json` 已同步到 `26.2.0-alpha.36`；`src/app/version.js` 直接从 `package.json` 派生版本，避免其他线 bump 后标题滞后（含 `lucide-react` 与 `pngjs`）。
+9. ✅ `package.json` / `package-lock.json` 已同步到 `26.2.0-alpha.38`；`src/app/version.js` 直接从 `package.json` 派生版本，避免其他线 bump 后标题滞后（含 `lucide-react` 与 `pngjs`）。
 10. **`public/entity/atlas.json` 不在仓库**：远端说明从 client.jar 解出、不入库；本分支的 `EntityView` 不依赖它，但文档仍提到。
 
 ### P2 · 体验/整洁

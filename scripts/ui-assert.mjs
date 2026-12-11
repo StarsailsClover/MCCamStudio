@@ -261,6 +261,8 @@ for (const c of CASES) {
       await sleep(180);
       const panel = document.querySelector('.vp-npanel');
       const w = panel ? Math.round(panel.getBoundingClientRect().width) : -1;
+      const grip = panel?.querySelector('.np-grip');
+      const gr = grip?.getBoundingClientRect();
       const tabs = [...document.querySelectorAll('.np-tab')].map((e) => e.textContent.trim());
       [...document.querySelectorAll('.np-tab')].find((e) => e.textContent.includes('工具'))?.click();
       await sleep(160);
@@ -278,9 +280,10 @@ for (const c of CASES) {
       const statsAfter = !!document.querySelector('.vp-stats');
       firstToggle?.click();
       await sleep(100);
-      document.querySelector('.np-close')?.click();
-      await sleep(120);
-      return { w, tabs, tools: tools.length, toolOn, panels, statsBefore, statsAfter, closed: !document.querySelector('.vp-npanel') };
+      return {
+        w, tabs, tools: tools.length, toolOn, panels, statsBefore, statsAfter,
+        grip: gr ? { x: gr.x + gr.width / 2, y: gr.y + gr.height / 2 } : null,
+      };
     });
     if (np.w !== 252) fails.push(`N 侧栏宽 ${np.w}≠252`);
     if (np.tabs.join('/') !== '条目/工具/视图') fails.push(`N 侧栏页签 ${np.tabs.join('/')}`);
@@ -288,9 +291,24 @@ for (const c of CASES) {
     if (!np.toolOn.includes('移动')) fails.push(`N 工具未切到移动（${np.toolOn}）`);
     if (np.panels < 2) fails.push(`N 视图面板 ${np.panels}<2`);
     if (!np.statsBefore || np.statsAfter) fails.push(`N 叠加层未关掉统计（${np.statsBefore}/${np.statsAfter}）`);
-    if (!np.closed) fails.push('N 侧栏关不掉');
+    if (!np.grip) fails.push('N 侧栏没有调宽把手');
+    else {
+      await page.mouse.move(np.grip.x, np.grip.y);
+      await page.mouse.down();
+      await page.mouse.move(np.grip.x - 40, np.grip.y, { steps: 10 });
+      await page.mouse.up();
+      await new Promise((r) => setTimeout(r, 160));
+      const wide = await page.evaluate(() => Math.round(document.querySelector('.vp-npanel')?.getBoundingClientRect().width || -1));
+      if (wide < np.w + 24) fails.push(`N 侧栏拖宽失败 ${np.w}→${wide}`);
+    }
+    const closed = await page.evaluate(async () => {
+      document.querySelector('.np-close')?.click();
+      await new Promise((r) => setTimeout(r, 140));
+      return !document.querySelector('.vp-npanel');
+    });
+    if (!closed) fails.push('N 侧栏关不掉');
 
-    /* 区域角：拖出去分割，新的区域应该出现；Ctrl 拖合并不在这里重复测 */
+    /* 区域角：拖出去分割，Ctrl 拖回来合并 */
     const beforeAreas = await page.evaluate(() => document.querySelectorAll('.area').length);
     const corner = await page.evaluate(() => {
       const area = document.querySelector('.vp')?.closest('.area');
@@ -308,6 +326,25 @@ for (const c of CASES) {
       await new Promise((r) => setTimeout(r, 300));
       const afterAreas = await page.evaluate(() => document.querySelectorAll('.area').length);
       if (afterAreas <= beforeAreas) fails.push(`区域角未分割 ${beforeAreas}→${afterAreas}`);
+      const joinCorner = await page.evaluate(() => {
+        const area = document.querySelector('.vp')?.closest('.area');
+        const c = area?.querySelector('.area-corner');
+        if (!c) return null;
+        const r = c.getBoundingClientRect();
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+      });
+      if (!joinCorner) fails.push('分割后没有区域角');
+      else {
+        await page.keyboard.down('Control');
+        await page.mouse.move(joinCorner.x, joinCorner.y);
+        await page.mouse.down();
+        await page.mouse.move(joinCorner.x - 40, joinCorner.y, { steps: 10 });
+        await page.mouse.up();
+        await page.keyboard.up('Control');
+        await new Promise((r) => setTimeout(r, 300));
+        const joined = await page.evaluate(() => document.querySelectorAll('.area').length);
+        if (joined >= afterAreas) fails.push(`Ctrl 区域角未合并 ${afterAreas}→${joined}`);
+      }
       await page.evaluate(() => window.__ws('布局'));
       await new Promise((r) => setTimeout(r, 500));
     }

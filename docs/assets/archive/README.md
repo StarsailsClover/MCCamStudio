@@ -3,6 +3,8 @@
 Old UI screenshots are kept here so the current `docs/assets/*.png` can be regenerated
 without losing earlier visual states.
 
+- `alpha.36/` — the seventeen screenshots from `26.2.0-alpha.36`, kept before the
+  `26.2.0-alpha.38` upstream rebase and screenshot refresh.
 - `alpha.34/` — the ten main screenshots from `26.2.0-alpha.34`, kept before the
   `26.2.0-alpha.36` Blender N-sidebar, area corner and video-tracking verification.
 - `alpha.33/` — the ten main screenshots from `26.2.0-alpha.33`, kept before the
