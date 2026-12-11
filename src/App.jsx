@@ -1137,6 +1137,16 @@ export default function App() {
         motion: { path: points, speed, loop: opts.loop !== false, snap: opts.snap !== false, start },
       }) ?? 0;
     };
+    /* 行为机：__agent('zombie', x, z, { sight, speed, hp }) 放一只有脑子的生物 */
+    window.__agent = (kind, x, z, opts = {}) => {
+      const sc = sceneRef.current;
+      if (!sc) return 0;
+      const gy = opts.y ?? (sc.world ? (sc.world.topSolid(Math.floor(x), Math.floor(z)) ?? 0) + 1 : 64);
+      return sc.addMob({ kind, x, y: gy, z, yaw: opts.yaw ?? 0, brain: { ...opts } });
+    };
+    window.__hit = (i, dmg = 1) => sceneRef.current?.hit(i, dmg) ?? null;
+    window.__brain = (i) => sceneRef.current?.mobs[i]?.brainState ?? null;
+
     /* 动作片段：__clip(0, 'death') 让第 0 只生物躺下；传 null 取消 */
     window.__clip = (i, name, at, phase = null) => sceneRef.current?.setClip(i, name, at, phase) ?? null;
     window.__clearMobs = () => { sceneRef.current?.clearMobs(); return 0; };

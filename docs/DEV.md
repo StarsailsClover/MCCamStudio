@@ -341,6 +341,27 @@ same object again and a standing mob drifted away. It now returns a shallow copy
 scaled to 0.55); while a mob flashes, WebGL2 just swaps `bindTexture` and WebGPU swaps in `bgRed` — same
 slot, same UBO, different texture view. Zero uniform changes, the UBO stays at 720 B.
 
+## A brain for the world: wander, notice, chase, strike
+
+`src/world/brain.js` is a small state machine with four jobs: wander when alone, charge once the target is
+in sight, strike at arm's length, and for a creeper, fuse instead. What separates it from the demo AI in
+`entity/ai.js` is that the movement is real world movement — it has to stand on blocks and it has to be
+pinnable to a frame.
+
+Pinning works by stepping at a fixed 1/30 s from the moment the mob was spawned up to `t`, with all state
+living in `mob.brainState`: the same `t` always yields the same result. `b.t0` stores the scene clock at
+spawn — without it, a mob dropped into a page that has been running for ten seconds charges the camera the
+instant it appears (which is exactly what the first capture showed).
+
+- Wander headings come from `hash01(seed + t)`, never `Math.random`; otherwise two frames of the same
+  moment would disagree.
+- At arm's length a normal mob strikes on a `cooldown`; a creeper sets `fuse = 1.4` and, when it burns
+  out, `gone = true` — the scene filters it out of `mobFrame`, which drops its shadow too.
+- The gait is not a second system: `anim = { walk: 1, phase: accumulated − t·4.2 }`, and `mobAnimPose`
+  recovers exactly the phase that matches the distance travelled.
+
+Debug hooks: `__agent(kind, x, z, {sight, speed, hp, cooldown})`, `__hit(i, dmg)`, `__brain(i)`.
+
 ## Walking × clips: hold windows
 
 A path and a clip are two separate things, and stacking them exposes a sliding-feet problem: an `attack`

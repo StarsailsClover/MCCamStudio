@@ -11,6 +11,7 @@ import { makeCloudTexture } from './clouds.js';
 import { applyProps } from './props.js';
 import { skyAt } from './sky.js';
 import { buildMobGeometry, mobBones, mobAnimPose, MOBS_SAMPLE, mobClipPose, clipLength, WORLD_CLIPS } from './mobs.js';
+import { BRAIN_SAMPLE, brainHit } from './brain.js';
 import { mat } from '../lib/mat4.js';
 import { buildBoneMatrices, poseFromHead } from '../lib/pose.js';
 import { createFaceRig, paintFace, paintMouthInto } from '../lib/face.js';
@@ -142,6 +143,9 @@ export class WorldScene {
       /* 沿折线走：{ path: [[x,z],…], speed, loop, snap, start } —— 位置由时间决定，
          同一时刻拍两次一定得到同一帧，导出可复现，不需要 dt 累加。 */
       motion: m.motion || null,
+      /* 行为机：给了 brain 就由它驱动位移和片段，和 motion 二选一 */
+      brain: m.brain || null,
+      brainAt: m.brain ? this.time : null,
     });
     return this.mobs.length;
   }
@@ -149,6 +153,13 @@ export class WorldScene {
   clearMobs() { this.mobs.length = 0; }
 
   /* 给第 i 只生物挂一个动作片段：'attack' | 'hurt' | 'death'，传 null 取消 */
+  /* 打一下：交给行为机扣血、播 hurt/death */
+  hit(i, dmg = 1) {
+    const m = this.mobs[i];
+    if (!m) return null;
+    return brainHit(m, dmg, this.time);
+  }
+
   setClip(i, name, at, phase = null) {
     const m = this.mobs[i];
     if (!m) return null;
@@ -226,7 +237,17 @@ export class WorldScene {
     for (const m of this.mobs) {
       if (m.clip?.name === 'death' && m.motion && m.clip.phase == null) m.motion.freeze = m.clip.at;
     }
-    this.mobFrame = MOBS_SAMPLE(this.mobs, t, this.world);
+    this.mobFrame = this.mobs.map((m, i) => (
+      m.brain ? BRAIN_SAMPLE(m, t, charPos, this.world) : null
+    ));
+    const plain = [];
+    this.mobs.forEach((m, i) => { if (!m.brain) plain.push(i); });
+    if (plain.length) {
+      const fr = MOBS_SAMPLE(plain.map((i) => this.mobs[i]), t, this.world);
+      plain.forEach((idx, k) => { this.mobFrame[idx] = fr[k]; });
+    }
+    /* 炸掉的/消失的生物不画也不投影 */
+    this.mobFrame = this.mobFrame.filter((m) => m && !m.gone);
     const shadow = this.shadowData(charPos);
     /* 没有世界时给一块摄影棚地面，角色才有个可以站的地方 */
     const studio = this.world ? null : this.studioFor(charPos);
