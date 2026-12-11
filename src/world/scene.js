@@ -51,6 +51,9 @@ export class WorldScene {
     this.clouds = this.cloudStatus !== 'off';
     this.cloudFancy = this.cloudStatus !== 'fast';
     this.props = new URLSearchParams(location.search).get('props') !== 'off';
+    /* 调试：?rainvis=off 只关竖片、不关天气状态与它改的大气，用来把
+     * 「雨柱本身画错」和「雨把整帧调错」分开（后端一致性对照用）。 */
+    this.rainVis = new URLSearchParams(location.search).get('rainvis') !== 'off';
     /* options.gamma()：原版亮度滑杆，默认 0.5。?gamma=0 完全线性，?gamma=1 最亮 */
     const g = new URLSearchParams(location.search).get('gamma');
     this.gamma = g == null ? 0.5 : Math.max(0, Math.min(1, parseFloat(g) || 0));
@@ -686,7 +689,7 @@ export class WorldScene {
         lightAt: (x, y, z) => this.world.lightPacked(x, y, z),
       });
       this.weatherMesh = wm;
-      this.backend.setWeatherMesh?.({ rain: wm.rain, snow: wm.snow });
+      this.backend.setWeatherMesh?.(this.rainVis ? { rain: wm.rain, snow: wm.snow } : { rain: null, snow: null });
     } else if (this.weatherMesh) {
       this.weatherMesh = null;
       this.backend.setWeatherMesh?.({ rain: null, snow: null });

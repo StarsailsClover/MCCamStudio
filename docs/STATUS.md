@@ -188,9 +188,27 @@ Ordered by "what unblocks the most".
    sprite itself, its blend, or the pass order — not in `WeatherState`, `applyWeather` or the mesh.
    Ruled out so far: camera/pose (identical eye, same pinned character), colour management (clear
    frames match to 0.6), uniforms (the numbers above are read from the same JS state both sides).
-   Next: a `?rainvis=off` debug flag (the scene rebuilds `weatherMesh` every frame, so nulling it
-   from the console does not stick) to separate "billboards differ" from "atmosphere differs",
-   then a line-by-line diff of GL2 `progRain` against `WGSL_RAIN`.
+
+   **Isolated: it is the billboards and nothing else.** `?rainvis=off` (new flag in
+   `src/world/scene.js`) keeps `buildWeatherMesh` running but skips the vertex upload, so the
+   weather *state*, the fog ramp and the light stay live while the quads disappear. Same pose,
+   same save: billboards off → `{mean 0.565, max 100, >8 0.03 %}`; billboards on → `{8.762,
+   127, 24.5 %}`. The two backends agree to half a grey level until the rain sprite is drawn.
+
+   **Not a sub-pixel shift either.** Take every pixel that is a bright streak in the GL2 frame
+   but not in the WebGPU one (19 623 of them) and look for the cheapest match within a 5×5
+   window in the WebGPU frame: `samePos 0 / shiftedByWindow 0 / stillDifferent 18 919`. A half-
+   texel or half-quad offset would have produced thousands of near-matches; there are none, so
+   the WebGPU quads are either absent at those pixels or shaded to near-invisibility.
+
+   Why the shaders look the same on paper: `FS_RAIN` and `WGSL_RAIN` share the vertex layout
+   (`pos3 uv2 alpha light` at 0/12/20/24, confirmed by dumping `weatherMesh.rain` — the alpha is
+   a flat 0.5 and the light byte is 241 = sky 15 / block 1), the same `lightColour` port of
+   `lightmap.fsh` (the lightmap block *is* uploaded: `u[t+60..75]` in `writeUniform`), the same
+   `smoothstep(fogp)*0.9` ramp, the same nearest/wrap sampler, the same premultiplied-off upload
+   and the same `src-alpha / one-minus-src-alpha` blend. So the next measurement has to separate
+   *coverage* from *intensity*: capture each backend with the billboards on and off and compare
+   how many pixels each one actually paints, before touching either shader.
 
    **Harness trap that cost an hour:** Chrome's `/json/new?<url>` splits on `&`, so
    `…/world.html?gpu=webgpu&time=0&weather=rain` silently becomes `?gpu=webgpu` — every "rain /

@@ -151,8 +151,24 @@
    也就是说差在雨那一笔 draw，或者它对整帧做了什么（竖片本身、混合、pass 顺序），不在
    `WeatherState` / `applyWeather` / 网格。已排除：机位（eye 与角色完全一致）、色彩管理
    （晴帧差 0.6）、uniform（上面的数就是从同一份 JS 状态读的）。
-   下一步：加一个 `?rainvis=off` 调试开关（场景每帧都重建 `weatherMesh`，从控制台置空会被覆盖），
-   把「竖片不一样」和「大气不一样」分开，再逐行对 GL2 `progRain` 与 `WGSL_RAIN`。
+
+   **已隔离到竖片这一笔。** `?rainvis=off`（`src/world/scene.js` 新增）照常构建
+   `weatherMesh`，只是不上传顶点，所以天气状态、雾程、光照都还活着，消失的只有那一片片竖片。
+   同一机位同一存档：关竖片 → `{平均 0.565, 最大 100, >8 0.03 %}`；开竖片 → `{8.762,
+   127, 24.5 %}`。也就是说只要不画雨精灵，两个后端差半个灰阶。
+
+   **也不是亚像素错位。** 把 GL2 帧里亮、WebGPU 帧同点不亮的像素全挑出来（19 623 个），
+   在 WebGPU 帧的 5×5 窗口里找最接近的匹配：`samePos 0 / shiftedByWindow 0 /
+   stillDifferent 18 919`。真要是差半格纹理或半格相机，应当能找到成千上万个近邻匹配，
+   结果一个都没有 —— WebGPU 在这些位置要么没画，要么被着成近乎不可见。
+
+   纸面上两个着色器是一样的：`FS_RAIN` 与 `WGSL_RAIN` 共用顶点布局
+   （`pos3 uv2 alpha light` 在 0/12/20/24，已 dump `weatherMesh.rain` 核对：alpha 恒 0.5、
+   光照字节 241 即天光 15 / 方块光 1）、同一个照 `lightmap.fsh` 移植的 `lightColour`
+   （光照贴图块确实上传了：`writeUniform` 里的 `u[t+60..75]`）、同一条
+   `smoothstep(fogp)*0.9` 雾程、同样的 nearest/wrap 采样器、同样的非预乘上传与
+   `src-alpha / one-minus-src-alpha` 混合。所以下一步要先把**覆盖像素数**和**亮度**分开量：
+   各后端各拍「开竖片 / 关竖片」两帧，数一数各自到底画了多少像素，再动任何一边的着色器。
 
    **踩了一个小时的坑：** Chrome 的 `/json/new?<url>` 会按 `&` 切参数，于是
    `…/world.html?gpu=webgpu&time=0&weather=rain` 静默变成 `?gpu=webgpu` —— 那几组「雨 / 雷 / 夜」
