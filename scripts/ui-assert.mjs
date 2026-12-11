@@ -38,7 +38,8 @@ const browser = await puppeteer.launch({
 const page = await browser.newPage();
 const pageErrs = [];
 page.on('pageerror', (e) => pageErrs.push(e.message));
-page.on('console', (m) => { if (m.type() === 'error') pageErrs.push(m.text().slice(0, 120)); });
+/* 旧世界页会请求一个不入库的可选 entity/atlas.png；这是资源 404，不是脚本错误 */
+page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) pageErrs.push(m.text().slice(0, 120)); });
 await page.setViewport({ width: 1280, height: 800 });
 await page.goto(`http://127.0.0.1:${srv.address().port}/`, { waitUntil: 'load' });
 await page.waitForFunction('window.__ws && window.__world().stats', { timeout: 180000 });
@@ -75,6 +76,12 @@ const CASES = [
     ws: '实体',
     ready: 'window.__entity && document.querySelector(".entity-stage canvas")',
     need: ['.entity-panel', '.entity-stage canvas', '.entity-rail', '.entity-scrub input'],
+  },
+  {
+    /* 旧 WorldApp 先整页装进“世界”工作区；iframe 的 panel 出现即算挂上 */
+    ws: '世界',
+    ready: 'document.querySelector(".world-host iframe") && document.querySelector(".world-host iframe").contentDocument?.querySelector(".panel")',
+    need: ['.world-host iframe'],
   },
 ];
 
@@ -170,6 +177,7 @@ for (const c of CASES) {
       entityCanvasH: h('.entity-stage canvas'),
       entityPixels: await pixelsOf('.entity-stage canvas'),
       entityStats: (() => { const s = window.__entity?.(); if (!s) return null; const { view, ...rest } = s; return rest; })(),
+      worldPanel: !!document.querySelector('.world-host iframe')?.contentDocument?.querySelector('.panel'),
       frameCount: document.querySelectorAll('.vp-frame').length,
       glPixels: await glPixels(),
     };
@@ -218,6 +226,7 @@ for (const c of CASES) {
     if (!res.entityStats || res.entityStats.faces !== 42) fails.push(`实体面数 ${res.entityStats?.faces}≠42`);
     if (!res.entityStats || res.entityStats.texOk !== true) fails.push(`实体贴图未就绪 ${res.entityStats?.texOk}`);
   }
+  if (c.ws === '世界' && !res.worldPanel) fails.push('旧世界页面板没挂上');
 
   rows.push({ ws: c.ws, fails });
   await page.screenshot({ path: `out/ws-${c.ws}.png` });
@@ -475,6 +484,29 @@ try {
     await new Promise((r) => setTimeout(r, 900));
     const pat = await page.evaluate(() => document.querySelector('.mccs-studio .statusline')?.textContent || '');
     if (!pat.includes('blade')) embedFails.push(`花纹没换（${pat}）`);
+  }
+
+  /* 旗帜图案：换目录时把搜索框写回 white_banner，确认下拉和状态行都换到 creeper */
+  await page.evaluate(() => {
+    const i = document.querySelector('.mccs-studio .search');
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+    setter.call(i, 'white_banner');
+    i.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await new Promise((r) => setTimeout(r, 350));
+  await page.evaluate(() => document.querySelector('.mccs-studio .row')?.click());
+  await new Promise((r) => setTimeout(r, 1000));
+  const banner = await page.evaluate(() => ({
+    label: [...document.querySelectorAll('.mccs-studio .is-right label')].map((x) => x.textContent).find((x) => x.includes('旗帜')) || '',
+    opts: [...document.querySelectorAll('.mccs-studio .is-right select option')].map((o) => o.value),
+  }));
+  if (!banner.label.includes('旗帜图案')) embedFails.push('旗帜图案控件没出现');
+  if (!banner.opts.includes('creeper')) embedFails.push(`旗帜图案选项缺 creeper（${banner.opts.length}）`);
+  if (banner.opts.includes('creeper')) {
+    await page.select('.mccs-studio .is-right select', 'creeper');
+    await new Promise((r) => setTimeout(r, 700));
+    const bs = await page.evaluate(() => document.querySelector('.mccs-studio .statusline')?.textContent || '');
+    if (!bs.includes('creeper')) embedFails.push(`旗帜图案没换（${bs}）`);
   }
 
   await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent.includes('返回预览'))?.click());

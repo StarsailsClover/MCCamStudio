@@ -178,3 +178,6 @@ main { display: flex; align-items: center; justify-content: center; padding: 16p
 .view { max-width: 100%; max-height: 100%; width: auto; height: auto; aspect-ratio: 4/3; background: #0d0f12; border-radius: 8px; box-shadow: 0 8px 40px rgba(0,0,0,.45); }
 
 .err { color: #ff8b8b; font-size: 11px; line-height: 1.5; margin: 6px 0 0; }
+
+/* 嵌进统一外壳时，旧页自己的标题和跨页链接交给外壳，不再重复一套 */
+.app.embedded .panel header { display: none; }

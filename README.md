@@ -21,7 +21,7 @@ npm run build          # static bundle in dist/
 Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x, y, z, yaw)`,
 `window.__fog(near, far)`, `window.__world()`, `window.__sec(s)`, `window.__exportB64()`.
 
-## What works today (v26.2.0-alpha.3)
+## What works today (v26.2.0-alpha.4)
 
 - **Real save → real geometry.** Region files are parsed (header table, zlib chunk, NBT), sections become a
   6-face-culled mesh with per-corner AO, one VAO per chunk. Radius 4 on the bundled save:
@@ -51,14 +51,17 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   geometry-free and never clip at the far plane. `?clouds=off` disables them; View → Overlay → Clouds toggles them live.
 - **Studio mode.** View → 摄影棚（无世界） (or `?world=off`) skips the save and draws a 1-unit ring floor
   with eight fading grid lines and a centre accent, keeping the contact shadow under the feet.
-- **Unified shell merged.** `index.html` now boots the six-workspace Blender-style shell; the previous
-  world application remains available at `/world.html` while its newer tools migrate into the shell.
+- **Unified shell merged.** `index.html` now boots the seven-workspace Blender-style shell; the legacy world
+  application is mounted in the **世界** workspace as a same-origin iframe while its panels migrate into the shell.
 - **Item resource pack.** A voxel block exports as a `.zip` with `pack.mcmeta`, an `item_model` entry,
   per-face baked textures and a model, ready for `resourcepacks/`; `npm run item:pack` checks the zip
   structure and CRC.
 - **Voxel item engine.** Blocks now render as 16³ vertex-coloured voxel shells (`catalog` / `voxelize` /
   `mesh` / `pick`), while the 47 curated sprites keep the quad renderer. `?block=minecraft:stone`
   opens any block; hovering reports voxel coordinates.
+- **World workspace (transitional).** A seventh tab mounts the legacy WorldApp in a same-origin iframe,
+  so every world tool stays reachable without duplicating its engine. Its internal title is hidden when embedded;
+  the shell header keeps the area menu and a new-window escape hatch.
 - **Entity workspace.** A sixth workspace renders the real humanoid rig (head / body / arms / legs, 42 quads)
   with box UVs, seven animation clips, a scrubber and an AI demo; zombie / skeleton / villager / player
   have their own 64×64 skins. Drag to orbit, wheel to zoom.
@@ -337,7 +340,7 @@ See [`docs/DEV.md`](docs/DEV.md) for the full workflow, the mdl command surface 
 
 ## Checks
 
-- `npm run ui:assert` — 11 个区域的冒烟断言：六个工作区 + 性能 / 操作表 / 物品选择器 / 结构样本条
+- `npm run ui:assert` — 12 个区域的冒烟断言：七个工作区 + 性能 / 操作表 / 物品选择器 / 结构样本条 / 内嵌编辑器
 - `npm run check` — 先 `vite build`，再 ui:audit → ui:assert → anim:center → export-check，任一不合格退出码 1
 - `npm run ui:audit` — 按 `docs/UI.zh-CN.md` 的尺寸表量真实 DOM，偏差即退出码 1
 - `npm run anim:check` — 0–180 帧运镜端到端校验：曲线姿态 vs 渲染姿态、逐帧遮幅对照图

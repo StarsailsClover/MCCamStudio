@@ -95,6 +95,10 @@ export function workspaceTree(name) {
   if (name === '实体') {
     return area('entity');
   }
+  /* 世界：旧 WorldApp 的完整面板先作为独立工作区宿主，功能线逐步搬进来 */
+  if (name === '世界') {
+    return area('world');
+  }
   return split('v',
     split('h', area('view3d'), size(rightColumn(), 336)),
     size(area('timeline'), 196));

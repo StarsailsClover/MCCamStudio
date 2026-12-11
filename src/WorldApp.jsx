@@ -1463,7 +1463,7 @@ export default function App() {
   })();
 
   return (
-    <div className="app">
+    <div className={`app${new URLSearchParams(location.search).get('embed') === '1' ? ' embedded' : ''}`}>
       <aside className="panel">
         <header>
           <h1>MCCamStudio</h1>
