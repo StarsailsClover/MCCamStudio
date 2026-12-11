@@ -5,6 +5,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useEngine, W, H } from './app/useEngine.js';
 import { camPose } from './lib/camPath.js';
+import { previewAt, ACTION_OPTIONS, actionDuration } from './lib/preview.js';
 import { initialShot, evalShot, setKey, removeKey, moveKey, editKey, moveKeys, setHandle, hasKey, FPS, shotSeconds } from './state/shot.js';
 import { workspaceTree, setKind, splitArea, joinArea, findArea, resizeSplit, countKind } from './state/layout.js';
 import { encodeCanvas } from './lib/encode.js';
@@ -53,6 +54,8 @@ export default function App() {
     /* ItemStudio：当前物品、图标尺寸、背景、预览/图标机位 */
     item: { name: 'grass_block', size: 128, bg: 'checker', mode: 'preview', pixelated: true, editor: null },
     itemPanel: true,
+    /* 动作预览：外壳里直接放内置动作，时间跟着帧走（拖时间轴是确定的） */
+    animAction: 'idle',
     /* 曲线编辑器：当前通道 + 各通道显隐 */
     graphCh: 'az',
     graphShown: { az: true, el: true, dist: true, yaw: true },
@@ -112,7 +115,21 @@ export default function App() {
     const t = frozen.current ?? now / 1000;
     const amp = engine.headRef.current;
     const hidden = uiRef.current.hidden.character;
+    /* 动作预览：有动作时时间锁在帧上（拖时间轴 → 姿态确定），
+     * 待机时才用真实时钟，呼吸不会因为暂停而停住 */
+    const act = uiRef.current.animAction || 'idle';
+    const anim = previewAt(act, act === 'idle' ? t : frameRef.current / FPS);
+    /* 待机时保留「头部动作」滑杆那条正弦摆动：以前它是 poseFromHead 合成的，
+     * 现在 pose 一定存在（走 pose 分支），得手动叠上去，否则滑杆会变成死的 */
+    if (act === 'idle' && anim.pose.head) {
+      const hp = Math.sin(t * 0.9) * amp;
+      const hy = Math.sin(t * 0.5) * amp * 0.6;
+      anim.pose.head.rx += hp;
+      anim.pose.head.ry += hy;
+    }
     return {
+      pose: anim.pose,
+      face: anim.face,
       eye: cam.eye,
       target: cam.look,
       fov: fovFromLens(uiRef.current.lens),
@@ -213,15 +230,18 @@ export default function App() {
   const poseAt = useCallback((f) => {
     const s = evalShot(shotRef.current, f);
     const cam = camPose(s, offs.current, engine.charRef.current.pos);
+    /* 导出必须和视口用同一条姿态路径：视口里在挥手、成片里站着不动，
+     * 那种「所见非所得」比没有动作更糟。时间同样锁在帧上，逐帧可复现。 */
+    const anim = previewAt(uiRef.current.animAction || 'idle', f / FPS);
     return {
+      pose: anim.pose,
+      face: anim.face,
       eye: cam.eye,
       target: cam.look,
       fov: fovFromLens(uiRef.current.lens),
       charPos: engine.charRef.current.pos,
       charYaw: offs.current.absYaw ?? s.yaw + offs.current.yawAdd,
-      headPitch: 0,
-      headYaw: 0,
-      t: 0,
+      t: f / FPS,
     };
   }, [engine]);
 
@@ -516,6 +536,8 @@ export default function App() {
     window.__setShot = (s) => setShot(s);
     /* 当前这一帧真正喂给渲染器的姿态，端到端校验用（渲染循环与读数走同一条路径） */
     window.__pose = () => poseRef.current(performance.now());
+    /* 导出/单帧走的那条姿态（和视口同源，端到端校验「所见即所得」） */
+    window.__poseAt = (f) => poseAt(f);
     /* 同一帧「按曲线算出来应该是什么姿态」，和 __pose() 一比就知道渲染有没有跑偏 */
     window.__scene = () => engine.sceneRef.current;
     /* 「真的画完了」：区块数等于统计里的区块数。切工作区会重建引擎，

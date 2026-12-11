@@ -52,6 +52,13 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   mid-air. `alignToLoops()` rounds up to the next whole loop, guards the float case and clamps to the
   60 s export ceiling; the export panel has a 对齐整循环 button with a `4.00s × 2 = 8.00s` readout
   (`loop-align-test`, 12 cases).
+- **Action preview inside the unified shell.** Until now `/` could only sway the head: the full pose
+  pipeline lived in `world.html`. `lib/preview.js` is that pipeline as a pure function — `previewAt(id, t)`
+  returns `{pose, face}` (idle breathing + the action track, auto blink and gaze always on) — and the
+  shell feeds it per frame. Time is locked to the frame while an action is selected, so scrubbing is
+  deterministic and the same frame always evaluates the same pose. The export path (`poseAt`) uses the
+  same function, because a viewport that waves and an MP4 that stands still is worse than no action at
+  all (`shell-anim`, 12 cases, incl. "same frame twice is identical" and "export pose equals viewport pose").
 - **Brows as a channel.** An 8×8 face has two information sources (eyes and mouth), and "angry" and
   "sad" are the *same* mouth arc — only the brows separate them. `brow` (−1 angry · +1 worried) and
   `browH` (0..1 raised) paint one row of skin above the eyes (not touching them — a bar glued to the

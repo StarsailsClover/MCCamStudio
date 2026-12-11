@@ -4,7 +4,8 @@
 import React, { useRef } from 'react';
 import { AreaHeader } from './AreaTree.jsx';
 import { Panel, NumberField, Slider, Toggle, Popover, MenuItem, IconButton } from './widgets.jsx';
-import { Aperture, FileVideo, Layers, Sun, Box, Camera, Download, Upload, RefreshCw, Info, Cpu, Film, Lock } from './icons.jsx';
+import { Aperture, FileVideo, Layers, Sun, Box, Camera, Download, Upload, RefreshCw, Info, Cpu, Film, Lock, Play } from './icons.jsx';
+import { ACTION_OPTIONS, actionDuration } from '../lib/preview.js';
 import { shotSeconds } from '../state/shot.js';
 
 const TABS = [
@@ -230,6 +231,24 @@ function ObjectTab({ ctx, fileRef }) {
           <input ref={fileRef} type="file" accept="image/png" hidden onChange={(e) => engine.uploadSkin(e.target.files?.[0])} />
         </div>
         <div className="hint">皮肤按 64×64 解码；本地自带 character / Steve / debug 三张。</div>
+      </Panel>
+      <Panel title="动作预览" icon={Play}>
+        <div className="row">
+          <label>动作</label>
+          <select
+            className="sel fill"
+            value={ui.animAction}
+            onChange={(e) => patchUi({ animAction: e.target.value })}
+            title="内置动作直接在外壳里播；时间锁在当前帧，拖时间轴就能逐帧看"
+          >
+            {ACTION_OPTIONS.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+          </select>
+        </div>
+        <div className="hint">
+          {ui.animAction === 'idle'
+            ? '不编排：只有待机呼吸'
+            : `按帧求值 · ${actionDuration(ui.animAction).toFixed(2)}s 一循环`}
+        </div>
       </Panel>
       <Panel title="头部动作" icon={Box}>
         <div className="row">

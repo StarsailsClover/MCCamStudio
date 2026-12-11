@@ -1,0 +1,125 @@
+/* 外壳（unified shell）里的动作预览
+ *
+ * 这是「动画面板搬进外壳」的第一块：以前 `/` 只有头部正弦摆动，人物不会做动作；
+ * 现在属性栏能选内置动作，时间锁在当前帧，拖时间轴就是逐帧看。
+ * 判据不看截图，看喂给渲染器的那一份 pose —— 也就是 __pose()。
+ */
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import puppeteer from 'puppeteer-core';
+
+const root = path.resolve('dist');
+const out = path.resolve(process.argv[2] || 'out');
+const server = http.createServer((q, r) => {
+  const u = decodeURIComponent(q.url.split('?')[0]);
+  const p = path.join(root, u === '/' ? '/index.html' : u);
+  fs.readFile(p, (e, b) => {
+    if (e) { r.writeHead(404); r.end(); return; }
+    const ct = u.endsWith('.js') ? 'text/javascript' : u.endsWith('.css') ? 'text/css'
+      : u.endsWith('.png') ? 'image/png' : u.endsWith('.json') ? 'application/json'
+        : (u.endsWith('.woff2') || u.endsWith('.task')) ? 'application/octet-stream' : 'text/html';
+    r.writeHead(200, { 'content-type': ct });
+    r.end(b);
+  });
+});
+await new Promise((r) => server.listen(0, '127.0.0.1', r));
+
+let pass = 0, fail = 0;
+const ok = (n, c, extra = '') => { if (c) { pass++; console.log('  ✓', n); } else { fail++; console.log('  ✗', n, extra); } };
+
+const browser = await puppeteer.launch({
+  executablePath: '/usr/local/bin/chromium', headless: true, protocolTimeout: 900000,
+  args: ['--no-sandbox', '--disable-dev-shm-usage', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+});
+const page = await browser.newPage();
+await page.setViewport({ width: 1360, height: 900 });
+const errs = [];
+page.on('pageerror', (e) => errs.push(e.message));
+
+await page.goto(`http://127.0.0.1:${server.address().port}/?gpu=webgl2&world=off`, { waitUntil: 'load', timeout: 300000 });
+await page.waitForFunction("typeof window.__pose === 'function'", { timeout: 300000 });
+await page.waitForFunction("window.__world?.().scene?.backendName", { timeout: 300000 });
+await new Promise((r) => setTimeout(r, 800));
+
+/* 外壳的皮肤是手动取的（打开时只有阴影，没有角色）——测试先把它穿上 */
+await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent.includes('取皮肤'))?.click());
+await page.waitForFunction("window.__world?.().scene?.lastSkin", { timeout: 60000 }).catch(() => {});
+await new Promise((r) => setTimeout(r, 600));
+
+/* 面板里得有这个选择器 */
+/* 属性栏默认停在「渲染」页，动作下拉在「物体」页里 */
+await page.evaluate(() => [...document.querySelectorAll('.props .tabs button')].find((b) => b.title === '物体')?.click());
+await new Promise((r) => setTimeout(r, 400));
+ok('属性栏有动作下拉（含 wave）', await page.evaluate(() => [...document.querySelectorAll('select')].some((s) => [...s.options].some((o) => o.value === 'wave'))));
+
+const pose0 = await page.evaluate(() => window.__pose());
+ok('外壳每帧喂的是整副骨架（不再是两条正弦）', !!pose0.pose && typeof pose0.pose.rarm?.rz === 'number');
+ok('面部通道也在（眨眼/视线）', !!pose0.face && typeof pose0.face.blinkL === 'number');
+
+/* 选 wave，钉在第 20 帧 */
+await page.evaluate(() => {
+  const s = [...document.querySelectorAll('select')].find((x) => [...x.options].some((o) => o.value === 'wave'));
+  const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
+  set.call(s, 'wave'); s.dispatchEvent(new Event('change', { bubbles: true }));
+});
+await page.evaluate(() => window.__frame(20));
+await new Promise((r) => setTimeout(r, 700));
+const wave = await page.evaluate(() => window.__pose());
+ok('挥手那一下右臂真的抬起来了', Math.abs(wave.pose.rarm.rz) > 0.8, String(wave.pose.rarm.rz));
+ok('和待机不是同一个姿态', Math.abs(wave.pose.rarm.rz - (pose0.pose.rarm.rz || 0)) > 0.8);
+
+/* 导出/单帧那条路径必须同源：视口在挥手，F12 出来的也必须是挥手 */
+const exp = await page.evaluate(() => window.__poseAt(20));
+ok('导出走的是同一副姿态（所见即所得）', Math.abs(exp.pose.rarm.rz - wave.pose.rarm.rz) < 1e-6,
+  `${exp.pose.rarm.rz} vs ${wave.pose.rarm.rz}`);
+
+/* 同一帧再取一次必须一模一样：时间锁在帧上，不是自由运行的时钟 */
+const again = await page.evaluate(() => window.__pose());
+ok('同一帧两次求值完全一致（时间锁在帧上）', Math.abs(again.pose.rarm.rz - wave.pose.rarm.rz) < 1e-6);
+
+/* 换帧姿态要跟着变 */
+await page.evaluate(() => window.__frame(30));
+await new Promise((r) => setTimeout(r, 500));
+const f30 = await page.evaluate(() => window.__pose());
+ok('换一帧手臂角度不一样', Math.abs(f30.pose.rarm.rz - wave.pose.rarm.rz) > 0.05, `${wave.pose.rarm.rz} → ${f30.pose.rarm.rz}`);
+
+const shot = async (name) => {
+  await new Promise((r) => setTimeout(r, 900));
+  const b = await page.screenshot();
+  fs.writeFileSync(path.join(out, name), b);
+  return crypto.createHash('md5').update(b).digest('hex').slice(0, 10);
+};
+
+await page.evaluate(() => window.__frame(20));
+const hWave = await shot('shell-anim-wave.png');
+
+/* 回待机：应该回到接近静止 */
+await page.evaluate(() => {
+  const s = [...document.querySelectorAll('select')].find((x) => [...x.options].some((o) => o.value === 'wave'));
+  const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
+  set.call(s, 'idle'); s.dispatchEvent(new Event('change', { bubbles: true }));
+});
+await new Promise((r) => setTimeout(r, 700));
+const back = await page.evaluate(() => window.__pose());
+ok('切回待机手臂放下', Math.abs(back.pose.rarm.rz) < 0.2, String(back.pose.rarm.rz));
+const hIdle = await shot('shell-anim-idle.png');
+ok('两张截图不同（不是只在数据里改了）', hWave !== hIdle);
+
+/* 头部滑杆还得活着：待机时它仍要影响 pose */
+const beforeHead = await page.evaluate(() => window.__pose().pose.head.rx);
+await page.evaluate(() => {
+  const el = [...document.querySelectorAll('input')].find((i) => i.type === 'range' && i.max === '0.3');
+  if (el) { const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(el, '0.3'); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); }
+});
+await new Promise((r) => setTimeout(r, 600));
+const afterHead = await page.evaluate(() => window.__pose().pose.head.rx);
+ok('待机时「头部动作」滑杆仍然影响姿态', Math.abs(afterHead - beforeHead) > 0.01 || Math.abs(afterHead) > 0.05, `${beforeHead} → ${afterHead}`);
+
+ok('页面没有异常', errs.length === 0, errs.slice(0, 2).join(' | '));
+
+console.log(`\nshell-anim: ${pass} pass / ${fail} fail`);
+await browser.close();
+server.close();
+process.exit(fail ? 1 : 0);

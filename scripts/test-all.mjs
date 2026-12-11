@@ -50,6 +50,7 @@ const TESTS = [
   { name: 'sky-env', kind: 'node', file: 'scripts/sky-env-test.mjs' },
   { name: 'sky-mesh', kind: 'node', file: 'scripts/sky-mesh-test.mjs' },
   { name: 'firstpaint', kind: 'gpu', file: 'scripts/firstpaint.mjs' },
+  { name: 'shell-anim', kind: 'gpu', file: 'scripts/shell-anim.mjs' },
   { name: 'studio-floor', kind: 'gpu', file: 'scripts/studio-floor.mjs' },
   { name: 'pose-video', kind: 'gpu', file: 'scripts/pose-video.mjs' },
   { name: 'video-track', kind: 'gpu', file: 'scripts/video-track.mjs' },
