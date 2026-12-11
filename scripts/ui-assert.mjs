@@ -792,6 +792,29 @@ try {
   }));
   if (!itemEmb.title.includes('ItemStudio')) embedFails.push(`物品编辑标题 ${itemEmb.title}`);
   if (!itemEmb.status.includes('diamond_sword')) embedFails.push(`物品首屏没选钻石剑（${itemEmb.status}）`);
+  /* 盔甲纹饰（ce1cf76 / b485651）：物品模式选胸甲，右栏要出现材质/图案两个下拉，
+   * 调试钩子切换后标签要跟着走；8 段材料色由 shared/trim.js 供，UI 不再复制一套。 */
+  await page.click('.mccs-studio .search');
+  await page.keyboard.down('Control'); await page.keyboard.press('KeyA'); await page.keyboard.up('Control');
+  await page.keyboard.type('diamond_chestplate', { delay: 20 });
+  await new Promise((r) => setTimeout(r, 450));
+  const armorClicked = await page.evaluate(() => {
+    const row = [...document.querySelectorAll('.mccs-studio .row')]
+      .find((r) => r.querySelector('.nm')?.textContent === 'diamond_chestplate');
+    row?.click(); return !!row;
+  });
+  await new Promise((r) => setTimeout(r, 1100));
+  const trim = await page.evaluate(() => ({
+    label: [...document.querySelectorAll('.mccs-studio .is-right label')].find((x) => x.textContent.includes('盔甲纹饰'))?.textContent || '',
+    opts: [...document.querySelectorAll('.mccs-studio .is-right select option')].map((o) => o.value),
+  }));
+  if (!armorClicked) embedFails.push('物品目录里没有 diamond_chestplate');
+  if (!trim.label.includes('盔甲纹饰')) embedFails.push('胸甲没有盔甲纹饰控件');
+  if (!trim.opts.includes('gold') || !trim.opts.includes('coast')) embedFails.push(`盔甲纹饰选项缺 gold/coast（${trim.opts.length}）`);
+  await page.evaluate(() => window.__trim('gold', 'coast'));
+  await new Promise((r) => setTimeout(r, 900));
+  const trimAfter = await page.evaluate(() => [...document.querySelectorAll('.mccs-studio .is-right label')].find((x) => x.textContent.includes('盔甲纹饰'))?.textContent || '');
+  if (!trimAfter.includes('gold')) embedFails.push(`盔甲纹饰材料没更新（${trimAfter}）`);
   await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent.includes('返回预览'))?.click());
   await new Promise((r) => setTimeout(r, 400));
 } catch (e) {

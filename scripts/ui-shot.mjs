@@ -172,6 +172,8 @@ if (TYPE) {
 }
 
   if (ANIM_TRACK) {
+    await page.click('button[title="物体"]');
+    await new Promise((r) => setTimeout(r, 500));
     const picked = await page.evaluate(() => {
       const sel = [...document.querySelectorAll('.props select')].find((s) => [...s.options].some((o) => o.value === 'wave'));
       if (!sel) return 'no-select';
