@@ -12,3 +12,6 @@ Thumbs.db
 # logs
 *.log
 public/entity/*.png
+
+# 18MB 的中间产物，仓库只留 woff2
+public/font/mc-unifont.ttf
