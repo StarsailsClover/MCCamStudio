@@ -78,3 +78,19 @@ TNPmeme 参考结论：主脸走 `eraseIris` + `paintFace`/`irisQuads`；`buildE
 - 左下正面放大图已改为整脸单次绘制，去掉左右两格中间的 12px 缝（TNPmeme `17e98db fix(layout): remove center gutter from face loupe`）。
 - 已导出 Lastress 8s/1280×960/30fps 视频：`/home/user/Doubao/chats/38459753449163522/TNPmeme-Lastress-8s.mp4`。
   实时画布与导出视频同帧（t=3.2s）像素差 mean=0.65，说明预览/生成走同一个 `draw()`，不是两套渲染。
+
+## 8. 2026-12-11 眼层落地（TNPmeme 式独立 quad）
+
+代码提交：`c971a9e feat(face): render iris and lids as independent decal quads`（已 rebase 到 `a0e04f0` 之后）。
+
+- 新增 `src/lib/faceLayers.js`：`buildFaceLayers(rig,gaze,blinkL,blinkR,{mode})`
+  - 虹膜：1×2 texel，直接从原始皮肤的 `u10/u13` 采样；`dx=clamp(gaze.x,-0.5,0.5)`，`dy=clamp(gaze.y*0.5,-0.275,0.275)` 做亚像素位移
+  - 眼皮：纯色 quad，颜色写进 decal 贴图 `(0,0)` 一格；`home=lashY(12)`，闭眼压到 `vEnd=14`
+  - 睫毛：皮肤 `y12` 的 2×1 真像素，只在 `blink>0.001` 时出现
+  - z 层级：`Z_IRIS=4.530`、`Z_LID=4.531`、`Z_LASH=4.532`；必须在外胀头发壳 `4.52` 之外，不要回到 `4.03`，否则远处会被体素侧壁吃掉
+- 底图：`paintFaceBase()` 只烘嘴/眉，虹膜/眨眼完全交给 decal；`paintFace()` 仅留给面板的近似预览
+- GL2：`setSkin()` 同时建 `skinTex` + `decalTex`；`updateDecalLid()` 1×1；`setFaceDecalGeometry()` 独立 VAO/VBO；绘制时 `POLYGON_OFFSET_FILL(-2,-2)`，画完恢复底图
+- WebGPU：`skin` + `decal` 两张纹理、`bgChar`/`bgDecal` 两个 bind group，角色 draw 后补一次 decal draw
+- 面板：`WorldApp.jsx` 的“面部 / 眼动” details，含 144×144 预览、视线 X/Y、闭眼 L/R、睫毛模式、眼皮色；预览标注“贴图近似”，3D 场景才是 decal 真路径
+- 视觉验证：`/tmp/e-face.png`、`/tmp/e-gazeL.png`、`/tmp/e-blink.png`、`/tmp/face-panel.png`
+- 仍未做：本地 Windows WebGPU 实机验收；远距离 1px 白缝是否彻底消失需在真实 GPU 上看；面板预览还没有直接合成 decal 层
