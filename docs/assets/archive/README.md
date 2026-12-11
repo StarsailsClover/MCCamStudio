@@ -3,6 +3,8 @@
 Old UI screenshots are kept here so the current `docs/assets/*.png` can be regenerated
 without losing earlier visual states.
 
+- `alpha.31/` — the ten main screenshots from `26.2.0-alpha.31`, kept before the
+  `26.2.0-alpha.32` multi-select timeline controls and upstream visual refresh.
 - `alpha.29/` — the ten main screenshots from `26.2.0-alpha.29`, kept before the
   `26.2.0-alpha.31` weather-pass and package-derived version refresh.
 - `alpha.28/` — the pre-undo-UI versions of `ui.png`, `anim.png`, `anim-track.png`
