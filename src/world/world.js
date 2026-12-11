@@ -8,6 +8,33 @@ import { blockEntitiesOf } from './blockents.js';
 
 const AIR = new Set(['minecraft:air', 'minecraft:cave_air', 'minecraft:void_air']);
 
+/* 单个区块 → 场景里的 chunk 对象。loadWorld 与流式加载共用这一份，
+ * 免得两条路径对 section / 光照 / 群系 / 方块实体的处理慢慢分叉。 */
+export function makeChunk(ch) {
+  const secs = new Map();
+  /* 存档里的光照：SkyLight / BlockLight 是每 section 2048 字节、4 bit 一格。
+   * 空 section 也要留着——它可能是「全黑的天光」，丢了就补不回来。 */
+  const light = { sky: new Map(), blk: new Map() };
+  const allSecYs = [];
+  for (const s of ch.sections || []) {
+    allSecYs.push(s.Y);
+    if (s.SkyLight) light.sky.set(s.Y, s.SkyLight);
+    if (s.BlockLight) light.blk.set(s.Y, s.BlockLight);
+    const p = paletteOf(s);
+    if (!p || !p.nonAir) continue;
+    secs.set(s.Y, p);
+  }
+  /* 群系跟着 section 走：空 section（全空气）也可能存着群系，别丢 */
+  const bios = new Map();
+  for (const s of ch.sections || []) {
+    const b = biomeOfSection(s);
+    if (b) bios.set(s.Y, b);
+  }
+  if (!secs.size) return null;
+  /* 方块实体跟着区块走：牌子文字、熔炉燃烧态都在这里，别等到渲染时再去翻 NBT */
+  return { cx: ch.xPos, cz: ch.zPos, secs, bios, light, allSecYs, isLightOn: !!ch.isLightOn, bes: blockEntitiesOf(ch) };
+}
+
 export async function loadWorld({ base = 'world', regions, radius = 4, onChunk }) {
   const chunks = new Map();
   for (const reg of regions) {
@@ -16,31 +43,8 @@ export async function loadWorld({ base = 'world', regions, radius = 4, onChunk }
     for (const ch of list) {
       const cx = ch.xPos, cz = ch.zPos;
       if (Math.abs(cx) > radius || Math.abs(cz) > radius) continue;
-      const secs = new Map();
-      /* 存档里的光照：SkyLight / BlockLight 是每 section 2048 字节、4 bit 一格。
-       * 空 section 也要留着——它可能是「全黑的天光」，丢了就补不回来。 */
-      const light = { sky: new Map(), blk: new Map() };
-      const allSecYs = [];
-      for (const s of ch.sections || []) {
-        allSecYs.push(s.Y);
-        if (s.SkyLight) light.sky.set(s.Y, s.SkyLight);
-        if (s.BlockLight) light.blk.set(s.Y, s.BlockLight);
-        const p = paletteOf(s);
-        if (!p || !p.nonAir) continue;
-        secs.set(s.Y, p);
-      }
-      /* 群系跟着 section 走：空 section（全空气）也可能存着群系，别丢 */
-      const bios = new Map();
-      for (const s of ch.sections || []) {
-        const b = biomeOfSection(s);
-        if (b) bios.set(s.Y, b);
-      }
-      if (secs.size) {
-        /* 方块实体跟着区块走：牌子文字、熔炉燃烧态都在这里，别等到渲染时再去翻 NBT */
-        const c = { cx, cz, secs, bios, light, allSecYs, isLightOn: !!ch.isLightOn, bes: blockEntitiesOf(ch) };
-        chunks.set(`${cx},${cz}`, c);
-        onChunk && onChunk(c);
-      }
+      const c = makeChunk(ch);
+      if (c) { chunks.set(`${cx},${cz}`, c); onChunk && onChunk(c); }
     }
   }
   /* 实体是单独一份 region（entities/r.x.z.mca）。存档里没有这个目录时就是空数组，
@@ -319,5 +323,30 @@ export class WorldModel {
       x1 = Math.max(x1, c.cx * 16 + 16); z1 = Math.max(z1, c.cz * 16 + 16);
     }
     return [x0, z0, x1, z1];
+  }
+}
+
+/* 流式加载的来源：区段文件按需 fetch 一次，之后按区块坐标取。
+ * 存档里没有的区段文件返回空数组（稀疏存档不是错误，和 loadWorld 一致）。 */
+export class RegionSource {
+  constructor(base = 'world') {
+    this.base = base;
+    this.cache = new Map();
+  }
+
+  key(cx, cz) { return `${cx >> 5},${cz >> 5}`; }
+
+  region(cx, cz) {
+    const k = this.key(cx, cz);
+    if (!this.cache.has(k)) {
+      const name = `r.${cx >> 5}.${cz >> 5}`;
+      this.cache.set(k, loadRegion(`${this.base}/region/${name}.mca`).catch(() => []));
+    }
+    return this.cache.get(k);
+  }
+
+  async chunk(cx, cz) {
+    const list = await this.region(cx, cz);
+    return (list || []).find((c) => c.xPos === cx && c.zPos === cz) || null;
   }
 }

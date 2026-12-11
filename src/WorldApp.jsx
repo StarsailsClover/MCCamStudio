@@ -1177,8 +1177,10 @@ export default function App() {
     if (!scene) return;
     setBusy(true); setProgress(0); setStatus('载入资源…');
     try {
+      /* ?loadradius= 只影响首次载入（用来演示流式加载：先载一小块，其余靠 stream 补） */
+      const lr = parseInt(new URLSearchParams(location.search).get('loadradius'), 10);
       const s = await scene.load({
-        radius: radiusRef.current,
+        radius: Number.isFinite(lr) ? Math.max(1, Math.min(12, lr)) : radiusRef.current,
         regions: DEFAULT_REGIONS,
         onProgress: (p, msg) => { setProgress(p); setStatus(msg); },
       });

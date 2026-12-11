@@ -1,0 +1,50 @@
+# 可操控角色：从 26.4 抄什么，按什么顺序做
+
+目标是在世界工作台里有一个**操控者驱动的角色**：按键之后走、跑、跳、潜行、转头、破坏方块、掉落与拾取、交易、攻击，
+画面里出现的必须是原版会出现的。所有数值都从 26.4 的类里读，不靠手感调。
+
+这份文件就是这件事的契约：每一行都点名负责它的原版源码，移植时逐条对。
+
+## 运动常数（本 jar 已核对）
+
+| 量 | 值 | 出处 |
+| --- | --- | --- |
+| 重力 | `0.08` 格/tick² | `Attributes.GRAVITY` 默认值（`RangedAttribute("attribute.name.gravity", 0.08, -1.0, 1.0)`） |
+| 行走速度 | `0.1` | `Player` 构造：`Attributes.MOVEMENT_SPEED, 0.1F` |
+| 疾跑 | `+30%`（`ADD_MULTIPLIED_TOTAL 0.3`） | `LivingEntity.SPEED_MODIFIER_SPRINTING` |
+| 潜行速度 | `0.3` | `Attributes.SNEAKING_SPEED` 默认值 |
+| 起跳初速 | `0.42` | `LivingEntity.BASE_JUMP_POWER`；`getJumpPower() = JUMP_STRENGTH * blockJumpFactor + jumpBoost` |
+| 跳跃提升 | 每级 `+0.1` | `LivingEntity.getJumpBoostPower()` |
+| 疾跑跳 | 水平速度再加 `0.2 * sin/cos(yaw)` | `LivingEntity.jumpFromGround()` |
+
+每 tick 的顺序照原版：输入 → `LivingEntity.travel`（摩擦、加速、重力）→ `Entity.move`（`AABB` 碰撞）→ 方块/实体交互
+→ `Player.tick`（饥饿、效果）。
+
+## 动作与归属
+
+| 动作 | 原版归属 | 移植时要注意什么 |
+| --- | --- | --- |
+| 走 / 跑 / 潜行 | `Player.aiStep`、`Input`、`Attributes` | 速度取上面那张表；潜行还会把眼高从 1.62 降到 1.27 |
+| 跳 / 跑跳 / 潜行跳 | `LivingEntity.jumpFromGround`、`Player.jumpFromGround` | 潜行不禁止起跳；疾跑跳额外给 0.2 的水平冲量 |
+| 头部转动 | `LivingEntity.setYHeadRot`、`Player.tick` | 身体朝向跟着移动走，头是独立的——角色的骨架本来就分了头骨 |
+| 挥手 | `Player.swing`（`SWING_ANIM`）、`LivingEntity.getCurrentSwingDuration` | 挥手 6 tick，`HASTE` 会缩短；动画线现在吃的 `swingTime` 就是这个量 |
+| 破坏方块 | `ServerPlayerGameMode.destroyBlock`、`PlayerBlockBreakEvents`、`Block.getDestroyProgress` | 每 tick 进度 = `工具速度 / 硬度 / (能收获 ? 30 : 100)`，另有 5 tick 的起手延迟 |
+| 掉落物 | `ItemEntity`（`tick`、`tryToMerge`、`playerTouch`） | 拾取延迟 10 tick（`ItemEntity.PICKUP_DELAY`），吸附半径 1.0 |
+| 拾取 | `Player.take`、`Inventory.add` | 背包 36 格 + 护甲 + 副手 |
+| 背包 | `Inventory`、`AbstractContainerMenu` | 工作台只需要槽位算术和 2×2 合成格 |
+| 村民交易 | `MerchantMenu`、`MerchantOffer` | 报价在存档的 `minecraft:offers` 组件里 |
+| 攻击 | `Player.attack`、`LivingEntity.hurt`、`Attributes.ATTACK_DAMAGE` | 蓄力看 `Player.getAttackStrengthScale`，击退看 `LivingEntity.knockback` |
+| 击杀 | `LivingEntity.die`、`LivingEntity.dropAllDeathLoot` | 死亡动画 + 掉落表 |
+| 功能方块 | `Block.use`/`useWithoutItem`、`MenuProvider`、`ChestBlock`、`FurnaceBlock`、`CraftingTableBlock` | 开界面是 UI 线的活；世界线负责 `use` 的射线与方块状态变化 |
+
+## 里程碑
+
+1. **操控与运动** —— 键位、固定 20 Hz tick、走/跑/潜行/跳/跑跳，常数照上表；碰撞用现成的方块查询。
+   验收：脚本跑 200 tick，位置与黄金轨迹逐 tick 对齐（轨迹由同一份移植生成后冻结为回归）。
+2. **头/臂动画钩子** —— 头朝向、挥手计时、潜行姿态，全部由 tick 状态驱动，替掉现在的手调滑杆。
+3. **方块交互** —— `Entity.pick` 射线（生存 4.5 / 创造 5）、破坏进度、方块掉落成 `ItemEntity`。
+4. **物品** —— 原版拾取延迟的掉落物、背包槽位、手持切换。
+5. **战斗** —— 攻击冷却、伤害、击退、死亡。
+6. **界面** —— 箱子 / 熔炉 / 合成台 / 村民交易面板。
+
+第 1–2 步归世界线；3–6 需要实体线与 UI 线的模型、物品渲染与界面排版，所以这份文件只定契约和常数。

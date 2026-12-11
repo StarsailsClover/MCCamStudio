@@ -3,7 +3,7 @@
  */
 //    GitHub@StarsailsClover
 import { loadAssets, loadImage } from '../assets/blocks.js';
-import { loadWorld } from './world.js';
+import { loadWorld, makeChunk, RegionSource } from './world.js';
 import { loadBiomes } from './biome.js';
 import { parseStructure } from '../struct/nbtStruct.js';
 import { meshChunk } from './mesher.js';
@@ -59,6 +59,12 @@ export class WorldScene {
     this.gamma = g == null ? 0.5 : Math.max(0, Math.min(1, parseFloat(g) || 0));
     this.chunks = [];
     this.water = [];
+    /* 流式加载：key "cx,cz" → { solid: [handle], water: [handle] }，卸载时按这份表回收缓冲 */
+    this.chunkHandles = new Map();
+    this.regionSource = null;
+    this.pendingChunks = new Set();
+    this.streaming = false;
+    this.lastStream = 0;
     this.quads = 0;
     this.vertBytes = 0;
     this.time = 0;
@@ -167,12 +173,15 @@ export class WorldScene {
     let wq = 0;
     this.chunks = [];
     this.water = [];
+    this.chunkHandles = new Map();
     this.quads = 0;
     this.vertBytes = 0;
     for (const c of list) {
       const m = meshChunk(c, world);
-      if (m.data.length) this.chunks.push(this.uploadChunk(m.data));
-      if (m.water.length) this.water.push(this.uploadChunk(m.water, true));
+      const rec = { solid: [], water: [], quads: m.quads, wquads: m.wquads };
+      if (m.data.length) { const h = this.uploadChunk(m.data); this.chunks.push(h); rec.solid.push(h); }
+      if (m.water.length) { const h = this.uploadChunk(m.water, true); this.water.push(h); rec.water.push(h); }
+      this.chunkHandles.set(`${c.cx},${c.cz}`, rec);
       this.quads += m.quads;
       wq += m.wquads;
       done++;
@@ -211,6 +220,11 @@ export class WorldScene {
     this.cloudRange = Number.isFinite(cr) ? Math.max(2, Math.min(128, cr)) : 128;
     /* 云层高度来自 dimension_type visual/cloud_height（overworld 192.33） */
     this.cloudHeight = 192.33;
+    /* 流式加载的数据源：按 r.rx.rz.mca 现取现解析，区段文件只读一次 */
+    this.regionSource = new RegionSource(base);
+    const sr = parseInt(new URLSearchParams(location.search).get('streamradius'), 10);
+    this.streamRadius = Number.isFinite(sr) ? Math.max(1, Math.min(12, sr)) : radius;
+    this.streamEnabled = new URLSearchParams(location.search).get('stream') === '1';
     this.stats = { chunks: list.length, quads: this.quads, waterQuads: wq, props: this.props, loadMs, meshMs: this.meshMs, mb: this.vertBytes / 1048576, lightMs: world.light?.ms || 0, backend: this.backendName };
     return this.stats;
   }
@@ -258,6 +272,77 @@ export class WorldScene {
     this.quads = q;
     this.stats = { ...this.stats, quads: q, waterQuads: wq, chunks: this.chunks.length };
     return { quads: q, waterQuads: wq, chunks: this.chunks.length };
+  }
+
+  /* ── 区块流式加载 ──
+   * 每 streamStep 最多补 budget 个区块（一帧里不做太多网格），视距外的区块连同显存一起回收。
+   * 网格用的是存档自带的光照（meshChunk 走 world.lightPacked），所以不需要重建光照。 */
+  async loadStreamChunk(cx, cz) {
+    if (!this.regionSource || !this.world) return;
+    const key = `${cx},${cz}`;
+    if (this.chunkHandles.has(key)) return;
+    let c = this.world.chunks.get(key) || null;
+    if (!c) {
+      const raw = await this.regionSource.chunk(cx, cz);
+      if (!raw || !this.world) return;
+      c = makeChunk(raw);
+      if (!c) return;
+      this.world.chunks.set(key, c);
+    }
+    /* 先把 8 个邻居的「数据」补齐再建网格：面剔除和 AO 都要看邻居，
+     * 邻居还没进表就把这一块烘了，会多画一圈本该被挡住的面（而且之后再也不会重算）。 */
+    const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+    for (const [dx, dz] of DIRS) {
+      const k2 = `${cx + dx},${cz + dz}`;
+      if (this.world.chunks.has(k2)) continue;
+      const rawN = await this.regionSource.chunk(cx + dx, cz + dz);
+      if (!this.world) return;
+      const cn = rawN && makeChunk(rawN);
+      if (cn) this.world.chunks.set(k2, cn);
+    }
+    const m = meshChunk(c, this.world);
+    const rec = { solid: [], water: [], quads: m.quads, wquads: m.wquads };
+    if (m.data.length) { const h = this.uploadChunk(m.data); this.chunks.push(h); rec.solid.push(h); }
+    if (m.water.length) { const h = this.uploadChunk(m.water, true); this.water.push(h); rec.water.push(h); }
+    this.chunkHandles.set(key, rec);
+    this.quads += m.quads;
+    this.stats = { ...this.stats, chunks: this.world.chunks.size, quads: this.quads };
+  }
+
+  dropStreamChunk(cx, cz) {
+    const key = `${cx},${cz}`;
+    const rec = this.chunkHandles.get(key);
+    if (rec) {
+      for (const h of rec.solid) { this.backend.freeChunk?.(h); this.vertBytes -= h.bytes || 0; }
+      for (const h of rec.water) { this.backend.freeChunk?.(h); this.vertBytes -= h.bytes || 0; }
+      this.chunks = this.chunks.filter((h) => !rec.solid.includes(h));
+      this.water = this.water.filter((h) => !rec.water.includes(h));
+      this.chunkHandles.delete(key);
+    }
+    /* 计数也得跟着退：只减显存不减面数，统计会越跑越大 */
+    this.quads = Math.max(0, this.quads - (rec?.quads || 0));
+    this.world.chunks.delete(key);
+    this.stats = { ...this.stats, chunks: this.world.chunks.size, quads: this.quads };
+  }
+
+  async streamStep(eye) {
+    if (!this.streamEnabled || !this.regionSource || !this.world) return;
+    const R = this.streamRadius;
+    const ccx = Math.floor(eye[0] / 16), ccz = Math.floor(eye[2] / 16);
+    let budget = 2;
+    for (let dz = -R; dz <= R && budget > 0; dz++) {
+      for (let dx = -R; dx <= R && budget > 0; dx++) {
+        const cx = ccx + dx, cz = ccz + dz, key = `${cx},${cz}`;
+        /* 有数据但还没建网格的（邻居预取带进来的）也要排上，所以看 handles 不是看 chunks */
+        if (this.chunkHandles.has(key) || this.pendingChunks.has(key)) continue;
+        this.pendingChunks.add(key);
+        budget--;
+        this.loadStreamChunk(cx, cz).catch(() => {}).finally(() => this.pendingChunks.delete(key));
+      }
+    }
+    for (const [key, c] of [...this.world.chunks]) {
+      if (Math.abs(c.cx - ccx) > R + 1 || Math.abs(c.cz - ccz) > R + 1) this.dropStreamChunk(c.cx, c.cz);
+    }
   }
 
   uploadChunk(data, isWater = false) {
@@ -455,6 +540,12 @@ export class WorldScene {
     const proj = mat.perspective(fov, aspect, 0.08, 600);
     const view = mat.lookAt(eye, target, [0, 1, 0]);
     const vp = mat.mul(proj, view);
+    /* 流式加载：每 700ms 让 role 一步，补 2 个区块、回收视距外的。异步跑，不堵这一帧 */
+    if (this.streamEnabled && !this.streaming && performance.now() - this.lastStream > 700) {
+      this.lastStream = performance.now();
+      this.streaming = true;
+      this.streamStep(eye).catch(() => {}).finally(() => { this.streaming = false; });
+    }
 
     /* 天空基向量：跟相机朝向一致 */
     const fraw = [target[0] - eye[0], target[1] - eye[1], target[2] - eye[2]];
