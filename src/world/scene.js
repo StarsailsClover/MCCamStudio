@@ -9,6 +9,8 @@ import { buildCharGeometry } from '../lib/charGeom.js';
 import { buildStudio } from '../lib/studio.js';
 import { skyAt } from './sky.js';
 import { makeCloudTexture } from './clouds.js';
+import { applyProps } from './props.js';
+import { buildLight } from './light.js';
 import { createBackend } from './backends/index.js';
 
 /* ── 矩阵 ── */
@@ -59,7 +61,9 @@ export class WorldScene {
     this.backend = backend;
     this.backendName = backend.name;
     this.chunks = [];
+    this.water = [];
     this.quads = 0;
+    this.wquads = 0;
     this.vertBytes = 0;
     this.time = 0;
     this.studio = false;
@@ -72,6 +76,8 @@ export class WorldScene {
     this.atm = skyAt(this.hour);
     this.clouds = q.get('clouds') !== 'off';
     this.cloudTex = null;
+    this.propsOn = q.get('props') !== 'off';
+    this.propCount = 0;
     this.lastShadow = new Float32Array(30);
   }
 
@@ -94,6 +100,15 @@ export class WorldScene {
       const world = await loadWorld({ base, regions, radius });
       if (!world.chunks.size) throw new Error('no chunks in radius ' + radius);
       world.palette = assets.palette;
+      const pm = new URLSearchParams(location.search).get('props');
+      this.propCount = this.propsOn
+        ? applyProps(world, { wishTree: pm !== 'torches', wishTorch: pm !== 'tree' })
+        : 0;
+      world.noLight = new URLSearchParams(location.search).get('light') === 'off';
+      const tl = performance.now();
+      buildLight(world);
+      this.lightMs = world.light ? world.light.ms : 0;
+      this.lightWall = performance.now() - tl;
       this.world = world;
       list = [...world.chunks.values()];
     } else {
@@ -110,12 +125,16 @@ export class WorldScene {
     const t1 = performance.now();
     let done = 0;
     this.chunks = [];
+    this.water = [];
     this.quads = 0;
+    this.wquads = 0;
     this.vertBytes = 0;
     for (const c of list) {
       const m = meshChunk(c, this.world);
       if (m.data.length) this.chunks.push(this.uploadChunk(m.data));
+      if (m.water.length) this.water.push(this.uploadChunk(m.water));
       this.quads += m.quads;
+      this.wquads += m.wquads;
       done++;
       if (onProgress) onProgress(done / list.length, `网格 ${done}/${list.length} 区块`);
       if ((done & 3) === 0) await new Promise((r) => setTimeout(r, 0));
@@ -126,17 +145,17 @@ export class WorldScene {
     /* 视距边缘要藏进雾里，否则会看到世界的「切面」 */
     const far = radius * 16;
     this.fog = [far * 0.30, far * 0.88];
-    this.stats = { chunks: list.length, quads: this.quads, loadMs, meshMs: this.meshMs, mb: this.vertBytes / 1048576, studio: this.studio, backend: this.backendName };
+    this.stats = { chunks: list.length, quads: this.quads, waterQuads: this.wquads, props: this.propCount, lightMs: this.lightWall || 0, loadMs, meshMs: this.meshMs, mb: this.vertBytes / 1048576, studio: this.studio, backend: this.backendName };
     return this.stats;
   }
 
   uploadChunk(data) {
     const h = this.backend.uploadChunk(data);
     this.vertBytes += data.byteLength;
-    const n = data.length / 10;
+    const n = data.length / 11;
     /* 包围盒（世界坐标），用于视锥剔除 */
     let x0 = 1e9, y0 = 1e9, z0 = 1e9, x1 = -1e9, y1 = -1e9, z1 = -1e9;
-    for (let i = 0; i < data.length; i += 10) {
+    for (let i = 0; i < data.length; i += 11) {
       const x = data[i], y = data[i + 1], z = data[i + 2];
       if (x < x0) x0 = x; if (x > x1) x1 = x;
       if (y < y0) y0 = y; if (y > y1) y1 = y;
@@ -175,6 +194,8 @@ export class WorldScene {
     /* 视锥剔除后只提交可见区块 */
     const visible = [];
     for (const c of this.chunks) if (this.inView(c.box, vp)) visible.push(c);
+    const water = [];
+    for (const c of this.water) if (this.inView(c.box, vp)) water.push(c);
 
     const shadow = this.world ? this.shadowData(charPos) : this.studioShadow(charPos);
     /* 没有世界时铺摄影棚地面：角色脚底就是地面 */
@@ -188,7 +209,7 @@ export class WorldScene {
       W, H, vp, eye, fog: this.fog,
       sky: { right, up, fwd: f, tan: Math.tan(fov / 2), aspect },
       atm, clouds: this.clouds,
-      chunks: visible, shadow, studio, model, head, t,
+      chunks: visible, water, shadow, studio, model, head, t,
     });
     this.time = t;
   }

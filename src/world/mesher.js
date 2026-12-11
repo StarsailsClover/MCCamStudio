@@ -1,5 +1,5 @@
 /* 区块 → 顶点数组：六面剔除 + 每角点 AO + 面朝向明暗
- * 顶点布局 10 float：pos.xyz, uv.xy, shade, alpha, tint.rgb */
+ * 顶点布局 11 float：pos.xyz, uv.xy, shade, alpha, tint.rgb, light(sky*16+blk) */
 //    GitHub@StarsailsClover
 import { TRANSPARENT, OPAQUE_SKIP, CROSS } from './blocks.js';
 
@@ -16,16 +16,15 @@ const NEI = ['up', 'down', 'north', 'south', 'west', 'east'];
 /* 调试开关：?hide=cross 不画十字植被，用来定位场景里可疑的几何体 */
 const HIDE = new Set((new URLSearchParams(location.search).get('hide') || '').split(',').filter(Boolean));
 
-/* 远端把水和岩浆拆到单独的透明 pass（wout + wquads），本分支的 scene 还没接第二条缓冲。
-   新资产里这两种方块是有定义的，不挡住就会被当成整块立方体画出来（水面变蓝墙、岩浆盖住地面）。
-   在接上远端 mesher 之前先跳过，保持和旧 blocks.json 一样的观感。 */
-const FLUID_SKIP = new Set(['minecraft:water', 'minecraft:lava']);
+/* 水单独走透明 pass：水面半透明，和地形共用一张图集，但最后画、不写深度。
+   岩浆仍留在不透明 pass，否则会透出底下的洞穴。 */
 
 /* 一个区块（16×16×全部 section）的可见面 */
 export function meshChunk(chunk, world) {
   const { cx, cz, secs } = chunk;
   const out = [];
-  let quads = 0;
+  const wout = [];
+  let quads = 0, wquads = 0;
   const bx = cx * 16, bz = cz * 16;
 
   for (const [Y, p] of secs) {
@@ -34,7 +33,10 @@ export function meshChunk(chunk, world) {
       for (let lz = 0; lz < 16; lz++) {
         for (let lx = 0; lx < 16; lx++) {
           const nm = world.blockNameAt(p, lx, wy, lz);
-          if (!nm || OPAQUE_SKIP.has(nm) || FLUID_SKIP.has(nm)) continue;
+          if (!nm || OPAQUE_SKIP.has(nm)) continue;
+          if (nm.endsWith(':lava')) continue;   /* 地表岩浆池会盖掉整片草地，先保持旧观感 */
+          const isWater = nm.endsWith(':water');
+          const arr = isWater ? wout : out;
           const mi = world.palette.of(nm);
           if (mi < 0) continue;
           const mat = world.palette.mats[mi];
@@ -50,10 +52,11 @@ export function meshChunk(chunk, world) {
               [[1, 0, 0], [0, 0, 1], [0, 1, 1], [1, 1, 0]],
             ];
             const T = [[u0, v1], [u1, v1], [u1, v0], [u0, v0]];
+            const lit = world.lightPacked(wx, wy, wz);
             for (const quad of P) {
               for (const k of [0, 1, 2, 0, 2, 3]) {
                 const q = quad[k];
-                out.push(wx + q[0], wy + q[1], wz + q[2], T[k][0], T[k][1], 0.92, 1, tint[0], tint[1], tint[2]);
+                arr.push(wx + q[0], wy + q[1], wz + q[2], T[k][0], T[k][1], 0.92, 1, tint[0], tint[1], tint[2], lit);
               }
               quads++;
             }
@@ -72,12 +75,14 @@ export function meshChunk(chunk, world) {
             const uvs = face.uv;
             const cuv = (u, v) => [u0 + (u / 16) * (u1 - u0), v0 + (v / 16) * (v1 - v0)];
             const cs = face.corners.map((q) => [wx + q[0] / 16, wy + q[1] / 16, wz + q[2] / 16]);
-            const tuv = [cuv(uvs[0], uvs[3]), cuv(uvs[0], uvs[1]), cuv(uvs[2], uvs[1]), cuv(uvs[2], uvs[3])];
+            const tuv = isWater
+              ? [[-1, -1], [-1, -1], [-1, -1], [-1, -1]]
+              : [cuv(uvs[0], uvs[3]), cuv(uvs[0], uvs[1]), cuv(uvs[2], uvs[1]), cuv(uvs[2], uvs[3])];
 
-            const alpha = mat.transparent ? 0.85 : 1;
-            const tint = mat.tint
-              ? (mat.tint.top ? (NEI[f] === 'up' ? mat.tint.top : [1, 1, 1]) : mat.tint.all)
-              : [1, 1, 1];
+            const alpha = isWater ? 0.78 : (mat.transparent ? 0.85 : 1);
+            const tint = isWater
+              ? [0.25, 0.46, 0.89]
+              : (mat.tint ? (mat.tint.top ? (NEI[f] === 'up' ? mat.tint.top : [1, 1, 1]) : mat.tint.all) : [1, 1, 1]);
 
             const na = d.n[0] ? 0 : (d.n[1] ? 1 : 2);
             const ax = [0, 1, 2].filter((a) => a !== na);
@@ -95,14 +100,16 @@ export function meshChunk(chunk, world) {
             };
             const ao = [aoOf(face.corners[0]), aoOf(face.corners[1]), aoOf(face.corners[2]), aoOf(face.corners[3])];
 
+            const lit = world.lightPacked(wx + d.n[0], wy + d.n[1], wz + d.n[2]);
             for (const k of [0, 1, 2, 0, 2, 3]) {
-              out.push(cs[k][0], cs[k][1], cs[k][2], tuv[k][0], tuv[k][1], d.shade * ao[k], alpha, tint[0], tint[1], tint[2]);
+              arr.push(cs[k][0], cs[k][1], cs[k][2], tuv[k][0], tuv[k][1], d.shade * ao[k], alpha, tint[0], tint[1], tint[2], lit);
             }
             quads++;
+            if (isWater) wquads++;
           }
         }
       }
     }
   }
-  return { data: new Float32Array(out), quads };
+  return { data: new Float32Array(out), water: new Float32Array(wout), quads, wquads };
 }

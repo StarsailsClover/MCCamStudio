@@ -37,6 +37,7 @@ struct VIn {
   @location(2) shade: f32,
   @location(3) alpha: f32,
   @location(4) tint: vec3f,
+  @location(5) light: f32,
 };
 struct VOut {
   @builtin(position) clip: vec4f,
@@ -45,6 +46,7 @@ struct VOut {
   @location(2) alpha: f32,
   @location(3) w: vec3f,
   @location(4) tint: vec3f,
+  @location(5) light: f32,
 };
 
 @vertex fn vs(v: VIn) -> VOut {
@@ -55,16 +57,29 @@ struct VOut {
   o.alpha = v.alpha;
   o.w = v.pos;
   o.tint = v.tint;
+  o.light = v.light;
   return o;
 }
 
+fn lightMix(p: f32) -> vec3f {
+  let s15 = floor(p / 16.0 + 0.5);
+  let b15 = p - s15 * 16.0;
+  let s = (0.16 + 0.84 * pow(s15 / 15.0, 1.8)) * u.cam.w;
+  let b = 0.16 + 0.84 * pow(b15 / 15.0, 1.8);
+  let w = clamp((b - s) / 0.6, 0.0, 1.0) * 0.85;
+  let warm = mix(vec3f(1.0), vec3f(1.0, 0.86, 0.67), w);
+  return max(s, b) * warm;
+}
+
 @fragment fn fs(i: VOut) -> @location(0) vec4f {
-  let c = textureSample(tex, samp, i.uv);
+  /* uv.x < 0：流体面走纯色 + tint；采样必须在统一控制流里做 */
+  let s = textureSample(tex, samp, i.uv);
+  var c = select(vec4f(1.0, 1.0, 1.0, 1.0), s, i.uv.x >= 0.0);
   if (c.a < 0.35) { discard; }
   let d = length(i.w - u.eye.xyz);
-  let fog = smoothstep(u.fogp.x, u.fogp.y, d);
-  var col = c.rgb * i.tint * i.shade;
-  col = mix(col, ${wgslVec3(SKY)}, fog * 0.9);
+  let fog = smoothstep(u.fogp.x, u.fogp.y, d) * select(0.9, 0.55, i.uv.x < 0.0);
+  var col = c.rgb * i.tint * i.shade * lightMix(i.light);
+  col = mix(col, ${wgslVec3(SKY)}, fog);
   return vec4f(col, c.a * i.alpha);
 }
 `;
@@ -265,16 +280,31 @@ export class WebGpuBackend {
 
     this.pipeTerrain = await this.pipeline(WGSL_TERRAIN, {
       buffers: [{
-        arrayStride: 40,
+        arrayStride: 44,
         attributes: [
           { shaderLocation: 0, offset: 0, format: 'float32x3' },
           { shaderLocation: 1, offset: 12, format: 'float32x2' },
           { shaderLocation: 2, offset: 20, format: 'float32' },
           { shaderLocation: 3, offset: 24, format: 'float32' },
           { shaderLocation: 4, offset: 28, format: 'float32x3' },
+          { shaderLocation: 5, offset: 40, format: 'float32' },
         ],
       }],
     }, { depth: true, blend: true });
+
+    this.pipeWater = await this.pipeline(WGSL_TERRAIN, {
+      buffers: [{
+        arrayStride: 44,
+        attributes: [
+          { shaderLocation: 0, offset: 0, format: 'float32x3' },
+          { shaderLocation: 1, offset: 12, format: 'float32x2' },
+          { shaderLocation: 2, offset: 20, format: 'float32' },
+          { shaderLocation: 3, offset: 24, format: 'float32' },
+          { shaderLocation: 4, offset: 28, format: 'float32x3' },
+          { shaderLocation: 5, offset: 40, format: 'float32' },
+        ],
+      }],
+    }, { depth: true, blend: true, noDepthWrite: true });
 
     this.pipeChar = await this.pipeline(WGSL_CHAR, {
       buffers: [{
@@ -348,7 +378,9 @@ export class WebGpuBackend {
         ? { ...DEPTH, depthWriteEnabled: false, depthCompare: 'always' }
         : opts.bias
           ? { ...DEPTH, depthWriteEnabled: false, depthBias: -2, depthBiasSlopeScale: -4 }
-          : DEPTH,
+          : opts.noDepthWrite
+            ? { ...DEPTH, depthWriteEnabled: false }
+            : DEPTH,
       multisample: { count: SAMPLES },
     });
   }
@@ -416,6 +448,14 @@ export class WebGpuBackend {
         { binding: 2, resource: this.sampler },
       ],
     });
+    this.bgWater = this.device.createBindGroup({
+      layout: this.pipeWater.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: { buffer: this.ubo } },
+        { binding: 1, resource: tex.createView() },
+        { binding: 2, resource: this.sampler },
+      ],
+    });
   }
 
   uploadChunk(data) {
@@ -424,7 +464,7 @@ export class WebGpuBackend {
       usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
     });
     this.device.queue.writeBuffer(buf, 0, data);
-    return { buf, n: data.length / 10, bytes: data.byteLength };
+    return { buf, n: data.length / 11, bytes: data.byteLength };
   }
 
   setSkin(bytes) {
@@ -489,7 +529,7 @@ export class WebGpuBackend {
     u.set(s.head, 32);
     u[48] = s.eye[0]; u[49] = s.eye[1]; u[50] = s.eye[2]; u[51] = 0;
     u[52] = s.fog[0]; u[53] = s.fog[1]; u[54] = 0; u[55] = 0;
-    u[56] = s.sky.tan; u[57] = s.sky.aspect; u[58] = s.t || 0; u[59] = 0;
+    u[56] = s.sky.tan; u[57] = s.sky.aspect; u[58] = s.t || 0; u[59] = s.atm ? s.atm.skyK : 1;
     u[60] = s.sky.right[0]; u[61] = s.sky.right[1]; u[62] = s.sky.right[2]; u[63] = 0;
     u[64] = s.sky.up[0]; u[65] = s.sky.up[1]; u[66] = s.sky.up[2]; u[67] = 0;
     u[68] = s.sky.fwd[0]; u[69] = s.sky.fwd[1]; u[70] = s.sky.fwd[2]; u[71] = 0;
@@ -540,6 +580,15 @@ export class WebGpuBackend {
       pass.setPipeline(this.pipeTerrain);
       pass.setBindGroup(0, this.bgTerrain);
       for (const c of s.chunks) {
+        pass.setVertexBuffer(0, c.buf);
+        pass.draw(c.n);
+      }
+    }
+
+    if (this.bgWater && s.water && s.water.length) {
+      pass.setPipeline(this.pipeWater);
+      pass.setBindGroup(0, this.bgWater);
+      for (const c of s.water) {
         pass.setVertexBuffer(0, c.buf);
         pass.draw(c.n);
       }

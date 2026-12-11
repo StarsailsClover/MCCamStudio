@@ -239,6 +239,13 @@ SWIFTSHADER=1 node scripts/ui-shot.mjs out/perf-pop.png 1440 900 --workspace=动
 GL2 用 `progCloud` + 单独 VAO；WebGPU 用 `pipeCloud` + `bgCloud`（UBO / texture / sampler 三个 binding）。
 调 `?clouds=off` 可做无云对照；视图 → 叠加层 · 云层可当场开关（`__op('view.o.clouds')`），`__scene().clouds` 是当前状态。
 
+### 光照与水面
+
+`light.js` 在载入后烘焙 `world.light`（天光 + 方块光），顶点第 11 个 float 是 `sky*16+blk`；
+GL2/WebGPU 的地形着色器都解包成两条亮度曲线，方块光混入暖色。树/火把由 `props.js` 在网格化前写入区块，
+所以它们参与 AO 和光照。水不在地形主缓冲里：`meshChunk` 返回 `water`，后端在棋形之后单独画，
+`depthMask=false`，`uv.x=-1` 时走纯色 + tint。`?light=off` / `?props=off` 可分别对照。
+
 ### 摄影棚模式
 
 `?world=off`（或视图菜单「摄影棚（无世界）」）不载存档，只留 1 单位同心方环地面、8 段渐隐网格、中轴强调色和脚下一块软阴影；

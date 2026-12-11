@@ -98,6 +98,8 @@ SWIFTSHADER=1 node scripts/ui-shot.mjs out/studio-sunset.png 1440 900 --studio -
 默认 `?time=` 不传时 `hour` 是 9.5，天空颜色应与 alpha.37 截图一致（`skyAt(9.5)` 就是原 `palette.js` 的常量）。
 改完跑 `npm run anim:center`，摄影棚只换了地面与天空，角色居中不应变化（仍应 ≤ 2.6px）。
 云层单独验：`__scene().clouds` 为 `true`、`?clouds=off` 后画面上方应恢复纯渐变；`__op('view.o.clouds')` 来回切两次应回到原状态。云不建几何，面数不应变化。
+光照/水面验：`__scene().stats.lightMs > 0`、`waterQuads > 0`、`props > 0`；`?light=off` 后洞穴/夜里应整体变亮；
+水面的 `vao` 在 `__scene().water` 里，`quads` 不包含水面（单独 `waterQuads`）。
 
 ## 本地验证 WebGPU
 

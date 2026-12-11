@@ -21,11 +21,11 @@ npm run build          # static bundle in dist/
 Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x, y, z, yaw)`,
 `window.__fog(near, far)`, `window.__world()`, `window.__sec(s)`, `window.__exportB64()`.
 
-## What works today (v26.1.0-alpha.40)
+## What works today (v26.1.0-alpha.41)
 
 - **Real save → real geometry.** Region files are parsed (header table, zlib chunk, NBT), sections become a
   6-face-culled mesh with per-corner AO, one VAO per chunk. Radius 4 on the bundled save:
-  **65 chunks / 180,621 quads / 41.3 MB VRAM**, load **1.9 s**, mesh **4.3 s** (SwiftShader, no GPU).
+  **65 chunks / 186,363 quads / 46.9 MB VRAM** (props + water included), load **1.8 s**, mesh **2.9 s**, light **0.16 s** (SwiftShader, no GPU).
 - **Baked vanilla atlas.** `blocks.json` + `atlas.png` are generated from the client jar by
   `mcworld/build-assets.mjs` (1,152 blocks / 882 textures, 16 px tiles, half-pixel inset). Cross models
   (grass, flowers, crops) are tagged `cross: true` and drawn as two diagonal quads — otherwise meadows are
@@ -40,6 +40,12 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   tied to the load radius so the world edge never shows up as a cut plane. As of alpha.38 the sun direction
   and both endpoint colours come from one `skyAt(hour)` table, so `?time=18` gives a sunset and the studio
   shares the same sky shader.
+- **Light + props.** `light.js` bakes sky and block light with BFS (emissive table + translucent damping);
+  `props.js` plants a tree and torches around spawn. Terrain vertices grow to 11 floats
+  (`sky*16+blk`), and both backends unpack them into separate sky / warm block-light curves.
+  `?light=off` / `?props=off` give A/B controls.
+- **Water pass.** Water is split out of the terrain into a translucent pass (`waterQuads`), drawn last
+  without depth writes; lava stays skipped so a surface pool cannot swallow the meadow.
 - **Clouds.** `clouds.js` bakes a 128×128 tileable block-noise texture; the backends sample it with
   REPEAT + nearest and intersect the view ray with the y=192 plane in the fragment shader, so clouds are
   geometry-free and never clip at the far plane. `?clouds=off` disables them; View → Overlay → Clouds toggles them live.
