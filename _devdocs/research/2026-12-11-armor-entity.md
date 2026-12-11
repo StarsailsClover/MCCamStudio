@@ -39,15 +39,16 @@
 
 - 每帧按当前 pose 重建四套盒子（HEAD/CHEST/LEGS/FEET），先画装备本体，再用同一套几何外扩 0.2 texel 画纹饰，避免共面 z-fighting。
 - 纹饰蒙版按 `trim_material` 的 8 色板逐像素上色（与物品图标共用 `src/shared/trim.js` 的 `TRIM_HEX`），开混合、只画 alpha>0.1。
-- 皮革可染色层：未染色时 `color_when_undyed = -6265536 = #a06540`，着色器用 `uTint` 乘上去；其它材质 tint 为白。
+- 皮革可染色层：未染色时 `color_when_undyed = -6265536 = #a06540`，着色器用 `uTint` 乘上去；其它材质 tint 为白。`leather_overlay` 第二层（缝线）在染色层之后、纹饰之前叠一遍，保持不染色。
+- 同材质纹饰：`equipment/<material>.json` 的 `trim_overrides` 会换用 `trim/<material>_darker` 8 色板（铜/钻石/金/铁/下界合金 5 套），实体与物品图标共用 `trimHex(material, armorMat)`。
+- 头盔同时画 head 和 hat 子节点（hat 再 +0.5），与原版 `createMesh` 的 `extend(0.5)` 对齐；原版贴图在 (32,0) 区域透明，所以视觉上暂时无差异。
 - 只有挂了 `HumanoidArmorLayer` 的实体才画甲：zombie / husk / drowned / skeleton / stray / wither_skeleton；村民和苦力怕没有。
 
 ## 已知差异
 
-1. 头盔的 hat 子层没画：所有原版盔甲贴图在 (32,0) 的 hat 区域都是透明的，暂时无影响；自定义材质如果画了帽子层会缺。
-2. `equipment/*.json` 的 `trim_overrides`（同材质纹饰用 `trim/<material>_darker` 色板）没实现，目前所有纹饰都用标准 8 色板。
-3. `leather_overlay` 第二层没画（52 个不透明像素的缝线层）。
-4. 纹饰的 `decal` 模式（silence/vex 等贴花型图案）没有单独的 RenderType，统一按普通混合画。
+1. 纹饰的 `decal` 模式没有单独 RenderType：不过 26.4 的 18 个 `trim_pattern/*.json` 全是 `"decal": false`，暂时不会触发。
+2. 皮甲没有「玩家皮肤覆盖」层（`use_player_texture` 只用于鞘翅 wings），不涉及。
+3. 未做盔甲架的 `ArmorStandArmorModel` 特化（手臂/腿的盒子略不同），EntityStudio 目前也没有盔甲架实体。
 
 ## 复现
 

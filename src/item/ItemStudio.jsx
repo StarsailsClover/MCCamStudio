@@ -12,7 +12,7 @@ import { ItemRenderer } from './render.js';
 import { pick } from './pick.js';
 import { buildPack, safeName } from './pack.js';
 import { tintOf } from '../assets/blocks.js';
-import { TRIM_MAT, TRIM_PATTERNS } from '../shared/trim.js';
+import { TRIM_MAT, TRIM_PATTERNS, trimHex } from '../shared/trim.js';
 
 const ROW = 30;
 
@@ -298,10 +298,14 @@ export default function ItemStudio({ mode = 'item' } = {}) {
       let rc = rec;
       if (TRIM_ARMOR.test(id) && trimMatRef.current) {
         const slot = id.match(TRIM_ARMOR)[1];
-        const pal = TRIM_MAT[trimMatRef.current];
-        if (pal) {
+        /* 同材质纹饰走 trim_overrides 的 darker 色板（26.4 equipment/<mat>.json） */
+        const baseMat = (id.replace(/^minecraft:/, '').match(/^(copper|diamond|gold|iron|netherite)_/) || [])[1] || '';
+        const pal = trimHex(trimMatRef.current, baseMat).map((h) => [
+          parseInt(h.slice(0, 2), 16) / 255, parseInt(h.slice(2, 4), 16) / 255, parseInt(h.slice(4, 6), 16) / 255,
+        ]);
+        {
           const tex = c.sampler.overlay(
-            `trim__${trimMatRef.current}__${rec.t[0]}`,
+            `trim__${trimMatRef.current}__${baseMat}__${rec.t[0]}`,
             rec.t[0], `trims/items/${slot}_trim`, pal,
           );
           if (tex) rc = { ...rec, t: [tex, ...rec.t.slice(1)] };

@@ -9,7 +9,7 @@ import { buildRig, RIG_ROOT } from './rig.js';
 import { poseAt, blendPose } from './anim.js';
 import { CLIPS } from './clips.js';
 import { simulate, MOBS } from './ai.js';
-import { TRIM_HEX, TRIM_PATTERNS } from '../shared/trim.js';
+import { TRIM_HEX, TRIM_PATTERNS, trimHex } from '../shared/trim.js';
 
 const cv = document.getElementById('cv');
 const gl = cv.getContext('webgl2', { preserveDrawingBuffer: true, antialias: true, alpha: false });
@@ -21,6 +21,7 @@ const mobSel = document.getElementById('mob');
 const armorSel = document.getElementById('armor');
 const trimMatSel = document.getElementById('trim');
 const trimPatSel = document.getElementById('trimpat');
+const dyeInput = document.getElementById('dye');
 
 for (const [k, m] of Object.entries(MOBS)) {
   const o = document.createElement('option');
@@ -183,7 +184,8 @@ function upload(pose) {
 /* 26.4 的盔甲模型是给 humanoid 盒子整体外扩：头/胸/靴 +1 texel，护腿 +0.5。
  * 骨骼和姿势直接复用 HUMANOID，只把盒子长胖，UV 仍在 64×32 的老布局上。 */
 const ARMOR_PIECES = [
-  { key: 'helmet', parts: ['head'], grow: 1, leggings: false },
+  /* 头盔同时保留 head 的 hat 子节点：hat 自己再 +0.5，原版 createMesh 里就是 deformation.extend(0.5) */
+  { key: 'helmet', parts: ['head', 'hat'], grow: 1, leggings: false },
   { key: 'chest', parts: ['body', 'right_arm', 'left_arm'], grow: 1, leggings: false },
   { key: 'leggings', parts: ['body', 'right_leg', 'left_leg'], grow: 0.5, leggings: true },
   { key: 'boots', parts: ['right_leg', 'left_leg'], grow: 1, leggings: false },
@@ -192,14 +194,16 @@ function armorFaces(piece, pose, extra = 0) {
   const g = piece.grow + extra;
   const parts = HUMANOID.filter((p) => piece.parts.includes(p.name)).map((p) => {
     const [x, y, z, w, h, d] = p.box;
-    return { ...p, box: [x - g, y - g, z - g, w + 2 * g, h + 2 * g, d + 2 * g], uvBox: { w, h, d } };
+    const gg = g + (p.name === 'hat' ? 0.5 : 0);
+    return { ...p, box: [x - gg, y - gg, z - gg, w + 2 * gg, h + 2 * gg, d + 2 * gg], uvBox: { w, h, d } };
   });
   return buildRig(parts, pose);
 }
 
 const armorTex = {};       // material -> WebGLTexture（64×32）
 const armorLegsTex = {};
-const trimTex = {};        // "<pattern>__<material>" -> WebGLTexture
+const trimTex = {};        // "<pattern>__<trimMat>__<armorMat>" -> WebGLTexture
+const overlayTex = {};     // leather_overlay 第二层
 const imgCache = {};
 const loadImg = (src) => new Promise((res, rej) => {
   const img = new Image();
@@ -211,13 +215,13 @@ const ensureImage = (src) => (imgCache[src] ||= loadImg(src).then((img) => img).
 
 /* 纹饰蒙版是 8 级灰，按 trim_material 的 8 色调色板逐像素上色 */
 const MASK_LEVELS = [224, 192, 160, 128, 96, 64, 32, 0];
-function tintMask(img, material) {
+function tintMask(img, material, armorMat) {
   const c = document.createElement('canvas');
   c.width = img.naturalWidth; c.height = img.naturalHeight;
   const g = c.getContext('2d');
   g.drawImage(img, 0, 0);
   const d = g.getImageData(0, 0, c.width, c.height);
-  const pal = TRIM_HEX[material].map((h) => [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)]);
+  const pal = trimHex(material, armorMat).map((h) => [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)]);
   for (let i = 0; i < d.data.length; i += 4) {
     if (!d.data[i + 3]) continue;
     const v = d.data[i];
@@ -232,7 +236,7 @@ function tintMask(img, material) {
   return c;
 }
 
-const gear = { mat: '', trim: '', pattern: '' };
+const gear = { mat: '', trim: '', pattern: '', dye: '#a06540' };
 async function prepareGear() {
   const jobs = [];
   if (gear.mat) {
@@ -242,14 +246,24 @@ async function prepareGear() {
     if (!armorLegsTex[gear.mat]) jobs.push(ensureImage(`/entity/armor/${gear.mat}_leggings.png`).then((img) => {
       if (img) { const t = newTex(); putImage(t, img); armorLegsTex[gear.mat] = t; }
     }));
+    /* 皮革第二层：leather_overlay（缝线），不参与染色 */
+    if (gear.mat === 'leather') {
+      for (const leggings of [false, true]) {
+        const k = leggings ? 'l' : 'm';
+        if (overlayTex[k]) continue;
+        jobs.push(ensureImage(`/entity/armor/leather_overlay${leggings ? '_leggings' : ''}.png`).then((img) => {
+          if (img) { const t = newTex(); putImage(t, img); overlayTex[k] = t; }
+        }));
+      }
+    }
   }
   if (gear.trim && gear.pattern) {
     for (const leggings of [false, true]) {
-      const key = `${gear.pattern}__${gear.trim}${leggings ? '_l' : ''}`;
+      const key = `${gear.pattern}__${gear.trim}__${gear.mat}${leggings ? '_l' : ''}`;
       if (trimTex[key]) continue;
       const src = `/entity/trim/${gear.pattern}${leggings ? '_leggings' : ''}.png`;
       jobs.push(ensureImage(src).then((img) => {
-        if (img) { const t = newTex(); putImage(t, tintMask(img, gear.trim)); trimTex[key] = t; }
+        if (img) { const t = newTex(); putImage(t, tintMask(img, gear.trim, gear.mat)); trimTex[key] = t; }
       }));
     }
   }
@@ -284,7 +298,8 @@ function drawMesh(rig, texture, tw, th, blend, tint = WHITE) {
 
 const WHITE = [1, 1, 1, 1];
 /* 皮革盔甲在 26.4 是可染色层，未染色时的 color_when_undyed = -6265536 = #a06540 */
-const LEATHER_UNDYED = [0xa0 / 255, 0x65 / 255, 0x40 / 255, 1];
+const hexTint = (hex) => [parseInt(hex.slice(1, 3), 16) / 255, parseInt(hex.slice(3, 5), 16) / 255, parseInt(hex.slice(5, 7), 16) / 255, 1];
+const LEATHER_UNDYED = hexTint('#a06540');
 function draw() {
   dragging = true;
   let pose = poseAt(cur, curT);
@@ -307,10 +322,13 @@ function draw() {
       const t = piece.leggings ? armorLegsTex[gear.mat] : armorTex[gear.mat];
       if (!t) continue;
       const pieced = piece.leggings || piece.key === 'boots' ? -0.1 : 0;   // 腿部盒子比人形瘦 0.1
-      const tint = gear.mat === 'leather' ? LEATHER_UNDYED : WHITE;
+      const tint = gear.mat === 'leather' ? (gear.dye && gear.dye !== '#a06540' ? hexTint(gear.dye) : LEATHER_UNDYED) : WHITE;
       drawMesh(armorFaces(piece, pose, pieced), t, 64, 32, false, tint);
+      if (gear.mat === 'leather' && overlayTex[piece.leggings ? 'l' : 'm']) {
+        drawMesh(armorFaces(piece, pose, pieced), overlayTex[piece.leggings ? 'l' : 'm'], 64, 32, false);
+      }
       if (gear.trim && gear.pattern) {
-        const tt = trimTex[`${gear.pattern}__${gear.trim}${piece.leggings ? '_l' : ''}`];
+        const tt = trimTex[`${gear.pattern}__${gear.trim}__${gear.mat}${piece.leggings ? '_l' : ''}`];
         if (tt) drawMesh(armorFaces(piece, pose, 0.2), tt, 64, 32, true);
       }
     }
@@ -364,6 +382,7 @@ if (q.get('t')) { curT = Math.max(0, +q.get('t')); slider.value = curT; }
 if (ARMOR_MATS.includes(q.get('armor'))) { gear.mat = q.get('armor'); armorSel.value = gear.mat; }
 if (TRIM_HEX[q.get('trim')]) { gear.trim = q.get('trim'); trimMatSel.value = gear.trim; }
 if (TRIM_PATTERNS.includes(q.get('pattern'))) { gear.pattern = q.get('pattern'); trimPatSel.value = gear.pattern; }
+if (/^[0-9a-f]{6}$/i.test(q.get('dye') || '')) { gear.dye = '#' + q.get('dye'); dyeInput.value = gear.dye; }
 loadTex(q.get('tex') || q.get('mob') || 'zombie');
 prepareGear();
 
@@ -381,18 +400,21 @@ const gearChanged = async () => {
   gear.mat = armorSel.value;
   gear.trim = trimMatSel.value;
   gear.pattern = trimPatSel.value;
+  gear.dye = dyeInput.value;
   await prepareGear();
   draw(); label();
 };
 armorSel.onchange = gearChanged;
 trimMatSel.onchange = gearChanged;
 trimPatSel.onchange = gearChanged;
+dyeInput.oninput = () => { gear.dye = dyeInput.value; draw(); };
 
 /* 无头脚本钩子：window.__armor('diamond','gold','coast')，空串表示卸下 */
-window.__armor = async (mat = '', trim = '', pattern = '') => {
+window.__armor = async (mat = '', trim = '', pattern = '', dye = '') => {
   gear.mat = ARMOR_MATS.includes(mat) ? mat : '';
   gear.trim = TRIM_HEX[trim] ? trim : '';
   gear.pattern = TRIM_PATTERNS.includes(pattern) ? pattern : '';
+  if (/^#[0-9a-f]{6}$/i.test(dye)) { gear.dye = dye; dyeInput.value = dye; }
   armorSel.value = gear.mat; trimMatSel.value = gear.trim; trimPatSel.value = gear.pattern;
   await prepareGear();
   draw(); label();
