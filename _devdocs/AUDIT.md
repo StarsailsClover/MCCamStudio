@@ -188,4 +188,21 @@
   踩到的坑：验收时直接量 `__poseNow().head.rx` 的绝对值，把轨道/待机的头部姿态一起算进去了
   （误判成 0.05）；改成「关掉说话再量同一时刻」的差量。
 
-还留在原地的：真机跑洋葱皮 + 曲线（要本地机在线）；`pose_landmarker_full`。
+- **「右臂材质损坏」= base 层漏画**（`bleedBaseLayer` + `hole-test` 17 条）—— 几何先被排除干净：
+  `rarm` 包围盒 x -8..-4 / y 12..24、正面 UV u44..48 / v20..32、`UNPACK_FLIP_Y_WEBGL=false`、
+  overlay 覆盖率 0、皮肤像素确实是淡蓝纯色。问题是**皮肤第一层漏画**：右臂背面 `x52..55` 只画了
+  `x52..53` 两列，全皮 base 层共 64 个 alpha=0（rarm 24 / larm 24 / 躯干与腿 16）；第一层本该不透明，
+  洞就是洞 —— 从背面直接看进空腔。修法是从最近已画格子泛滥补色（`decodeSkin` 里自动跑，overlay 不动），
+  默认皮肤 64 → 0。`__holes()` 读屏幕上那份贴图（页面实测 `{"holes":0}`），回归是指标不是截图。
+  顺手记两个**看着像 bug 其实不是**的：① 手臂在皮肤上本来就是纯淡蓝渐变（没有手掌/袖口细节）；
+  ② 后脑的蓝色是 `head ov back` 的兜帽 overlay。
+
+- **工作台合并后的落点**（2026-12-12 同步 `46e2fb4`）—— 统一外壳（`index.html` + `ui/*`）接管了 `/`，
+  动画这一条线的旧页保留在 **`world.html`**（`src/world-main.jsx` → `WorldApp.jsx`，「路径 /world.html」）。
+  所以 14 个动画 GPU 组全部改成打开 `/world.html`；顺带修了两处被别的线改红的断言：
+  `timeline-drag` 原来按 `select[1]` 找动作下拉（结构/旋转/块状态插进来后序号漂了）→ 改成按选项文本找；
+  `wgsl-layout-test` 原来要求 `ghost` 是末字段（实体线在尾部加了 `ovl`，UBO 736 → 752）→ 改成
+  「bendv→bendy→ghost 相邻」+「末字段正好收在 UBO_BYTES」。
+  另外这台机器 `npm install` 补齐了 `lucide-react`（合并后的工作台依赖，声明在 `package.json` 里但没装）。
+
+还留在原地的：真机跑洋葱皮 + 曲线（要本地机在线）；`pose_landmarker_full`；动画面板搬进统一外壳。

@@ -16,7 +16,7 @@ const b = await puppeteer.launch({ executablePath: '/usr/local/bin/chromium', he
 const pg = await b.newPage();
 await pg.setViewport({ width: 1100, height: 720 });
 const errs = []; pg.on('pageerror', (e) => errs.push(String(e)));
-await pg.goto('http://127.0.0.1:4191/index.html?light=off', { waitUntil: 'domcontentloaded' });
+await pg.goto('http://127.0.0.1:4191/world.html?light=off', { waitUntil: 'domcontentloaded' });
 await new Promise((r) => setTimeout(r, 1500));
 await pg.evaluate(() => [...document.querySelectorAll('button')].find((x) => x.textContent.includes('载入'))?.click());
 await new Promise((r) => setTimeout(r, 9000));

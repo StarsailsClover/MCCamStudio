@@ -34,7 +34,7 @@ const browser = await puppeteer.launch({
 const page = await browser.newPage();
 await page.setViewport({ width: 1360, height: 900 });
 page.on('pageerror', (e) => console.log('PAGEERR', e.message.slice(0, 160)));
-await page.goto(`http://127.0.0.1:${server.address().port}/?gpu=webgl2`, { waitUntil: 'load' });
+await page.goto(`http://127.0.0.1:${server.address().port}/world.html?gpu=webgl2`, { waitUntil: 'load' });
 await page.waitForFunction("document.querySelector('.status')?.textContent?.includes('就绪')", { timeout: 300000 });
 
 ok('UI 上有「视频动作追踪」按钮', await page.evaluate(() =>

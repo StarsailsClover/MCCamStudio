@@ -36,7 +36,7 @@ const browser = await puppeteer.launch({
 const page = await browser.newPage();
 page.on('pageerror', (e) => console.log('PAGEERR', e.message));
 await page.setViewport({ width: 1440, height: 900 });
-await page.goto(`http://127.0.0.1:${srv.address().port}/`, { waitUntil: 'load' });
+await page.goto(`http://127.0.0.1:${srv.address().port}/world.html`, { waitUntil: 'load' });
 await page.waitForFunction('window.__ready && window.__ready()', { timeout: 240000 });
 await page.evaluate(() => window.__ws('物品'));
 await page.waitForFunction('window.__item && window.__item.names().length > 0', { timeout: 120000 });

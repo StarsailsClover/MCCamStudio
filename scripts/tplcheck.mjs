@@ -9,7 +9,7 @@ const b=await puppeteer.launch({executablePath:'/usr/local/bin/chromium',headles
  args:['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-dev-shm-usage','--font-render-hinting=none']});
 const pg=await b.newPage(); await pg.setViewport({width:1280,height:960});
 pg.on('pageerror',e=>console.log('PAGEERR:',e.message));
-await pg.goto(`http://127.0.0.1:${srv.address().port}/`,{waitUntil:'load'});
+await pg.goto(`http://127.0.0.1:${srv.address().port}/world.html`,{waitUntil:'load'});
 await new Promise(r=>setTimeout(r,2000));
 const out = await pg.evaluate(async ()=>{
   const s=window.__studio;

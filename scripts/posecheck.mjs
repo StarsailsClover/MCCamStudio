@@ -43,7 +43,7 @@ await page.setViewport({ width: 1280, height: 960 });
 page.on('pageerror', (e) => console.log('PAGEERR', e.message));
 page.on('console', (m) => { if (m.type() === 'error') console.log('CONSOLE', m.text().slice(0, 200)); });
 
-const url = `http://127.0.0.1:${server.address().port}/?gpu=${process.env.GPU || 'webgl2'}`;
+const url = `http://127.0.0.1:${server.address().port}/world.html?gpu=${process.env.GPU || 'webgl2'}`;
 await page.goto(url, { waitUntil: 'load' });
 await page.waitForFunction('window.__world && window.__world().stats', { timeout: 180000 });
 const back = await page.evaluate(() => window.__backend());

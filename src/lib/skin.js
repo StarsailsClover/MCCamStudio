@@ -49,6 +49,18 @@ export function bleedBaseLayer(data) {
   }
 }
 
+/* 第一层矩形里还剩多少透明像素（0 = 一个洞都没有）。验收靠数字，不靠截图。 */
+export function holeCount(bytes) {
+  const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes.buffer || bytes);
+  let n = 0;
+  for (const [u0, v0, w, h] of BASE_RECTS) {
+    for (let y = v0; y < v0 + h; y++) {
+      for (let x = u0; x < u0 + w; x++) if (b[(y * 64 + x) * 4 + 3] === 0) n++;
+    }
+  }
+  return n;
+}
+
 const px = (x, y) => (y * 64 + x) * 4;
 const rgb = (b, x, y) => [b[px(x, y)], b[px(x, y) + 1], b[px(x, y) + 2], b[px(x, y) + 3]];
 

@@ -8,7 +8,7 @@ const srv = http.createServer((q, r) => { let f = path.join('dist', decodeURICom
 const b = await puppeteer.launch({ executablePath: '/usr/local/bin/chromium', args: ['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader'] });
 const p = await b.newPage(); await p.setViewport({ width: 1360, height: 1000, deviceScaleFactor: 1 });
 p.on('pageerror', e => console.log('PAGEERROR', e.message));
-await p.goto('http://127.0.0.1:4210/?raf=timer', { waitUntil: 'domcontentloaded' });
+await p.goto('http://127.0.0.1:4210/world.html?raf=timer', { waitUntil: 'domcontentloaded' });
 await p.waitForFunction(() => window.__mccam?.scene, { timeout: 60000 });
 await p.waitForFunction(() => (document.querySelector('.status')?.textContent || '').includes('就绪'), { timeout: 60000 });
 await p.evaluate(() => window.__action('jump'));

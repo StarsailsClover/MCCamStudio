@@ -37,7 +37,7 @@ await page.setViewport({ width: 1360, height: 1000, deviceScaleFactor: 1 });
 page.on('pageerror', (e) => console.log('PAGEERR', e.message.slice(0, 200)));
 
 const boot = async () => {
-  await page.goto(`${base}/?gpu=webgl2`, { waitUntil: 'load' });
+  await page.goto(`${base}/world.html?gpu=webgl2`, { waitUntil: 'load' });
   await page.waitForFunction('window.__mccam && window.__mccam.scene', { timeout: 300000 });
   await page.waitForFunction("document.querySelector('.status')?.textContent?.includes('就绪')", { timeout: 300000 });
   await new Promise((r) => setTimeout(r, 400));
@@ -83,7 +83,9 @@ const pickAction = (id) => page.evaluate((v) => {
 }, id);
 ok('找得到动作下拉', await pickAction('wave'));
 await btn('复制「挥手」');
-await new Promise((r) => setTimeout(r, 300));
+/* 复制是 React 状态更新 + 重建编辑区，慢一点的机器 300ms 不够 */
+await page.waitForFunction("!!document.querySelector('.row.lib input')", { timeout: 8000 }).catch(() => {});
+await new Promise((r) => setTimeout(r, 200));
 ok('复制之后「存到本地」可用', await page.evaluate(() => {
   const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === '存到本地');
   return !!b && b.disabled === false;

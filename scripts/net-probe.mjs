@@ -12,7 +12,7 @@ const srv = http.createServer((q, r) => {
 const b = await puppeteer.launch({ executablePath: '/usr/local/bin/chromium', headless: 'new', args: ['--no-sandbox'] });
 const pg = await b.newPage();
 const t0 = Date.now();
-await pg.goto('http://127.0.0.1:4187/' + (process.argv[2] || 'item.html'), { waitUntil: 'domcontentloaded' });
+await pg.goto('http://127.0.0.1:4187/world.html' + (process.argv[2] || 'item.html'), { waitUntil: 'domcontentloaded' });
 await new Promise((r) => setTimeout(r, 2500));
 const ms = Date.now() - t0;
 const res = await pg.evaluate(() => performance.getEntriesByType('resource').map((e) => ({ n: e.name.split('/').pop(), kb: Math.round(e.transferSize / 1024), ms: Math.round(e.duration) })));

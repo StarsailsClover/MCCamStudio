@@ -34,6 +34,14 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   `src/lib/charGeom.js`, drawn with a head pivot so pitch/yaw are animatable. `public/skins/character.png`
   is the default (the *Dissociate* character from TNPmeme); `Steve` maps to the synthetic test skin and
   `debug` to a colour grid, `?hide=minecraft:cornflower` (or `?hide=cross`) drops geometry for debugging.
+- **Base-layer hole fill.** A vanilla skin's base layer is opaque by construction; a transparent texel
+  there is a hole you see *through*. The shipped `character.png` leaves the right arm's back half
+  unpainted (two of four columns) and its overlay is empty on the arms, so from behind you look straight
+  into the hollow box — reported as "my right arm's texture is broken". `bleedBaseLayer` (inside
+  `decodeSkin`) flood-fills every transparent cell in `BASE_RECTS` from its nearest painted neighbour:
+  64 holes (rarm 24, larm 24, body+legs 16) go to 0. Overlay rects are never touched — a transparent
+  texel there means "no shell here", not a hole. `holeCount()` / `__holes()` read the texture that is
+  actually on screen, so the regression is a number (`hole-test`, 17 cases), not a screenshot verdict.
 - **Contact shadow.** A per-frame quad that follows the ground under the feet, clamped across step-downs so
   it does not hang off a cliff.
 - **Sky + fog.** Full-screen gradient rebuilt from the camera basis (horizon → zenith + sun glow); fog is

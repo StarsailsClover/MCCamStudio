@@ -105,7 +105,7 @@ const b = await puppeteer.launch({
 });
 const p = await b.newPage();
 await p.setViewport({ width: 900, height: 640 });
-await p.goto('http://127.0.0.1:4192/?raf=timer', { waitUntil: 'domcontentloaded' });
+await p.goto('http://127.0.0.1:4192/world.html?raf=timer', { waitUntil: 'domcontentloaded' });
 await p.waitForFunction(() => window.__mccam?.scene, { timeout: 60000 });
 await p.waitForFunction(() => (document.querySelector('.status')?.textContent || '').includes('就绪'), { timeout: 60000 });
 

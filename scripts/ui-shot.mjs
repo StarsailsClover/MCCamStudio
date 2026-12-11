@@ -63,7 +63,7 @@ await page.setViewport({ width: WIDTH, height: HEIGHT, deviceScaleFactor: 1 });
 page.on('pageerror', (e) => console.log('PAGEERR', e.message));
 page.on('console', (m) => { if (m.type() === 'error') console.log('CONSOLE', m.text().slice(0, 400)); });
 
-await page.goto(`http://127.0.0.1:${server.address().port}/?gpu=${process.env.GPU || 'auto'}${STUDIO ? '&world=off' : ''}${TIME ? `&time=${TIME}` : ''}${QUERY ? `&${QUERY}` : ''}`, { waitUntil: 'load' });
+await page.goto(`http://127.0.0.1:${server.address().port}/world.html?gpu=${process.env.GPU || 'auto'}${STUDIO ? '&world=off' : ''}${TIME ? `&time=${TIME}` : ''}${QUERY ? `&${QUERY}` : ''}`, { waitUntil: 'load' });
 await page.waitForFunction('window.__ready && window.__ready()', { timeout: 240000 });
 if (WS) {
   await page.evaluate((w) => window.__ws(w), WS);

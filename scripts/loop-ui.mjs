@@ -34,7 +34,7 @@ const browser = await puppeteer.launch({
 const page = await browser.newPage();
 await page.setViewport({ width: 1360, height: 1000, deviceScaleFactor: 1 });
 page.on('pageerror', (e) => console.log('PAGEERR', e.message.slice(0, 200)));
-await page.goto(`http://127.0.0.1:${server.address().port}/?gpu=webgl2`, { waitUntil: 'load' });
+await page.goto(`http://127.0.0.1:${server.address().port}/world.html?gpu=webgl2`, { waitUntil: 'load' });
 await page.waitForFunction('window.__mccam && window.__mccam.scene', { timeout: 300000 });
 await page.waitForFunction("document.querySelector('.status')?.textContent?.includes('就绪')", { timeout: 300000 });
 await new Promise((r) => setTimeout(r, 400));
