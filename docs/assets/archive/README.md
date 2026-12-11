@@ -3,6 +3,8 @@
 Old UI screenshots are kept here so the current `docs/assets/*.png` can be regenerated
 without losing earlier visual states.
 
+- `alpha.32/` — the ten main screenshots from `26.2.0-alpha.32`, kept before the
+  `26.2.0-alpha.33` timeline marquee/copy-paste and entity/cube coverage refresh.
 - `alpha.31/` — the ten main screenshots from `26.2.0-alpha.31`, kept before the
   `26.2.0-alpha.32` multi-select timeline controls and upstream visual refresh.
 - `alpha.29/` — the ten main screenshots from `26.2.0-alpha.29`, kept before the

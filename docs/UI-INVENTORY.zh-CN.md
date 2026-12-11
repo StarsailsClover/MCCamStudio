@@ -49,15 +49,16 @@
 12. **动作轨道**：`BoneTree` 取代浏览器原生 `<details><input type=range>`，6 组骨骼、每轴 20px 行高、`NumberField` 拖动改选中帧；`ui:assert` 新增“动作轨道”区域，验证复制 `wave` 后 9 帧、6 组骨骼、曲线视图、状态行“正在编辑第”。
 13. **盔甲纹饰**：`ce1cf76` 的纹饰控件随完整 ItemStudio 自动进入外壳；`b485651` 把 8 段材料色收到 `shared/trim.js`，同材质走 darker 色板。断言选 `diamond_chestplate`，确认“盔甲纹饰”两个下拉和 `gold/coast` 选项。
 14. **旗帜图案回归修复**：`ce1cf76` 往 `Sampler.compose()` 塞了未定义的 `pal/LEVELS`，导致任何图案合成抛 `ReferenceError`；已恢复 `compose()` 只做 tint，调色板只走 `overlay()`。
-15. **验收**：`ui:assert` 检查内嵌编辑器（宿主、目录行数、标题、自动选中、画布宽/像素、右栏宽、返回预览卸载、陶罐花纹 `blade`、旗帜 `red + creeper`、告示牌 `oak_sign` + 文字层、全分辨率状态）、原生世界 scene、252px 右栏、舞台宽度、6 个工具区（含结构/输出）、完整 WorldApp 入口、大纲漏斗与 F3 搜索（类别图标/键盘提示栏）；现在 14 个区域全绿（新增大纲过滤、动作轨道、盔甲纹饰）。
+15. **验收**：`ui:assert` 检查内嵌编辑器（宿主、目录行数、标题、自动选中、画布宽/像素、右栏宽、返回预览卸载、陶罐花纹 `blade`、旗帜 `red + creeper`、告示牌 `oak_sign` + 文字层、全分辨率状态）、原生世界 scene、252px 右栏、舞台宽度、8 个工具区（含动作/结构/输出）、完整 WorldApp 入口、大纲漏斗与 F3 搜索（类别图标/键盘提示栏）；现在 14 个区域全绿（新增大纲过滤、动作轨道、盔甲纹饰）。
 16. **曲线通道列表**：`Graph.jsx` 左侧新增 112px 通道区，4 条通道带颜色条、关键帧计数和 Eye/EyeOff 显隐；隐藏当前通道时自动切到下一条可见通道，避免坐标轴/读数停在一个看不见的通道上。`ui:assert` 动画区新增通道列表宽度、行数、显隐按钮检查。
 17. **实体盔甲/纹饰/染皮**：把独立 EntityStudio 的 `ARMOR_PIECES`、`armorFaces`、`tintMask`、皮革 `overlay` 和 8 级灰纹饰蒙版移植进 `EntityView`；`uTint` 统一处理皮革染色，纹饰层比本体外扩 0.2 texel 防共面。实体右栏新增“装备 · 盔甲”区：8 材质、18 图案、皮革染色；僵尸/骷髅/玩家可穿，村民不显示。`?armor=diamond&trim=gold&pattern=coast` 可深链；截图 `docs/assets/entity-armor.png`。
 18. **撤销/重做 UI**：`80fa2c3` 的动画历史栈已接进外壳；时间线头加 Lucide `Undo2 / Redo2`，无历史时禁用；编辑菜单同步加“撤销动画编辑 / 重做动画编辑”及快捷键，`ui:assert` 真实拖动后点按钮验证时间回退/恢复，再点重做恢复。角色关键帧拖动按每次 pointerdown 的 gid 合并，pointerup 不再提前清组，一次拖动只产生一步撤销；曲线视图补“滚轮缩放 / Shift 滚轮平移 / 全览”断言；时间线 Shift 多选、整组同 Δ 平移、Delete 批量删帧和撤销恢复都有真实 DOM 断言。
+19. **时间线框选 / 复制粘贴**：`de435ee` 的空白拖框选走 `.tl-lanes`，`Shift` 并集、空点清空，帧尺擦洗与轨道框选分开；`e34fa41` 的 Ctrl+C/V 与右栏“复制帧/粘贴帧”接进 `animClip`，时间线头新增 Lucide Copy/ClipboardPaste。`ui:assert` 增补复制/粘贴按钮和初始剪贴板检查；上游 `shell-anim` 覆盖框选、批量删和粘贴计数。
 19. **上游 UI 跟进**：`c449b60` 的时间线角色通道（角色动作/相机分组、点击行切曲线通道）、`ba6dc20` 的“接”动作 + “过渡” + “拼到末尾”已随 rebase 进入外壳；`anim-track.png`、`anim.png`、`face-channels.png` 已按 alpha.24 重拍。
 
 ## 未跟进 / 下一步
 
-- **WorldApp 深度工具**：原生舞台已覆盖渲染后端 / 世界传送 / 时刻 / 皮肤 / 相机 / 当前帧 / 结构粘贴 / MP4 导出；视频动作追踪、语音驱动仍在 `world.html`。
+- **WorldApp 深度工具**：原生舞台已覆盖渲染后端 / 世界传送 / 时刻 / 皮肤 / 相机 / 当前帧 / 结构粘贴 / MP4 导出 / 视频追踪 / 语音驱动；曲线/轨道编辑、BVH、60fps 仍在 `world.html`，视频追踪的重模型推理待本地真机验证。
 - **两套 ItemStudio 去留**：现在外壳通过宿主复用独立页，代码仍有两套入口（`src/ui/ItemStudio.jsx` 预览版、`src/item/ItemStudio.jsx` 完整版）。UI 线先保证两套视觉与入口一致；是否合并组件由后续架构决定。
 - **实体盔甲架**：`80632c7` 已入库 `public/entity/armorstand.png`；统一实体下拉已列，可穿盔甲。
 - **实体扩充**：新增苦力怕、流浪者、凋灵骷髅、尸壳、溺尸、细臂玩家；苦力怕有真骨架，盔甲架走 `HumanoidArmorModel` 枢轴。

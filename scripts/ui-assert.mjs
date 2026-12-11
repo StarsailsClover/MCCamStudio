@@ -507,6 +507,7 @@ const animUi = await page.evaluate(() => ({
   keys: window.__animKeyCount?.(),
   dragHint: [...document.querySelectorAll('.tl-lane .key')].some((k) => (k.title || '').includes('左右拖改时间')),
   curveZoomHint: (document.querySelector('.curve-hint .curve-zoom')?.textContent || '').includes('滚轮缩放'),
+  copyPasteButtons: [...document.querySelectorAll('.props button')].filter((b) => /复制帧|粘贴帧/.test(b.textContent)).length,
   curveZoomBox: (() => {
     const z = document.querySelector('.curve-hint .curve-zoom');
     const h = document.querySelector('.curve-hint');
@@ -529,6 +530,9 @@ if (!(animUi.keys > 0)) animFails.push(`复制后轨道没有关键帧（${animU
 if (!animUi.text.includes('正在编辑第')) animFails.push('动作轨道状态行没有“正在编辑第”');
 if (!animUi.dragHint) animFails.push('角色关键帧没有“左右拖改时间”提示');
 if (!animUi.curveZoomHint) animFails.push('曲线视图没有滚轮缩放提示');
+if (animUi.copyPasteButtons < 2) animFails.push(`动作面板缺复制/粘贴按钮（${animUi.copyPasteButtons}<2）`);
+const clipSize = await page.evaluate(() => window.__clip?.() || 0);
+if (clipSize !== 0) animFails.push(`动画剪贴板初始应为空（${clipSize}）`);
 if (!animUi.curveZoomBox) animFails.push('曲线缩放提示不在 DOM');
 else if (animUi.curveZoomBox.w < 20 || animUi.curveZoomBox.x < animUi.curveZoomBox.hx - 1 || animUi.curveZoomBox.right > animUi.curveZoomBox.hright + 1) {
   animFails.push(`曲线缩放提示被裁（${JSON.stringify(animUi.curveZoomBox)}）`);

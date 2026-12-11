@@ -577,11 +577,11 @@ export default function App() {
       const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
       if (k === 'F3') { e.preventDefault(); setSearchOpen(true); return; }
       if ((e.ctrlKey || e.metaKey) && k === 'c') {
-        if (animCopyKeys()) e.preventDefault();
+        if (uiRef.current.workspace === '动画' && animCopyKeys()) e.preventDefault();
         return;
       }
       if ((e.ctrlKey || e.metaKey) && k === 'v') {
-        if (animPasteKeys()) e.preventDefault();
+        if (uiRef.current.workspace === '动画' && animPasteKeys()) e.preventDefault();
         return;
       }
       if ((e.ctrlKey || e.metaKey) && k === 'z') {
