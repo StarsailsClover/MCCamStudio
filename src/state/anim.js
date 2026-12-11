@@ -55,29 +55,30 @@ export function setSeamGap(anim, t, gap) {
 
 /** 拖时间轴上的角色关键帧：只改时间，不动值 */
 export function moveAnimKey(anim, i, t) {
-  if (!anim.track || !anim.track.keys[i]) return anim;
-  return moveAnimKeys(anim, [i], t - anim.track.keys[i].t);
+  if (!anim.track) return anim;
+  const track = moveKeyTime(anim.track, i, t);
+  return { ...anim, track, sel: i, multi: [i] };
 }
 
-/** 多选关键帧整体平移：每个选中帧加同一个 Δ，按组外侧邻居/轨道边界夹住 */
+/** 拖时间轴上的一组关键帧：整体平移 dt 秒，间距不变。
+ *  夹的是**整组**的位移：左不过 0 和左边未选中的邻居，右不过时长和右边未选中的邻居。 */
 export function moveAnimKeys(anim, idxs, dt) {
-  if (!anim.track) return anim;
+  if (!anim.track || !dt) return anim;
+  const selected = new Set(idxs.filter((i) => anim.track.keys[i]));
+  if (!selected.size) return anim;
   const keys = anim.track.keys;
-  const ids = [...new Set(idxs)].filter((i) => keys[i]);
-  if (!ids.length || !Number.isFinite(dt)) return anim;
-  const set = new Set(ids);
   let lo = -Infinity, hi = Infinity;
-  for (const i of ids) {
-    let p = i - 1; while (p >= 0 && set.has(p)) p -= 1;
-    let n = i + 1; while (n < keys.length && set.has(n)) n += 1;
-    lo = Math.max(lo, (p >= 0 ? keys[p].t + 0.01 : 0) - keys[i].t);
-    hi = Math.min(hi, (n < keys.length ? keys[n].t - 0.01 : (anim.track.duration || 0)) - keys[i].t);
+  for (const i of selected) {
+    const k = keys[i];
+    lo = Math.max(lo, -k.t);
+    hi = Math.min(hi, (anim.track.duration || 0) - k.t);
+    if (i > 0 && !selected.has(i - 1)) lo = Math.max(lo, keys[i - 1].t + 0.01 - k.t);
+    if (i < keys.length - 1 && !selected.has(i + 1)) hi = Math.min(hi, keys[i + 1].t - 0.01 - k.t);
   }
-  const d = Math.max(lo, Math.min(hi, dt));
-  const rounded = Math.round(d * 100) / 100;
-  if (!rounded) return anim;
-  const next = keys.map((k, i) => (set.has(i) ? { ...k, t: Math.round((k.t + rounded) * 100) / 100 } : k));
-  return { ...anim, track: { ...anim.track, keys: next }, sel: set.has(anim.sel) ? anim.sel : ids[0], multi: ids };
+  const d = Math.round(Math.max(lo, Math.min(hi, dt)) * 100) / 100;
+  if (!d) return anim;
+  const next = keys.map((k, i) => (selected.has(i) ? { ...k, t: Math.round((k.t + d) * 100) / 100 } : k));
+  return { ...anim, track: { ...anim.track, keys: next }, multi: [...selected].sort((a, b) => a - b) };
 }
 
 export function dropTrack(anim) {

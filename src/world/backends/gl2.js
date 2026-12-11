@@ -402,6 +402,7 @@ export class Gl2Backend {
 
     gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.BLEND);
+    if (new URLSearchParams(location.search).has('cull')) { gl.enable(gl.CULL_FACE); gl.frontFace(gl.CW); }
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     /* 清屏色每帧在 render 里按当前时刻设（天空渐变之外的地方不该露出来） */
     gl.clearColor(0.79, 0.86, 0.96, 1);

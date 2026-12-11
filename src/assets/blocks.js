@@ -115,7 +115,10 @@ export function makePalette(defs) {
       if (!d) { index.set(name, -1); return -1; }
       const i = mats.length;
       /* d.t 是烘焙时标出来的 force_translucent（26.x 的对象式贴图），名字匹配不到时靠它兜底 */
-      const transparent = TRANSPARENT.test(name) || !!d.t;
+      /* `lantern` 这条正则会把 sea_lantern / jack_o_lantern 一并吞进来。
+       * 这两块是完整不透明立方体，不是灯罩；否则会开混合、丢面剔除，海晶灯发灰还露背面。 */
+      const lanternCube = /^(minecraft:)?(sea_lantern|jack_o_lantern)$/.test(name);
+      const transparent = (TRANSPARENT.test(name) && !lanternCube) || !!d.t;
       mats.push({
         faces: d.faces, shapes: d.shapes, parts: d.parts, cross: !!d.cross, crossTint: d.crossTint ?? -1, tex: d.tex, transparent,
         occ: isFullCube(d) && !transparent,
