@@ -73,6 +73,8 @@ export default function App() {
   const [seconds, setSeconds] = useState(6);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
+  /* 传送到指定坐标：世界页看不到远处的楼梯朝向，靠它把相机挪过去 */
+  const [tp, setTp] = useState({ x: 0, y: 70, z: 0 });
   const [head, setHead] = useState(0.08);
   const [dayCycle, setDayCycle] = useState(false);
   const [hour, setHour] = useState(() => {
@@ -1440,6 +1442,16 @@ export default function App() {
           <label>时刻 {hour.toFixed(1)} 时
             <input type="range" min="0" max="24" step="0.1" value={hour} onChange={(e) => setTimeOfDay(+e.target.value)} />
           </label>
+          <div className="tp">
+            {['x', 'y', 'z'].map((k) => (
+              <input key={k} type="number" value={tp[k]} aria-label={k}
+                onChange={(e) => setTp({ ...tp, [k]: +e.target.value })} />
+            ))}
+            <button onClick={() => {
+              const c = charRef.current;
+              if (c) c.pos = [tp.x, tp.y, tp.z];
+            }}>传送</button>
+          </div>
           <label className="check">
             <input type="checkbox" checked={dayCycle} onChange={(e) => setCycle(e.target.checked)} />
             {' '}日夜循环
