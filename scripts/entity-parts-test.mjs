@@ -1,6 +1,6 @@
 /* E0：人形骨架表必须和原版常量对得上，且每个盒子的 UV 都能展开 */
 //    GitHub@StarsailsClover
-import { HUMANOID, humanoid, SKELETON, CREEPER, rigFor, mapPose, boxOf, texOf } from '../src/entity/parts.js';
+import { HUMANOID, humanoid, SKELETON, CREEPER, VILLAGER, rigFor, mapPose, boxOf, texOf } from '../src/entity/parts.js';
 import { boxUV } from '../src/entity/boxUV.js';
 import { buildRig, rotateAboutPivot } from '../src/entity/rig.js';
 
@@ -76,6 +76,22 @@ ok(Math.min(...ys) === -8 && Math.max(...ys) === 24, `模型空间 y ${Math.min(
   ok(cg.length === 36, `苦力怕网格 ${cg.length} 面`);
   const ys = cg.flatMap((f) => f.corners.map((c) => c[1]));
   ok(Math.min(...ys) <= -1.99 && Math.max(...ys) <= 24.3, `苦力怕模型 y ${Math.min(...ys).toFixed(2)}..${Math.max(...ys).toFixed(2)}`);
+}
+
+/* 村民：VillagerModel 的 7 个部件、鼻子/帽檐是子件；手臂 3 盒；腿共用 0,22 */
+{
+  ok(VILLAGER.length === 7 && rigFor('villager') === VILLAGER, '村民骨架 7 个部件');
+  const head = VILLAGER.find((p) => p.name === 'head');
+  const body = VILLAGER.find((p) => p.name === 'body');
+  const arms = VILLAGER.find((p) => p.name === 'arms');
+  ok(head.boxes.length === 2 && body.boxes.length === 2, '村民头/身各有两层');
+  ok(arms.boxes.length === 3, '村民双臂 + 交叉臂 3 个盒子');
+  ok(JSON.stringify(head.boxes[0].box) === '[-4,-10,-4,8,10,8]', '村民头盒 8×10×8');
+  ok(JSON.stringify(body.boxes[0].box) === '[-4,0,-3,8,12,6]', '村民身体 8×12×6');
+  const faces = buildRig(VILLAGER, {});
+  ok(faces.length === 66, `村民网格 ${faces.length} 面（11 盒 × 6）`);
+  const leftLeg = buildRig(VILLAGER).filter((f) => f.part === 'left_leg' && f.dir === 'north')[0];
+  ok(leftLeg.uv[0] >= 0 && leftLeg.uv[2] <= 16, '村民左腿镜像仍取 0..16 的共用贴图');
 }
 
 console.log(fail ? `\n${fail} 项失败` : '\n全部通过');

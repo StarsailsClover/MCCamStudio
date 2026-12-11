@@ -62,8 +62,12 @@ for (const b of boxes) {
   const n = boxUV({ u: 16, v: 16, w: 8, h: 12, d: 4 });
   const m = boxUV({ u: 16, v: 16, w: 8, h: 12, d: 4, mirror: true });
   const vSame = Object.keys(n).every((k) => n[k][1] === m[k][1] && n[k][3] === m[k][3]);
-  const uFlipped = Object.keys(n).every((k) => 64 - n[k][2] === m[k][0] && 64 - n[k][0] === m[k][2]);
-  ok(vSame && uFlipped, 'mirror 只翻 u 方向，v 不变');
+  const axis = 2 * 16 + 2 * (8 + 4);
+  const uFlipped = Object.keys(n).every((k) => axis - n[k][2] === m[k][0] && axis - n[k][0] === m[k][2]);
+  ok(vSame && uFlipped, 'mirror 只翻这个盒子的 u 展开带，v 不变');
+  /* 原版左右腿共用 0,22 一段贴图，镜像后不能跳到 48..64 那块空图 */
+  const leg = boxUV({ u: 0, v: 22, w: 4, h: 12, d: 4, mirror: true });
+  ok(leg.north[0] >= 0 && leg.north[2] <= 16, '共用贴图的镜像腿仍落在 0..16');
 }
 
 /* 角点 */

@@ -23,12 +23,12 @@ boxUV({ u: 16, v: 16, w: 8, h: 12, d: 4 })
       u    u+d  u+d+w  u+2d+w  u+2d+2w
 ```
 
-- `mirror` 只沿 u 翻（`64 - u`），v 不动——原版左手/右手的模型就是这么镜像的；
+- `mirror` 只沿这个盒子自己的 u 展开带翻（`2u+2(d+w) - u`），v 不动——原版左右腿共用同一段 0,22 贴图时不会跳到 48..64；
 - `boxCorners` 给 8 个角（1/16 方块单位，y 向下为正），供后续蒙皮/网格用。
 
 ## 验收（`npm run entity:test`）
 
-- 六面矩形都在 64×64 内、互不重叠；
+- 六面矩形都在该贴图尺寸内、互不重叠（实体贴图 64×32 / 64×64 都可能）；
 - 面积和 = 盒子表面积 `2(wh + wd + hd)`；
 - 平移后相对布局不变；mirror 只翻 u。
 
@@ -93,8 +93,8 @@ sampleTrack([[0,0,0,0],[0.5,-30,0,0],[1,0,0,0]], 0.25)  // → [-15, 0, 0]
 ## 浏览器入口 `entity.html`
 
 第四个 Vite 入口：`npm run dev` 后开 `/entity.html`，下拉选片段、拖时间条看姿势。
-贴图放 `public/entity/zombie.png`（从 `client.jar` 解，`public/entity/*.png` 已进 `.gitignore`，不进仓库）。
-这一版是 2D canvas 近似（只画朝前的面 + 深度排序）；换成 WebGL2 时几何和插值都不用改。
+贴图放 `public/entity/zombie.png`（从 `client.jar` 解；`.gitignore` 用白名单只跟踪实际用到的实体单图，构建产物 `atlas.png` 仍忽略）。
+这一版已经是 WebGL2 真盒体渲染；村民用 26.4 `VillagerModel` 的 7 部件（头/帽檐/鼻/身/双臂/双腿），基贴图之外再叠 `type/plains.png` 长袍层。
 
 ## 边界：只做 MCCS
 

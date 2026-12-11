@@ -24,11 +24,15 @@ export function boxUV({ u, v, w, h, d, mirror = false, texW = 64, texH = 64 }) {
     east: [u + d + w, v + d, u + d + w + d, v + d + h],
     south: [u + d + w + d, v + d, u + d + w + d + w, v + d + h],
   };
-  /* mirror 是左右翻：把每一面沿自身中线镜像，等价于交换 u 两端 */
+  /* mirror 是左右翻：只翻这个盒子自己的 UV 展开带（u 到 u+2(d+w)），
+   * 不是翻整张 64 texel 贴图。原版 CubeListBuilder.mirror() 对共用同一段
+   * 纹理的左右腿就是靠这个：猪/村民的左右腿都取 0,22，镜像后仍在 0..16。 */
   if (mirror) {
+    const span = 2 * (w + d);
+    const mid2 = 2 * u + span;
     for (const k of DIRS) {
       const r = rects[k];
-      rects[k] = [texW - r[2], r[1], texW - r[0], r[3]];
+      rects[k] = [mid2 - r[2], r[1], mid2 - r[0], r[3]];
     }
   }
   return rects;

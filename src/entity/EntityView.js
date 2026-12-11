@@ -51,6 +51,16 @@ export const ENTITY_MOBS = [
   { id: 'armor_stand', name: '盔甲架' },
 ];
 
+/* 26.4 单独烘焙的外层：
+ *   流浪者破布衣 / 溺尸外套 —— 同骨架外扩 0.25 texel；
+ *   村民类型层（默认平原）—— 基贴图是裸露皮肤，type/plains.png 才把长袍穿回去。
+ * 贴图里的透明像素就是没有东西的部分。 */
+export const ENTITY_OVERLAYS = {
+  stray: [{ src: '/entity/stray_overlay.png', grow: 0.25, tw: 64, th: 32 }],
+  drowned: [{ src: '/entity/drowned_outer_layer.png', grow: 0.25, tw: 64, th: 64 }],
+  villager: [{ src: '/entity/villager_type_plains.png', grow: 0.02, tw: 64, th: 64 }],
+};
+
 /* 26.4 equipment/humanoid 的材质；盔甲架也挂 HumanoidArmorLayer，只是骨架不同。 */
 export const ARMOR_MATS = ['leather', 'chainmail', 'copper', 'diamond', 'gold', 'iron', 'netherite', 'turtle_scute'];
 export const ARMOR_MOBS = new Set(['zombie', 'husk', 'drowned', 'skeleton', 'stray', 'wither_skeleton', 'player', 'player_slim', 'armor_stand']);
@@ -86,10 +96,13 @@ export class EntityView {
     this.overlayLegs = new Map();
     this.trimTex = new Map();
     this.imgCache = new Map();
+    this.overlayLayers = [];
+    this._overlaySerial = 0;
     this._gearSerial = 0;
     this._initGL();
     this._bindCamera();
     this._loadTexture(texture);
+    this._loadOverlays(mob);
     this._loop = this._loop.bind(this);
     this.raf = requestAnimationFrame(this._loop);
   }
@@ -178,6 +191,19 @@ export class EntityView {
     return t;
   }
 
+  _loadOverlays(mob) {
+    const infos = ENTITY_OVERLAYS[mob] || [];
+    const serial = ++this._overlaySerial;
+    this.overlayLayers = [];
+    if (!infos.length) return;
+    Promise.all(infos.map((info) => this._loadImage(info.src))).then((imgs) => {
+      if (serial !== this._overlaySerial) return;
+      this.overlayLayers = infos
+        .map((info, i) => (imgs[i] ? { info, tex: this._makeTexture(imgs[i]) } : null))
+        .filter(Boolean);
+    });
+  }
+
   _tintMask(img, material, armorMat) {
     const c = document.createElement('canvas');
     c.width = img.naturalWidth; c.height = img.naturalHeight;
@@ -246,6 +272,7 @@ export class EntityView {
     this.state.time = 0;
     this.state.tex = ENTITY_TEXTURES[id] || ENTITY_TEXTURES.zombie;
     this._loadTexture(this.state.tex);
+    this._loadOverlays(id);
     this.aiT = 0;
     if (!AI_MOBS.has(id)) { this.state.ai = false; this.aiState = ''; this.aiDist = null; }
     this.clipDef = CLIPS[this.state.clip] || CLIPS.idle;
@@ -346,6 +373,22 @@ export class EntityView {
     return rig.length * 6;
   }
 
+  /* 外层衣物：同骨架、盒体外扩，UV 仍按原始盒展开，避免贴图被拉伸。
+   * 26.4 的 StrayClothingLayer / DrownedOuterLayer 都是 0.25 texel。 */
+  _growPart(p, grow) {
+    const growOne = (b) => {
+      if (!b.box) return b;
+      const [x, y, z, w, h, d] = b.box;
+      return { ...b, box: [x - grow, y - grow, z - grow, w + grow * 2, h + grow * 2, d + grow * 2], uv: b.uv || { w, h, d } };
+    };
+    return { ...p, boxes: p.boxes ? p.boxes.map(growOne) : [growOne({ tex: p.tex, box: p.box })] };
+  }
+
+  _overlayFaces(pose, info) {
+    const parts = rigFor(this.state.mob).map((p) => this._growPart(p, info.grow));
+    return buildRig(parts, mapPose(this.state.mob, pose));
+  }
+
   /* 盔甲：只放大几何，UV 仍按原 8×12×4 的展开盒取图；纹饰再外扩 0.2 texel 防共面。
    * 盔甲架用的是 HumanoidArmorModel 的盒子，但头枢轴 y=1、腿枢轴 y=11。 */
   _armorFaces(piece, pose, extra = 0) {
@@ -412,6 +455,10 @@ export class EntityView {
     gl.bindTexture(gl.TEXTURE_2D, this.tex);
     gl.uniform4f(this.uTint, 1, 1, 1, 1);
     gl.drawArrays(gl.TRIANGLES, 0, n);
+    for (const layer of this.overlayLayers) {
+      const ov = this._overlayFaces(pose, layer.info);
+      this._drawMesh(ov, layer.tex, layer.info.tw, layer.info.th, false);
+    }
     this._drawGear(pose);
   }
 
@@ -444,6 +491,7 @@ export class EntityView {
     cv.removeEventListener('wheel', this._wheel);
     const extra = new Set([...this.armorMain.values(), ...this.armorLegs.values(), ...this.overlayMain.values(), ...this.overlayLegs.values(), ...this.trimTex.values()]);
     for (const t of extra) this.gl.deleteTexture(t);
+    for (const layer of this.overlayLayers) this.gl.deleteTexture(layer.tex);
     this.gl.deleteTexture(this.tex);
     this.gl.deleteBuffer(this.vbo);
     this.gl.deleteVertexArray(this.vao);
