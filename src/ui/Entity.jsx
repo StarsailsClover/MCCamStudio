@@ -120,7 +120,7 @@ export default function Entity({ node, ctx }) {
         right={
           <>
             <span className="mono" style={{ color: 'var(--tx-3)' }}>
-              {stats ? `${stats.faces} 面 · ${fmt(stats.length, 2)}s` : status}
+              {stats ? `${stats.faces} 面${stats.armorFaces ? `（含盔甲 ${stats.armorFaces}）` : ''} · ${fmt(stats.length, 2)}s` : status}
             </span>
             {warn ? <span className="entity-warn">{warn}</span> : null}
           </>

@@ -295,10 +295,23 @@ export class EntityView {
     if (!this.state.ai) { this.aiState = ''; this.aiDist = null; }
   }
 
+  /* 盔甲几何在 HUD 里也要算面数：每件盔甲是 parts.length 个盒子 × 6 面。
+   * 只看贴图是否已载入，不重复 buildRig；纹饰/皮革 overlay 复用同一几何，不另计面。 */
+  _armorFaceCount() {
+    if (!this.gear.mat || !ARMOR_MOBS.has(this.state.mob)) return 0;
+    let n = 0;
+    for (const piece of ARMOR_PIECES) {
+      if (piece.leggings ? this.armorLegs.has(this.gear.mat) : this.armorMain.has(this.gear.mat)) n += piece.parts.length * 6;
+    }
+    return n;
+  }
+
   stats() {
+    const armorFaces = this._armorFaceCount();
     return {
       mob: this.state.mob, clip: this.state.clip, time: +this.state.time.toFixed(2),
-      length: this.clipDef.length, faces: this.faces, texOk: !!this.texOk, texW: this.texW, texH: this.texH,
+      length: this.clipDef.length, faces: this.faces + armorFaces, baseFaces: this.faces, armorFaces,
+      texOk: !!this.texOk, texW: this.texW, texH: this.texH,
       ai: this.state.ai, aiState: this.aiState || '', aiDist: this.aiDist ?? null,
       angles: this._angles || {},
       gear: { ...this.gear }, canArmor: ARMOR_MOBS.has(this.state.mob),

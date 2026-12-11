@@ -139,7 +139,7 @@ const norm = (a) => { const l = Math.hypot(...a) || 1; return [a[0] / l, a[1] / 
 
 /* ---------- 骨架 → 顶点 ---------- */
 const S = RIG_ROOT.scale, TY = RIG_ROOT.translate[1];
-let faces = 0;
+let baseFaces = 0;
 let vbuf = new Float32Array(42 * 30);
 
 /* 把面列表打成一串顶点；tw/th 是这张贴图的尺寸（盔甲 64×32，人形贴图可能 64×64） */
@@ -184,7 +184,7 @@ function upload(pose) {
   gl.bindVertexArray(vao);
   gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
   gl.bufferData(gl.ARRAY_BUFFER, buf, gl.DYNAMIC_DRAW);
-  faces = rig.length;
+  baseFaces = rig.length;
   return rig.length * 6;
 }
 
@@ -434,10 +434,23 @@ if (/^[0-9a-f]{6}$/i.test(q.get('dye') || '')) { gear.dye = '#' + q.get('dye'); 
 loadTex(q.get('tex') || q.get('mob') || 'zombie');
 prepareGear();
 
+/* 盔甲面数：每件是 parts.length 个盒子 × 6 面；纹饰/皮革 overlay 复用同一几何，不另计。 */
+const armorFaceCount = () => {
+  if (!ARMOR_MOBS.has(mobSel.value) || !gear.mat) return 0;
+  let n = 0;
+  for (const piece of ARMOR_PIECES) {
+    const t = piece.leggings ? armorLegsTex[gear.mat] : armorTex[gear.mat];
+    if (t) n += piece.parts.length * 6;
+  }
+  return n;
+};
+
 const label = (extra = '') => {
   const m = mobInfo(mobSel.value);
   const g = gear.mat ? ` · ${gear.mat}${gear.trim ? `/${gear.pattern}/${gear.trim}` : ''}` : '';
-  hud.textContent = `${m.name} · ${faces} 面 · ${cur.length}s · t=${curT.toFixed(2)}${g}${extra}`;
+  const armor = armorFaceCount();
+  const total = baseFaces + armor;
+  hud.textContent = `${m.name} · ${total} 面${armor ? `（含盔甲 ${armor}）` : ''} · ${cur.length}s · t=${curT.toFixed(2)}${g}${extra}`;
 };
 
 mobSel.onchange = () => { loadTex(mobSel.value); };
@@ -524,5 +537,5 @@ window.__stats = () => {
       tot++;
       if (!(px[0] === 18 && px[1] === 20 && px[2] === 28)) { fg++; hit.add(`${px[0]},${px[1]},${px[2]}`); }
     }
-  return { faces, fg, tot, ratio: +(fg / tot).toFixed(3), colors: hit.size };
+  return { faces: baseFaces, armorFaces: armorFaceCount(), totalFaces: baseFaces + armorFaceCount(), fg, tot, ratio: +(fg / tot).toFixed(3), colors: hit.size };
 };
