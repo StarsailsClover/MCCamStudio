@@ -43,7 +43,7 @@ export class Sampler {
     return u ? [u[4] || 16, u[5] || 16] : [16, 16];
   }
 
-  compose(name, baseTex, overTex) {
+  compose(name, baseTex, overTex, tint) {
     if (this.raw[name]) return name;
     const b = this.get(baseTex), o = this.get(overTex);
     if (!b || !o) return null;
@@ -54,6 +54,8 @@ export class Sampler {
     for (let y = 0; y < H; y++) {
       for (let x = 0; x < W; x++) {
         const cb = this.at(b, x + 0.5, y + 0.5), co = this.at(o, x + 0.5, y + 0.5);
+        /* 原版的图案是白色蒙版，真正的颜色来自 NBT 里的染料色，所以蒙版本身要乘一次 tint */
+        if (tint) { co[0] *= tint[0]; co[1] *= tint[1]; co[2] *= tint[2]; }
         const a = co[3] / 255;
         const i = (y * W + x) * 4;
         data[i] = cb[0] * (1 - a) + co[0] * a;

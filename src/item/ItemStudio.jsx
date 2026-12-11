@@ -18,6 +18,14 @@ const ROW = 30;
 const hex2rgb = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16), 255];
 const rgb2hex = (c) => '#' + c.slice(0, 3).map((v) => v.toString(16).padStart(2, '0')).join('');
 
+/* 16 种染料色：旗帜图案在原版里是白色蒙版 × 染料色 */
+const BANNER_DYE = {
+  white: 0xf9fffe, orange: 0xf07613, magenta: 0xbd44b3, light_blue: 0x3aafd9,
+  yellow: 0xf8c627, lime: 0x70b919, pink: 0xed8dac, gray: 0x3e4447,
+  light_gray: 0x8e8e86, cyan: 0x158991, purple: 0x792aac, blue: 0x35399d,
+  brown: 0x724728, green: 0x546d1b, red: 0xa12722, black: 0x141519,
+};
+
 export default function ItemStudio({ mode = 'item' } = {}) {
   const isCube = mode === 'cube';
   const canvasRef = useRef(null);
@@ -47,6 +55,8 @@ export default function ItemStudio({ mode = 'item' } = {}) {
   const patternRef = useRef('');
   const [bannerPattern, setBannerPattern] = useState('');
   const bannerPatternRef = useRef('');
+  const [bannerTint, setBannerTint] = useState('white');
+  const bannerTintRef = useRef('white');
   const variantRef = useRef('');
   const facingRef = useRef(0);
   const [ver, setVer] = useState(0);          // 网格变了就 +1，触发 React 重绘 2D 层片
@@ -192,10 +202,13 @@ export default function ItemStudio({ mode = 'item' } = {}) {
         if (/_wall?_?banner$|_banner$/.test(rec.b || id) && bannerPatternRef.current) {
           const cloth = faces.find((f) => /^entity\/banner\/cloth_/.test(f.tex));
           if (cloth) {
+            const hex = BANNER_DYE[bannerTintRef.current] || BANNER_DYE.white;
+            const tint = [((hex >> 16) & 255) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255];
             const tex = c.sampler.compose(
-              `banner__${bannerPatternRef.current}__${cloth.tex}`,
+              `banner__${bannerPatternRef.current}__${bannerTintRef.current}__${cloth.tex}`,
               cloth.tex,
               `entity/banner/${bannerPatternRef.current}`,
+              tint,
             );
             if (tex) {
               faces = faces.map((f) => (f.tex === cloth.tex ? { ...f, tex } : f));
@@ -222,6 +235,9 @@ export default function ItemStudio({ mode = 'item' } = {}) {
             note += ` · ${patternRef.current}`;
           }
         }
+        let over = false;
+        for (const f of faces) for (const q of f.corners) if (q[0] < -0.01 || q[0] > 16.01 || q[1] < -0.01 || q[1] > 16.01) over = true;
+        if (over) note += ' · 超出 16³（编辑器会裁切）';
         g = voxelizeBlock(rec.b || id, faces, c.sampler, tintOf(rec.b || id));
       }
     }
@@ -256,6 +272,7 @@ export default function ItemStudio({ mode = 'item' } = {}) {
   useEffect(() => { window.__itemLoad = load; }, [load]);
   useEffect(() => {
     window.__itemPattern = (p) => { patternRef.current = p; setPattern(p); return load(itemIdRef.current); };
+    window.__itemBannerTint = (t) => { bannerTintRef.current = t; setBannerTint(t); return load(itemIdRef.current); };
     window.__itemBannerPattern = (p) => { bannerPatternRef.current = p; setBannerPattern(p); return load(itemIdRef.current); };
     window.__itemState = (vk, k = 0) => {
       variantRef.current = vk; facingRef.current = k;
@@ -796,6 +813,16 @@ export default function ItemStudio({ mode = 'item' } = {}) {
           )}
           {catalog && itemId && /_banner$/.test(itemId) && (
             <>
+              <label className="dim">图案颜色 · {bannerTint}</label>
+              <div className="row2">
+                <select value={bannerTint} onChange={(e) => {
+                  bannerTintRef.current = e.target.value;
+                  setBannerTint(e.target.value);
+                  load(itemId);
+                }}>
+                  {Object.keys(BANNER_DYE).map((n) => <option key={n} value={n}>{n}</option>)}
+                </select>
+              </div>
               <label className="dim">旗帜图案 {bannerPattern ? `· ${bannerPattern}` : '· 素色'}</label>
               <div className="row2">
                 <select value={bannerPattern} onChange={(e) => {
