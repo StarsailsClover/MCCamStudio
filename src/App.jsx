@@ -23,7 +23,7 @@ import { readLibrary, writeLibrary, addEntry, dropEntry, findEntry, entryLabel }
 import { blinkAt } from './lib/blink.js';
 import { speakPitch, bakeSpeak } from './lib/speak.js';
 import { gazeAt } from './lib/gaze.js';
-import { ghostTimes } from './lib/onion.js';
+import { ghostTimes, ONION_PARTS, partsOf } from './lib/onion.js';
 import {
   channelsOf, channelsOfBone, sampleChannel, fitRange, normalizeSeries, handleAt,
   setTangent, clearTangent, offsetChannel,
@@ -161,6 +161,9 @@ export default function App() {
   /* 步长按帧算（20 fps）：1 帧看衔接，2~3 帧看慢动作里的走势 */
   const [onionStep, setOnionStep] = useState(1);
   const onionStepRef = useRef(1);
+  /* 只叠哪些部位：看手臂弧线时整身的鬼影是噪声 */
+  const [onionPart, setOnionPart] = useState('all');
+  const onionPartRef = useRef('all');
   /* 渲染循环是挂载时建的闭包，读 state 只会读到第一次的值 —— 缩放要走 ref */
   const zoomRef = useRef(1);
   const ktsRef = useRef(null);
@@ -1016,7 +1019,8 @@ export default function App() {
               const tr = customRef.current;
               const t = clockRef.current.t;
               if (!onionRef.current || clockRef.current.playing || !tr) return [];
-              return ghostTimes(t, tr.duration, onionStepRef.current / 20).map((g) => ({ t: g.t, side: g.side, tint: g.tint }));
+              return ghostTimes(t, tr.duration, onionStepRef.current / 20)
+                .map((g) => ({ t: g.t, side: g.side, tint: g.tint, parts: partsOf(onionPartRef.current) }));
             },
           },
           hist: {
@@ -1090,7 +1094,8 @@ export default function App() {
             /* 洋葱皮只在暂停时出现：播放中前后帧本来就一闪而过，叠影只会糊成一片 */
             const track = customRef.current;
             const ghosts = onionRef.current && !clk.playing && track
-              ? ghostTimes(t, track.duration, onionStepRef.current / 20).map((g) => ({ pose: buildPose(g.t).pose, tint: g.tint }))
+              ? ghostTimes(t, track.duration, onionStepRef.current / 20)
+                .map((g) => ({ pose: buildPose(g.t).pose, tint: g.tint, parts: partsOf(onionPartRef.current) }))
               : null;
             scene.render({ eye, target: look, charPos: pos, charYaw: yaw, pose, face, ghosts, t });
           } catch (err) {
@@ -1651,6 +1656,15 @@ export default function App() {
                       </button>
                     ))}
                     <span className="mono dim">{(onionStep / 20).toFixed(2)}s</span>
+                  </div>
+                )}
+                {onion && (
+                  <div className="row onion-part">
+                    <select value={onionPart} title="只叠这些部位；其余部位在叠影里不画"
+                      onChange={(e) => { onionPartRef.current = e.target.value; setOnionPart(e.target.value); }}>
+                      {ONION_PARTS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                    </select>
+                    <span className="mono dim">只叠</span>
                   </div>
                 )}
                 <div className="row">

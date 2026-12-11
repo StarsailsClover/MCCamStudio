@@ -6,7 +6,7 @@ import { loadAssets } from '../assets/blocks.js';
 import { loadWorld } from './world.js';
 import { meshChunk } from './mesher.js';
 import { buildLight, lightFactor } from './light.js';
-import { buildCharGeometry, BONE_COUNT, BONE_INDEX } from '../lib/charGeom.js';
+import { buildCharGeometry, BONE_COUNT, BONE_INDEX, BONES } from '../lib/charGeom.js';
 import { makeCloudTexture } from './clouds.js';
 import { applyProps } from './props.js';
 import { skyAt } from './sky.js';
@@ -376,15 +376,29 @@ export class WorldScene {
       ghostList = ghostIn.map((g, i) => {
         const buf = this.ghostBufs[i] || (this.ghostBufs[i] = new Float32Array(BONE_COUNT * 16));
         buildBoneMatrices(g.pose, buf);
+        /* 只叠某些部位：没点名的骨缩成一个点（全零 + m33=1）。
+         * 这套骨骼是每块方块刚性绑一根骨（没有混权），所以塌缩不会漏出残影；
+         * 换成带混权的模型就得改成按骨丢索引了。 */
+        if (g.parts && g.parts.length) {
+          for (let b = 0; b < BONE_COUNT; b++) {
+            if (g.parts.includes(BONES[b])) continue;
+            const off = b * 16;
+            buf.fill(0, off, off + 16);
+            buf[off + 15] = 1;
+          }
+        }
         const gp = g.pose || {};
         return {
           bones: buf,
           bend: [gp.rarm?.bend || 0, gp.larm?.bend || 0, gp.rleg?.bend || 0, gp.lleg?.bend || 0],
           tint: g.tint || [1, 1, 1],
+          parts: g.parts || null,
         };
       });
     }
 
+    /* 给无头验证留一份：叠了哪些部位是「看不见的配置」，只能这样确认生效 */
+    this.lastGhostParts = ghostList ? ghostList.map((g) => (g.parts ? g.parts.slice() : null)) : null;
     this.backend.render({
       W, H, vp, eye, fog: this.fog, atm,
       sky: { right, up, fwd: f, tan: Math.tan(fov / 2), aspect },

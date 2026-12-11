@@ -2,7 +2,7 @@
  * 1) ghostTimes 的边界（片头/片尾/中间）
  * 2) 浏览器里真的多画了两张 —— 用截图哈希比对，不靠肉眼
  */
-import { ghostTimes, ONION_STEP, ONION_TINTS } from '../src/lib/onion.js';
+import { ghostTimes, ONION_STEP, ONION_TINTS, ONION_PARTS, partsOf } from '../src/lib/onion.js';
 import puppeteer from 'puppeteer-core';
 import http from 'node:http';
 import fs from 'node:fs';
@@ -37,6 +37,17 @@ console.log('ghostTimes');
   ok(ghostTimes(2, 4, 0).length === 0, 'step=0 不画（否则和自己重合）');
   const g = ghostTimes(2, 4, 0.5);
   eq(g[0].t, 1.5, 'step 可换');
+}
+
+console.log('部位');
+{
+  const ids = ONION_PARTS.map((p) => p.id);
+  ok(new Set(ids).size === ids.length, '部位 id 不重复');
+  ok(ids.includes('all') && ONION_PARTS.find((p) => p.id === 'all').bones === null, '全身是 null（叠全部）');
+  ok(JSON.stringify(partsOf('arms')) === JSON.stringify(['rarm', 'larm']), '双臂 = rarm + larm');
+  ok(partsOf('nope') === null, '未知部位当全身（宁可多画，不画空）');
+  ok(ONION_PARTS.every((p) => p.bones === null || p.bones.every((b) => ['head', 'body', 'rarm', 'larm', 'rleg', 'lleg'].includes(b))),
+    '部位里的骨名都对得上骨骼表');
 }
 
 /* 极简 PNG 解码：只认 8 位 RGB/RGBA、非隔行 —— puppeteer 截的就是这种。
@@ -225,6 +236,58 @@ const jOn = await p.screenshot({ clip: canvasBox, encoding: 'binary' });
   ok(moved > 1500, `跳跃这一帧叠影覆盖够大（${moved} 像素）`);
   ok(cool > 200, `过去那一帧是冷色（${cool} 像素偏蓝）`);
   ok(warm > 200, `将来那一帧是暖色（${warm} 像素偏红）`);
+}
+
+/* ── 只叠双臂：整身鬼影变少，但手臂还在 ── */
+{
+  const beforePart = await p.evaluate(() => window.__world().scene.lastGhostParts);
+  ok(Array.isArray(beforePart) && beforePart.every((x) => x === null), '默认全身（parts 为 null）', JSON.stringify(beforePart));
+
+  await p.evaluate(() => {
+    const s = document.querySelector('.row.onion-part select');
+    const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
+    set.call(s, 'arms'); s.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await new Promise(r => setTimeout(r, 700));
+  const parts = await p.evaluate(() => window.__world().scene.lastGhostParts);
+  ok(Array.isArray(parts) && parts.length > 0 && parts.every((x) => JSON.stringify(x) === JSON.stringify(['rarm', 'larm'])),
+    '场景里真的按「只叠双臂」在画', JSON.stringify(parts));
+
+  const armsShot = await p.screenshot({ clip: canvasBox, encoding: 'binary' });
+  const A = readPng(Buffer.from(jOff)), B = readPng(Buffer.from(armsShot)), F = readPng(Buffer.from(jOn));
+  const count = (X, ctxBuf) => {
+    let n = 0;
+    for (let i = 0; i < X.data.length; i += X.bpp) {
+      const d = Math.abs(ctxBuf.data[i] - X.data[i]) + Math.abs(ctxBuf.data[i + 1] - X.data[i + 1]) + Math.abs(ctxBuf.data[i + 2] - X.data[i + 2]);
+      if (d >= 12) n++;
+    }
+    return n;
+  };
+  const full = count(A, F), arms = count(A, B);
+  /* 别用「像素变少」当断言：叠影是画在本体后面的，被挡住的部分本来就看不见，
+   * 所以「整身」和「只叠双臂」的可见像素能差不多（这里 2997 → 2660，只差 11%）。
+   * 真正该钉的是「画面确实变了、手臂还在」，以及场景里传的 parts 是对的。 */
+  let diff = 0;
+  for (let i = 0; i < A.data.length; i += A.bpp) {
+    if (Math.abs(B.data[i] - F.data[i]) + Math.abs(B.data[i + 1] - F.data[i + 1]) + Math.abs(B.data[i + 2] - F.data[i + 2]) >= 12) diff++;
+  }
+  ok(arms > 200, `只叠双臂时手臂鬼影还在（${arms} 像素和「不叠」不同）`);
+  ok(diff > 100, `「整身」和「只叠双臂」画面明显不同（${diff} 像素）`);
+  ok(arms <= full + 120, `只叠部位不会画出更多鬼影（${full} → ${arms}）`);
+
+  /* 留一张对比图：整身 / 只叠双臂 */
+  if (process.argv[2]) {
+    fs.writeFileSync(path.join(process.argv[2], 'onion-arms.png'), Buffer.from(armsShot));
+    fs.writeFileSync(path.join(process.argv[2], 'onion-full.png'), Buffer.from(jOn));
+  }
+
+  await p.evaluate(() => {
+    const s = document.querySelector('.row.onion-part select');
+    const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
+    set.call(s, 'all'); s.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await new Promise(r => setTimeout(r, 400));
+  ok(await p.evaluate(() => window.__world().scene.lastGhostParts.every((x) => x === null)), '切回全身');
 }
 
 await b.close();

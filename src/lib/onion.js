@@ -15,6 +15,22 @@ export const ONION_TINTS = {
   prev: [0.34, 0.54, 0.98],
   next: [1.00, 0.52, 0.26],
 };
+/* 只叠哪些部位：看手臂弧线时，整身的鬼影是噪声。
+ * null = 全身。骨名与 pose.js 的 BONES 一致，顺序也照它排。 */
+export const ONION_PARTS = [
+  { id: 'all', name: '全身', bones: null },
+  { id: 'head', name: '头', bones: ['head'] },
+  { id: 'arms', name: '双臂', bones: ['rarm', 'larm'] },
+  { id: 'legs', name: '双腿', bones: ['rleg', 'lleg'] },
+  { id: 'body', name: '躯干', bones: ['body'] },
+];
+
+/** 部位 id → 要显示的骨名数组；未知 id 当全身（宁可多画，不要画出空的叠影） */
+export function partsOf(id) {
+  const p = ONION_PARTS.find((x) => x.id === id);
+  return p ? p.bones : null;
+}
+
 /* 叠影强度：交给后端的混合常量（GL 的 blendColor / WGSL 的 blendConstant） */
 export const ONION_ALPHA = 0.42;
 

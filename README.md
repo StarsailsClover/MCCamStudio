@@ -173,7 +173,13 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   timeline step, not a fixed 0.1 s of wall clock, so ghosts do not depend on frame rate — and the
   step is selectable as 1 / 2 / 3 frames (0.05–0.15 s): one frame judges a cut, three judge the
   arc through a slow move. Ghosts are suppressed while playing — during playback the two neighbours
-  blur together into noise.
+  blur together into noise. They can also be limited to **one body part** (head / arms / legs / torso):
+  the parts you did not pick are collapsed to a point by zeroing their bone matrices (all zeros with
+  m33 = 1, so the vertices land on a single degenerate point — this rig is rigid per bone, no blended
+  weights, so nothing leaks). Worth knowing when judging a screenshot: the ghosts are drawn *behind*
+  the body, so hiding a part that the solid body already covers changes almost nothing on screen —
+  at one jump frame, going from full body to arms-only moved 345 pixels out of ~3000 ghost pixels.
+  Pick the limb that actually swings out if you want the difference to be obvious.
 - **Limb bend (elbow / knee).** The rig is six bones, so a limb is one rigid box — but MC limbs fold
   halfway down, the way Mine-imator's *Bending* does. Each arm and leg carries a `bend` angle; the
   vertex shader folds everything below `BEND_POINT` around that height before the bone matrix is
