@@ -543,7 +543,7 @@ else {
   await new Promise((r) => setTimeout(r, 300));
   const undone = await page.evaluate((i) => +window.__anim().track.keys[i].t, keyDrag.i);
   const histAfter = await page.evaluate(() => window.__animHist());
-  if (Math.abs(undone - keyDrag.t) > 0.01) animFails.push(`撤销没有恢复关键帧时间（${undone}≠${keyDrag.t} hist ${JSON.stringify(histBefore)}->${JSON.stringify(histAfter)}）`);
+  if (Math.abs(undone - keyDrag.t) > 0.01) animFails.push(`撤销没有恢复关键帧时间（${undone}≠${keyDrag.t} hist ${JSON.stringify(histBefore)}->${JSON.stringify(histAfter)} t ${undone}）`);
   await page.waitForFunction(() => {
     const b = [...document.querySelectorAll('button')].find((x) => (x.title || '').includes('重做动画编辑'));
     return !!b && !b.disabled;

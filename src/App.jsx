@@ -629,7 +629,7 @@ export default function App() {
     window.__play = (on) => setPlayingSafe(!!on);
     window.__playing = () => playingRef.current;
     window.__seam = () => seamRef.current;
-    window.__animHist = () => ({ undo: animHist.current.stack.length, redo: animHist.current.redo.length });
+    window.__animHist = () => ({ undo: animHist.current.stack.length, redo: animHist.current.redo.length, topT: animHist.current.stack.at(-1)?.track?.track?.keys?.[0]?.t ?? null, nowT: animRef.current.track?.keys?.[0]?.t ?? null, entries: animHist.current.stack.map((e) => ({ t: e.track?.track?.keys?.[0]?.t ?? null, key: e.key })) });
     window.__perf = () => engine.perf;
     window.__ops = () => opsRef.current.map(({ id, label, menu, key, checked, disabled }) => ({ id, label, menu, key, checked: !!checked, disabled: !!disabled }));
     window.__op = (id) => { const o = opsRef.current.find((x) => x.id === id); if (o) o.run(); return !!o; };
@@ -734,7 +734,7 @@ export default function App() {
     /* 把当前下拉里的动作接在轨道末尾（过渡秒数由面板给） */
     animAppend: (id, blend, trim) => applyAnim((a) => appendAction(a, id, blend, trim)),
     animRetimeSeam: (t, gap) => applyAnim((a) => setSeamGap(a, t, gap), 'seam-drag'),
-    animMoveKey: (i, t) => applyAnim((a) => moveAnimKey(a, i, t), 'char-drag'),
+    animMoveKey: (i, t, gid = 0) => applyAnim((a) => moveAnimKey(a, i, t), `char-drag:${gid}`),
     animEndGesture, animUndo, animRedo,
     animCanUndo, animCanRedo,
     animBone: (b, ax) => boneValue(animRef.current, b, ax),

@@ -65,6 +65,7 @@ export default function Timeline({ node, ctx }) {
   /* 接缝：joinTracks 记下的时间点 + 它到下一帧的跨度（就是那段过渡） */
   const seamDrag = useRef(null);
   const charDrag = useRef(null);
+  const charGid = useRef(0);
   const seams = (anim?.track ? seamTimes(anim.track) : []).map((t) => {
     const next = anim.track.keys.find((k) => k.t > t + 0.004);
     return { t, end: next ? next.t : t + 0.35 };
@@ -220,6 +221,7 @@ export default function Timeline({ node, ctx }) {
                               ctx.animPickChannel(c.bone, c.axis);
                               ctx.animPickKey(i);
                               setFrame(Math.round(k.t * FPS));
+                              charGid.current += 1;
                               charDrag.current = { i, x: e.clientX, moved: false };
                             }}
                             onPointerMove={(e) => {
@@ -230,10 +232,11 @@ export default function Timeline({ node, ctx }) {
                               const r = trackRef.current.getBoundingClientRect();
                               const t = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
                               const f = Math.round(start + t * span);
-                              ctx.animMoveKey(i, f / FPS);
+                              ctx.animMoveKey(i, f / FPS, charGid.current);
                               setFrame(f);
                             }}
-                            onPointerUp={() => { charDrag.current = null; ctx.animEndGesture?.(); }}
+                            /* 不在这里清撤销组：每次按下已有独立 gid，避免 pointerup 提前断组产生空步 */
+                            onPointerUp={() => { charDrag.current = null; }}
                           />
                         );
                       })}
