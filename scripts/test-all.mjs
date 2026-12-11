@@ -39,6 +39,7 @@ const TESTS = [
   { name: 'library-test', kind: 'node', file: 'scripts/library-test.mjs' },
   { name: 'expression-test', kind: 'node', file: 'scripts/expression-test.mjs' },
   { name: 'speak-test', kind: 'node', file: 'scripts/speak-test.mjs' },
+  { name: 'voice-test', kind: 'node', file: 'scripts/voice-test.mjs' },
   { name: 'firstpaint', kind: 'gpu', file: 'scripts/firstpaint.mjs' },
   { name: 'studio-floor', kind: 'gpu', file: 'scripts/studio-floor.mjs' },
   { name: 'pose-video', kind: 'gpu', file: 'scripts/pose-video.mjs' },

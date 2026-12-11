@@ -22,6 +22,7 @@ import { createHistory, record, endGesture, undo, redo, canUndo, canRedo } from 
 import { readLibrary, writeLibrary, addEntry, dropEntry, findEntry, entryLabel } from './lib/library.js';
 import { blinkAt } from './lib/blink.js';
 import { speakPitch, bakeSpeak } from './lib/speak.js';
+import { findOnsets, speakFromOnsets } from './lib/voice.js';
 import { gazeAt } from './lib/gaze.js';
 import { ghostTimes, ONION_PARTS, partsOf } from './lib/onion.js';
 import {
@@ -150,6 +151,10 @@ export default function App() {
   const [speakAmt, setSpeakAmt] = useState(0.1);
   const speakRef = useRef(false);
   const speakAmtRef = useRef(0.1);
+  /* 有语音就用语音的音节，没有就用节拍合成：前者对得上画面里的台词，
+   * 后者在没有音轨时也能让角色「动起来像在说话」 */
+  const [voice, setVoice] = useState(null);
+  const voiceRef = useRef(null);
   const SPEAK_RATE = 4.2;
   const SPEAK_SEED = 7;
 
@@ -933,9 +938,13 @@ export default function App() {
     if (bendForceRef.current) {
       for (const k in bendForceRef.current) if (pose[k]) pose[k].bend = bendForceRef.current[k];
     }
-    /* 说话点头：叠加层，所以任何动作（内置/自定义/BVH/视频追踪）都能直接说话 */
+    /* 说话点头：叠加层，所以任何动作（内置/自定义/BVH/视频追踪）都能直接说话。
+     * 有语音分析结果时跟着真实音节走（语音驱动），否则用节拍合成 */
     if (speakRef.current && pose.head) {
-      pose.head.rx += speakPitch(t, { rate: SPEAK_RATE, amount: speakAmtRef.current, seed: SPEAK_SEED });
+      const v = voiceRef.current;
+      pose.head.rx += (v && v.onsets && v.onsets.length)
+        ? speakFromOnsets(t, v.onsets, { amount: speakAmtRef.current })
+        : speakPitch(t, { rate: SPEAK_RATE, amount: speakAmtRef.current, seed: SPEAK_SEED });
     }
     /* 视线带着头动一点：MC 角色没有眼球骨骼，头是唯一看得见的视线信号 */
     if (faceRef.current.on) {
@@ -1248,12 +1257,47 @@ export default function App() {
     }
   };
 
+  /* 加载一段语音：解码 → 混单声道 → 切音节。不解码就没法知道「哪一刻在说话」 */
+  const loadVoice = async (e) => {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    try {
+      const raw = await f.arrayBuffer();
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) { setStatus('这个浏览器没有 WebAudio，读不了音频'); return; }
+      const ac = new AC();
+      const ab = await ac.decodeAudioData(raw);
+      try { await ac.close(); } catch { /* 有些实现关不掉，不影响分析 */ }
+      const n = ab.length;
+      const mono = new Float32Array(n);
+      for (let c = 0; c < ab.numberOfChannels; c++) {
+        const d = ab.getChannelData(c);
+        for (let i = 0; i < n; i++) mono[i] += d[i] / ab.numberOfChannels;
+      }
+      const onsets = findOnsets(mono, ab.sampleRate);
+      voiceRef.current = { name: f.name, onsets, dur: ab.duration };
+      setVoice({ name: f.name, n: onsets.length, dur: ab.duration });
+      setStatus(`语音：${f.name} · ${onsets.length} 个音节 / ${ab.duration.toFixed(1)}s —— 勾上「说话」听节奏`);
+    } catch (err) {
+      voiceRef.current = null; setVoice(null);
+      setStatus('这段音频解不开：' + (err && err.message ? err.message : err));
+    }
+  };
+
   /* 把说话点头烘进轨道：整条重采样成 20 fps，之后它就是一串普通关键帧，
    * 能进导出、能进本地库、也能再手改 */
   const doBakeSpeak = () => {
     const cur = customRef.current;
     if (!cur) { setStatus('先有一份可编辑的动作，再烘'); return; }
-    const next = bakeSpeak(cur, evaluateTrack, { fps: 20, amount: speakAmtRef.current, rate: SPEAK_RATE, seed: SPEAK_SEED });
+    const v = voiceRef.current;
+    const voiceOn = !!(v && v.onsets && v.onsets.length);
+    /* 语音驱动的音节只有 100~200ms，20 fps 采不到顶点，30 fps 才够 */
+    const next = bakeSpeak(cur, evaluateTrack, {
+      fps: voiceOn ? 30 : 20,
+      amount: speakAmtRef.current, rate: SPEAK_RATE, seed: SPEAK_SEED,
+      source: voiceOn ? 'voice' : 'beat',
+      pitch: voiceOn ? (t) => speakFromOnsets(t, v.onsets, { amount: speakAmtRef.current }) : undefined,
+    });
     endGesture(histRef.current);
     applyCustom(next, 'speak-bake');
     setStatus(`已烘说话点头：${next.keys.length} 帧 / ${next.duration.toFixed(2)}s · 幅度 ${speakAmtRef.current.toFixed(2)}rad`);
@@ -1365,6 +1409,14 @@ export default function App() {
     /* 只验「编码器 + 封装」那一层：draw 不做事，所以同一帧编 N 次，
      * 不花 SwiftShader 的渲染时间（真机一次 2s 导出要 66s，全套回归扛不住） */
     window.__expFps = () => fpsRef.current;
+    /* 无头测试塞一段合成波形：与真实路径共用 findOnsets */
+    window.__voiceFromSamples = (arr, sr) => {
+      const onsets = findOnsets(Float32Array.from(arr), sr);
+      voiceRef.current = { name: 'test', onsets, dur: arr.length / sr };
+      setVoice({ name: 'test', n: onsets.length, dur: arr.length / sr });
+      return onsets;
+    };
+    window.__voiceNow = () => (voiceRef.current ? { n: voiceRef.current.onsets.length, name: voiceRef.current.name } : null);
     window.__encodeShort = async (sec = 0.4, fps = 30) => {
       const sc = sceneRef.current;
       if (!sc) return null;
@@ -1493,6 +1545,18 @@ export default function App() {
                 onChange={(e) => { const v = +e.target.value; speakAmtRef.current = v; setSpeakAmt(v); }} />
             </label>
           )}
+          <div className="row voice">
+            <input type="file" accept="audio/*" title="载入一段语音，点头会跟着音节走"
+              onChange={loadVoice} />
+            {voice ? (
+              <>
+                <span className="mono dim">{voice.n} 音节 · {voice.dur.toFixed(1)}s</span>
+                <button onClick={() => { voiceRef.current = null; setVoice(null); setStatus('已清除语音，回到节拍合成'); }}>清除</button>
+              </>
+            ) : (
+              <span className="mono dim">没载语音 → 用节拍合成</span>
+            )}
+          </div>
           <label>动作
             <select value={action} onChange={(e) => pickAction(e.target.value)}>
               {ACTION_OPTIONS.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}

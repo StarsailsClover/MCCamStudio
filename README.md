@@ -132,6 +132,14 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   half-waves: the head only ever dips below the base pose and comes back, never above, which leaves a
   small downward DC bias (≈ 0.35 × amplitude) — that is the "head slightly lowered while talking" look,
   and the test pins the ceiling on it. Two ways to keep it: leave the checkbox on (preview only), or
+  A **voice clip** can drive the rhythm instead of the synthetic beat: `voice.js` cuts syllables out
+  of the waveform (10 ms RMS envelope → runs above a threshold that follows the noise floor and the
+  peak, runs closer than 70 ms merged, segments shorter than 35 ms dropped), and the nod follows those
+  onsets — one dip per syllable, depth from that syllable's loudness. The threshold is relative
+  (`max(floor + 8 dB, peak − 20 dB)`), because a fixed one turns a quiet take into silence and a loud
+  take into "every breath is a word". Baking a voice-driven track uses 30 fps rather than 20: a syllable
+  is 100–200 ms and 20 fps simply does not sample its peak. Without a clip the layer falls back to the
+  synthetic beat, so a character can still "talk" before anyone records anything.
   「烘说话点头」 which resamples the whole track at 20 fps and adds the nod into `head.rx` — after
   that it is ordinary keyframes, so it exports, saves to the library and can be hand-edited. Baking
   bakes the *whole* track, not just the head channel: a pose is a whole in this format, and writing

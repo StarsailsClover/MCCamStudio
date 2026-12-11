@@ -82,6 +82,9 @@ export function speakYaw(t, o = {}) {
  */
 export function bakeSpeak(track, evaluateTrack, o = {}) {
   const fps = Math.max(5, Math.min(60, o.fps ?? 20));
+  /* 点头的来处可换：默认是节拍合成，也可以是「语音切出来的音节」（voice.js）。
+   * 传函数而不是传一个 mode 字符串，是因为调用方还要决定幅度、来源等参数 */
+  const pitch = typeof o.pitch === 'function' ? o.pitch : (t) => speakPitch(t, o);
   const dur = +track.duration || 1;
   const n = Math.max(2, Math.round(dur * fps) + 1);
   const keys = [];
@@ -93,7 +96,7 @@ export function bakeSpeak(track, evaluateTrack, o = {}) {
       pose[bone] = { ...ch };
     }
     const head = pose.head || (pose.head = {});
-    head.rx = (head.rx || 0) + speakPitch(t, o);
+    head.rx = (head.rx || 0) + pitch(t);
     const face = ev.face ? { ...ev.face } : undefined;
     keys.push(face && Object.keys(face).length ? { t, pose, face } : { t, pose });
   }
@@ -101,6 +104,6 @@ export function bakeSpeak(track, evaluateTrack, o = {}) {
     ...track,
     keys,
     /* 采样点之间都是线性段，逐帧看不出差别；但保留用户原来的 loop / name */
-    baked: { kind: 'speak', rate: o.rate ?? 4.2, amount: o.amount ?? 0.1, seed: o.seed ?? 1, fps },
+    baked: { kind: 'speak', rate: o.rate ?? 4.2, amount: o.amount ?? 0.1, seed: o.seed ?? 1, fps, source: o.source || 'beat' },
   };
 }

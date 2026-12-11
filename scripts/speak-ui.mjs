@@ -138,6 +138,99 @@ await new Promise((r) => setTimeout(r, 400));
 ok('撤销回到烘之前（81 → 原来的帧数）', await page.evaluate(() => window.__track().keys.length < 81),
   String(await page.evaluate(() => window.__track().keys.length)));
 
+/* ── 语音驱动：有音节表时点头跟着音节走，而不是凭空节拍 ── */
+/* 合成一段「声音」交给页面（和真实路径共用 findOnsets）：0.30s 与 0.90s 各一个音节 */
+const onsets = await page.evaluate(() => {
+  const sr = 16000, n = sr * 1.4;
+  const arr = new Float32Array(n);
+  for (const st of [0.3, 0.9]) {
+    const a = Math.round(st * sr), len = Math.round(0.14 * sr);
+    for (let i = 0; i < len; i++) {
+      const envl = Math.min(1, i / (0.01 * sr), (len - i) / (0.01 * sr));
+      arr[a + i] = 0.3 * envl * Math.sin(2 * Math.PI * 180 * i / sr);
+    }
+  }
+  return window.__voiceFromSamples(arr, sr);
+});
+ok('合成波形切出两个音节（0.30 / 0.90）', onsets.length === 2 && Math.abs(onsets[0].t - 0.3) < 0.03 && Math.abs(onsets[1].t - 0.9) < 0.03,
+  JSON.stringify(onsets.map((o) => o.t)));
+ok('页面记下了语音（__voiceNow）', (await page.evaluate(() => window.__voiceNow()?.n)) === 2);
+
+const at = async (t) => { await scrub(t); await new Promise((r) => setTimeout(r, 140)); return page.evaluate(() => window.__poseNow().head.rx); };
+/* 量的是**说话层贡献了多少**：关掉再量一次同一时刻的基准姿态。
+ * 直接量绝对值会把轨道/待机的头部姿态算进来（第一次就是这么误判成 0.05 的） */
+const on = {}, off = {};
+for (const t of [0.37, 0.6, 0.05]) {
+  await setCheck('说话', false);
+  off[t] = await at(t);
+  await setCheck('说话', true);
+  on[t] = await at(t);
+}
+const dPeak = on[0.37] - off[0.37];
+const dGap = on[0.6] - off[0.6];
+const dQuiet = on[0.05] - off[0.05];
+ok('语音音节中点确实低头', dPeak > 0.03, dPeak.toFixed(3));
+ok('两个音节之间是平的（不是等幅节拍）', Math.abs(dGap) < 0.006, dGap.toFixed(3));
+ok('第一个音节之前也是平的', Math.abs(dQuiet) < 0.006, dQuiet.toFixed(3));
+ok('峰值明显高于间隙', dPeak - Math.max(dGap, dQuiet) > 0.03, `${dPeak.toFixed(3)} vs ${Math.max(dGap, dQuiet).toFixed(3)}`);
+
+/* 语音驱动烘焙用 30 fps（20 fps 采不到 100~200ms 音节的顶） */
+await page.evaluate(() => {
+  const s = [...document.querySelectorAll('select')].find((x) => [...x.options].some((o) => o.value === 'wave'));
+  const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
+  set.call(s, 'wave'); s.dispatchEvent(new Event('change', { bubbles: true }));
+});
+await new Promise((r) => setTimeout(r, 300));
+await btn('复制「挥手」');
+await new Promise((r) => setTimeout(r, 400));
+await btn('烘说话点头');
+await new Promise((r) => setTimeout(r, 700));
+const vb = await page.evaluate(() => ({ n: window.__track().keys.length, baked: window.__track().baked }));
+ok('语音驱动烘焙用 30 fps（4s → 121 帧）', vb.n === 121, String(vb.n));
+ok('烘焙记录了来源是 voice', vb.baked && vb.baked.source === 'voice', JSON.stringify(vb.baked));
+ok('状态栏报了幅度与帧数', /已烘说话点头/.test(await page.evaluate(() => document.querySelector('.status')?.textContent || '')));
+
+/* ── 真路径：写一个 WAV 上传，走 WebAudio 解码 ──
+ * 上面那条用钩子塞波形，验的是「分析」；这条验的是「文件能不能进来」。 */
+{
+  const sr = 16000, secs = 1.4;
+  const n = Math.round(sr * secs);
+  const pcm = Buffer.alloc(n * 2);
+  for (const st of [0.3, 0.9]) {
+    const a = Math.round(st * sr), len = Math.round(0.14 * sr);
+    for (let i = 0; i < len; i++) {
+      const envl = Math.min(1, i / (0.01 * sr), (len - i) / (0.01 * sr));
+      const v = Math.max(-1, Math.min(1, 0.3 * envl * Math.sin(2 * Math.PI * 180 * i / sr)));
+      pcm.writeInt16LE(Math.round(v * 32767), (a + i) * 2);
+    }
+  }
+  const hdr = Buffer.alloc(44);
+  hdr.write('RIFF', 0); hdr.writeUInt32LE(36 + pcm.length, 4); hdr.write('WAVE', 8);
+  hdr.write('fmt ', 12); hdr.writeUInt32LE(16, 16); hdr.writeUInt16LE(1, 20); hdr.writeUInt16LE(1, 22);
+  hdr.writeUInt32LE(sr, 24); hdr.writeUInt32LE(sr * 2, 28); hdr.writeUInt16LE(2, 32); hdr.writeUInt16LE(16, 34);
+  hdr.write('data', 36); hdr.writeUInt32LE(pcm.length, 40);
+  const outDir = process.argv[2] || '/tmp';
+  fs.mkdirSync(outDir, { recursive: true });
+  const wav = path.join(outDir, 'voice-test.wav');
+  fs.writeFileSync(wav, Buffer.concat([hdr, pcm]));
+
+  const input = await page.$('.row.voice input[type=file]');
+  ok('面板上有语音文件输入框', !!input);
+  await input.uploadFile(wav);
+  await page.waitForFunction(() => (window.__voiceNow()?.n ?? 0) >= 2, { timeout: 20000 });
+  const got = await page.evaluate(() => window.__voiceNow());
+  ok('上传 WAV 后 WebAudio 解码出了两个音节', got && got.n === 2, JSON.stringify(got));
+  ok('状态栏报了音节数', /语音：.*2 个音节/.test(await page.evaluate(() => document.querySelector('.status')?.textContent || '')),
+    await page.evaluate(() => document.querySelector('.status')?.textContent));
+}
+
+/* 清掉语音回到节拍合成 */
+await page.evaluate(() => [...document.querySelectorAll('.row.voice button')].find((b) => b.textContent === '清除')?.click());
+await new Promise((r) => setTimeout(r, 300));
+ok('清除后回到节拍合成（__voiceNow 为空）', (await page.evaluate(() => window.__voiceNow())) === null);
+await page.evaluate(() => [...document.querySelectorAll('.row.voice button')].find((b) => b.textContent === '清除')?.click());
+await page.evaluate(() => { const c = [...document.querySelectorAll('label.check')].find((x) => x.textContent.includes('说话')); if (c.querySelector('input').checked) c.querySelector('input').click(); });
+
 /* 留一张图：把镜头贴近头部 */
 await page.evaluate(() => {
   window.__lookY(1.62);
