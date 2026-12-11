@@ -51,7 +51,13 @@ boxUV({ u: 16, v: 16, w: 8, h: 12, d: 4 })
 
 **粗/细手臂**：玩家模型有两套——classic 4 texel（Steve）与 slim 3 texel（Alex），
 原版是 `new PlayerModel(boolean slim)`。`humanoid({ slim: true })` 会把手臂盒子改成
-`right (-2,-2,-2, 3,12,4)` / `left (0,-2,-2, 3,12,4)`，pivot 仍钉在 ±5，所以肩宽不变、只是变细。
+`right (-2,-2,-2, 3,12,4)` / `left (-1,-2,-2, 3,12,4)`，pivot 仍钉在 ±5：左臂内缘落在 x=4，
+正好贴住 8 texel 宽的身体右缘，不会留出 1 texel 的悬空缝。玩家皮肤的左臂 UV 取 `(32,48)`，
+右臂取 `(40,16)`；僵尸贴图没有 `(32,48)` 这一段，所以这两项只在 `humanoid()` 里覆盖，不改全局 `HUMANOID`。
+
+**僵尸默认臂**：`ZombieModel` 每帧调用 `AnimationUtils.animateZombieArms`，待机时 base xRot 为
+`-90°`（`-π/2.25` 只用于 aggressive/挥臂分支）。`mapPose('zombie'|'husk'|'drowned', …)` 会把
+双臂的 xRot 先加 `-90°`，再叠加走路/挥手片段；否则会渲染成玩家那种垂臂站姿。
 
 ## 对照证据
 

@@ -19,10 +19,11 @@ export const HUMANOID = [
 /* 玩家有粗/细两种手臂：classic 4 texel（Steve）、slim 3 texel（Alex）。
  * 原版 PlayerModel(boolean slim) 里只改手臂宽度与内缩 1 texel，其余 part 不变。 */
 export function humanoid({ slim = false } = {}) {
-  if (!slim) return HUMANOID;
+  /* 玩家皮肤的左臂 UV 在 32,48，右臂在 40,16；僵尸贴图没有 32,48 这一段，
+   * 所以不能把 HUMANOID 全局改掉，只在这里为玩家覆盖。 */
   return HUMANOID.map((p) => {
-    if (p.name === 'right_arm') return { ...p, box: [-2, -2, -2, 3, 12, 4] };
-    if (p.name === 'left_arm') return { ...p, box: [0, -2, -2, 3, 12, 4] };
+    if (p.name === 'left_arm') return { ...p, tex: [32, 48], box: slim ? [-1, -2, -2, 3, 12, 4] : p.box };
+    if (p.name === 'right_arm' && slim) return { ...p, box: [-2, -2, -2, 3, 12, 4] };
     return p;
   });
 }
@@ -107,12 +108,20 @@ export function rigFor(kind = 'zombie') {
   if (kind === 'creeper') return CREEPER;
   if (kind === 'villager') return VILLAGER;
   if (kind === 'player_slim') return humanoid({ slim: true });
+  if (kind === 'player') return humanoid({ slim: false });
   return HUMANOID;
 }
 
 /* 片段通道名 → 骨架 part 名。苦力怕没有手臂：把四条腿按原版对角相位
  * （前左/后右一组、前右/后左一组）接到 rleg/lleg/rarm/larm 四个通道上。 */
 export function mapPose(kind, pose = {}) {
+  /* 僵尸/尸壳/溺尸的默认姿势是双臂向前平举；片段里的摆臂叠加在这个 -90° 之上，
+   * 否则待机时手臂会像玩家一样垂在身体两侧。数值来自 ZombieModel/AnimationUtils。 */
+  if (kind === 'zombie' || kind === 'husk' || kind === 'drowned') {
+    const base = -90;
+    const add = (a) => [ (a?.[0] || 0) + base, a?.[1] || 0, a?.[2] || 0 ];
+    return { ...pose, right_arm: add(pose.right_arm), left_arm: add(pose.left_arm) };
+  }
   if (kind !== 'creeper') return pose;
   const rArm = pose.rarm || pose.right_arm;
   const lArm = pose.larm || pose.left_arm;

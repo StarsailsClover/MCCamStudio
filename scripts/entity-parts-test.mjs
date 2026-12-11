@@ -52,7 +52,12 @@ ok(Math.min(...ys) === -8 && Math.max(...ys) === 24, `模型空间 y ${Math.min(
   ok(wide.box[3] === 4 && thin.box[3] === 3, `手臂宽度 classic ${wide.box[3]} / slim ${thin.box[3]}`);
   ok(wide.pose[0] === thin.pose[0] && wide.pose[0] === -5, 'pivot 不变（-5）');
   const l = humanoid({ slim: true }).find((p) => p.name === 'left_arm');
-  ok(l.box[0] === 0 && l.box[3] === 3, '左手内缩：x=0、宽 3');
+  ok(l.box[0] === -1 && l.box[3] === 3, '左手内缩：x=-1、宽 3（贴住身体，不悬空）');
+  const slimLeftWorld = l.box[0] + l.pose[0];
+  ok(slimLeftWorld === 4, `细臂左臂内缘 x=${slimLeftWorld}，与身体右缘 4 贴合`);
+  const classic = humanoid({ slim: false }).find((p) => p.name === 'left_arm');
+  ok(classic.tex[0] === 32 && classic.tex[1] === 48, '玩家左臂 UV 32,48（右臂 40,16）');
+  ok(rigFor('player').find((p) => p.name === 'left_arm').tex[0] === 32, 'rigFor(player) 也走玩家双臂 UV');
 }
 
 /* 骷髅：四肢 2 texel，没有 hat */
@@ -92,6 +97,14 @@ ok(Math.min(...ys) === -8 && Math.max(...ys) === 24, `模型空间 y ${Math.min(
   ok(faces.length === 66, `村民网格 ${faces.length} 面（11 盒 × 6）`);
   const leftLeg = buildRig(VILLAGER).filter((f) => f.part === 'left_leg' && f.dir === 'north')[0];
   ok(leftLeg.uv[0] >= 0 && leftLeg.uv[2] <= 16, '村民左腿镜像仍取 0..16 的共用贴图');
+}
+
+/* 僵尸默认双臂向前平举，片段摆动叠加在 -90° 上 */
+{
+  const p = mapPose('zombie', { right_arm: [0, 0, 0], left_arm: [30, 0, 0] });
+  ok(p.right_arm[0] === -90 && p.left_arm[0] === -60, `僵尸默认臂 ${p.right_arm[0]}° / 叠加后 ${p.left_arm[0]}°`);
+  const h = mapPose('husk', {}) && mapPose('drowned', {});
+  ok(h.right_arm[0] === -90, '尸壳/溺尸同样前伸');
 }
 
 console.log(fail ? `\n${fail} 项失败` : '\n全部通过');
