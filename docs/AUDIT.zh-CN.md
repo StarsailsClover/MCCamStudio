@@ -21,7 +21,7 @@
 
 ## 本轮 UI 跟进：其他线新增界面
 
-- 盘点其他线的独立 UI：`src/item/ItemStudio.jsx`（1,202 行，含 CubeStudio / 方块状态 / 陶罐花纹 / 画笔 / 层片 / 作品库）、`src/struct/StructStudio.jsx`（209 行）、`src/entity/EntityStudio.js`（270 行）、`src/WorldApp.jsx`（2,153 行）。
+- 盘点其他线的独立 UI：`src/item/ItemStudio.jsx`（1,243 行，含 CubeStudio / 方块状态 / 陶罐花纹 / 画笔 / 层片 / 作品库）、`src/struct/StructStudio.jsx`（209 行）、`src/entity/EntityStudio.js`（496 行）、`src/WorldApp.jsx`（2,153 行）。
 - **物品工作区接完整编辑器**：顶栏“物品编辑 / 方块编辑”原样挂载 `ItemStudio` / `CubeStudio`，不再只有图标预览；样式用 `item-embed.css` 的 `@scope (.mccs-studio)` 隔离，独立页继续用 `item.css`。
 - **首屏自动选中**：Cube 模式选石头，物品模式选钻石剑；目录、状态行、视口立即有内容，避免打开就是黑屏。
 - **命令表接入**：`物品` 菜单 / F3 可搜“完整 ItemStudio”“CubeStudio”“返回物品预览”；`帮助 → 打开旧世界页` 保留 `WorldApp` 的世界工具入口。

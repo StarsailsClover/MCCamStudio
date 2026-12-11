@@ -6,7 +6,7 @@
 
 | 界面 / 组件 | 其他线位置 | 统一外壳 | 状态 |
 | --- | --- | --- | --- |
-| ItemStudio 完整编辑器 | `src/item/ItemStudio.jsx`（1,239 行） | 物品工作区 → “物品编辑” | ✅ 已原生挂载 |
+| ItemStudio 完整编辑器 | `src/item/ItemStudio.jsx`（1,243 行） | 物品工作区 → “物品编辑” | ✅ 已原生挂载 |
 | CubeStudio | 同一内核 `mode="cube"`；`src/cube/main.jsx` | 物品工作区 → “方块编辑” | ✅ 已原生挂载 |
 | 方块状态选择 | `ItemStudio` 右栏 `variant / facing` | 随 CubeStudio 一起接入 | ✅ |
 | 陶罐花纹 / cube compose | `bad7d41` 起的 `shapes` / 花纹控制 | 随 CubeStudio 一起接入 | ✅ |
@@ -25,7 +25,7 @@
 | F3 操作搜索 | `src/ui/SearchMenu.jsx` | 全局 F3 / 顶栏“搜索” | ✅ Blender 式分组、类别 Lucide 图标、↑↓/Enter/Esc、最近操作；选中行/高亮色走 token |
 | 大纲漏斗与搜索 | `src/ui/Outliner.jsx` | 大纲区域头 | ✅ 相机/物体漏斗真过滤（不再只调暗）、行内清除搜索、空态图标 |
 | StructStudio 独立页 | `src/struct/StructStudio.jsx`（209 行） | 结构工作区 `src/ui/Struct.jsx`（365 行） | ✅ 外壳为超集：样本轨、分组、批量图、生成器 |
-| EntityStudio 独立页（盔甲/纹饰/染皮） | `src/entity/EntityStudio.js`（458 行，非 React） | 实体工作区 `src/ui/Entity.jsx` + 时间线 | ◐ 模型/片段/骨骼/贴图/AI 已原生；盔甲、纹饰、皮革染色、盔甲架仍只在独立页，`EntityView` 没有 `setGear` |
+| EntityStudio 独立页（盔甲/纹饰/染皮） | `src/entity/EntityStudio.js`（496 行，非 React） | 实体工作区 `src/ui/Entity.jsx` + 时间线 | ◐ 模型/片段/骨骼/贴图/AI 已原生；盔甲、纹饰、皮革染色、盔甲架仍只在独立页，`EntityView` 没有 `setGear` |
 | WorldApp 旧世界页 | `src/WorldApp.jsx`（2,153 行） | 第七工作区“世界”同源 iframe | ◐ 过渡宿主；旧页内工具全可达，未原生化 |
 | gltest | `gltest.html` | 不进入产品外壳 | — 开发页 |
 
