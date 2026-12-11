@@ -202,7 +202,7 @@ drawContainer(ctx, screenId, state, { scale })
 
 ## 9. 已落地的 UI 切片
 
-- 第八工作区「界面」：`src/ui/HudStudio.jsx`，左栏全量 572 项资产（HUD 84 / 容器 155 / 控件 135 / 其他 198），带搜索；中间像素预览（棋盘/深/浅底、1–8×）；右栏属性、九宫格/动画元数据、快捷栏组合与使用约定。
+- 第八工作区「界面」：`src/ui/HudStudio.jsx`，左栏全量 572 项资产（HUD 84 / 容器 155 / 控件 135 / 其他 198），带搜索；中间像素预览（棋盘/深/浅底、1–8×）；容器 `screen` 资产可切「裁 176×166 / 全景」，裁切只取左上 blit 区。右栏属性、九宫格/动画元数据、快捷栏组合与使用约定。
 - 29 条人工命名在 `src/hud/catalog.js`，按 jar 内 `source` 对齐全量 manifest；其余资产回退到文件名。
 - 入口接线：`src/state/layout.js`（`界面` → `hud`）、`TopBar`、`AreaTree`、`App.jsx`。
 - 回归：`scripts/ui-assert.mjs` 新增「界面」用例（4 分类、≥80 行、236/286 双栏、364px 预览、画布高）。

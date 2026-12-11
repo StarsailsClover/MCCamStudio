@@ -87,6 +87,7 @@ export default function HudStudio({ node, ctx }) {
   const [selPath, setSelPath] = useState('hud/gui/sprites/hud/hotbar.png');
   const [scale, setScale] = useState(2);
   const [bg, setBg] = useState('checker');
+  const [crop, setCrop] = useState(true);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -119,7 +120,7 @@ export default function HudStudio({ node, ctx }) {
   }, [all, cat, q]);
 
   const selected = all.find((a) => a.path === selPath) || all[0] || FALLBACK[0];
-  const pick = (a) => { setSelPath(a.path); setScale(a.scale || 2); setBg('checker'); };
+  const pick = (a) => { setSelPath(a.path); setScale(a.scale || 2); setBg('checker'); setCrop(true); };
   const chooseCat = (id) => {
     setCat(id);
     const first = all.find((a) => a.cat === id);
@@ -133,6 +134,9 @@ export default function HudStudio({ node, ctx }) {
   const total = manifest?.count || all.length;
   const nine = selected.meta?.gui?.scaling;
   const anim = selected.meta?.animation;
+  const isScreen = selected.kind === 'screen' && selected.size[0] === 256 && selected.size[1] === 256;
+  const shotW = (isScreen && crop ? 176 : selected.size[0]) * scale;
+  const shotH = (isScreen && crop ? 166 : selected.size[1]) * scale;
 
   return (
     <div className="hud-studio">
@@ -203,6 +207,12 @@ export default function HudStudio({ node, ctx }) {
               <button type="button" title="放大" onClick={() => setScale((s) => Math.min(8, s + 1))}>+</button>
               <button type="button" title="适应画布" onClick={() => setScale(selected.scale)}><Maximize2 size={11} /></button>
             </div>
+            {isScreen ? (
+              <div className="hud-bgseg">
+                <button type="button" className={crop ? 'on' : ''} onClick={() => setCrop(true)} title="原版 blit 区域 176×166">裁 176×166</button>
+                <button type="button" className={!crop ? 'on' : ''} onClick={() => setCrop(false)} title="完整 256×256 图集">全景</button>
+              </div>
+            ) : null}
             <div className="hud-bgseg">
               {['checker', 'dark', 'light'].map((m) => (
                 <button key={m} type="button" className={bg === m ? 'on' : ''} onClick={() => setBg(m)} title={m === 'checker' ? '透明棋盘' : m === 'dark' ? '深色底' : '浅色底'}>
@@ -214,21 +224,23 @@ export default function HudStudio({ node, ctx }) {
 
           <Checker mode={bg}>
             <div className="hud-preview">
-              <img
-                src={`./${selected.path}`}
-                alt={label(selected)}
-                draggable={false}
-                style={{ width: px(selected.size[0] * scale), height: px(selected.size[1] * scale), imageRendering: 'pixelated' }}
-              />
+              <div className="hud-shot" style={{ width: px(shotW), height: px(shotH) }}>
+                <img
+                  src={`./${selected.path}`}
+                  alt={label(selected)}
+                  draggable={false}
+                  style={{ width: px(selected.size[0] * scale), height: px(selected.size[1] * scale), imageRendering: 'pixelated' }}
+                />
+              </div>
             </div>
-            <div className="hud-axis"><span>0</span><span>{selected.size[0]}</span></div>
+            <div className="hud-axis"><span>0</span><span>{isScreen && crop ? 176 : selected.size[0]}</span></div>
           </Checker>
 
           <div className="hud-stagefoot">
             <ImageIcon size={11} />
             <span className="mono hud-path">{selected.source}</span>
             <span className="grow" />
-            <span className="mono">{selected.scale}× 默认</span>
+            <span className="mono">{isScreen && crop ? 'blit 176×166 · ' : ''}{selected.scale}× 默认</span>
           </div>
         </main>
 

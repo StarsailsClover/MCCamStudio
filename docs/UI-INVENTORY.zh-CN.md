@@ -26,7 +26,7 @@
 | 资源包导出 | `src/item/pack.js` | 完整编辑器右栏 + 原预览顶栏 | ✅ |
 | 物品编辑器主题 token | `src/item/item-embed.css` | `.mccs-studio` 的 `--bg/--panel/--line/--ink/--dim/--accent` 已映射外壳 `--c-*/--line-2/--tx*` | ✅ 深色控件/选中态/文本域已换灰阶，独立页不受影响 |
 | F3 操作搜索 | `src/ui/SearchMenu.jsx` | 全局 F3 / 顶栏“搜索” | ✅ Blender 式分组、类别 Lucide 图标、↑↓/Enter/Esc、最近操作；选中行/高亮色走 token |
-| HUD 资产工作区 | `src/ui/HudStudio.jsx` + `public/hud/assets.json` | 第八工作区「界面」 | ✅ 全量 572 项 GUI 资产（HUD 84 / 容器 155 / 控件 135 / 其他 198），29 条人工命名按 jar source 对齐；分类搜索、棋盘/深/浅底整数倍预览、九宫格/动画元数据、属性检查器与快捷栏组合；`ui:assert` 覆盖 4 分类、≥80 行、236/286 双栏和 364px 预览；截图 `docs/assets/hud.png` |
+| HUD 资产工作区 | `src/ui/HudStudio.jsx` + `public/hud/assets.json` | 第八工作区「界面」 | ✅ 全量 572 项 GUI 资产（HUD 84 / 容器 155 / 控件 135 / 其他 198），29 条人工命名按 jar source 对齐；分类搜索、棋盘/深/浅底整数倍预览、容器 176×166 blit 裁切、九宫格/动画元数据、属性检查器与快捷栏组合；`ui:assert` 覆盖 4 分类、≥80 行、236/286 双栏和 364px 预览；截图 `docs/assets/hud.png` |
 | TNPmeme 面部图集选择器 | `src/components/AtlasPicker.jsx`；旧 `WorldApp` 的 `.atlas-block` | 尚未进统一外壳 | ⏳ 组件和交互已在仓库（64×64 原皮肤、蓝框眼带 / 红框虹膜、拖完热更新），但只挂在已停止支持的 `world.html`；统一实体工作区还没有眼层 rig，接入前先补 `EntityView` 的面部层 |
 | 原生世界舞台皮肤 | `WorldNative.jsx` + `.wn-*` | 世界工作区 | ✅ 舞台/右栏直接继承外壳 token，不再加载 `world.css`；旧完整页 `world.html` 已停止支持，仅作冻结夹具 |
 | 3D 视口 N 侧栏 | `Viewport.jsx` 的 `.vp-npanel` | 布局 / 动画 / 渲染工作区 | ✅ Blender 式条目 / 工具 / 视图三页；角色位置与朝向、世界对象、相机关键帧、工具模式、叠加层都接真实状态；252px，可拖 208–420 |
