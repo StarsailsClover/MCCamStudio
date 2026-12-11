@@ -570,6 +570,15 @@ try {
   if (!sign.status.includes('oak_sign')) embedFails.push(`告示牌没打开（${sign.status}）`);
   if (!sign.status.includes('全分辨率')) embedFails.push(`告示牌没有走全分辨率（${sign.status}）`);
   if (!sign.hud.includes('quad')) embedFails.push(`告示牌没有 quad 统计（${sign.hud}）`);
+  /* 告示牌文字：真实文本层，不是图标；验证 textarea 与状态都还在全分辨率外壳里 */
+  await page.evaluate(() => { window.__signText('Hello MC\n你好，方块'); window.__signColor('red'); window.__signGlow(true); });
+  await new Promise((r) => setTimeout(r, 900));
+  const signText = await page.evaluate(() => ({
+    value: document.querySelector('.mccs-studio .is-right textarea')?.value || '',
+    status: document.querySelector('.mccs-studio .statusline')?.textContent || '',
+  }));
+  if (!signText.value.includes('Hello MC')) embedFails.push('告示牌文字没写进 textarea');
+  if (!signText.status.includes('全分辨率')) embedFails.push(`告示牌文字层没有保持全分辨率（${signText.status}）`);
 
   await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent.includes('返回预览'))?.click());
   await new Promise((r) => setTimeout(r, 500));

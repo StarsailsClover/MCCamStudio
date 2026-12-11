@@ -73,6 +73,14 @@ body { background: var(--bg); color: var(--ink); font: 13px/1.5 Inter, system-ui
 .is button:hover { border-color: #3a4250; }
 .is button.on { background: var(--accent); color: #0d1117; border-color: var(--accent); }
 .is button:disabled { opacity: .4; cursor: not-allowed; }
+.is textarea {
+  width: 100%; min-height: 56px; resize: vertical;
+  background: #12141a; border: 1px solid var(--line); color: var(--ink);
+  border-radius: 6px; padding: 6px 8px; font: 12px/1.45 ui-monospace, Menlo, monospace;
+  user-select: text;
+}
+.is textarea:focus { outline: none; border-color: var(--accent); }
+
 .is input[type=range]:disabled { opacity: .35; cursor: not-allowed; }
 .row2 { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
 .row2 input[type=color] { width: 42px; height: 26px; background: none; border: 1px solid var(--line); border-radius: 6px; }
