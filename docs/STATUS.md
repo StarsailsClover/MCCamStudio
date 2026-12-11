@@ -46,6 +46,15 @@ Nothing is listed as done on the strength of it compiling.
    Measured silhouette at full swell: 1.393 × 1.134 against a predicted 1.396 × 1.103.
 6. **`docs/*` language**: three audits were committed in Chinese only, breaking the repo's
    "English primary + `.zh-CN` copy" convention. Fixed in this commit.
+7. **WebGPU clouds: two bootstrapping bugs, both only visible on real hardware.**
+   The cloud draw was gated on `this.cloudBuf`, but that buffer is created *by* `setCloudMesh`
+   inside the same block, so the pass never ran: 36 708 quads in the scene, zero pixels on screen,
+   while WebGL2 looked fine. Once that gate was lifted, `setCloudMesh` computed its capacity as
+   `this.cloudCap * 2` with `cloudCap` still `undefined` → `NaN` → `createBuffer({size: NaN})`
+   threw, the frame died and the whole page fell back to the WebGL2 studio, which reads as
+   "WebGPU is unavailable" rather than "the cloud buffer is wrong".
+   Both are now guarded by text assertions in `wgsl-layout-test` (no `if (this.cloudBuf && …)`
+   gate; capacity growth must use `this.cloudCap || 0`).
 
 ## 3. Process lessons worth keeping
 

@@ -115,5 +115,9 @@ ok('render pass 内没有重复写同一 buffer 的同一段', renderBody !== ''
 ok('日月各用一份 UBO', /this\.celU = \[0, 1\]\.map\(/.test(src));
 ok('日月顶点缓冲按两格开', /size: 2 \* CEL_STRIDE/.test(src));
 
+/* 云：缓冲由 setCloudMesh 懒建，绘制段绝不能先判 cloudBuf 存在，否则第一帧永远不建 */
+ok('云绘制不以 cloudBuf 存在为前置条件', !/if \(this\.cloudBuf && this\.bgCloud/.test(src));
+ok('云缓冲扩容不拿未初始化的容量算倍数', /this\.cloudCap \|\| 0/.test(src));
+
 console.log(`\n${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

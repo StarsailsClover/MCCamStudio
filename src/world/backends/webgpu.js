@@ -746,7 +746,9 @@ export class WebGpuBackend {
     const need = Math.max(16, verts.byteLength);
     if (!this.cloudBuf || need > this.cloudCap) {
       this.cloudBuf?.destroy();
-      this.cloudCap = Math.max(need, this.cloudCap * 2, 4096);
+      /* cloudCap 初值是 undefined，`undefined * 2` 是 NaN，`createBuffer({size: NaN})`
+       * 会直接抛 —— 表现成整页退回 WebGL2 的摄影棚，看着像「WebGPU 不可用」 */
+      this.cloudCap = Math.max(need, (this.cloudCap || 0) * 2, 4096);
       this.cloudBuf = device.createBuffer({ size: this.cloudCap, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
     }
     device.queue.writeBuffer(this.cloudBuf, 0, verts);
@@ -1131,12 +1133,16 @@ export class WebGpuBackend {
       pass.draw(s.skyFan.length / 4);
     }
 
-    if (this.cloudBuf && this.bgCloud && s.clouds !== false && s.cloudMesh && s.cloudMesh.verts.length) {
+    /* 注意：这里不能把 this.cloudBuf 当门槛 —— 缓冲是 setCloudMesh 建的，
+     * 先判空就永远建不出来（GL2 那边云一帧都没少，WebGPU 却整层不见，就是这个） */
+    if (this.bgCloud && s.clouds !== false && s.cloudMesh && s.cloudMesh.verts.length) {
       if (s.cloudMesh.verts !== this.cloudVertsRef) this.setCloudMesh(s.cloudMesh);
-      pass.setPipeline(this.pipeCloud);
-      pass.setBindGroup(0, this.bgCloud);
-      pass.setVertexBuffer(0, this.cloudBuf);
-      pass.draw(s.cloudMesh.verts.length / 4);
+      if (this.cloudBuf) {
+        pass.setPipeline(this.pipeCloud);
+        pass.setBindGroup(0, this.bgCloud);
+        pass.setVertexBuffer(0, this.cloudBuf);
+        pass.draw(s.cloudMesh.verts.length / 4);
+      }
     }
 
     if (this.bgTerrain && s.chunks.length) {

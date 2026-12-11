@@ -42,6 +42,14 @@
    y `(1 + 0.1·swelling⁴)/wobble`、`swelling = fuse/28`、引信 1.5 s，外加
    `getWhiteOverlayProgress` 的隔格闪白。满胀实测轮廓 1.393 × 1.134，公式预测 1.396 × 1.103。
 6. **`docs/*` 语言**：三份审计只写中文，违反仓库「英文为主 + `.zh-CN` 副本」的约定，本提交修掉。
+7. **WebGPU 的云，两个引导期 bug，都只有真机才看得见。**
+   云那一趟被 `this.cloudBuf` 挡住，可这个缓冲正是在同一个分支里由 `setCloudMesh` 建的，
+   于是永远不建：场景里 36 708 个四边形，屏幕上一个像素都没有，而 WebGL2 一切正常。
+   把这道门去掉之后，`setCloudMesh` 又用 `this.cloudCap * 2` 算容量，而 `cloudCap` 还是
+   `undefined` → `NaN` → `createBuffer({size: NaN})` 抛异常，整帧挂掉、页面退回 WebGL2 摄影棚，
+   看上去像「WebGPU 不可用」，其实只是云缓冲算错了。
+   两条现在都有 `wgsl-layout-test` 的文本断言守着（不许 `if (this.cloudBuf && …)` 当门槛；
+   扩容必须用 `this.cloudCap || 0`）。
 
 ## 三、值得留下的经验
 
