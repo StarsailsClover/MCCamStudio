@@ -37,7 +37,6 @@ const TESTS = [
   { name: 'clip-test', kind: 'node', file: 'scripts/clip-test.mjs' },
   { name: 'history-test', kind: 'node', file: 'scripts/history-test.mjs' },
   { name: 'bend-test', kind: 'node', file: 'scripts/bend-test.mjs' },
-  { name: 'hand-test', kind: 'node', file: 'scripts/hand-test.mjs' },
   { name: 'bvh-test', kind: 'node', file: 'scripts/bvh-test.mjs' },
   { name: 'pose-track-test', kind: 'node', file: 'scripts/pose-track-test.mjs' },
   { name: 'studio-test', kind: 'node', file: 'scripts/studio-test.mjs' },

@@ -6,10 +6,11 @@ import { BONE_COUNT, BONE_INDEX, BEND_POINT } from '../../lib/charGeom.js';
 import { ONION_ALPHA } from '../../lib/onion.js';
 
 const SAMPLES = 4;
-/* 布局：vp 0 · model 64 · bones 128（BONE_COUNT×64，现在 7 根 = 448）·
+/* 布局：vp 0 · model 64 · bones 128（BONE_COUNT×64，6 根 = 384）·
  * 尾部 15 个 vec4（eye/fogp/cam/rightv/upv/fwdv/sunv/charl/skyh/skyz/skyc/
- * bendv/bendy/ghost/ovl）从 128 + BONE_COUNT×64 开始，到 816 结束。
- * 写的时候一律用 t + n，别再出现手算的绝对下标。
+ * bendv/bendy/ghost/ovl）从 128 + BONE_COUNT×64 开始，到 752 结束。
+ * 写的时候一律用 t + n，别再出现手算的绝对下标——将来真加骨（挂点之类）时
+ * 这里不用改，只要 charGeom 的 BONES 多一条。
  */
 /* 尾部 vec4 的个数：eye/fogp/cam/rightv/upv/fwdv/sunv/charl/skyh/skyz/skyc/bendv/bendy/ghost/ovl
  * 不写死总字节数：以后加骨头（BONE_COUNT 变 7）只要这个数对，UBO 和 struct 一起长 */
@@ -715,7 +716,7 @@ export class WebGpuBackend {
     u.set(common.vp, 0);
     u.set(g.model, 16);
     u.set(g.bones, 32);
-    /* 尾部字段的起点跟着骨骼数走：7 根骨时是 32 + 7×16 = 144 */
+    /* 尾部字段的起点跟着骨骼数走：6 根骨时是 32 + 6×16 = 128 */
     const t = 32 + BONE_COUNT * 16;
     u[t + 0] = common.eye[0]; u[t + 1] = common.eye[1]; u[t + 2] = common.eye[2]; u[t + 3] = 0;
     u[t + 4] = common.fog[0]; u[t + 5] = common.fog[1]; u[t + 6] = 0; u[t + 7] = 0;

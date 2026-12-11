@@ -52,15 +52,6 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   mid-air. `alignToLoops()` rounds up to the next whole loop, guards the float case and clamps to the
   60 s export ceiling; the export panel has a 对齐整循环 button with a `4.00s × 2 = 8.00s` readout
   (`loop-align-test`, 12 cases).
-- **A right hand bone (`rhand`).** A seventh bone at the wrist (pivot `[-5,12,0]`, parent `rarm`) with
-  a 4×3×4 palm that samples the arm's own cuff pixels — a MC skin has no hand, so there is nothing to
-  invent. The one thing it does differently from every other child bone: the lower half of the arm is
-  bent *in the vertex shader* around `BEND_POINT.arm`, and the palm is separate geometry, so
-  `buildBoneMatrices` multiplies the same bend into the hand matrix (`arm · Rx(bend) · local`);
-  without it the palm stays behind and the wrist tears open on any elbow bend. UBO grew to 816 bytes
-  on its own — the size is now `128 + bones×64 + 15 vec4` instead of a literal 752, and the uniform
-  writer addresses the tail as `u[t + n]` (`hand-test`, 17 cases: pivot, spin, bend-follow, bend+spin
-  order; `wgsl-layout-test` recomputes the size from `charGeom`).
 - **Brows as a channel.** An 8×8 face has two information sources (eyes and mouth), and "angry" and
   "sad" are the *same* mouth arc — only the brows separate them. `brow` (−1 angry · +1 worried) and
   `browH` (0..1 raised) paint one row of skin above the eyes (not touching them — a bar glued to the

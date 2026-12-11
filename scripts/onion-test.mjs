@@ -44,9 +44,9 @@ console.log('部位');
   const ids = ONION_PARTS.map((p) => p.id);
   ok(new Set(ids).size === ids.length, '部位 id 不重复');
   ok(ids.includes('all') && ONION_PARTS.find((p) => p.id === 'all').bones === null, '全身是 null（叠全部）');
-  ok(JSON.stringify(partsOf('arms')) === JSON.stringify(['rarm', 'rhand', 'larm']), '双臂 = rarm + rhand + larm（手掌跟手臂一起叠）');
+  ok(JSON.stringify(partsOf('arms')) === JSON.stringify(['rarm', 'larm']), '双臂 = rarm + larm');
   ok(partsOf('nope') === null, '未知部位当全身（宁可多画，不画空）');
-  ok(ONION_PARTS.every((p) => p.bones === null || p.bones.every((b) => ['head', 'body', 'rarm', 'rhand', 'larm', 'rleg', 'lleg'].includes(b))),
+  ok(ONION_PARTS.every((p) => p.bones === null || p.bones.every((b) => ['head', 'body', 'rarm', 'larm', 'rleg', 'lleg'].includes(b))),
     '部位里的骨名都对得上骨骼表');
 }
 
@@ -268,7 +268,7 @@ const jOn = await p.screenshot({ clip: canvasBox, encoding: 'binary' });
   });
   await new Promise(r => setTimeout(r, 700));
   const parts = await p.evaluate(() => window.__world().scene.lastGhostParts);
-  ok(Array.isArray(parts) && parts.length > 0 && parts.every((x) => JSON.stringify(x) === JSON.stringify(['rarm', 'rhand', 'larm'])),
+  ok(Array.isArray(parts) && parts.length > 0 && parts.every((x) => JSON.stringify(x) === JSON.stringify(['rarm', 'larm'])),
     '场景里真的按「只叠双臂」在画', JSON.stringify(parts));
 
   const armsShot = await p.screenshot({ clip: canvasBox, encoding: 'binary' });

@@ -1,4 +1,4 @@
-/* 骨架：7 个刚体关节，各自绕枢轴转，子骨继承父骨位移
+/* 骨架：6 个刚体关节，各自绕枢轴转，子骨继承父骨位移
  *
  * 这是「真骨骼树」的前身：现在的层级只有一层（躯干 → 头 / 双臂），
  * 腿挂在根上（原版行为：躯干浮沉时腿不动）。
@@ -7,7 +7,7 @@
  */
 //    GitHub@StarsailsClover
 import { mat } from './mat4.js';
-import { BONES, BEND_POINT } from './charGeom.js';
+import { BONES } from './charGeom.js';
 
 export { BONES };
 
@@ -22,9 +22,6 @@ export const PIVOT = {
   larm: [5, 22, 0],
   rleg: [-2, 12, 0],
   lleg: [2, 12, 0],
-  /* 手掌的枢轴在腕口（臂盒底边 y = 12），x 与肩同一条线，
-   * 这样绕任何轴转手掌都是绕腕部转，不会绕着掌心外的空气转 */
-  rhand: [-5, 12, 0],
 };
 
 /* 父骨：null = 挂在根上 */
@@ -35,19 +32,13 @@ export const PARENT = {
   larm: 'body',
   rleg: null,
   lleg: null,
-  rhand: 'rarm',
 };
 
 /* 求值顺序必须是拓扑序（父在子前） */
-const EVAL_ORDER = ['body', 'head', 'rarm', 'rhand', 'larm', 'rleg', 'lleg'];
+const EVAL_ORDER = ['body', 'head', 'rarm', 'larm', 'rleg', 'lleg'];
 
 const SLOT = Object.fromEntries(BONES.map((n, i) => [n, i]));
 const STRIDE = 16;
-
-/* 手掌在弯折之后的位置：臂的下半段是顶点着色器绕折点折的，手掌作为一块
- * 独立的几何不带那个折角，只能把同一个变换乘进它自己的矩阵里 —— 否则一弯肘，
- * 手掌就留在原地、和腕口断开。矩阵 = 臂 · 绕折点转 · 手掌局部。 */
-const BENDS_WITH = { rhand: { bone: 'rarm', pivotY: BEND_POINT.arm } };
 
 /* 一个骨的局部变换：三轴旋转（弧度）+ 模型空间绝对平移 */
 /* bend 不参与骨矩阵：它由顶点着色器在模型空间里折肢体下半段，见 BEND_POINT。
@@ -69,12 +60,7 @@ export function buildBoneMatrices(pose, out = new Float32Array(BONES.length * ST
   for (const name of EVAL_ORDER) {
     const local = localMatrix(name, pose && pose[name]);
     const parent = PARENT[name];
-    let m = parent ? mat.mul(world[parent], local) : local;
-    const bend = BENDS_WITH[name];
-    if (bend) {
-      const ang = (pose && pose[bend.bone] && pose[bend.bone].bend) || 0;
-      if (ang) m = mat.mul(mat.mul(world[bend.bone], mat.pivotTrs([0, bend.pivotY, 0], ang)), local);
-    }
+    const m = parent ? mat.mul(world[parent], local) : local;
     world[name] = m;
     out.set(m, SLOT[name] * STRIDE);
   }
