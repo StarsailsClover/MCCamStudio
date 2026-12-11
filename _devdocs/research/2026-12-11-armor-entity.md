@@ -48,7 +48,7 @@
 
 1. 纹饰的 `decal` 模式没有单独 RenderType：不过 26.4 的 18 个 `trim_pattern/*.json` 全是 `"decal": false`，暂时不会触发。
 2. 皮甲没有「玩家皮肤覆盖」层（`use_player_texture` 只用于鞘翅 wings），不涉及。
-3. 未做盔甲架的 `ArmorStandArmorModel` 特化（手臂/腿的盒子略不同），EntityStudio 目前也没有盔甲架实体。
+3. 盔甲架已接入（见下节），但未做原版 `pose`（arms / 各部位欧拉角）与手持物品。
 
 ## 复现
 
@@ -59,3 +59,25 @@ npm run gl:shot -- "entity.html?mob=zombie&armor=iron&trim=gold&pattern=coast" o
 
 URL 参数：`armor=<material>`、`trim=<material>`、`pattern=<pattern>`、`nobase=1`（只画甲，调试用）、`t=<秒>`。
 控制台钩子：`__armor(mat, trim, pattern)`、`__gear()`。
+
+
+## 盔甲架（ArmorStandModel / ArmorStandArmorModel）
+
+`ArmorStandModel.createMesh` 的盒子（贴图 `textures/entity/armorstand/armorstand.png`，64×64）：
+
+| part | tex | box | pose |
+|---|---|---|---|
+| head | (0,0) | (-1,-7,-1, 2,7,2) | (0,1,0) |
+| body | (0,26) | (-6,0,-1.5, 12,3,3) | 0 |
+| right_arm | (24,0) | (-2,-2,-1, 2,12,2) | (-5,2,0) |
+| left_arm | (32,16) mirror | (0,-2,-1, 2,12,2) | (5,2,0) |
+| right_leg | (8,0) | (-1,0,-1, 2,11,2) | (-1.9,12,0) |
+| left_leg | (40,16) mirror | (-1,0,-1, 2,11,2) | (1.9,12,0) |
+| right_body_stick | (16,0) | (-3,3,-1, 2,7,2) | 0 |
+| left_body_stick | (48,16) | (1,3,-1, 2,7,2) | 0 |
+| shoulder_stick | (0,48) | (-4,10,-1, 8,2,2) | 0 |
+| base_plate | (0,32) | (-6,11,-6, 12,1,12) | (0,12,0) |
+
+盔甲层由 `ArmorStandArmorModel` 提供：复用 humanoid 的全尺寸甲盒，但 pivot 不同——头 y=1、腿 y=11，身体/手臂沿用 humanoid 默认。`armorFaces()` 在 `mobSel.value === 'armor_stand'` 时改这两处 pivot，几何用 `ARMOR_STAND` 骨架的静态 pose（不跑 AI/行走）。
+
+裸模型黑剪影的根因不是贴图：上一帧画皮革甲会把 `uTint` 留在染色值上，裸模型复用了同一 program 却没复位，等于乘 0。现在 `draw()` 在画本体前显式 `uniform4f(uTint, 1,1,1,1)`。盔甲架 PNG 仍从原版 P 模式转成了 RGBA，避免浏览器索引色解码差异。

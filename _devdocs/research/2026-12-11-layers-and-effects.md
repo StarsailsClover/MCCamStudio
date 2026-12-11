@@ -8,7 +8,7 @@
 | 需求 | 现在的状态 | 结论 |
 |---|---|---|
 | 陶罐花纹 | **本轮已做**：CubeStudio 出现「陶片花纹」下拉，23 种图案，选完侧面立刻变 | 机制成立，可复用 |
-| 盔甲纹饰（armor trim） | **已做物品图标 + 实体穿戴**：物品用 `trims/items/<slot>_trim` 蒙版叠色；实体用 `trims/entity/humanoid[_leggings]/<pattern>` 蒙版，装备本体走 equipment 资产 | 同材质 darker 色板、decal 图案未做 |
+| 盔甲纹饰（armor trim） | **已做物品图标 + 实体穿戴 + 盔甲架**：物品用 `trims/items/<slot>_trim` 蒙版叠色；实体用 `trims/entity/humanoid[_leggings]/<pattern>` 蒙版，装备本体走 equipment 资产 | 同材质 darker 色板、decal 图案未做 |
 | 旗帜 | 只有一块羊毛盒子，没有旗杆、没有图案 | 需要模型 + 图案层 + 染色 |
 | 旗帜染色 | 没有 | 底色由羊毛决定，图案可再染，属于 L2 |
 | 附魔光效（glint） | **本轮已做编辑器近似**：ItemStudio「附魔光效」开关，顶点色叠滚动紫色脉冲，RAF 每帧重画 | 世界侧仍是静态，需要时再上真 shader |

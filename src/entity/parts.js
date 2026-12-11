@@ -46,9 +46,25 @@ export const SKELETON = HUMANOID.filter((p) => p.name !== 'hat').map((p) => {
   return p;
 });
 
-/* 按实体取骨架：僵尸/玩家用 HUMANOID（可 slim），骷髅用 SKELETON */
+/* 盔甲架：ArmorStandModel.createMesh 的盒子。头和四肢都很细，另有身体木棍、肩棍和底座。
+ * 贴图 64×64（entity/armorstand/armorstand.png）。 */
+export const ARMOR_STAND = [
+  { name: 'head',             tex: [0, 0],   box: [-1, -7, -1, 2, 7, 2],   pose: [0, 1, 0] },
+  { name: 'body',             tex: [0, 26],  box: [-6, 0, -1.5, 12, 3, 3],  pose: [0, 0, 0] },
+  { name: 'right_arm',        tex: [24, 0],  box: [-2, -2, -1, 2, 12, 2],  pose: [-5, 2, 0] },
+  { name: 'left_arm',         tex: [32, 16], box: [0, -2, -1, 2, 12, 2],   pose: [5, 2, 0], mirrorLike: true },
+  { name: 'right_leg',        tex: [8, 0],   box: [-1, 0, -1, 2, 11, 2],   pose: [-1.9, 12, 0] },
+  { name: 'left_leg',         tex: [40, 16], box: [-1, 0, -1, 2, 11, 2],   pose: [1.9, 12, 0], mirrorLike: true },
+  { name: 'right_body_stick', tex: [16, 0],  box: [-3, 3, -1, 2, 7, 2],    pose: [0, 0, 0] },
+  { name: 'left_body_stick',  tex: [48, 16], box: [1, 3, -1, 2, 7, 2],     pose: [0, 0, 0] },
+  { name: 'shoulder_stick',   tex: [0, 48],  box: [-4, 10, -1, 8, 2, 2],   pose: [0, 0, 0] },
+  { name: 'base_plate',       tex: [0, 32],  box: [-6, 11, -6, 12, 1, 12], pose: [0, 12, 0] },
+];
+
+/* 按实体取骨架：僵尸/玩家用 HUMANOID（可 slim），骷髅用 SKELETON，盔甲架用 ARMOR_STAND */
 export function rigFor(kind = 'zombie') {
   if (kind === 'skeleton' || kind === 'stray' || kind === 'wither_skeleton') return SKELETON;
+  if (kind === 'armor_stand') return ARMOR_STAND;
   if (kind === 'player_slim') return humanoid({ slim: true });
   return HUMANOID;
 }

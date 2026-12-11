@@ -28,6 +28,14 @@ for (const [k, m] of Object.entries(MOBS)) {
   o.value = k; o.textContent = m.name || k;
   mobSel.appendChild(o);
 }
+/* 盔甲架不是 mob，没有 AI/片段，只借 EntityStudio 的骨架与盔甲层 */
+const ARMOR_STAND_MOB = { name: '盔甲架', speed: 0, sight: 0, clips: { idle: 'idle' } };
+const mobInfo = (k) => (k === 'armor_stand' ? ARMOR_STAND_MOB : MOBS[k] || MOBS.zombie);
+{
+  const o = document.createElement('option');
+  o.value = 'armor_stand'; o.textContent = ARMOR_STAND_MOB.name;
+  mobSel.appendChild(o);
+}
 for (const k of Object.keys(CLIPS)) {
   const o = document.createElement('option');
   o.value = k; o.textContent = k;
@@ -36,7 +44,7 @@ for (const k of Object.keys(CLIPS)) {
 /* 26.4 equipment/humanoid 里的材质（leather_overlay 不是独立材质，跳过） */
 const ARMOR_MATS = ['leather', 'chainmail', 'copper', 'diamond', 'gold', 'iron', 'netherite', 'turtle_scute'];
 /* 26.4 里只有人形怪挂 HumanoidArmorLayer；村民/苦力怕没有盔甲层 */
-const ARMOR_MOBS = new Set(['zombie', 'husk', 'drowned', 'skeleton', 'stray', 'wither_skeleton']);
+const ARMOR_MOBS = new Set(['zombie', 'husk', 'drowned', 'skeleton', 'stray', 'wither_skeleton', 'armor_stand']);
 for (const k of ARMOR_MATS) {
   const o = document.createElement('option');
   o.value = k; o.textContent = k;
@@ -192,10 +200,15 @@ const ARMOR_PIECES = [
 ];
 function armorFaces(piece, pose, extra = 0) {
   const g = piece.grow + extra;
+  const stand = mobSel.value === 'armor_stand';
   const parts = HUMANOID.filter((p) => piece.parts.includes(p.name)).map((p) => {
     const [x, y, z, w, h, d] = p.box;
     const gg = g + (p.name === 'hat' ? 0.5 : 0);
-    return { ...p, box: [x - gg, y - gg, z - gg, w + 2 * gg, h + 2 * gg, d + 2 * gg], uvBox: { w, h, d } };
+    /* 盔甲架的盔甲层用 humanoid 的盒子，但头的 pivot 在 y=1、腿在 y=11（ArmorStandArmorModel） */
+    let pose = p.pose;
+    if (stand && p.name === 'head') pose = [0, 1, 0];
+    if (stand && (p.name === 'right_leg' || p.name === 'left_leg')) pose = [p.name === 'left_leg' ? 1.9 : -1.9, 11, 0];
+    return { ...p, pose, box: [x - gg, y - gg, z - gg, w + 2 * gg, h + 2 * gg, d + 2 * gg], uvBox: { w, h, d } };
   });
   return buildRig(parts, pose);
 }
@@ -302,8 +315,8 @@ const hexTint = (hex) => [parseInt(hex.slice(1, 3), 16) / 255, parseInt(hex.slic
 const LEATHER_UNDYED = hexTint('#a06540');
 function draw() {
   dragging = true;
-  let pose = poseAt(cur, curT);
-  if (fromPose && fadeT < FADE) { pose = blendPose(fromPose, pose, Math.min(1, fadeT / FADE)); fadeT += 1 / 60; }
+  let pose = mobSel.value === 'armor_stand' ? {} : poseAt(cur, curT);
+  if (mobSel.value !== 'armor_stand' && fromPose && fadeT < FADE) { pose = blendPose(fromPose, pose, Math.min(1, fadeT / FADE)); fadeT += 1 / 60; }
   const n = upload(pose);
   gl.useProgram(prog);
   gl.uniformMatrix4fv(uMVP, false, mvp());
@@ -313,6 +326,8 @@ function draw() {
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   gl.bindVertexArray(vao);
   gl.bindTexture(gl.TEXTURE_2D, tex);
+  /* 上一帧画盔甲会把 uTint 留在皮革染色等值上；裸模型必须显式复位，否则乘 0 变黑剪影 */
+  gl.uniform4f(uTint, 1, 1, 1, 1);
   if (!NOBASE) gl.drawArrays(gl.TRIANGLES, 0, n);
 
   /* 盔甲：先装备本体，再叠纹饰；纹饰比本体再外扩 0.2 texel，避免共面 z-fighting。
@@ -368,12 +383,13 @@ function loadTex(kind) {
     putImage(tex, i);
     draw();
   };
-  i.onerror = () => { hud.textContent = `缺 public/entity/${kind}.png`; draw(); };
-  i.src = `/entity/${kind}.png`;
+  const file = kind === 'armor_stand' ? 'armorstand' : kind;
+  i.onerror = () => { hud.textContent = `缺 public/entity/${file}.png`; draw(); };
+  i.src = `/entity/${file}.png`;
 }
 /* URL 参数：?mob=skeleton&clip=wave&yaw=3.4&armor=diamond&trim=gold&pattern=coast */
 const q = new URLSearchParams(location.search);
-if (q.get('mob') && MOBS[q.get('mob')]) mobSel.value = q.get('mob');
+if (q.get('mob') && (MOBS[q.get('mob')] || q.get('mob') === 'armor_stand')) mobSel.value = q.get('mob');
 if (q.get('clip') && CLIPS[q.get('clip')]) { cur = CLIPS[q.get('clip')]; sel.value = q.get('clip'); }
 const NOBASE = q.get('nobase') === '1';
 if (q.get('yaw')) cam.yaw = +q.get('yaw');
@@ -387,7 +403,7 @@ loadTex(q.get('tex') || q.get('mob') || 'zombie');
 prepareGear();
 
 const label = (extra = '') => {
-  const m = MOBS[mobSel.value] || MOBS.zombie;
+  const m = mobInfo(mobSel.value);
   const g = gear.mat ? ` · ${gear.mat}${gear.trim ? `/${gear.pattern}/${gear.trim}` : ''}` : '';
   hud.textContent = `${m.name} · ${faces} 面 · ${cur.length}s · t=${curT.toFixed(2)}${g}${extra}`;
 };
@@ -430,7 +446,7 @@ function frame(now) {
   last = now;
   if (aiBox && aiBox.checked) {
     aiT += dt;
-    const r = simulate(MOBS[mobSel.value] || MOBS.zombie, aiT % 24);
+    const r = simulate(mobInfo(mobSel.value), aiT % 24);
     setClip(CLIPS[r.clip] || CLIPS.idle);
     curT = r.time % cur.length;
     sel.value = r.clip;
