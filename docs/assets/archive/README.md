@@ -15,6 +15,8 @@ without losing earlier visual states.
   the `world-*` shots still showed the “旧版对照” link.
 - `alpha.46/` — the twenty-three screenshots from before the `alpha.48` entity-gear /
   world-motion merge.
+- `alpha.48/` — the twenty-four screenshots from before the `alpha.49` face-layer /
+  sign-text and block-break updates.
 - `alpha.36/` — the seventeen screenshots from `26.2.0-alpha.36`, kept before the
   `26.2.0-alpha.38` screenshot refresh.
 - `alpha.34/` — the ten main screenshots from `26.2.0-alpha.34`, kept before the
