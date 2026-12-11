@@ -219,8 +219,8 @@ export default function App() {
    * 这样调眼位时不会把正在编辑的关键帧改脏。 */
   const faceTuneRef = useRef({ on: false, gazeX: 0, gazeY: 0, blinkL: 0, blinkR: 0 });
   const [faceTune, setFaceTune] = useState({ on: false, gazeX: 0, gazeY: 0, blinkL: 0, blinkR: 0 });
-  const faceStyleRef = useRef({ lashMode: 'brow', lidHex: '#e8cdba', lidOn: false, irisMode: 'skin', irisDark: 0 });
-  const [faceStyle, setFaceStyle] = useState({ lashMode: 'brow', lidHex: '#e8cdba', lidOn: false, irisMode: 'skin', irisDark: 0 });
+  const faceStyleRef = useRef({ lashMode: 'brow', lidHex: '#e8cdba', lidOn: false, irisMode: 'mirror', irisDark: 0.35 });
+  const [faceStyle, setFaceStyle] = useState({ lashMode: 'brow', lidHex: '#e8cdba', lidOn: false, irisMode: 'mirror', irisDark: 0.35 });
   const facePrevRef = useRef(null);
   const facePrevTmpRef = useRef(null);
   const faceRawTmpRef = useRef(null);
