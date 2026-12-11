@@ -14,7 +14,8 @@ import { blinkAt } from '../lib/blink.js';
 import { gazeAt } from '../lib/gaze.js';
 import { previewAt } from '../lib/preview.js';
 
-export const initialAnim = { action: 'idle', track: null, sel: 0 };
+/* ch：曲线视图当前看的通道。放在状态里而不是组件里，时间轴上点一行也能切过去。 */
+export const initialAnim = { action: 'idle', track: null, sel: 0, ch: null };
 
 /** 这一秒的姿态：有轨道走轨道（待机叠在上面），没轨道走内置动作 */
 export function poseFor(anim, t) {
@@ -33,7 +34,12 @@ export function copyAction(anim, id = anim.action) {
 }
 
 export function dropTrack(anim) {
-  return { ...anim, track: null, sel: 0 };
+  return { ...anim, track: null, sel: 0, ch: null };
+}
+
+/** 选一个曲线通道（null = 回到默认的第一条） */
+export function pickChannel(anim, bone, axis) {
+  return { ...anim, ch: bone ? { bone, axis } : null };
 }
 
 /** 在当前时间插一帧（已有帧就不动，返回原对象，好让调用方判断） */

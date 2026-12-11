@@ -6,12 +6,13 @@ import { AreaHeader } from './AreaTree.jsx';
 import { IconButton, NumberField } from './widgets.jsx';
 import { SkipBack, ChevronsLeft, Play, Pause, ChevronsRight, SkipForward, Diamond, RefreshCw, Repeat } from './icons.jsx';
 import { CHANNELS, GROUPS, FPS } from '../state/shot.js';
+import { channelsOf, AXIS_COLOR } from '../lib/curve.js';
 
 const ROW_H = 20;
 const RULER_H = 18;
 
 export default function Timeline({ node, ctx }) {
-  const { shot, frame, setFrame, playing, setPlaying, ui, patchUi } = ctx;
+  const { shot, frame, setFrame, playing, setPlaying, ui, patchUi, anim } = ctx;
   const [start, end] = shot.range;
   const span = Math.max(1, end - start);
   const trackRef = useRef(null);
@@ -57,6 +58,10 @@ export default function Timeline({ node, ctx }) {
   /* 帧尺标签抽稀：每格至少 34px，不然 0–180 会挤成 170180 */
   const pxPerFrame = trackW / span;
   const step = [10, 15, 30, 60, 120].find((s0) => s0 * pxPerFrame >= 34) || 120;
+  /* 角色轨道也上图：每个非零通道一行，点一行就把曲线切过去。
+   * 键落在 t 秒，帧号 = t × FPS。 */
+  const charCh = anim?.track ? channelsOf(anim.track) : [];
+
   const ticks = Array.from({ length: Math.floor(span / step) + 1 }, (_, i) => start + i * step);
   const majors = Array.from({ length: Math.floor(span / (step * 3)) + 1 }, (_, i) => start + i * step * 3);
 
@@ -97,6 +102,21 @@ export default function Timeline({ node, ctx }) {
           {/* 左：通道名 */}
           <div className="tl-names">
             <div className="tl-namehd" style={{ height: RULER_H }} />
+            {charCh.length > 0 && (
+              <>
+                <div className="tl-name grp" style={{ height: ROW_H }}>角色动作</div>
+                {charCh.map((c) => (
+                  <div
+                    className={`tl-name anim-row ${anim.ch && anim.ch.bone === c.bone && anim.ch.axis === c.axis ? 'on' : ''}`}
+                    key={c.id}
+                    data-ch={c.id}
+                    style={{ height: ROW_H, color: AXIS_COLOR[c.axis] || undefined }}
+                    onClick={() => ctx.animPickChannel(c.bone, c.axis)}
+                    title="点这行 → 曲线视图切到这个通道"
+                  >{c.label}</div>
+                ))}
+              </>
+            )}
             {GROUPS.map((g) => (
               <React.Fragment key={g}>
                 <div className="tl-name grp" style={{ height: ROW_H }}>{g === 'Camera' ? '相机' : '角色'}</div>
@@ -122,6 +142,30 @@ export default function Timeline({ node, ctx }) {
             </div>
 
             <div className="tl-lanes">
+              {charCh.length > 0 && (
+                <>
+                  <div className="tl-lane grp" style={{ height: ROW_H }} />
+                  {charCh.map((c) => (
+                    <div className="tl-lane" key={c.id} data-ch={c.id} style={{ height: ROW_H }}>
+                      {anim.track.keys.map((k, i) => (
+                        <span
+                          key={i}
+                          className="key"
+                          data-i={i}
+                          style={{ left: at(Math.round(k.t * FPS)), background: AXIS_COLOR[c.axis] || '#c9c9c9' }}
+                          title={`${c.label} @ ${k.t.toFixed(2)}s`}
+                          onPointerDown={(e) => {
+                            e.stopPropagation();
+                            ctx.animPickChannel(c.bone, c.axis);
+                            ctx.animPickKey(i);
+                            setFrame(Math.round(k.t * FPS));
+                          }}
+                        />
+                      ))}
+                    </div>
+                  ))}
+                </>
+              )}
               {GROUPS.map((g) => (
                 <React.Fragment key={g}>
                   <div className="tl-lane grp" style={{ height: ROW_H }}>
@@ -130,7 +174,7 @@ export default function Timeline({ node, ctx }) {
                     ))}
                   </div>
                   {CHANNELS.filter((c) => c.group === g).map((c) => (
-                    <div className="tl-lane" key={c.id} style={{ height: ROW_H }}>
+                    <div className="tl-lane" key={c.id} data-ch={c.id} style={{ height: ROW_H }}>
                       {shot.keys[c.id].map((k) => {
                         const isDrag = dragging && dragging.ch === c.id && dragging.from === k.f;
                         return (

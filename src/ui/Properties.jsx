@@ -341,6 +341,8 @@ function ObjectTab({ ctx, fileRef }) {
           <Curve
             track={anim.track}
             sel={anim.sel}
+            ch={anim.ch}
+            onCh={ctx.animPickChannel}
             onPick={ctx.animPickKey}
             onValue={ctx.animSetValue}
             onTangent={ctx.animSetTangent}

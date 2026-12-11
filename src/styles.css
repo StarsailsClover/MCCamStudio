@@ -272,16 +272,19 @@ input[type="range"]:hover::-webkit-slider-thumb { background: #e6e6e6; }
 .kv b.ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---------- 时间线 ---------- */
-.tl { flex: 1 1 auto; display: flex; min-height: 0; background: var(--c-2); }
+.tl { flex: 1 1 auto; display: flex; align-items: flex-start; min-height: 0; overflow-y: auto; background: var(--c-2); }
 .tl-names { flex: 0 0 74px; border-right: 1px solid var(--line); background: #292929; overflow: hidden; }
-.tl-namehd { border-bottom: 1px solid var(--line-2); background: #262626; }
+.tl-namehd { position: sticky; top: 0; z-index: 2; border-bottom: 1px solid var(--line-2); background: #262626; }
 .tl-name { display: flex; align-items: center; padding: 0 8px; font-size: 10.5px; color: var(--tx-2); border-bottom: 1px solid #2a2a2a; white-space: nowrap; }
+.tl-name.anim-row { cursor: pointer; }
+.tl-name.anim-row:hover { background: #343434; }
+.tl-name.anim-row.on { background: #3a3a3a; color: var(--tx); }
 .tl-name.grp { color: var(--tx); background: #313131; font-weight: 600; }
-.tl-track { flex: 1 1 auto; position: relative; overflow: hidden; cursor: ew-resize; }
-.tl-ruler { position: relative; border-bottom: 1px solid var(--line-2); background: #262626; overflow: hidden; }
+.tl-track { flex: 1 1 auto; position: relative; min-height: 100%; overflow: hidden; cursor: ew-resize; }
+.tl-ruler { position: sticky; top: 0; z-index: 2; border-bottom: 1px solid var(--line-2); background: #262626; overflow: hidden; }
 .tl-ruler span { position: absolute; top: 1px; font-size: 9px; color: #7d7d7d; font-variant-numeric: tabular-nums; transform: translateX(-50%); }
 .tl-ruler i { position: absolute; top: 12px; width: 1px; height: 5px; background: #4c4c4c; }
-.tl-lanes { position: absolute; left: 0; right: 0; top: 18px; bottom: 0; overflow: hidden; }
+.tl-lanes { position: relative; }
 .tl-lane { position: relative; border-bottom: 1px solid #2a2a2a; }
 .tl-lane.grp { background: #292929; }
 .key { position: absolute; top: 6px; width: 8px; height: 8px; margin-left: -4px; background: #c9c9c9; transform: rotate(45deg); border: 1px solid #111; cursor: pointer; }

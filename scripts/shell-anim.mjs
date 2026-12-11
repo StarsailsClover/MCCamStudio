@@ -153,6 +153,29 @@ ok('换一帧手臂角度不一样', Math.abs(f30.pose.rarm.rz - wave.pose.rarm.
   ok('第 50 帧有姿态（不是空帧）', Number.isFinite(at50), String(at50));
 }
 
+/* ── 时间轴：角色通道行 + 点行切换曲线 ── */
+{
+  const rows = await page.evaluate(() => [...document.querySelectorAll('.tl-name.anim-row')].map((n) => n.dataset.ch));
+  ok('时间轴列出角色通道', rows.length >= 3, rows.join(','));
+  const hasRz = rows.includes('rarm.rz');
+  ok('骨骼通道里有 rarm.rz', hasRz, rows.join(','));
+
+  const other = rows.find((id) => id !== 'rarm.rz');
+  await page.evaluate((id) => document.querySelector(`.tl-name.anim-row[data-ch="${id}"]`)?.click(), other);
+  await new Promise((r) => setTimeout(r, 300));
+  const picked = await page.evaluate(() => ({ ch: window.__anim().ch, curve: window.__curve().ch }));
+  ok('点通道行 → 曲线切过去', picked.ch && `${picked.ch.bone}.${picked.ch.axis}` === other && picked.curve === other, JSON.stringify({ ...picked, other }));
+
+  const kt = await page.evaluate(() => window.__anim().track.keys[3]?.t);
+  await page.evaluate(() => document.querySelector('.tl-lane[data-ch="rarm.rz"] .key[data-i="3"]')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1 })));
+  await new Promise((r) => setTimeout(r, 300));
+  const jumped = await page.evaluate(() => ({ frame: window.__frameNow(), sel: window.__anim().sel, ch: window.__anim().ch }));
+  ok('点菱形 → 跳到那一帧并选中', jumped.frame === Math.round(kt * 30) && jumped.sel === 3, JSON.stringify({ ...jumped, want: Math.round(kt * 30) }));
+  await page.evaluate(() => document.querySelector('.tl-name.anim-row[data-ch="rarm.rz"]')?.click());
+  await new Promise((r) => setTimeout(r, 200));
+  await page.screenshot({ path: 'out/shell-timeline-anim.png' });
+}
+
 /* ── 曲线视图：拖方块改值、拖手柄改切线 ── */
 {
   const cv = await page.evaluate(() => window.__curve?.());

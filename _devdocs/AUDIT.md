@@ -354,3 +354,16 @@
   下拉要用 `page.select(selector, value)`；`page.mouse` 也没有 `dblclick`，双击用 `click(..., {clickCount:2})`。
 - 单测 curve-view 30 条（面部通道列出、gaze 读取、零值不占位、面部切线可钉）；
   shell-anim 37 条（滑杆写帧、下拉出现「面部 嘴形」、拖面部关键帧改嘴形）。
+
+
+## 2026-12-12 第十批：角色通道上时间轴
+
+- 时间轴左侧多出「角色动作」组：一行一个**非零通道**（`channelsOf(anim.track)`），
+  菱形落在 `t × FPS`。点行 → 曲线视图切到该通道（`anim.ch` 提升到状态，不再由 Curve 组件私藏）；
+  点菱形 → 跳帧 + 选中该帧 + 切通道。
+- 布局改了：原先 `.tl-lanes` 是 `absolute; overflow: hidden`，角色通道一多就被裁掉。
+  现在 `.tl` 整体纵向滚动，`.tl-names/.tl-ruler` 用 `position: sticky` 贴住，
+  两列才能一起滚、行高永远对齐。角色组放在相机组**上面**：默认视口里先看到动作。
+- **坑**：`document.querySelector('.xxxx')?.click()` 找不到元素时静默什么都不做，
+  断言会以「状态没变」的形式失败，看起来像功能坏了。测试先收集 `data-ch` 列表再挑存在的点。
+- shell-anim 41 条（+4：列出角色通道、点行切曲线、点菱形跳帧选中、回切），全绿。

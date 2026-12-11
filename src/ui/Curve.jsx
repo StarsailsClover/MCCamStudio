@@ -11,18 +11,25 @@ import { Spline, MousePointer2, Plus, Trash2 } from './icons.jsx';
 
 const H = 110;
 
-export default function Curve({ track, sel, onValue, onTangent, onPick, onInsert, onDelete, height = H }) {
+export default function Curve({ track, sel, ch: chProp, onCh, onValue, onTangent, onPick, onInsert, onDelete, height = H }) {
   const cvRef = useRef(null);
   const [w, setW] = useState(280);
-  const [ch, setCh] = useState(null);
+  const [localCh, setLocalCh] = useState(null);
   const drag = useRef(null);
   const layRef = useRef(null);
   const channels = channelsOf(track);
+  /* 受控：外部（时间轴/状态）选的通道优先；找不到就落回第一条 */
+  const want = chProp ? channels.find((c) => c.bone === chProp.bone && c.axis === chProp.axis) : null;
+  const ch = want || (localCh && channels.find((c) => c.id === localCh.id)) || channels[0] || null;
 
-  /* 通道被删光或换了轨道时回到第一个；不然会停在已经不存在的那条上 */
+  const setCh = (c) => {
+    setLocalCh(c);
+    onCh?.(c ? c.bone : null, c ? c.axis : null);
+  };
+
+  /* 换轨道后本地选择可能已经不存在：清掉，交给上面的兜底 */
   useEffect(() => {
-    if (!channels.length) { setCh(null); return; }
-    if (!ch || !channels.some((c) => c.id === ch.id)) setCh(channels[0]);
+    if (localCh && !channels.some((c) => c.id === localCh.id)) setLocalCh(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [track, channels.length]);
 
