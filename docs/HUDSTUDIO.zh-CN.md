@@ -1,6 +1,6 @@
 # HUDStudio 锚点
 
-状态：**只留锚点，未开工**。写于 2026-12-12，基线 `26.2.0-alpha.49`。
+状态：**H1 资产已落盘，H2 未开工**。写于 2026-12-12，基线 `26.2.0-alpha.50`。
 
 HUDStudio 是第四条资产线：把 26.4 的 HUD、物品栏/容器界面、原版控件从客户端资源里取出，
 做成可预览、可组合、可导出的 2D GUI 资产。**不是玩法线**，也不接管 UI 线的外壳与交互。
@@ -135,16 +135,22 @@ Canvas，也可以只消费 `assets.json` + `layout.js`，自己画壳。
 
 ## 6. 里程碑
 
-### H0 锚点（本轮）
+### H0 锚点（已完成）
 
-- 本文档；不建 `src/hud`、不建 `hud.html`、不复制贴图。
-- 在 `docs/STATUS.zh-CN.md` 留一条指向本文的入口，避免下一位代理重新发现。
+- 本文档；在 `docs/STATUS.zh-CN.md` 留入口。
+- 没有提前建 `src/hud`、`hud.html`，也没有复制贴图。
 
-### H1 资产真值
+### H1 资产真值（已完成，alpha.50）
 
-- `scripts/bake-hud.mjs` 从 client.jar 抽 `textures/gui/**`，逐张校验 PNG 签名、尺寸、alpha。
-- 生成 `public/hud/assets.json`：id、路径、尺寸、`.mcmeta` 帧、九宫格候选。
-- 不画替代图；缺图就是缺图，报告具体路径。
+- `npm run hud:assets` = `scripts/bake-hud.mjs`：从 client.jar 原样抽 `textures/gui/**`，
+  PNG 不解码重编码；`.mcmeta` 一并落盘。
+- 落盘：`public/hud/gui/**`（627 个文件），`public/hud/assets.json`。
+- 当前 **572 PNG / 55 mcmeta / 6 个动画 / 48 个九宫格**；每条 manifest 带 id、kind、路径、尺寸、
+  SHA-256、九宫格和动画元数据。
+- `npm run hud:test` 逐张校验 PNG 签名、尺寸、SHA-256、mcmeta 一致性；不通过就报具体路径。
+- 已知 id 约定：`textures/gui/sprites/**` 用原版 sprite id（如 `minecraft:hud/hotbar`），
+  容器/标题用项目 id（如 `mccs:gui/container/inventory`）。
+- 不画替代图；缺图就是缺图。
 
 ### H2 快捷栏与玩家物品栏
 
