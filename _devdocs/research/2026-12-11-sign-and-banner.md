@@ -66,3 +66,24 @@ scale(1/96, -1/96, 1/96)
 ## 悬挂告示牌
 
 模型在 `<wood>_hanging_sign_rot_0` / `_attached_rot_0` / `<wood>_wall_hanging_sign`，板 14×10×2（y0..10）、两根链条上伸到 y=16，贴图 32×32。烘焙的十字模型判定原来看「有 y 轴旋转的元素」，但悬挂牌的链条元素自己也带 45° 旋转，会被误判成十字；改成「只有一个元素时才可能是十字」后正常出 84 quad。文字层暂未接（HangingSignRenderer 的变换与立牌不同）。
+
+## 26.4 的字体与告示牌尺寸（补记）
+
+26.4 的 `GlyphProviderType` 多了 `ttf`，`TrueTypeGlyphProviderDefinition` 的 `size` 默认 **11.0**；`font/include/unifont.json` 的 providers 是空的，旧版 16px 的 Unifont 位图不再是默认中日韩来源。所以告示牌上的中日韩应按 **11px TTF** 画，视觉高度才和 8px 的位图拉丁一致；之前用 16px 位图，中文比英文高一倍。
+
+另外从 `HangingSignBlockEntity` 拿到：行高 **9**、最大行宽 **60**；立牌/墙挂是 **10 / 90**。
+
+## 悬挂牌文字变换
+
+`HangingSignRenderer.textTransformation(angle, front)`：
+
+```
+translate(0.5, 0.9375, 0.5)
+rotateY(-angle)
+translate(0, -0.3125, 0)
+[back] rotateY(180)
+translate(TEXT_OFFSET = 0, -0.32, 0.073)
+scale(0.0140625, -0.0140625, 0.0140625)
+```
+
+换算：文字中心 (8, 4.88, 9.168)，1 字体像素 = 0.225 texel；背面 z = 6.832。立牌背面是 `TEXT_OFFSET` 反向：z = 7.253；墙挂正面 1.747、背面 0.253。背面文字要把 u 方向翻过来，否则是镜像。

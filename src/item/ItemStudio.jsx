@@ -25,16 +25,18 @@ const CARD_QUADS = true;
  *   translate(0.5,0.5,0.5) → TEXT_OFFSET(0, 1/3, 7/150) → scale(1/96, -1/96, 1/96)
  * 也就是文字平面 15×6.67 texel（90×40 字体像素），中心 x=8 / y=13.33 / z=8.747，
  * 每行居中、行高 10 字体像素。位图字 8px、Unifont 16px，画在同一张 90×40 画布上。 */
-function signTextPixels(text, hex, glow) {
-  /* 画布比文字区高 16：CJK 的 Unifont 上伸 14 像素，40 高的画布会把第一行切掉 */
-  const W = 90, H = 56, PAD = 8;
+function signTextPixels(text, hex, glow, W = 90, LH = 10) {
+  /* 画布比文字区高 16：Unifont 上伸较高，不留白第一行会被切。
+   * 26.4 的中日韩走 TTF（默认 size 11），和位图拉丁的 8px 视觉高度对齐，
+   * 不再是旧版 16px 的 Unifont 位图。 */
+  const H = LH * 4 + 16, PAD = 8;
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
   const x = cv.getContext('2d');
   x.clearRect(0, 0, W, H);
   x.textBaseline = 'alphabetic';
   x.imageSmoothingEnabled = false;
   const col = '#' + hex.toString(16).padStart(6, '0');
-  const fontOf = (ch) => (ch.codePointAt(0) > 0x2E80 ? '16px "MC Unifont", monospace' : '16px "MC Bitmap", monospace');
+  const fontOf = (ch) => (ch.codePointAt(0) > 0x2E80 ? '11px "MC Unifont", monospace' : '16px "MC Bitmap", monospace');
   const advOf = (ch) => {
     if (ch === ' ') return 4;
     x.font = fontOf(ch);
@@ -44,7 +46,7 @@ function signTextPixels(text, hex, glow) {
     const chars = [...ln];
     const total = chars.reduce((n, ch) => n + advOf(ch), 0);
     let cx = Math.round((W - total) / 2);
-    const base = PAD + 7 + i * 10;
+    const base = PAD + 7 + i * LH;
     for (const ch of chars) {
       x.font = fontOf(ch);
       x.fillStyle = col;
@@ -100,7 +102,13 @@ export default function ItemStudio({ mode = 'item' } = {}) {
   const [signColor, setSignColor] = useState('black');
   const signColorRef = useRef('black');
   const [signGlow, setSignGlow] = useState(false);
+  const [signBackText, setSignBackText] = useState('');
+  const [signBackColor, setSignBackColor] = useState('black');
+  const [signBackGlow, setSignBackGlow] = useState(false);
   const signGlowRef = useRef(false);
+  const signBackTextRef = useRef('');
+  const signBackColorRef = useRef('black');
+  const signBackGlowRef = useRef(false);
   const variantRef = useRef('');
   const facingRef = useRef(0);
   const [ver, setVer] = useState(0);          // 网格变了就 +1，触发 React 重绘 2D 层片
@@ -309,20 +317,36 @@ export default function ItemStudio({ mode = 'item' } = {}) {
             const q1 = quadsFromFaces(pf, c.sampler);
             for (const L of q1.layers) layers.push({ data: L.data, tex: c.sampler.crop(L.tex) });
           }
-          if (/_sign$/.test(id) && !/_hanging_sign$/.test(id) && signTextRef.current.trim()) {
-            const hex = BANNER_DYE[signColorRef.current] || BANNER_DYE.black;
-            const px = signTextPixels(signTextRef.current, hex, signGlowRef.current);
-            c.sampler.raw['sign__text'] = { ...px, uv: [0, 0, 1, 1, px.W, px.H] };
-            const fake = [{
-              dir: 'south', tex: 'sign__text', uv: [0, 0, px.W, px.H],
-              /* 15 × 6.67 texel。墙挂额外 translate(0,-0.3125,-0.4375)：中心降到 (8, 8.333)、贴到 z=1.747 */
-              corners: /_wall_sign$/.test(id)
-                ? [[0.5, 3.667, 1.747], [0.5, 13, 1.747], [15.5, 13, 1.747], [15.5, 3.667, 1.747]]
-                : [[0.5, 8.667, 8.747], [0.5, 18, 8.747], [15.5, 18, 8.747], [15.5, 8.667, 8.747]],
-            }];
-            /* 朝向旋转和板面走同一套 spinFaces，不然转 90° 文字留在原地 */
-            const qt = quadsFromFaces(spinFaces(fake, facingRef.current), c.sampler);
-            for (const L of qt.layers) layers.push({ data: L.data, tex: c.sampler.crop(L.tex) });
+          if (/_sign$/.test(id)) {
+            /* 26.4：立牌/墙挂/悬挂三套变换，正面背面各一份文字 */
+            const hang = /_hanging_sign$/.test(id);
+            const wall = /_wall_sign$/.test(id);
+            const W = hang ? 60 : 90;          // getMaxTextLineWidth
+            const LH = hang ? 9 : 10;          // getTextLineHeight
+            const K = hang ? 0.225 : 1 / 6;    // 每字体像素多少 texel
+            const cy = hang ? 4.88 : wall ? 8.333 : 13.333;
+            const czF = hang ? 9.168 : wall ? 1.747 : 8.747;
+            const czB = hang ? 6.832 : wall ? 0.253 : 7.253;
+            const sides = [
+              ['front', signTextRef.current, signColorRef.current, signGlowRef.current, czF],
+              ['back', signBackTextRef.current, signBackColorRef.current, signBackGlowRef.current, czB],
+            ];
+            for (const [tag, txt, colName, glow, cz] of sides) {
+              if (!txt.trim()) continue;
+              const hex = BANNER_DYE[colName] || BANNER_DYE.black;
+              const px = signTextPixels(txt, hex, glow, W, LH);
+              c.sampler.raw[`sign__text_${tag}`] = { ...px, uv: [0, 0, 1, 1, px.W, px.H] };
+              const wk = W * K, hk = px.H * K;
+              /* 背面绕 Y 转了 180°，u 方向反过来，字才不是镜像 */
+              const fake = [{
+                dir: 'south', tex: `sign__text_${tag}`, uv: [0, 0, px.W, px.H],
+                corners: tag === 'back'
+                  ? [[8 + wk / 2, cy - hk / 2, cz], [8 + wk / 2, cy + hk / 2, cz], [8 - wk / 2, cy + hk / 2, cz], [8 - wk / 2, cy - hk / 2, cz]]
+                  : [[8 - wk / 2, cy - hk / 2, cz], [8 - wk / 2, cy + hk / 2, cz], [8 + wk / 2, cy + hk / 2, cz], [8 + wk / 2, cy - hk / 2, cz]],
+              }];
+              const qt = quadsFromFaces(spinFaces(fake, facingRef.current), c.sampler);
+              for (const L of qt.layers) layers.push({ data: L.data, tex: c.sampler.crop(L.tex) });
+            }
           }
           const q = q0;
           quadsRef.current = q;
@@ -377,6 +401,8 @@ export default function ItemStudio({ mode = 'item' } = {}) {
     window.__signText = (t) => { signTextRef.current = t; setSignText(t); return load(itemIdRef.current); };
     window.__signColor = (n) => { signColorRef.current = n; setSignColor(n); return load(itemIdRef.current); };
     window.__signGlow = (b) => { signGlowRef.current = !!b; setSignGlow(!!b); return load(itemIdRef.current); };
+    window.__signBackText = (t) => { signBackTextRef.current = t; return load(itemIdRef.current); };
+    window.__signBackColor = (n) => { signBackColorRef.current = n; return load(itemIdRef.current); };
     window.__itemBannerTint = (t) => { bannerTintRef.current = t; setBannerTint(t); return load(itemIdRef.current); };
     window.__itemBannerPattern = (p) => { bannerPatternRef.current = p; setBannerPattern(p); return load(itemIdRef.current); };
     window.__itemState = (vk, k = 0) => {
@@ -948,10 +974,6 @@ export default function ItemStudio({ mode = 'item' } = {}) {
           )}
           {catalog && itemId && /_sign$/.test(itemId) && (
             <>
-              {/_hanging_sign$/.test(itemId) ? (
-                <p className="dim">悬挂告示牌：上游文字层暂未接入，这里只预览板面与挂链几何。</p>
-              ) : (
-                <>
               <label className="dim">文字（最多 4 行）</label>
               <textarea value={signText} rows={4} style={{ width: '100%' }}
                 onChange={(e) => { signTextRef.current = e.target.value; setSignText(e.target.value); load(itemId); }} />
@@ -965,8 +987,19 @@ export default function ItemStudio({ mode = 'item' } = {}) {
               </div>
               <label className="dim"><input type="checkbox" checked={signGlow}
                 onChange={(e) => { signGlowRef.current = e.target.checked; setSignGlow(e.target.checked); load(itemId); }} /> 发光文字</label>
-                </>
-              )}
+              <label className="dim">背面文字（可选）</label>
+              <textarea value={signBackText} rows={4} style={{ width: '100%' }}
+                onChange={(e) => { signBackTextRef.current = e.target.value; setSignBackText(e.target.value); load(itemId); }} />
+              <label className="dim">背面颜色 · {signBackColor}</label>
+              <div className="row2">
+                <select value={signBackColor} onChange={(e) => {
+                  signBackColorRef.current = e.target.value; setSignBackColor(e.target.value); load(itemId);
+                }}>
+                  {Object.keys(BANNER_DYE).map((n) => <option key={n} value={n}>{n}</option>)}
+                </select>
+              </div>
+              <label className="dim"><input type="checkbox" checked={signBackGlow}
+                onChange={(e) => { signBackGlowRef.current = e.target.checked; setSignBackGlow(e.target.checked); load(itemId); }} /> 背面发光</label>
             </>
           )}
           {catalog && itemId && catalog.blocks[itemId]?.shapes && (
