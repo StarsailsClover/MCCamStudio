@@ -79,7 +79,7 @@
 4. 需要一个整屏工作区就在 `src/state/layout.js` 的 `workspaceTree` 加一条，并在 `TopBar` 的 `WORKSPACES` 里出现。
 5. 状态优先放 `ctx.ui`（可序列化），重状态放组件内 ref；跨区域共享的才提升到 `App`。
 6. 提供调试钩子（`window.__xxx`），至少暴露 `ready` 与一个 `stats()`，截图脚本靠它等就绪。
-7. 用 `SWIFTSHADER=1 node scripts/ui-shot.mjs out/x.png 1440 900 --workspace=<名字>` 出图，贴进 `docs/assets/`。ui-shot 默认拍统一外壳；`--world` 只保留给已停止支持的旧世界页夹具，不再用于产品截图。
+7. 用 `SWIFTSHADER=1 node scripts/ui-shot.mjs out/x.png 1440 900 --workspace=<名字>` 出图，贴进 `docs/assets/`。ui-shot 默认拍统一外壳；`--world` 只保留给已停止支持的旧世界页夹具（需先 `npm run build:legacy`），不再用于产品截图。
    空世界看摄影棚加 `--studio`，再钉时刻加 `--time=18`（等价于 URL 的 `?world=off&time=18`）。
    世界工作区要真实场景加 `--load-world`；内嵌 ItemStudio 要指定分类加 `--kind=方块`（可编辑 / 平板 / 方块 / 其他）；展开动作轨道加 `--anim-track`；再展开面部通道加 `--face`。
    更新前先把旧图复制到 `docs/assets/archive/<version>/`，再覆盖 `docs/assets/<name>.png`；根目录只放当前版本，归档目录不进入文档引用。

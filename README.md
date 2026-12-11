@@ -105,7 +105,9 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   now mounts a native `WorldScene` stage (orbit camera, load / reload, time of day, teleport, skin, PNG);
   video tracking, voice, BVH import, 30/60 fps export and structure pasting live in the same shell.
   The old `world.html` is no longer supported or linked; it is kept only as a frozen
-  engine-test harness. See `docs/LEGACY.zh-CN.md` for the retired-entry policy.
+  engine-test harness and is not part of the default production build. Use
+  `npm run build:legacy` only when an old engine script needs it. See
+  `docs/LEGACY.zh-CN.md` for the retired-entry policy.
 - **Item resource pack.** A voxel block exports as a `.zip` with `pack.mcmeta`, an `item_model` entry,
   per-face baked textures and a model, ready for `resourcepacks/`; `npm run item:pack` checks the zip
   structure and CRC.
@@ -396,7 +398,7 @@ See [`docs/DEV.md`](docs/DEV.md) for the full workflow, the mdl command surface 
 
 ## Checks
 
-- `npm run ui:assert` — 14 个区域的冒烟断言：七个工作区 + 性能 / 操作表 / 动作轨道 / 物品选择器 / 结构样本条 / 内嵌编辑器
+- `npm run ui:assert` — 15 个区域的冒烟断言：八个工作区 + 性能 / 操作表 / 动作轨道 / 物品选择器 / 结构样本条 / 内嵌编辑器
 - `npm run check` — 先 `vite build`，再 ui:audit → ui:assert → anim:center → export-check，任一不合格退出码 1
 - `npm run ui:audit` — 按 `docs/UI.zh-CN.md` 的尺寸表量真实 DOM，偏差即退出码 1
 - `npm run anim:check` — 0–180 帧运镜端到端校验：曲线姿态 vs 渲染姿态、逐帧遮幅对照图

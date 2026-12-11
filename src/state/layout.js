@@ -99,6 +99,10 @@ export function workspaceTree(name) {
   if (name === '世界') {
     return area('world');
   }
+  /* 界面：HUDStudio 先整块占一个工作区，资产索引和预览都在体内 */
+  if (name === '界面') {
+    return area('hud');
+  }
   return split('v',
     split('h', area('view3d'), size(rightColumn(), 336)),
     size(area('timeline'), 196));

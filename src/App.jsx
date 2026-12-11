@@ -23,6 +23,7 @@ import Timeline from './ui/Timeline.jsx';
 import Struct from './ui/Struct.jsx';
 import Entity from './ui/Entity.jsx';
 import WorldHost from './ui/WorldHost.jsx';
+import HudStudio from './ui/HudStudio.jsx';
 import SearchMenu from './ui/SearchMenu.jsx';
 import ContextMenu from './ui/ContextMenu.jsx';
 
@@ -779,7 +780,7 @@ export default function App() {
     ...areaCtx,
   };
 
-  const editors = { view3d: Viewport, outliner: Outliner, properties: Properties, timeline: Timeline, item: ItemStudio, graph: Graph, struct: Struct, entity: Entity, world: WorldHost };
+  const editors = { view3d: Viewport, outliner: Outliner, properties: Properties, timeline: Timeline, item: ItemStudio, graph: Graph, struct: Struct, entity: Entity, world: WorldHost, hud: HudStudio };
 
   return (
     <div className="app">

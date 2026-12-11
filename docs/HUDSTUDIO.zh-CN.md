@@ -1,6 +1,8 @@
 # HUDStudio 锚点
 
-状态：**只留锚点，未开工**。写于 2026-12-12，基线 `26.2.0-alpha.49`。
+状态：**H1 资产真值 + H2 快捷栏组合的切片已开工**。写于 2026-12-12，基线 `26.2.0-alpha.49`。
+
+当前已落地：`public/hud/` 33 张 PNG（29 条索引 + 4 张裁切容器面板）、`src/hud/catalog.js`、`public/hud/assets.json`（`npm run hud:assets`）、`src/ui/HudStudio.jsx`。未落地：`layout.js`、`compose.js`、`pack.js`、九宫格拉伸编辑器、容器槽位与导出。
 
 HUDStudio 是第四条资产线：把 26.4 的 HUD、物品栏/容器界面、原版控件从客户端资源里取出，
 做成可预览、可组合、可导出的 2D GUI 资产。**不是玩法线**，也不接管 UI 线的外壳与交互。
@@ -95,20 +97,13 @@ HUDStudio 内部只认 **GUI 像素**，不认 CSS 像素：
 ## 5. 计划中的结构
 
 ```
-hud.html                    # 独立 HUDStudio 页（暂未创建）
-src/hud/
-  main.jsx                  # 独立入口
-  HUDStudio.jsx             # 目录 / 画布 / 检查器
-  atlas.js                  # jar/资源包 → RGBA，最近邻采样
-  layout.js                 # 26.4 GUI 坐标常量
-  compose.js                # HUD / 容器 / 控件组合
-  pack.js                   # 资源包导出
-public/hud/
-  assets.json               # sprite 索引：路径、尺寸、帧、九宫格
-  atlas.png                 # 可选：烘好的图集
-scripts/
-  bake-hud.mjs              # 从 client.jar 抽 PNG + 生成 assets.json
+src/ui/HudStudio.jsx        # 外壳内第八工作区「界面」
+src/hud/catalog.js          # 人工核对过的资产表（唯一真源）
+public/hud/                 # 33 张原版 PNG + assets.json
+scripts/hud-manifest.mjs    # catalog.js → assets.json
 ```
+
+未建 `hud.html`：HUDStudio 作为统一外壳的第八工作区运行，不另起独立页。
 
 输出契约（给 UI 线）：
 
@@ -135,20 +130,20 @@ Canvas，也可以只消费 `assets.json` + `layout.js`，自己画壳。
 
 ## 6. 里程碑
 
-### H0 锚点（本轮）
+### H0 锚点（已完成）
 
-- 本文档；不建 `src/hud`、不建 `hud.html`、不复制贴图。
+- 本文档；锚点先于实现。
 - 在 `docs/STATUS.zh-CN.md` 留一条指向本文的入口，避免下一位代理重新发现。
 
-### H1 资产真值
+### H1 资产真值（部分完成）
 
-- `scripts/bake-hud.mjs` 从 client.jar 抽 `textures/gui/**`，逐张校验 PNG 签名、尺寸、alpha。
-- 生成 `public/hud/assets.json`：id、路径、尺寸、`.mcmeta` 帧、九宫格候选。
-- 不画替代图；缺图就是缺图，报告具体路径。
+- 已从 `client.jar` 抽出 29 条索引资产 + 4 张裁切容器面板；容器面板为 176×166 可见区。
+- 已生成 `public/hud/assets.json`：id、category、path、size、defaultScale、source、note；`npm run hud:assets` 可重建。
+- 尚未接 `.mcmeta` 帧和九宫格候选；`layout.js` 未落地。
 
-### H2 快捷栏与玩家物品栏
+### H2 快捷栏与玩家物品栏（快捷栏组合已做雏形）
 
-- 快捷栏 + 选中框 + 副手，先让 UI 线有一个能直接嵌的底部条。
+- 快捷栏 + 选中框 + 心/饥饿/经验条组合预览已在右栏渲染；仍是样例状态，不是可拖拽物品栏。
 - 玩家物品栏：176×166 可见区、2×2 合成、盔甲槽、副手槽、背包区。
 - 槽位坐标、标题位置、玩家背包区从原版类抄，不从截图量；物品图标复用 ItemStudio 的图标输出。
 - 用 2×/3× 截图与 26.4 原版对照；先做静态，不接玩法。
@@ -181,7 +176,7 @@ Canvas，也可以只消费 `assets.json` + `layout.js`，自己画壳。
 
 ## 8. 风险与边界
 
-- **资产未落盘**：`public/hud` 还不存在；H1 之前 UI 线不能引用这些路径。
+- **资产已落盘但坐标未落盘**：`public/hud/` 与 `assets.json` 已可用；`layout.js` 未完成前只能按 sprite 原尺寸预览，不能按容器槽位布局。
 - **GUI 缩放**：窗口尺寸、GUI scale、设备像素比三者混用会得到「看起来差不多但差 1 px」的结果；
   统一在 GUI 像素层算，最后只做整数放大。
 - **容器不只是贴图**：槽位、标题、玩家背包区、按钮都有原版坐标；只抽 PNG 不做布局等于没做。
@@ -189,11 +184,19 @@ Canvas，也可以只消费 `assets.json` + `layout.js`，自己画壳。
 - **玩法状态**：HUDStudio 只提供样例状态，不实现生命/饥饿/经验规则。
 - **UI 线边界**：外壳、工作区、焦点、快捷键归 UI 线；HUDStudio 不抢外壳，只交付资产和绘制函数。
 
-## 9. 交接给 UI 线
+## 9. 已落地的 UI 切片
+
+- 第八工作区「界面」：`src/ui/HudStudio.jsx`，左栏 20 个 HUD、5 个容器、4 个控件，带搜索；中间像素预览（棋盘/深/浅底、1–8×）；右栏属性、快捷栏组合与使用约定。
+- 入口接线：`src/state/layout.js`（`界面` → `hud`）、`TopBar`、`AreaTree`、`App.jsx`。
+- 回归：`scripts/ui-assert.mjs` 新增「界面」用例（3 分类、≥20 行、236/286 双栏、364px 预览、画布高）。
+- 截图：`docs/assets/hud.png`（1440×900，alpha.49）。
+- 资产清单：`public/hud/assets.json`，由 `npm run hud:assets` 从 `catalog.js` 生成。
+
+## 10. 交接给 UI 线
 
 UI 线需要 HUD 时，按这个顺序接：
 
-1. 等 H1 的 `public/hud/assets.json` 落地，先确认 sprite id 与尺寸。
+1. 直接读 `public/hud/assets.json` 确认 sprite id 与尺寸；`npm run hud:assets` 可重建。
 2. H2 完成后接 `drawHud(ctx, state, { scale })`；state 由玩法线或样例提供。
 3. H3 完成后接 `drawContainer(ctx, screenId, state, { scale })`；物品图标走 ItemStudio 已有输出。
 4. 需要新界面时先加 manifest 条目，不在 UI 组件里手画原版贴图。

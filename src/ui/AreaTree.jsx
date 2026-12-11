@@ -3,7 +3,7 @@
  */
 import React, { useRef } from 'react';
 import { Box, ListTree, SlidersHorizontal, Clapperboard, Package, Activity, Boxes, ChevronDown, Maximize2, SplitSquareHorizontal,
-  SplitSquareVertical, X, PersonStanding, Globe, Plus } from './icons.jsx';
+  SplitSquareVertical, X, PersonStanding, Globe, Plus, Grid3x3 } from './icons.jsx';
 import { Popover, MenuItem, MenuSep, IconButton } from './widgets.jsx';
 import { countKind } from '../state/layout.js';
 
@@ -17,6 +17,7 @@ export const AREA_KINDS = {
   struct: { label: '结构', icon: Boxes, comp: 'Struct' },
   entity: { label: '实体', icon: PersonStanding, comp: 'Entity' },
   world: { label: '世界', icon: Globe, comp: 'WorldHost' },
+  hud: { label: '界面', icon: Grid3x3, comp: 'HudStudio' },
 };
 
 export function AreaTypeButton({ node, ctx }) {

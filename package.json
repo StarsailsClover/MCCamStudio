@@ -16,6 +16,7 @@
     "test:gpu": "node scripts/test-all.mjs --gpu",
     "dev": "vite",
     "build": "vite build",
+    "build:legacy": "MCCS_LEGACY=1 vite build",
     "preview": "vite preview --port 4173",
     "capture": "node scripts/capture.mjs",
     "capture:gpu": "node scripts/capture.mjs out/world-webgpu.mp4 10 out/world-webgpu.png --gpu=webgpu",
@@ -29,6 +30,7 @@
     "items": "node scripts/build-items.mjs",
     "item:shot": "node scripts/item-shot.mjs",
     "item:pack": "node scripts/item-pack-check.mjs out/item-pack.zip",
+    "hud:assets": "node scripts/hud-manifest.mjs",
     "item:diff": "node scripts/item-diff.mjs",
     "struct:shot": "node scripts/struct-shot.mjs",
     "struct:test": "node scripts/struct-test.mjs",
@@ -65,7 +67,7 @@
     "anim:check": "node scripts/anim-check.mjs out/anim-sheet.png && python3 scripts/anim-sheet.py out/anim-sheet.png",
     "export:check": "node scripts/export-check.mjs",
     "anim:center": "node scripts/anim-check.mjs out/anim-sheet.png --center && python3 scripts/anim-center.py \"[0,45,90,135,180]\"",
-    "check": "npm run ui:audit && npm run ui:assert && npm run item:voxel && npm run item:pack && npm run anim:center && node scripts/export-check.mjs --range=0,60",
+    "check": "npm run ui:audit && npm run ui:assert && node scripts/legacy-entry-check.mjs && npm run item:voxel && npm run item:pack && npm run anim:center && node scripts/export-check.mjs --range=0,60",
     "precheck": "vite build",
     "ui:assert": "node scripts/ui-assert.mjs",
     "perf:check": "node scripts/perf-check.mjs 4",
@@ -77,7 +79,8 @@
     "studio:coverage": "node scripts/studio-coverage-test.mjs",
     "skull:test": "node scripts/skull-test.mjs",
     "motion:test": "node scripts/motion-test.mjs",
-    "world:sign": "node scripts/world-sign-test.mjs"
+    "world:sign": "node scripts/world-sign-test.mjs",
+    "legacy:check": "node scripts/legacy-entry-check.mjs"
   },
   "dependencies": {
     "mp4-muxer": "5.2.2",

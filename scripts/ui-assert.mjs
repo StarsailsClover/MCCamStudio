@@ -128,6 +128,12 @@ const CASES = [
     ready: 'window.__worldNative && window.__worldNative().ready',
     need: ['.world-panel', '.wn-stage canvas', '.wn-rail', '.wn-btn'],
   },
+  {
+    /* HUDStudio：资产浏览器 + 像素预览 + 属性/组合栏 */
+    ws: '界面',
+    ready: 'document.querySelector(".hud-studio .hud-item")',
+    need: ['.hud-rail', '.hud-stage', '.hud-props', '.hud-preview img', '.hud-compose'],
+  },
 ];
 
 let bad = 0;
@@ -231,6 +237,12 @@ for (const c of CASES) {
       worldRailW: w('.wn-rail'),
       worldViewW: w('.wn-stage canvas'),
       worldHostW: w('.world-native'),
+      hudItems: document.querySelectorAll('.hud-item').length,
+      hudCats: document.querySelectorAll('.hud-cat').length,
+      hudRailW: w('.hud-rail'),
+      hudPropsW: w('.hud-props'),
+      hudPreviewW: w('.hud-preview img'),
+      hudCanvasH: h('.hud-canvas'),
       worldBackend: window.__worldNative?.().backend || '',
       worldSections: document.querySelectorAll('.wn-sec').length,
       worldLegacy: !!document.querySelector('.world-legacy'),
@@ -398,6 +410,14 @@ for (const c of CASES) {
     if (!res.entityStats || res.entityStats.faces !== 42) fails.push(`实体面数 ${res.entityStats?.faces}≠42`);
     if (!res.entityStats || res.entityStats.texOk !== true) fails.push(`实体贴图未就绪 ${res.entityStats?.texOk}`);
     if (!res.entityArmorRow || res.entityGearFields < 3) fails.push(`实体盔甲控件 ${res.entityGearFields}<3`);
+  }
+  if (c.ws === '界面') {
+    if (res.hudCats !== 3) fails.push(`HUD 分类 ${res.hudCats}≠3`);
+    if (res.hudItems < 20) fails.push(`HUD 资产行 ${res.hudItems}<20`);
+    if (res.hudRailW !== 236) fails.push(`HUD 左栏 ${res.hudRailW}≠236`);
+    if (res.hudPropsW !== 286) fails.push(`HUD 右栏 ${res.hudPropsW}≠286`);
+    if (res.hudPreviewW !== 364) fails.push(`HUD 预览宽 ${res.hudPreviewW}≠364`);
+    if (res.hudCanvasH < 300) fails.push(`HUD 画布高 ${res.hudCanvasH}<300`);
   }
   if (c.ws === '世界') {
     if (!res.worldScene) fails.push('WorldScene 没挂上');

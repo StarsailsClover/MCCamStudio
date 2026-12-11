@@ -43,8 +43,10 @@ await pg.setViewport({ width: 1560, height: 900 });
 pg.on('pageerror', (e) => console.log('PAGEERR:', e.message));
 pg.on('console', (m) => { if (m.type() === 'error') console.log('CONSOLE:', m.text()); });
 
-await pg.goto(`http://127.0.0.1:${port}/item.html`, { waitUntil: 'load' });
-await pg.waitForFunction('window.__item && window.__catalog', { timeout: 20000 });
+await pg.goto(`http://127.0.0.1:${port}/?gpu=webgl2`, { waitUntil: 'load' });
+await pg.waitForFunction('window.__ready && window.__ready()', { timeout: 240000 });
+await pg.evaluate(() => window.__ws('物品'));
+await pg.waitForFunction('window.__item && window.__catalog', { timeout: 120000 });
 
 const BLANK = process.env.BLANK === '1';
 const PACK_NAME = process.env.NAME || 'pack_test';
