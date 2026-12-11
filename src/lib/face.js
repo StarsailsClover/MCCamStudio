@@ -149,26 +149,36 @@ function findSclera(base, band, irisX) {
   return best || [255, 255, 255];
 }
 
-/* 眼皮色：取眼带下面那一行（脸颊）里**最亮的一半**像素的均值。
- * 直接取整行均值会被鬓角阴影拉暗——实测那样闭眼后眼睛变成灰粉，
- * 和周围白脸对比太明显，看着像眼窝没闭上。 */
+/* 眼皮色：取眼睛下方两行里**偏暗的一半**像素均值。
+ * 不能取最亮的一半：Dissociate 脸颊高光接近纯白，闭眼会变成两块白板。
+ * 也不能取整行均值：会被鬓角/刘海拉成灰粉。偏暗的一半更接近眼窝阴影。 */
 function findLid(base, band) {
-  const scan = (y) => {
+  const rows = [];
+  for (let y = band.y + band.h; y <= Math.min(FACE_Y1, band.y + band.h + 1); y++) {
     const cells = [];
     for (let x = 8; x < 16; x++) {
       const i = px(x, y);
       if (base[i + 3] < 24) continue;
       cells.push([base[i], base[i + 1], base[i + 2]]);
     }
-    if (cells.length < 4) return null;
-    cells.sort((a, b) => lum(b[0], b[1], b[2]) - lum(a[0], a[1], a[2]));
-    const keep = cells.slice(0, Math.max(2, Math.ceil(cells.length / 2)));
+    if (cells.length >= 4) rows.push(...cells);
+  }
+  if (rows.length) {
+    rows.sort((a, b) => lum(a[0], a[1], a[2]) - lum(b[0], b[1], b[2]));
+    const keep = rows.slice(0, Math.max(3, Math.ceil(rows.length * 0.55)));
     let r = 0, g = 0, b = 0;
     for (const c of keep) { r += c[0]; g += c[1]; b += c[2]; }
     const n = keep.length;
-    return [r / n, g / n, b / n];
-  };
-  return scan(Math.min(FACE_Y1, band.y + band.h)) || scan(Math.max(FACE_Y0, band.y - 1)) || [217, 184, 173];
+    const out = [r / n, g / n, b / n];
+    /* 再压一下高光，避免浅色皮肤闭眼时仍然发白 */
+    const l = lum(out[0], out[1], out[2]);
+    if (l > 226) {
+      const k = 226 / l;
+      return out.map((v) => v * k);
+    }
+    return out;
+  }
+  return [232, 205, 186];
 }
 
 export function createFaceRig(base) {
@@ -308,6 +318,19 @@ export function paintMouthInto(buf, rig, mouth = 0, open = 0) {
     put(11, UP, line); put(12, UP, line);
     put(10, LOW, line); put(13, LOW, line);
   }
+  return buf;
+}
+
+/**
+ * 不画虹膜/眨眼的底脸：只把嘴和眉毛烘进贴图。
+ * 眼动和眨眼交给 faceLayers 的独立 quad（TNPmeme 的主脸做法），
+ * 底图保持「虹膜已擦、睫毛原样」，不会和新图层打架。
+ */
+export function paintFaceBase(rig, mouth = 0, open = 0, brow = 0, browH = 0) {
+  const { blank, buf } = rig;
+  buf.set(blank);
+  paintMouthInto(buf, rig, mouth, open);
+  paintBrowsInto(buf, rig, brow, browH);
   return buf;
 }
 

@@ -25,7 +25,8 @@ import { buildMobGeometry, mobBones, mobAnimPose, MOBS_SAMPLE, mobClipPose, clip
 import { BRAIN_SAMPLE, brainHit } from './brain.js';
 import { mat } from '../lib/mat4.js';
 import { buildBoneMatrices, poseFromHead } from '../lib/pose.js';
-import { createFaceRig, paintFace } from '../lib/face.js';
+import { createFaceRig, paintFace, paintFaceBase } from '../lib/face.js';
+import { buildFaceLayers } from '../lib/faceLayers.js';
 import { buildStudio } from '../lib/studio.js';
 import { createBackend } from './backends/index.js';
 import { AnimAtlas } from './animtex.js';
@@ -324,6 +325,7 @@ export class WorldScene {
     this.faceRig = null;
     this.eyePair = null;
     this.skinKey = '';
+    this.lidKey = '';
     try {
       this.faceRig = createFaceRig(bytes);
     } catch (e) {
@@ -489,22 +491,37 @@ export class WorldScene {
       p.rarm?.bend || 0, p.larm?.bend || 0, p.rleg?.bend || 0, p.lleg?.bend || 0,
     ];
 
-    /* 脸部贴图：始终走 TNPmeme 的贴图路线。
-     * face 有值时每帧重烘 64×64（虹膜从原始像素搬位、眨眼盖眼皮色），
-     * face 为空时回到原皮肤。没有 3D 眼屏，就不会有「贴上去的眼睛」。 */
+    /* 脸部：底图只烘嘴/眉，虹膜和眨眼的眼睑/睫毛走独立 decal quad。
+     * 底图仍是 eraseIris 后的原皮肤，眼睛不重画；decal 采样原始皮肤的
+     * u10/u13 两列，和 TNPmeme 的 irisQuads/lashStrip 同源。 */
     if (this.faceRig) {
       const mouth = face ? (face.mouth || 0) : 0;
       const open = face ? (face.open || 0) : 0;
       const brow = face ? (face.brow || 0) : 0;
       const browH = face ? (face.browH || 0) : 0;
       if (face) {
-        this.lastSkin = paintFace(this.faceRig, face.gaze, face.blinkL || 0, face.blinkR || 0, mouth, open, brow, browH);
+        this.lastSkin = paintFaceBase(this.faceRig, mouth, open, brow, browH);
         this.backend.updateSkin(this.lastSkin);
+        this.lastFaceLayers = buildFaceLayers(
+          this.faceRig, face.gaze, face.blinkL || 0, face.blinkR || 0,
+          { mode: face.lashMode || 'brow' },
+        );
+        this.backend.setFaceDecalGeometry(this.lastFaceLayers);
+        const lid = face.lidColor || this.faceRig.lid || [220, 220, 220];
+        const lk = `${lid[0]}|${lid[1]}|${lid[2]}`;
+        if (lk !== this.lidKey) {
+          this.backend.updateDecalLid(lid);
+          this.lidKey = lk;
+        }
         this.skinKey = 'paint';
-      } else if (this.skinKey !== 'base') {
-        this.lastSkin = this.faceRig.base;
-        this.backend.updateSkin(this.faceRig.base);
-        this.skinKey = 'base';
+      } else {
+        if (this.skinKey !== 'base') {
+          this.lastSkin = this.faceRig.base;
+          this.backend.updateSkin(this.faceRig.base);
+          this.skinKey = 'base';
+        }
+        this.lastFaceLayers = null;
+        this.backend.setFaceDecalGeometry(new Float32Array(0));
       }
     }
 
@@ -676,6 +693,7 @@ export class WorldScene {
       skyFan,
       fanColor: atm.sunrise,
     });
+    this.lastFace = face;
     this.time = t;
   }
 

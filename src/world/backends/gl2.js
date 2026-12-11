@@ -632,6 +632,57 @@ export class Gl2Backend {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     this.skinTex = tex;
+
+    /* 眼睛层的 decal 贴图：原始皮肤的一份拷贝，(0,0) 那格给眼皮当纯色。
+     * 原皮肤不直接拿来采样，因为虹膜/睫毛要单独搬，底图已经擦过虹膜。 */
+    if (this.decalTex) gl.deleteTexture(this.decalTex);
+    const decal = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, decal);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 64, 64, 0, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    this.decalTex = decal;
+    this.faceDecalCount = 0;
+  }
+
+  /* 眼皮色：只改 decal 的 (0,0) 一格，不重传整张图 */
+  updateDecalLid(color) {
+    const gl = this.gl;
+    if (!this.decalTex) return;
+    const r = Math.max(0, Math.min(255, Math.round(color?.[0] ?? 220)));
+    const g = Math.max(0, Math.min(255, Math.round(color?.[1] ?? 220)));
+    const b = Math.max(0, Math.min(255, Math.round(color?.[2] ?? 220)));
+    gl.bindTexture(gl.TEXTURE_2D, this.decalTex);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([r, g, b, 255]));
+  }
+
+  /* 眼睛层几何：和角色共用 progC / 顶点布局，只是换 decal 贴图 */
+  setFaceDecalGeometry(data) {
+    const gl = this.gl;
+    const prog = this.progC;
+    this.faceDecalCount = data.length / 8;
+    if (!this.faceDecalVao) {
+      const vao = gl.createVertexArray();
+      gl.bindVertexArray(vao);
+      const vbo = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+      [[gl.getAttribLocation(prog, 'aPos'), 3, 0], [gl.getAttribLocation(prog, 'aUV'), 2, 12],
+        [gl.getAttribLocation(prog, 'aShade'), 1, 20], [gl.getAttribLocation(prog, 'aBone'), 1, 24],
+        [gl.getAttribLocation(prog, 'aOverlay'), 1, 28]]
+        .forEach(([l, sz, off]) => { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, sz, gl.FLOAT, false, 32, off); });
+      gl.bindVertexArray(null);
+      this.faceDecalVao = vao;
+      this.faceDecalVbo = vbo;
+      this.faceDecalCap = 0;
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.faceDecalVbo);
+    if (data.byteLength > this.faceDecalCap) {
+      this.faceDecalCap = Math.max(data.byteLength, 256);
+      gl.bufferData(gl.ARRAY_BUFFER, this.faceDecalCap, gl.DYNAMIC_DRAW);
+    }
+    if (data.byteLength) gl.bufferSubData(gl.ARRAY_BUFFER, 0, data);
   }
 
   /* 表情贴图逐帧更新：复用同一个纹理对象，只重传 64×64 像素 */
@@ -1080,6 +1131,23 @@ export class Gl2Backend {
       gl.bindVertexArray(this.charVao);
       gl.drawArrays(gl.TRIANGLES, 0, this.charCount);
       gl.bindVertexArray(null);
+
+      /* 眼睛层：TNPmeme 的虹膜/眼睑/睫毛 quad，贴 decal 而不是底图。
+       * 必须在角色本体之后画：本体已经写深度，眼睛层只在脸前一点点，
+       * 头发外壳 z=4.52 会自然把它们盖住。 */
+      if (this.faceDecalVao && this.faceDecalCount && this.decalTex) {
+        gl.bindTexture(gl.TEXTURE_2D, this.decalTex);
+        /* 眼层贴在 4.03，外壳的体素侧壁偶尔会插进眼窝，用 polygon offset 把
+         * 深度往镜头方向偏一点，比继续抬 z 稳——抬 z 会在远处飘出头发。
+         * 同时开背面剔除：从后脑看时这几片 2×2 的眼皮/虹膜不该透出来。 */
+        gl.enable(gl.POLYGON_OFFSET_FILL);
+        gl.polygonOffset(-2, -2);
+        gl.bindVertexArray(this.faceDecalVao);
+        gl.drawArrays(gl.TRIANGLES, 0, this.faceDecalCount);
+        gl.bindVertexArray(null);
+        gl.disable(gl.POLYGON_OFFSET_FILL);
+        gl.bindTexture(gl.TEXTURE_2D, this.skinTex);
+      }
 
       /* 生物：同一套程序与顶点布局，只换几何 / 骨矩阵 / 贴图。
          图集只有一张，循环里不用再 bindTexture。 */

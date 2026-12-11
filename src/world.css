@@ -226,3 +226,11 @@ main { display: flex; align-items: center; justify-content: center; padding: 16p
   width: 100%; height: 100%; max-width: none; max-height: none;
   border-radius: 0; box-shadow: none; aspect-ratio: auto; object-fit: contain;
 }
+
+/* 面部 / 眼动面板：预览靠右浮，滑杆占左边，窄面板也能一眼看到眼睛 */
+.face-panel { margin: 6px 0 8px; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
+.face-panel > summary { cursor: pointer; color: var(--dim); font-size: 11px; text-transform: uppercase; letter-spacing: .12em; }
+.face-preview { float: right; width: 144px; margin: 4px 0 6px 8px; }
+.face-preview canvas { width: 144px; height: 144px; image-rendering: pixelated; background: #111; border: 1px solid var(--line); border-radius: 3px; display: block; }
+.face-preview p { font-size: 10px; margin: 2px 0 0; }
+.face-panel label { clear: none; }

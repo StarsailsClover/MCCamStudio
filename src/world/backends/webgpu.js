@@ -919,9 +919,55 @@ export class WebGpuBackend {
         { binding: 2, resource: this.sampler },
       ],
     });
+
+    /* 眼睛层采样的是原始皮肤的一份拷贝：(0,0) 那一格留给眼皮色，
+     * 虹膜/睫毛从原 u10/u13 取，和 TNPmeme 的 irisQuads/lashStrip 一样。 */
+    const decal = device.createTexture({
+      size: [64, 64, 1], format: 'rgba8unorm',
+      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+    });
+    device.queue.writeTexture({ texture: decal }, bytes, { bytesPerRow: 64 * 4, rowsPerImage: 64 }, [64, 64, 1]);
+    this.decal?.destroy();
+    this.decal = decal;
+    this.bgDecal = device.createBindGroup({
+      layout: this.pipeChar.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: { buffer: this.ubo } },
+        { binding: 1, resource: decal.createView() },
+        { binding: 2, resource: this.sampler },
+      ],
+    });
+    this.faceDecalCount = 0;
+
     /* 换皮肤就重建叠影槽：它们绑的是这张贴图的视图 */
     for (const s of this.ghostSlots || []) s.ubo.destroy();
     this.ghostSlots = this.ghostSlotsFor(tex);
+  }
+
+  updateDecalLid(color) {
+    if (!this.decal) return;
+    const r = Math.max(0, Math.min(255, Math.round(color?.[0] ?? 220)));
+    const g = Math.max(0, Math.min(255, Math.round(color?.[1] ?? 220)));
+    const b = Math.max(0, Math.min(255, Math.round(color?.[2] ?? 220)));
+    this.device.queue.writeTexture(
+      { texture: this.decal, origin: { x: 0, y: 0, z: 0 } },
+      new Uint8Array([r, g, b, 255]),
+      { bytesPerRow: 4, rowsPerImage: 1 }, [1, 1, 1],
+    );
+  }
+
+  setFaceDecalGeometry(data) {
+    this.faceDecalCount = data.length / 8;
+    const need = data.byteLength;
+    if (!this.faceDecalBuf || need > this.faceDecalCap) {
+      this.faceDecalBuf?.destroy();
+      this.faceDecalCap = Math.max(need, 256);
+      this.faceDecalBuf = this.device.createBuffer({
+        size: this.faceDecalCap,
+        usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
+      });
+    }
+    if (need) this.device.queue.writeBuffer(this.faceDecalBuf, 0, data);
   }
 
   /* 洋葱皮槽：主 UBO 一帧只写一次，而叠影的骨矩阵每张都不同，
@@ -1359,6 +1405,15 @@ export class WebGpuBackend {
       pass.setBindGroup(0, this.bgChar);
       pass.setVertexBuffer(0, this.charBuf);
       pass.draw(this.charCount);
+
+      /* 眼睛层：和 GL2 同一条 progC / 顶点布局，只换 decal bind group。
+       * 角色本体先写深度，眼睛层 z≈4.03–4.05 在脸前、头发外壳 4.52 之后。 */
+      if (this.faceDecalBuf && this.faceDecalCount && this.bgDecal) {
+        pass.setBindGroup(0, this.bgDecal);
+        pass.setVertexBuffer(0, this.faceDecalBuf);
+        pass.draw(this.faceDecalCount);
+        pass.setBindGroup(0, this.bgChar);
+      }
 
       /* 生物：每只一个 UBO 槽，写完立刻 draw——槽位互不覆盖 */
       if (s.mobs && this.mobSlots) {

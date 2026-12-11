@@ -1,0 +1,120 @@
+/* TNPmeme 主脸的眼睛层：虹膜 / 眼睑 / 睫毛都是独立的贴图 quad。
+ *
+ * 为什么不再只改 64×64 贴图：8×8 的脸只有整 texel，gaze 一帧跳一格；
+ * TNPmeme 的主脸把虹膜留成一张 1×2 的小面板，靠几何做亚像素位移，
+ * 眨眼则是「眼皮从上往下压 + 睫毛整条下滑」而不是把像素涂掉。
+ *
+ * 顶点格式与 charGeom 完全一致（8 float：pos.xyz, uv.xy, shade, bone, overlay），
+ * 所以两个后端都能直接复用角色管线，只需要换一张 decal 贴图。
+ */
+import { BONE_INDEX } from './charGeom.js';
+
+const S = 64;
+const HEAD = BONE_INDEX.head;
+const SHADE = 0.8;
+/* 头正面 z=4；头发外壳在 4.52。TNPmeme 的做法是眼睛层贴在
+ * 4.53（外壳外 0.01），虹膜最低、眼睑压在上面、睫毛再前一点。
+ * 不要贴在 4.03——外壳的体素侧壁会插进眼窝，近距离看着没事，
+ * 退远后深度精度不够就变成白块/闪面。 */
+const Z_IRIS = 4.530;
+const Z_LID = 4.531;
+const Z_LASH = 4.532;
+/* decal 贴图 (0,0) 这一格被写成眼皮色；所有眼皮 quad 都采样它。 */
+export const LID_U = 0.5 / S;
+export const LID_V = 0.5 / S;
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const Y = (v) => 40 - v;
+
+function quad(out, x0, x1, vTop, vBot, z, u0, u1, v0, v1) {
+  /* 0.02 texel 的外扩 + UV 内缩：相邻 texel 的最近邻采样在边界上会漏出
+   * 底图的眼白，屏幕上就是一条 1px 白缝。外扩遮住几何缝，UV 内缩保证
+   * 边缘仍然采到目标 texel，不会把隔壁的眼白/头发拉进来。 */
+  const P = 0.06;
+  const y0 = Y(vTop - P), y1 = Y(vBot + P);
+  /* 脸正面 u8..16 映射到模型 x -4..4：texel 列 x 的模型坐标是 x-12。
+   * 这里只做坐标换算，UV 仍用 texel 列 / 64。 */
+  const X0 = x0 - 12 - P, X1 = x1 - 12 + P;
+  const A = [X0, y0, z], B = [X1, y0, z], C = [X1, y1, z], D = [X0, y1, z];
+  const q = P / S;
+  const uu0 = u0 + q, uu1 = u1 - q, vv0 = v0 + q, vv1 = v1 - q;
+  const uv = [[uu0, vv0], [uu1, vv0], [uu1, vv1], [uu0, vv1]];
+  for (const [a, b, c] of [[0, 2, 1], [0, 3, 2]]) {
+    for (const k of [a, b, c]) {
+      const p = [A, B, C, D][k];
+      out.push(p[0], p[1], p[2], uv[k][0], uv[k][1], SHADE, HEAD, 0);
+    }
+  }
+}
+
+/* 眼皮：一整块纯色；uv 固定到 decal 贴图的 (0,0) 格 */
+function lidQuad(out, x0, x1, vTop, vBot) {
+  if (vBot - vTop < 1e-4) return;
+  quad(out, x0, x1, vTop, vBot, Z_LID, LID_U, LID_U, LID_V, LID_V);
+}
+
+/**
+ * 生成一帧的眼睛层几何。
+ * @param {object} rig   createFaceRig 的产物
+ * @param {{x:number,y:number,L?:object,R?:object}|null} gaze
+ * @param {number} blinkL
+ * @param {number} blinkR
+ * @param {{mode?:'brow'|'merged'}} opts
+ * @returns {Float32Array}
+ */
+export function buildFaceLayers(rig, gaze, blinkL = 0, blinkR = 0, opts = {}) {
+  if (!rig) return new Float32Array(0);
+  const mode = opts.mode === 'merged' ? 'merged' : 'brow';
+  const out = [];
+  const g = gaze || { x: 0, y: 0 };
+  const eyeY = rig.iris.y;
+  const eyeH = rig.iris.h;
+  const irisW = rig.iris.w;
+  const leftIrisX = rig.iris.x;
+  const rightIrisX = 23 - leftIrisX;          // 8×8 脸镜像：u10 ↔ u13
+  const leftEyeX = clamp(leftIrisX - 1, 8, 15);
+  const rightEyeX = 22 - leftEyeX;            // 2 texel 眼窝的镜像
+  const eyeW = 2;
+  const lashY = clamp(rig.row - 1, 8, 15);
+  const lashH = 1;
+  const home = mode === 'merged' ? eyeY : lashY;
+  const vEnd = eyeY + eyeH - lashH;
+
+  /* 虹膜：base 放在眼窝中心（9.5 / 13.5），±0.5 texel 亚像素平移。
+   * 贴图仍从原始皮肤的 u10/u13 取 1×2，不重画、不放大。 */
+  const dxL = clamp((g.x || 0) + (g.L?.x || 0), -0.5, 0.5);
+  const dxR = clamp((g.x || 0) + (g.R?.x || 0), -0.5, 0.5);
+  const dyL = clamp(((g.y || 0) + (g.L?.y || 0)) * 0.5, -0.275, 0.275);
+  const dyR = clamp(((g.y || 0) + (g.R?.y || 0)) * 0.5, -0.275, 0.275);
+  const uL = leftIrisX / S, uR = rightIrisX / S;
+  const v0 = eyeY / S, v1 = (eyeY + eyeH) / S;
+  /* base 必须落在原始虹膜 u10/u13 上，不是眼窝中心：
+   * 左眼虹膜占 [10,11]，静止时 quad 就是 [10,11]；±0.5 时到 [9.5,10.5]/[10.5,11.5]，
+   * 和旧贴图路线的 [9,10]/[10,11] 极限一致。 */
+  const leftBase = leftIrisX + irisW / 2 + dxL;
+  const rightBase = rightIrisX + irisW / 2 + dxR;
+  quad(out,
+    leftBase - irisW / 2, leftBase + irisW / 2,
+    eyeY + dyL, eyeY + dyL + eyeH,
+    Z_IRIS, uL, uL + irisW / S, v0, v1);
+  quad(out,
+    rightBase - irisW / 2, rightBase + irisW / 2,
+    eyeY + dyR, eyeY + dyR + eyeH,
+    Z_IRIS, uR, uR + irisW / S, v0, v1);
+
+  const sides = [
+    { x: leftEyeX, p: clamp(blinkL, 0, 1), dx: dxL, dy: dyL, u: uL },
+    { x: rightEyeX, p: clamp(blinkR, 0, 1), dx: dxR, dy: dyR, u: uR },
+  ];
+  for (const s of sides) {
+    const lashTop = home + (vEnd - home) * s.p;
+    /* 眼皮盖住「睫毛原位 → 当前睫毛位置」之间的一切 */
+    lidQuad(out, s.x, s.x + eyeW, home, lashTop);
+    /* 闭眼时才有必要搬睫毛；睁眼时底图上已经有原睫毛（也保留眉毛表情） */
+    if (s.p > 0.001) {
+      quad(out, s.x, s.x + eyeW, lashTop, lashTop + lashH, Z_LASH,
+        s.x / S, (s.x + eyeW) / S, lashY / S, (lashY + lashH) / S);
+    }
+  }
+  return new Float32Array(out);
+}

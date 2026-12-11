@@ -5,6 +5,7 @@ import { mobBones } from './world/mobs.js';
 import { WorldScene } from './world/scene.js';
 import { probe, wantedBackend, rememberBackend } from './world/backends/index.js';
 import { decodeSkin, holeCount } from './lib/skin.js';
+import { paintFace } from './lib/face.js';
 import { encodeCanvas } from './lib/encode.js';
 import { idlePose } from './lib/pose.js';
 import { applyTrack, evaluateTrack, alignToLoops } from './lib/timeline.js';
@@ -214,6 +215,14 @@ export default function App() {
   const idleRef = useRef({ headDeg: 0.08 * DEG, tilt: 0.06, armDeg: 1.8, bob: 0.12 });
   /* 表情开关：眼睛的眨眼与眼动，同时让视线带一点头部跟随 */
   const faceRef = useRef({ on: true, look: 0.012 });
+  /* 面部面板：手动试眼 / 眼层样式。只影响预览，不写进动作轨道；
+   * 这样调眼位时不会把正在编辑的关键帧改脏。 */
+  const faceTuneRef = useRef({ on: false, gazeX: 0, gazeY: 0, blinkL: 0, blinkR: 0 });
+  const [faceTune, setFaceTune] = useState({ on: false, gazeX: 0, gazeY: 0, blinkL: 0, blinkR: 0 });
+  const faceStyleRef = useRef({ lashMode: 'brow', lidHex: '#e8cdba', lidOn: false });
+  const [faceStyle, setFaceStyle] = useState({ lashMode: 'brow', lidHex: '#e8cdba', lidOn: false });
+  const facePrevRef = useRef(null);
+  const facePrevTmpRef = useRef(null);
   /* 无头验证用：强制闭眼量 / 强制视线位移 / 抬高镜头目标点（默认看腰，拍脸要抬到 1.75） */
   const blinkForceRef = useRef(null);
   const bendForceRef = useRef(null);
@@ -1005,6 +1014,23 @@ export default function App() {
       pose.head.ry += face.gaze.x * faceRef.current.look;
       pose.head.rx += face.gaze.y * faceRef.current.look * 0.7;
     }
+    /* 面板手动试眼：只覆盖这一帧的 face，不碰轨道 */
+    if (faceRef.current.on && faceTuneRef.current.on) {
+      face = {
+        ...face,
+        gaze: { x: faceTuneRef.current.gazeX, y: faceTuneRef.current.gazeY },
+        blinkL: faceTuneRef.current.blinkL,
+        blinkR: faceTuneRef.current.blinkR,
+      };
+    }
+    if (faceRef.current.on) {
+      const st = faceStyleRef.current;
+      face = { ...face, lashMode: st.lashMode };
+      if (st.lidOn) {
+        const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(st.lidHex);
+        if (m) face.lidColor = [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)];
+      }
+    }
     return { pose, face: faceRef.current.on ? face : null };
   };
   const [fps, setFps] = useState(0);
@@ -1017,6 +1043,49 @@ export default function App() {
   const setPlayer = (v) => { playerRef.current = v; setPlayerState(v); };
 
   useEffect(() => { probe().then(setCaps).catch(() => {}); }, []);
+
+  /* 面部面板的 8×8 放大预览：直接复用 face.js 的贴图渲染做近似。
+   * 真正的画面走 scene 的独立虹膜/眼皮层；这里只负责让调眼位时有个近景。 */
+  useEffect(() => {
+    let raf = 0, last = 0;
+    const tick = (ts) => {
+      raf = requestAnimationFrame(tick);
+      if (ts - last < 100) return;
+      last = ts;
+      const sc = sceneRef.current, cv = facePrevRef.current;
+      if (!sc || !sc.faceRig || !cv) return;
+      const rig = sc.faceRig;
+      const f = sc.lastFace || { gaze: { x: 0, y: 0 }, blinkL: 0, blinkR: 0 };
+      const preview = { ...rig, buf: new Uint8Array(64 * 64 * 4) };
+      const buf = paintFace(preview, f.gaze, f.blinkL || 0, f.blinkR || 0,
+        f.mouth || 0, f.open || 0, f.brow || 0, f.browH || 0);
+      let tmp = facePrevTmpRef.current;
+      if (!tmp) {
+        tmp = document.createElement('canvas');
+        tmp.width = 64; tmp.height = 64;
+        facePrevTmpRef.current = tmp;
+      }
+      const tc = tmp.getContext('2d');
+      tc.putImageData(new ImageData(new Uint8ClampedArray(buf), 64, 64), 0, 0);
+      const c = cv.getContext('2d');
+      c.imageSmoothingEnabled = false;
+      c.clearRect(0, 0, cv.width, cv.height);
+      c.drawImage(tmp, 8, 8, 8, 8, 0, 0, cv.width, cv.height);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, []);
+
+  const setTune = (patch) => {
+    const next = { ...faceTuneRef.current, ...patch, on: true };
+    faceTuneRef.current = next;
+    setFaceTune(next);
+  };
+  const applyFaceStyle = (patch) => {
+    const next = { ...faceStyleRef.current, ...patch };
+    faceStyleRef.current = next;
+    setFaceStyle(next);
+  };
 
   /* 时刻滑杆：只改场景里的 hour，下一帧就生效，不用重载世界。
    * load() 是空依赖的 useCallback，拿不到最新 state，所以另存一份 ref。 */
@@ -1629,6 +1698,45 @@ export default function App() {
             <input type="checkbox" checked={faceOn} onChange={(e) => { faceRef.current.on = e.target.checked; setFaceOn(e.target.checked); }} />
             {' '}眨眼 / 眼动
           </label>
+          <details className="face-panel" open>
+            <summary>面部 / 眼动</summary>
+            <div className="face-preview">
+              <canvas ref={facePrevRef} width="144" height="144" aria-label="面部放大预览" />
+              <p className="mono dim">8×8 放大 · 贴图近似</p>
+            </div>
+            <label>视线 X {faceTune.gazeX.toFixed(2)}
+              <input type="range" min="-1" max="1" step="0.01" value={faceTune.gazeX}
+                onChange={(e) => setTune({ gazeX: +e.target.value })} />
+            </label>
+            <label>视线 Y {faceTune.gazeY.toFixed(2)}
+              <input type="range" min="-1" max="1" step="0.01" value={faceTune.gazeY}
+                onChange={(e) => setTune({ gazeY: +e.target.value })} />
+            </label>
+            <label>闭眼 L {faceTune.blinkL.toFixed(2)}
+              <input type="range" min="0" max="1" step="0.01" value={faceTune.blinkL}
+                onChange={(e) => setTune({ blinkL: +e.target.value })} />
+            </label>
+            <label>闭眼 R {faceTune.blinkR.toFixed(2)}
+              <input type="range" min="0" max="1" step="0.01" value={faceTune.blinkR}
+                onChange={(e) => setTune({ blinkR: +e.target.value })} />
+            </label>
+            <div className="row">
+              <select value={faceStyle.lashMode} onChange={(e) => applyFaceStyle({ lashMode: e.target.value })} aria-label="睫毛模式">
+                <option value="brow">睫毛跟眉线</option>
+                <option value="merged">睫毛并眼窝</option>
+              </select>
+              <button onClick={() => {
+                const next = { ...faceTuneRef.current, on: false };
+                faceTuneRef.current = next; setFaceTune(next);
+              }}>自动</button>
+            </div>
+            <label className="check">
+              <input type="checkbox" checked={faceStyle.lidOn} onChange={(e) => applyFaceStyle({ lidOn: e.target.checked })} />
+              {' '}自定义眼皮色
+            </label>
+            <input type="color" value={faceStyle.lidHex} disabled={!faceStyle.lidOn}
+              onChange={(e) => applyFaceStyle({ lidHex: e.target.value })} />
+          </details>
           <label className="check" title="MC 的脸只有 8×8，嘴表达不了「在说话」；动画圈的做法是每个音节点一下头">
             <input type="checkbox" checked={speakOn}
               onChange={(e) => { speakRef.current = e.target.checked; setSpeakOn(e.target.checked); }} />
