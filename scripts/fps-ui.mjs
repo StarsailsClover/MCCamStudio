@@ -38,13 +38,20 @@ await page.waitForFunction('window.__mccam && window.__mccam.scene', { timeout: 
 await page.waitForFunction("document.querySelector('.status')?.textContent?.includes('就绪')", { timeout: 300000 });
 await new Promise((r) => setTimeout(r, 300));
 
-const btns = () => page.evaluate(() => [...document.querySelectorAll('.row.seg button')].map((b) => ({ t: b.textContent.trim(), on: b.classList.contains('on') })));
+/* 页面上不止一排 .row.seg（视频追踪下面还有「精度：轻量 / Full」），
+ * 导出这一排要按所在 section 找，不然数出来的永远是四颗 */
+const FPS_SEL = `(() => {
+  const sec = [...document.querySelectorAll('section')].find((s) => s.querySelector('h2')?.textContent.includes('导出'));
+  return sec ? [...sec.querySelectorAll('.row.seg button')] : [];
+})()`;
+const btns = () => page.evaluate(`(${FPS_SEL}).map((b) => ({ t: b.textContent.trim(), on: b.classList.contains('on') }))`);
+const clickFps = (txt) => page.evaluate(`(${FPS_SEL}).find((b) => b.textContent.trim() === '${txt}')?.click()`);
 const first = await btns();
 ok('导出面板有 30 / 60 fps 两档', first.length === 2 && first[0].t === '30 fps' && first[1].t === '60 fps', JSON.stringify(first));
 ok('默认 30 fps', first[0].on && !first[1].on);
 
 /* 点 60：状态切过去 */
-await page.evaluate(() => [...document.querySelectorAll('.row.seg button')].find((b) => b.textContent.includes('60')).click());
+await clickFps('60 fps');
 await new Promise((r) => setTimeout(r, 250));
 const second = await btns();
 ok('点 60 之后 60 亮、30 灭', second[1].on && !second[0].on, JSON.stringify(second));
@@ -68,7 +75,7 @@ await page.waitForFunction(() => /导出已取消/.test(document.querySelector('
 ok('取消后状态是「导出已取消」', true);
 ok('取消后 busy 复位（取消按钮消失）', await page.evaluate(() => ![...document.querySelectorAll('button')].some((x) => x.textContent.trim() === '取消' && !x.disabled)));
 
-await page.evaluate(() => [...document.querySelectorAll('.row.seg button')].find((b) => b.textContent.includes('30')).click());
+await clickFps('30 fps');
 await new Promise((r) => setTimeout(r, 200));
 ok('切回 30 fps 状态同步', (await page.evaluate(() => window.__expFps())) === 30);
 

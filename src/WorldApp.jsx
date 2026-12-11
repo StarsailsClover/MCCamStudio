@@ -9,6 +9,7 @@ import { encodeCanvas } from './lib/encode.js';
 import { idlePose } from './lib/pose.js';
 import { applyTrack, evaluateTrack, alignToLoops } from './lib/timeline.js';
 import { ACTION_BY_ID, ACTION_OPTIONS } from './lib/actions.js';
+import { TRACK_TIERS, tierById, isTier } from './lib/trackTiers.js';
 import { trackVideo, loadEngine, mediaPipeInfer, sampleVideo, canSeek, seekOnce, probeDuration } from './lib/videoTrack.js';
 import { poseFromLandmarks } from './lib/poseTrack.js';
 import {
@@ -145,6 +146,18 @@ export default function App() {
   const [vidErr, setVidErr] = useState('');
   const [vidMirror, setVidMirror] = useState(false);
   const vidMirrorRef = useRef(false);
+  /* 追踪精度档：lite 默认。存在 localStorage 里 —— 换过一次档的人
+   * 不该每次开页面都回到 lite */
+  const [vidTier, setVidTier] = useState(() => {
+    try { const v = localStorage.getItem('mccam.trackTier'); return isTier(v) ? v : 'lite'; } catch { return 'lite'; }
+  });
+  const vidTierRef = useRef(vidTier);
+  const pickTier = (id) => {
+    vidTierRef.current = id;
+    setVidTier(id);
+    try { localStorage.setItem('mccam.trackTier', id); } catch { /* 无痕模式 */ }
+    setStatus(`追踪精度：${tierById(id).label} —— ${tierById(id).note}`);
+  };
   const vidRef = useRef(null);
   const [playing, setPlaying] = useState(true);
   const [playhead, setPlayhead] = useState(0);
@@ -358,6 +371,7 @@ export default function App() {
       const { track, report } = await trackVideo(f, {
         maxSeconds: 20,
         mirror: vidMirrorRef.current,
+        tier: vidTierRef.current,
         signal: ac.signal,
         onStatus: (s2) => setVidBusy(s2),
         onProgress: (r) => setVidBusy(`推理 ${Math.round(r * 100)}%`),
@@ -1404,6 +1418,11 @@ export default function App() {
     window.__fog = (a, b) => { if (sceneRef.current) sceneRef.current.fog = [a, b]; };
     window.__sec = (v) => { secRef.current = v; setSeconds(v); };
     /* 整循环对齐：不传参数只读，传 true 就按当前动作对齐一次（导出面板那个按钮的等价物） */
+    /* 追踪精度档：读/写都走它，headless 测试要能确认选了 full 真的传下去了 */
+    window.__trackTier = (id) => {
+      if (id && isTier(id)) pickTier(id);
+      return vidTierRef.current;
+    };
     /* 选中第几帧：曲线视图的手柄、数值框都跟着它，headless 测试要能点名 */
     window.__selKey = (i) => { setSelKey(Math.max(0, i | 0)); };
 
@@ -1644,6 +1663,17 @@ export default function App() {
                 onClick={() => vidAbortRef.current?.abort()}>取消</button>
             )}
             <input ref={vidRef} type="file" accept="video/*" style={{ display: 'none' }} onChange={onVideo} />
+          </div>
+          <div className="row seg" title="轻量 5.6 MB / Full 9.4 MB，两个都随页面本地加载；换档会重建引擎">
+            <span className="mono dim">精度</span>
+            {TRACK_TIERS.map((t) => (
+              <button key={t.id} className={vidTier === t.id ? 'on' : ''}
+                disabled={!!vidBusy}
+                title={t.note}
+                onClick={() => pickTier(t.id)}>
+                {t.label}
+              </button>
+            ))}
           </div>
           <label className="check">
             <input
