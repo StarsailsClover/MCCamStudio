@@ -1117,8 +1117,9 @@ export default function App() {
       const darkK = 1 - 0.45 * Math.max(0, Math.min(1, Number(st.irisDark) || 0));
       const irisW = Math.max(1, rig.iris.w || 1);
       const eyeW = Math.max(irisW + 1, 2);
-      const leftEyeX = Math.max(8, Math.min(15, rig.iris.x - 1));
-      const rightEyeX = Math.max(8, Math.min(15, 23 - (leftEyeX + eyeW - 1)));
+      const centerX = (rig.eye?.x ?? 8) + (rig.eye?.w ?? 8) / 2 - 0.5;
+      const leftEyeX = Math.max(8, Math.min(15, rig.iris.x + irisW - eyeW));
+      const rightEyeX = Math.max(8, Math.min(15, 2 * centerX - (leftEyeX + eyeW - 1)));
       const offL = rig.iris.x - leftEyeX;
       const offR = eyeW - irisW - offL;
       const rightIrisX = rightEyeX + offR;

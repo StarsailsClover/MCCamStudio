@@ -79,12 +79,13 @@ export function buildFaceLayers(rig, gaze, blinkL = 0, blinkR = 0, opts = {}) {
   const eyeH = rig.iris.h;
   const irisW = Math.max(1, rig.iris.w || 1);
   const leftIrisX = rig.iris.x;
-  /* TNPmeme 的 eyesOf：眼窝至少比虹膜宽 1 texel，左右眼窝按脸中线镜像。
-   * 虹膜不一定在眼窝正中——Dissociate 的 u10 在左眼窝右半边，u13 在右眼窝左半边，
+  /* TNPmeme 的 eyesOf：先按整条眼带 eyeRect 求脸中线，再由虹膜框推出左右眼窝。
+   * 眼窝至少比虹膜宽 1 texel；Dissociate 的 u10 在左眼窝右半边，u13 在右眼窝左半边，
    * 两颗都朝鼻梁。之前的 eyeW/2 让两颗各往外偏 0.5 texel，看起来像各看各的。 */
-  const leftEyeX = clamp(leftIrisX - 1, 8, 15);
   const eyeW = Math.max(irisW + 1, 2);
-  const rightEyeX = clamp(23 - (leftEyeX + eyeW - 1), 8, 15);
+  const centerX = (rig.eye?.x ?? 8) + (rig.eye?.w ?? 8) / 2 - 0.5;
+  const leftEyeX = clamp(leftIrisX + irisW - eyeW, 8, 15);
+  const rightEyeX = clamp(2 * centerX - (leftEyeX + eyeW - 1), 8, 15);
   const offL = leftIrisX - leftEyeX;
   const offR = eyeW - irisW - offL;
   const rightIrisX = rightEyeX + offR;

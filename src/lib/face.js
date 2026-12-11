@@ -337,8 +337,9 @@ export function paintFaceBase(rig, mouth = 0, open = 0, brow = 0, browH = 0, opt
   if (opts.holeEyes && rig.iris) {
     const irisW = Math.max(1, rig.iris.w || 1);
     const ew = Math.max(irisW + 1, 2);
-    const x0 = Math.max(8, Math.min(15, rig.iris.x - 1));
-    const x1 = Math.max(8, Math.min(15, 23 - (x0 + ew - 1)));
+    const centerX = (rig.eye?.x ?? 8) + (rig.eye?.w ?? 8) / 2 - 0.5;
+    const x0 = Math.max(8, Math.min(15, rig.iris.x + irisW - ew));
+    const x1 = Math.max(8, Math.min(15, 2 * centerX - (x0 + ew - 1)));
     const y0 = rig.iris.y;
     const y1 = y0 + rig.iris.h;
     for (const x of [x0, x1]) {
