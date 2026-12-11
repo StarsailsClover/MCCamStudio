@@ -532,7 +532,7 @@ export default function ItemStudio({ node, ctx }) {
         <span className="divider" />
         <button
           className="tb-btn"
-          title="打开其他线的完整 ItemStudio：目录 / 画笔 / 层片 / 作品库"
+          title="打开完整 ItemStudio：目录 / 画笔 / 层片 / 作品库"
           onClick={() => patchUi({ item: { ...ui.item, editor: 'item' } })}
           style={{ height: 20, padding: '0 6px' }}
         >
