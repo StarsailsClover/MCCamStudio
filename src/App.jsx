@@ -127,6 +127,10 @@ export default function App() {
   const [, setHistN] = useState(0);
   /* 导出机位：默认沿用成片运镜（绕圈拉近），勾上就用预览机位原样不动 */
   const [pinCam, setPinCam] = useState(false);
+  /* 60 fps 导出：机位运动在 30 fps 下会顿（一圈 5 s 就是 150 个采样）。
+   * 码率跟着抬：同样的量化参数下，帧多一倍不等于每帧便宜一半 */
+  const [expFps, setExpFps] = useState(30);
+  const fpsRef = useRef(30);
   const pinCamRef = useRef(false);
   /* 视频动作追踪：忙碌时的提示文案 / 失败信息 / 左右镜像 */
   const [vidBusy, setVidBusy] = useState(null);
@@ -1182,7 +1186,8 @@ export default function App() {
       /* 机位在开录前取一次：录到一半拖滑杆不该让成片里的镜头跳 */
       const fixed = pinCamRef.current ? { ...camRef.current } : null;
       const { blob, ms } = await encodeCanvas(scene.canvas, {
-        seconds: secs, fps: 30, bitrate: 9e6, blit: scene.backendName === 'webgpu',
+        seconds: secs, fps: fpsRef.current, bitrate: fpsRef.current >= 60 ? 14e6 : 9e6,
+        blit: scene.backendName === 'webgpu',
         signal: ac.signal,
         onProgress: (p) => setProgress(p),
         draw: (t) => {
@@ -1259,7 +1264,7 @@ export default function App() {
     a.href = URL.createObjectURL(r.blob);
     a.download = 'mccam_world.mp4';
     a.click();
-    setStatus(`导出完成 · ${(r.blob.size / 1048576).toFixed(1)}MB · ${(r.ms / 1000).toFixed(1)}s`);
+    setStatus(`导出完成 · ${fpsRef.current}fps · ${(r.blob.size / 1048576).toFixed(1)}MB · ${(r.ms / 1000).toFixed(1)}s`);
   };
 
   /* 库变了就把选中项拉回一条存在的（删掉当前项、刷新后空库都走这里） */
@@ -1355,6 +1360,20 @@ export default function App() {
       return gazeForceRef.current;
     };
     /* 无头取片：把 mp4 以 base64 交回，绕过浏览器下载目录 */
+    /* 只验「编码器 + 封装」那一层：draw 不做事，所以同一帧编 N 次，
+     * 不花 SwiftShader 的渲染时间（真机一次 2s 导出要 66s，全套回归扛不住） */
+    window.__expFps = () => fpsRef.current;
+    window.__encodeShort = async (sec = 0.4, fps = 30) => {
+      const sc = sceneRef.current;
+      if (!sc) return null;
+      const r = await encodeCanvas(sc.canvas, {
+        seconds: sec, fps, bitrate: 4e6, draw: () => {}, blit: sc.backendName === 'webgpu',
+      });
+      const buf = new Uint8Array(await r.blob.arrayBuffer());
+      let s = '';
+      for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+      return { size: buf.length, frames: r.frames, ms: r.ms, fps, b64: btoa(s) };
+    };
     window.__exportB64 = async () => {
       const r = await renderMp4();
       if (!r) return null;
@@ -1850,6 +1869,15 @@ export default function App() {
             <input type="checkbox" checked={pinCam} onChange={(e) => { pinCamRef.current = e.target.checked; setPinCam(e.target.checked); }} />
             {' '}用当前机位录（不自动运镜）
           </label>
+          <div className="row seg">
+            {[30, 60].map((f) => (
+              <button key={f} className={expFps === f ? 'on' : ''}
+                title={f === 60 ? '机位运动更顺；码率自动抬到 14Mbps' : '兼容性最好'}
+                onClick={() => { fpsRef.current = f; setExpFps(f); }}>
+                {f} fps
+              </button>
+            ))}
+          </div>
           <div className="row">
             <button onClick={exportMp4} disabled={busy || !ready}>导出 MP4</button>
             <button onClick={snapshotPng} disabled={busy || !ready} title="当前播放头那一帧，无损 PNG">当前帧 PNG</button>

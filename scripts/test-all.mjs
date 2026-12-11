@@ -51,6 +51,8 @@ const TESTS = [
   { name: 'cut-ui', kind: 'gpu', file: 'scripts/cut-ui.mjs' },
   { name: 'expr-ui', kind: 'gpu', file: 'scripts/expr-ui.mjs' },
   { name: 'speak-ui', kind: 'gpu', file: 'scripts/speak-ui.mjs' },
+  { name: 'fps-ui', kind: 'gpu', file: 'scripts/fps-ui.mjs' },
+  { name: 'mp4-test', kind: 'gpu', file: 'scripts/mp4-test.mjs' },
 ];
 
 const LAUNCH_FAIL = /Failed to launch the browser process|Target closed|Session closed/;

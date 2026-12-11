@@ -280,8 +280,19 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   politeness: when `configure()` fails, Chrome does not make `encode()` throw — it makes `flush()` never
   resolve, so the symptom is a progress bar stuck at 0 % and a button greyed out forever, with no error
   anywhere. A machine without H.264 now gets one sentence instead of a hang.
-  「当前帧 PNG」 writes the playhead frame with `toDataURL` — no encoder involved, so it is the one
-  export that works on a machine without H.264, and it is **synchronous on purpose**: any `await`
+  The frame rate is **30 or 60**, and the level is derived from the macroblock rate rather than guessed
+  from the resolution: 1280×960 @ 30 fps is 144 000 MB/s and fits High 4.0 (`avc1.640028`), the same
+  frame at 60 fps is 288 000 MB/s and needs 4.2 (`avc1.64002a`) — 4.0's ceiling is 245 760. Keyframes
+  are one per second, not one per 60 frames, or a 60 fps clip gets a two-second GOP and scrubbing it
+  visibly goes soft. 60 fps also raises the bitrate to 14 Mbps: twice the frames is not half the bits
+  per frame at the same quantiser.
+  A correction to an earlier note in this repo: the **cloud box can encode H.264 now**. Chromium 146
+  ships a software encoder, and a real 2 s / 30 fps export finishes here — 2.0 MB in 66 s. The earlier
+  "MP4 can only be verified on the local machine" was true of the older headless build, not of this
+  one; `mp4-test` now parses the exported boxes (`ftyp`/`moov`/`mdat`, `hdlr=vide`, `mvhd` duration)
+  on every run, with the draw callback stubbed so the test measures the encoder and not SwiftShader.
+  「当前帧 PNG」 writes the playhead frame with `toDataURL` — no encoder involved, and it is
+  **synchronous on purpose**: any `await`
   between `render()` and `toDataURL()` and the next animation frame has already been drawn, so the file
   would not be the frame you asked for. The headless suite downloads it and checks the PNG header and
   that the dimensions are the canvas's.

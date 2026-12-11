@@ -4,6 +4,28 @@
  */
 import { Muxer, ArrayBufferTarget } from 'mp4-muxer';
 
+/* H.264 级别：MaxFS（一帧最多多少宏块）、MaxMBPS（每秒最多多少宏块）。
+ * 级别不对不是「画质差一点」，是编码器直接拒绝 —— 1280×960 在 60 fps 下
+ * 每秒 288000 宏块，超过 4.0 的 245760，必须上 4.2。
+ * key 是 level_idc 的十六进制，直接拼进 codec 串。 */
+export const LEVELS = [
+  ['1f', 3600, 108000],    /* 3.1 */
+  ['28', 8192, 245760],    /* 4.0 */
+  ['2a', 8704, 522240],    /* 4.2 */
+  ['32', 22080, 589824],   /* 5.0 */
+  ['33', 36864, 983040],   /* 5.1 */
+  ['34', 36864, 2073600],  /* 5.2 */
+];
+
+/** 按分辨率与帧率挑一个能用的 codec 串。大画面用 High，小画面用 Baseline（兼容老机器） */
+export function pickCodec(W, H, fps = 30) {
+  const mb = Math.ceil(W / 16) * Math.ceil(H / 16);
+  const rate = mb * Math.max(1, fps);
+  const lv = LEVELS.find(([, fs, mbs]) => mb <= fs && rate <= mbs) || LEVELS[LEVELS.length - 1];
+  const profile = W * H > 921600 ? '6400' : '4200';
+  return `avc1.${profile}${lv[0]}`;
+}
+
 /* signal 在每一帧检查一次：8 秒 / 30 fps 是 240 帧，一帧几十毫秒，
  * 点「取消」之后最多再等一帧。中止时关掉编码器再抛，别把硬件编码单元漏在那儿。 */
 export async function encodeCanvas(canvas, { draw, seconds = 8, fps = 30, bitrate = 6e6, onProgress, blit = false, signal }) {
@@ -15,7 +37,7 @@ export async function encodeCanvas(canvas, { draw, seconds = 8, fps = 30, bitrat
   }
   const W = canvas.width, H = canvas.height;
   const frames = Math.round(seconds * fps);
-  const codec = W * H > 921600 ? 'avc1.640028' : 'avc1.42001f';
+  const codec = pickCodec(W, H, fps);
   const target = new ArrayBufferTarget();
   const muxer = new Muxer({ target, video: { codec: 'avc', width: W, height: H, frameRate: fps }, fastStart: 'in-memory' });
 
@@ -53,7 +75,9 @@ export async function encodeCanvas(canvas, { draw, seconds = 8, fps = 30, bitrat
     draw(i / fps);
     if (blitCtx) blitCtx.drawImage(canvas, 0, 0);
     const vf = new VideoFrame(src, { timestamp: Math.round((i * 1e6) / fps), duration: Math.round(1e6 / fps) });
-    enc.encode(vf, { keyFrame: i % 60 === 0 });
+    /* 关键帧按「每秒一个」而不是每 60 帧：60 fps 导出时后者是两秒一个，
+     * 拖进度条会明显感觉到回退变糊 */
+    enc.encode(vf, { keyFrame: i % Math.max(1, Math.round(fps)) === 0 });
     vf.close();
     if (err) throw err;
 // GitHub@StarsailsClover

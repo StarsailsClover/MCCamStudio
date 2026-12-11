@@ -8,7 +8,7 @@
  * ② 一帧都不该画；
  * ③ 不支持编码时立刻报清楚，而不是让 flush 永远不 resolve（那是「卡死」）。
  */
-import { encodeCanvas } from '../src/lib/encode.js';
+import { encodeCanvas, pickCodec, LEVELS } from '../src/lib/encode.js';
 
 let pass = 0, fail = 0;
 const ok = (n, c, extra = '') => {
@@ -48,6 +48,32 @@ try {
 } catch (e) { err3 = e; }
 ok('不支持该 codec 时立刻抛（而不是挂到 flush）', err3 && /不支持/.test(err3.message), err3 && err3.message);
 ok('不支持时也一帧都没画', drew3 === 0, String(drew3));
+
+console.log('codec 级别（按宏块率挑，不是按分辨率拍脑袋）');
+{
+  ok('1280×960@30 = High 4.0（和以前一样）', pickCodec(1280, 960, 30) === 'avc1.640028', pickCodec(1280, 960, 30));
+  ok('1280×960@60 = High 4.2（4.0 的宏块率不够）', pickCodec(1280, 960, 60) === 'avc1.64002a', pickCodec(1280, 960, 60));
+  ok('640×480@30 = Baseline 3.1（小画面走兼容档）', pickCodec(640, 480, 30) === 'avc1.42001f', pickCodec(640, 480, 30));
+  /* 1280×720 恰好 3600 宏块、@60 = 216000/s，还在 4.0 的 245760 里；
+   * 面积也刚好 921600，没超过 High 的门槛，所以是 Baseline 4.0 */
+  ok('1280×720@60 = Baseline 4.0（帧率翻倍但宏块率仍够 4.0）', pickCodec(1280, 720, 60) === 'avc1.420028', pickCodec(1280, 720, 60));
+  ok('1080p60 = 4.2', pickCodec(1920, 1080, 60) === 'avc1.64002a', pickCodec(1920, 1080, 60));
+  ok('1440p60 = 5.1', pickCodec(2560, 1440, 60) === 'avc1.640033', pickCodec(2560, 1440, 60));
+  ok('4K60 = 5.2', pickCodec(3840, 2160, 60) === 'avc1.640034', pickCodec(3840, 2160, 60));
+  ok('30 → 60 fps 的 1280×960 确实抬了一级', pickCodec(1280, 960, 30) !== pickCodec(1280, 960, 60));
+  /* 级别表本身：每行都得真的够用，否则 codec 串是自欺欺人 */
+  ok('级别表的 MaxMBPS 不小于一帧的宏块数（否则连一帧都放不下）', LEVELS.every(([, fs, mbs]) => fs > 0 && mbs > 0 && mbs >= fs));
+  ok('级别表按 MaxFS 单调不减', LEVELS.every((lv, i) => i === 0 || lv[1] >= LEVELS[i - 1][1]));
+  ok('选出来的级别真的容得下这个分辨率与帧率', (() => {
+    for (const [W, H, f] of [[1280, 960, 60], [1920, 1080, 60], [2560, 1440, 60]]) {
+      const codec = pickCodec(W, H, f);
+      const lv = LEVELS.find(([hex]) => codec.endsWith(hex));
+      const mb = Math.ceil(W / 16) * Math.ceil(H / 16);
+      if (!lv || mb > lv[1] || mb * f > lv[2]) return false;
+    }
+    return true;
+  })());
+}
 
 console.log(`\n${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
