@@ -2,6 +2,7 @@
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
 import puppeteer from 'puppeteer-core';
 const root = process.cwd() + '/dist';
+const block = process.argv[3] || 'oak_sign';
 const srv = http.createServer((q, r) => {
   const p = path.join(root, decodeURIComponent(q.url.split('?')[0]));
   const f = fs.existsSync(p) && fs.statSync(p).isDirectory() ? p + '/index.html' : p;
@@ -14,7 +15,7 @@ const b = await puppeteer.launch({ executablePath: '/usr/local/bin/chromium', he
 const pg = await b.newPage();
 await pg.setViewport({ width: 1000, height: 720 });
 const errs = []; pg.on('pageerror', (e) => errs.push(String(e)));
-await pg.goto('http://127.0.0.1:4199/cube.html?block=oak_sign', { waitUntil: 'domcontentloaded' });
+await pg.goto('http://127.0.0.1:4199/cube.html?block=' + block + '', { waitUntil: 'domcontentloaded' });
 await new Promise((r) => setTimeout(r, 3000));
 await pg.evaluate(() => document.fonts.ready);
 await pg.screenshot({ path: 'out/sign-plain.png' });

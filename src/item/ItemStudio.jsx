@@ -21,19 +21,38 @@ const rgb2hex = (c) => '#' + c.slice(0, 3).map((v) => v.toString(16).padStart(2,
 /* 纸片资产的全分辨率通路：渲染器和取图已经就位，但图集裁剪的 uv 还没对准，先关掉 */
 const CARD_QUADS = true;
 
-/* 告示牌文字：原版是文本节点（字号 0.4），这里画成一张 16:8 的贴图，
- * 放大 8 倍绘制、放进纸片图层，4 行、染料色、发光都按原版语义。 */
+/* 告示牌文字：照 26.4 的 textTransformation 还原
+ *   translate(0.5,0.5,0.5) → TEXT_OFFSET(0, 1/3, 7/150) → scale(1/96, -1/96, 1/96)
+ * 也就是文字平面 15×6.67 texel（90×40 字体像素），中心 x=8 / y=13.33 / z=8.747，
+ * 每行居中、行高 10 字体像素。位图字 8px、Unifont 16px，画在同一张 90×40 画布上。 */
 function signTextPixels(text, hex, glow) {
-  const W = 128, H = 64;
+  /* 画布比文字区高 16：CJK 的 Unifont 上伸 14 像素，40 高的画布会把第一行切掉 */
+  const W = 90, H = 56, PAD = 8;
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
   const x = cv.getContext('2d');
   x.clearRect(0, 0, W, H);
-  x.font = '16px "MC Bitmap", "MC Unifont", monospace';
-  x.textBaseline = 'top';
-  x.fillStyle = '#' + hex.toString(16).padStart(6, '0');
-  if (glow) { x.shadowColor = x.fillStyle; x.shadowBlur = 8; }
+  x.textBaseline = 'alphabetic';
   x.imageSmoothingEnabled = false;
-  text.split('\n').slice(0, 4).forEach((ln, i) => x.fillText(ln, 2, 1 + i * 16));
+  const col = '#' + hex.toString(16).padStart(6, '0');
+  const fontOf = (ch) => (ch.codePointAt(0) > 0x2E80 ? '16px "MC Unifont", monospace' : '16px "MC Bitmap", monospace');
+  const advOf = (ch) => {
+    if (ch === ' ') return 4;
+    x.font = fontOf(ch);
+    return Math.round(x.measureText(ch).width);
+  };
+  text.split('\n').slice(0, 4).forEach((ln, i) => {
+    const chars = [...ln];
+    const total = chars.reduce((n, ch) => n + advOf(ch), 0);
+    let cx = Math.round((W - total) / 2);
+    const base = PAD + 7 + i * 10;
+    for (const ch of chars) {
+      x.font = fontOf(ch);
+      x.fillStyle = col;
+      if (glow) { x.shadowColor = col; x.shadowBlur = 2; }
+      x.fillText(ch, cx, base);
+      cx += advOf(ch);
+    }
+  });
   return { W, H, data: x.getImageData(0, 0, W, H).data };
 }
 
@@ -219,7 +238,8 @@ export default function ItemStudio({ mode = 'item' } = {}) {
   const load = useCallback(async (id) => {
     const c = catalog;
     if (!c) return null;
-    const rec = c.items[id];
+    /* CubeStudio 里有些方块只在 blocks 表（墙挂告示牌等没有道具形态），补一条记录 */
+    const rec = c.items[id] || (c.blocks[id] ? { k: 'block', b: id, t: [], n: id.split(':').pop() } : null);
     if (!rec) { setStatus('没有这个道具：' + id); return null; }
     let g = null;
     let note = '';
@@ -289,15 +309,19 @@ export default function ItemStudio({ mode = 'item' } = {}) {
             const q1 = quadsFromFaces(pf, c.sampler);
             for (const L of q1.layers) layers.push({ data: L.data, tex: c.sampler.crop(L.tex) });
           }
-          if (/_sign$/.test(id) && signTextRef.current.trim()) {
+          if (/_sign$/.test(id) && !/_hanging_sign$/.test(id) && signTextRef.current.trim()) {
             const hex = BANNER_DYE[signColorRef.current] || BANNER_DYE.black;
             const px = signTextPixels(signTextRef.current, hex, signGlowRef.current);
             c.sampler.raw['sign__text'] = { ...px, uv: [0, 0, 1, 1, px.W, px.H] };
             const fake = [{
               dir: 'south', tex: 'sign__text', uv: [0, 0, px.W, px.H],
-              corners: [[0.2, 9.4, 8.674], [0.2, 17.27, 8.674], [15.8, 17.27, 8.674], [15.8, 9.4, 8.674]],
+              /* 15 × 6.67 texel。墙挂额外 translate(0,-0.3125,-0.4375)：中心降到 (8, 8.333)、贴到 z=1.747 */
+              corners: /_wall_sign$/.test(id)
+                ? [[0.5, 3.667, 1.747], [0.5, 13, 1.747], [15.5, 13, 1.747], [15.5, 3.667, 1.747]]
+                : [[0.5, 8.667, 8.747], [0.5, 18, 8.747], [15.5, 18, 8.747], [15.5, 8.667, 8.747]],
             }];
-            const qt = quadsFromFaces(fake, c.sampler);
+            /* 朝向旋转和板面走同一套 spinFaces，不然转 90° 文字留在原地 */
+            const qt = quadsFromFaces(spinFaces(fake, facingRef.current), c.sampler);
             for (const L of qt.layers) layers.push({ data: L.data, tex: c.sampler.crop(L.tex) });
           }
           const q = q0;
