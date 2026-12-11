@@ -46,3 +46,19 @@
 1. 图集只拷每张贴图左上 16×16 → 32/64 的贴图全被裁（已修：按真实尺寸分包）。
 2. 体素化采样上界写死 15.99 → 64 贴图上 uv>16 的部分被夹到同一像素（已修：按 `sizeOf`）。
 3. `Sampler.compose` 的 raw 贴图 uv 少了宽高两位，`at()` 按 16 换算 → 合成图只采到左上角（已修）。
+
+## 告示牌文字层（补记）
+
+`StandingSignRenderer.textTransformation` 的真实链路：
+
+```
+translate(0.5, 0.5, 0.5)
+  [wall] translate(0, -0.3125, -0.4375)
+  [back] rotateY(180)
+translate(TEXT_OFFSET = 0, 1/3, 7/150)
+scale(1/96, -1/96, 1/96)
+```
+
+所以文字平面是 90×40 字体像素 = 15×6.67 texel，中心 (8, 13.333)、z = 8.7467；墙挂整体下移 5 texel、贴到 z=1.747。每行 `x = -font.width(line)/2`、`y = i*10 - 20`，行高 10、最大行宽 90。位图字 8px、Unifont 16px。
+
+两个坑：① 画布必须比 40 高（用 56 + 8 上留白），否则第一行 CJK 的 14px 上伸被裁；② 画布 `measureText` 在字体没加载完时会退到系统等宽字体，宽度全错、排版溢出，因此入口在挂载前 `document.fonts.load()`。
