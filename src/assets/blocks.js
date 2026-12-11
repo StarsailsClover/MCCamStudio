@@ -68,6 +68,7 @@ export function isFullCube(d) {
 export function makePalette(defs) {
   const mats = [];
   const index = new Map();
+  const stateIndex = new Map();
   return {
     mats,
     /* 返回材质下标；未知方块（模组、新版本）返回 -1 */
@@ -84,6 +85,36 @@ export function makePalette(defs) {
         name, tint: tintOf(name),
       });
       index.set(name, i);
+      return i;
+    },
+    /* 带属性的状态：楼梯朝向、门上下半只在 palette 的 Properties 里，
+     * 同一个名字可能对应多份面表，所以按 name|props 单独缓存。
+     * 匹配规则和结构侧一致：键值对全命中且命中最多。 */
+    ofState(name, props) {
+      if (!props) return this.of(name);
+      const key = name + '|' + Object.keys(props).sort().map((k) => `${k}=${props[k]}`).join(',');
+      if (stateIndex.has(key)) return stateIndex.get(key);
+      const base = this.of(name);
+      if (base < 0) { stateIndex.set(key, -1); return -1; }
+      const d = defs.blocks[name];
+      let faces = d.faces;
+      if (d.shapes) {
+        let best = null, bestN = -1;
+        for (const sk of Object.keys(d.shapes)) {
+          const pairs = sk ? sk.split(',') : [];
+          let hit = true;
+          for (const p of pairs) {
+            const eq = p.indexOf('=');
+            if (String(props[p.slice(0, eq)]) !== p.slice(eq + 1)) { hit = false; break; }
+          }
+          if (hit && pairs.length > bestN) { best = sk; bestN = pairs.length; }
+        }
+        if (best !== null) faces = d.shapes[best];
+      }
+      const i = mats.length;
+      const b = mats[base];
+      mats.push({ ...b, faces, occ: false, name: key });
+      stateIndex.set(key, i);
       return i;
     },
     uv(tex) { return defs.uv[tex] || [0, 0, 1, 1]; },
