@@ -114,13 +114,14 @@ classes, and the animation chain (keyframes, blend, clips, behaviour machine) is
 
 Still open:
 
-1. The **world-side** block-entity state for `skeleton_skull` / `dragon_head`
-   (wall facing, floor rotation) is not wired yet. The static models and
-   `skeleton_wall_skull` / `dragon_wall_head` are handled by `src/item/skulls.js`
-   in ItemStudio / CubeStudio, using the original 26.4 `textures/entity/*` PNGs
-   instead of a `synth` box.
+1. The **world-side** block-entity channel for `skeleton_skull` / `dragon_head`
+   is not wired yet: the world mesher still emits a `synth` box. ItemStudio /
+   CubeStudio already use `src/item/skulls.js` for the static models and implement
+   floor 0..15 rotation plus four wall facings from `WallAndGroundTransformations`.
 2. The world mesher has no block properties, so stairs in a world are always `straight`
    and doors always `bottom`. The structure viewer does not have this limit.
 3. Player cape and elytra are handled as separate equipment assets (cape/elytra model
    plus 26.4 textures); they must not modify the player base model, skin, or dedicated UVs.
    Leather horse armor is still missing.
+4. `player_head` and `piglin_head` still use the `synth` box: the former needs a player
+   skin source, the latter needs `PiglinHeadModel` (ears and snout).

@@ -1,4 +1,4 @@
-# Studio 完成度审计 · `26.2.0-alpha.42`
+# Studio 完成度审计 · `26.2.0-alpha.43`
 
 审计时间：2026-12-11 · 分支 `v26.1` · 审计对象：**ItemStudio / CubeStudio / EntityStudio**
 
@@ -80,16 +80,24 @@
 `skeleton_skull`、`skeleton_wall_skull`、`dragon_head`、`dragon_wall_head` 不再走
 `blocks.min.json` 的 `synth` 16³ 立方体，而是 `src/item/skulls.js` 里的真实方块实体模型：
 
-- `SkullModel`：单个 8×8×8 `head` 盒，6 面；贴图 `textures/entity/skeleton/skeleton.png`（64×32）。
+- `SkullModel`：单个 8×8×8 `head` 盒，6 面；已接 `skeleton_skull`、`wither_skeleton_skull`、
+  `zombie_head`、`creeper_head` 及各自 wall 变体，贴图走 26.4 `textures/entity/*`。
 - `DragonHeadModel`：7 个盒子（上唇、上颅、左右角、左右鼻孔、下颚），42 面；
-  贴图 `textures/entity/enderdragon/dragon.png`（256×256）。
+  `dragon_head` / `dragon_wall_head`，贴图 `textures/entity/enderdragon/dragon.png`（256×256）。
 - 实体模型是 y 向下、正面朝 -Z；`ItemStudio` 用绕 X 轴 180° 转到 y 向上、正面朝 +Z。
+- 方块状态按 26.4 `WallAndGroundTransformations` 实现：
+  - 地面：`T(0.5,0,0.5) · R(-rotation*22.5°)`
+  - 墙挂：`T(0.5 - stepX*0.25, 0.25, 0.5 - stepZ*0.25) · R(-opposite.toYRot())`
+  - 最后的 `S(-1,-1,1)` 已烘进 `faceFront`。
+- CubeStudio / ItemStudio 右栏新增「头颅状态」：地面 0..15 旋转、墙挂四朝向。
 - 贴图不在 item/world 图集里：`Sampler.addImage()` 直接加载 26.4 原始 PNG，
   `quadsFromFaces()` 用骨架逐角点 UV，不再按矩形均分。
-- `npm run skull:test` 断言 6/42 面、0..16 方块空间和逐角点 UV；
+- `npm run skull:test` 断言 5 类头颅（10 个方块）的 6/42 面、0..16 方块空间、地面旋转换轴、
+  墙挂抬升和逐角点 UV；
   `studio:coverage` 同时校验两张贴图的 26.4 SHA-256。
 
-下一步仍是世界端 mesher 与方块实体状态（朝向、墙挂偏移）；ItemStudio 先给静态模型。
+世界端 mesher 仍没有方块实体通道；世界里的头颅目前还是 `synth` 盒子，下一步再接
+真实方块实体几何与状态。
 
 ## 复现
 

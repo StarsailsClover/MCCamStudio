@@ -1,7 +1,8 @@
 /* 26.4 方块实体的头颅模型：SkullModel / DragonHeadModel
  *
- * 这里只做静态几何；头颅的朝向由方块状态/方块实体在渲染时旋转，
- * ItemStudio 先按原版模型正面朝 +Z 摆正，后续接方块实体状态时再套旋转。
+ * 这里做静态几何与方块状态变换：地面头颅的 0..15 旋转、墙挂头颅的四个朝向。
+ * 变换顺序按 26.4 SkullBlockRenderer：T · R · scale(-1,-1,1)；
+ * 本文件把 scale(-1,-1,1) 先烘进 faceFront，再套 T/R。
  * 贴图来自 26.4 jar，不是图集里裁出来的 16×16 小图。
  */
 //    GitHub@StarsailsClover
@@ -45,9 +46,15 @@ const DRAGON_HEAD = [{
 
 const MODELS = {
   skeleton_skull: { model: SKULL_HEAD, tex: 'entity/skull/skeleton', file: 'skull_skeleton.png', fit: false },
-  skeleton_wall_skull: { model: SKULL_HEAD, tex: 'entity/skull/skeleton', file: 'skull_skeleton.png', fit: false },
+  skeleton_wall_skull: { model: SKULL_HEAD, tex: 'entity/skull/skeleton', file: 'skull_skeleton.png', fit: false, wall: true },
+  wither_skeleton_skull: { model: SKULL_HEAD, tex: 'entity/skull/wither_skeleton', file: 'wither_skeleton.png', fit: false },
+  wither_skeleton_wall_skull: { model: SKULL_HEAD, tex: 'entity/skull/wither_skeleton', file: 'wither_skeleton.png', fit: false, wall: true },
+  zombie_head: { model: SKULL_HEAD, tex: 'entity/skull/zombie', file: 'zombie.png', fit: false },
+  zombie_wall_head: { model: SKULL_HEAD, tex: 'entity/skull/zombie', file: 'zombie.png', fit: false, wall: true },
+  creeper_head: { model: SKULL_HEAD, tex: 'entity/skull/creeper', file: 'creeper.png', fit: false },
+  creeper_wall_head: { model: SKULL_HEAD, tex: 'entity/skull/creeper', file: 'creeper.png', fit: false, wall: true },
   dragon_head: { model: DRAGON_HEAD, tex: 'entity/skull/dragon', file: 'skull_dragon.png', fit: true },
-  dragon_wall_head: { model: DRAGON_HEAD, tex: 'entity/skull/dragon', file: 'skull_dragon.png', fit: true },
+  dragon_wall_head: { model: DRAGON_HEAD, tex: 'entity/skull/dragon', file: 'skull_dragon.png', fit: true, wall: true },
 };
 
 const translate = (faces, [x, y, z]) => faces.map((f) => ({
@@ -63,8 +70,8 @@ const faceFront = (faces) => faces.map((f) => ({
   corners: f.corners.map(([x, y, z]) => [x, -y, -z]),
 }));
 
-/* 将模型的包围盒等比缩放到 16³ 内，x/z 居中、底面落在 y=0。
- * 龙首原模型约 22.5 texel 深，不缩放会伸出方块外。 */
+/* 将模型的包围盒等比缩放到 16³ 内，x/z 以原点为中心、底面落在 y=0。
+ * 龙首原模型约 22.5 texel 深，不缩放会伸出方块外；平移留给方块状态变换。 */
 function fitToBlock(faces, size = 16) {
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
   for (const f of faces) for (const c of f.corners) {
@@ -76,22 +83,58 @@ function fitToBlock(faces, size = 16) {
   return faces.map((f) => ({
     ...f,
     corners: f.corners.map(([x, y, z]) => [
-      (x - cx) * s + size / 2,
+      (x - cx) * s,
       (y - lo[1]) * s,
-      (z - cz) * s + size / 2,
+      (z - cz) * s,
     ]),
   }));
 }
 
-/* 返回 { tex, file, faces }，faces 是 0..16 的方块模型空间。 */
-export function skullFor(id) {
+/* 绕 Y 轴旋转（度）。JOML/Y 轴正向：x' = x cos + z sin，z' = -x sin + z cos。 */
+function rotateY(faces, deg) {
+  const a = (deg * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
+  return faces.map((f) => ({
+    ...f,
+    corners: f.corners.map(([x, y, z]) => [x * c + z * s, y, -x * s + z * c]),
+  }));
+}
+
+/* 26.4 WallAndGroundTransformations：
+ *   地面：T(0.5, 0, 0.5) · R(-rotationSegment*22.5°) · S(-1,-1,1)
+ *   墙挂：T(0.5 - stepX*0.25, 0.25, 0.5 - stepZ*0.25) · R(-opposite.toYRot()) · S(-1,-1,1)
+ * 模型坐标是 1/16 方块，所以 0.5/0.25 要乘 16；scale(-1,-1,1) 已由 faceFront 完成。
+ * facing 的步进方向与 MC Direction 一致：north (0,-1) / south (0,1) / west (-1,0) / east (1,0)。
+ */
+const STEP = { north: [0, -1], south: [0, 1], west: [-1, 0], east: [1, 0] };
+const Y_ROT = { south: 0, west: 90, north: 180, east: 270 };
+const OPPOSITE = { north: 'south', south: 'north', west: 'east', east: 'west' };
+
+function groundTransform(faces, rotation = 0) {
+  const seg = ((Number(rotation) || 0) % 16 + 16) % 16;
+  const turned = rotateY(faces, -seg * 22.5);
+  return translate(turned, [8, 0, 8]);
+}
+
+function wallTransform(faces, facing = 'north') {
+  const dir = STEP[facing] || STEP.north;
+  const turned = rotateY(faces, -(Y_ROT[OPPOSITE[facing] || 'south']));
+  return translate(turned, [8 - dir[0] * 4, 4, 8 - dir[1] * 4]);
+}
+
+/* 返回 { tex, file, faces }，faces 是 0..16 的方块模型空间。
+ * opts.rotation 是地面头颅 0..15 的 RotationSegment；opts.facing 是墙挂朝向。 */
+export function skullFor(id, opts = {}) {
   const key = String(id || '').replace(NAMESPACE, '');
   const d = MODELS[key];
   if (!d) return null;
+  const wall = opts.wall != null ? !!opts.wall : !!d.wall;
   let faces = buildRig(d.model);
   faces = faceFront(faces);
-  faces = d.fit ? fitToBlock(faces) : translate(faces, [8, 0, 8]);
-  return { tex: d.tex, file: d.file, faces };
+  faces = d.fit ? fitToBlock(faces) : faces;
+  faces = wall
+    ? wallTransform(faces, opts.facing || 'north')
+    : groundTransform(faces, opts.rotation || 0);
+  return { tex: d.tex, file: d.file, wall, faces };
 }
 
 export const SKULL_IDS = Object.keys(MODELS);

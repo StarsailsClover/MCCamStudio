@@ -143,10 +143,12 @@ profession / profession_level 两层，所以幼年只有 `base + baby/type`，�
 
 仍未完成：
 
-1. `skeleton_skull` / `dragon_head` 的**世界端**方块实体状态（墙挂朝向、地面旋转）还没接；
-   静态模型与 `skeleton_wall_skull` / `dragon_wall_head` 已在 ItemStudio / CubeStudio
-   走 `src/item/skulls.js`，贴图来自 26.4 `textures/entity/*`，不再用 `synth` 盒子。
+1. `skeleton_skull` / `dragon_head` 的**世界端**方块实体通道还没接：世界 mesher 仍把头颅
+   当 `synth` 盒子。ItemStudio / CubeStudio 已经有 `src/item/skulls.js` 的静态模型，
+   并实现了地面 0..15 旋转与墙挂四朝向（`WallAndGroundTransformations`）。
 2. 世界端 mesher 没有方块属性，所以世界里的楼梯永远是 `straight`、门永远只有下半截。
    结构查看器没有这个限制。
 3. 玩家披风、鞘翅作为独立装备资产接入（cape/elytra 模型 + 26.4 贴图）；
    不修改玩家基础模型、皮肤或专用 UV。皮革马铠仍是缺口。
+4. `player_head` / `piglin_head` 还没有独立模型：前者需要玩家皮肤来源，后者需要
+   `PiglinHeadModel`（耳朵/猪鼻），仍暂时走 `synth` 盒子。

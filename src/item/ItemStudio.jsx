@@ -13,7 +13,7 @@ import { pick } from './pick.js';
 import { buildPack, safeName } from './pack.js';
 import { tintOf } from '../assets/blocks.js';
 import { TRIM_MAT, TRIM_PATTERNS, trimHex } from '../shared/trim.js';
-import { skullFor } from './skulls.js';
+import { skullFor, SKULL_IDS } from './skulls.js';
 
 const ROW = 30;
 
@@ -134,6 +134,9 @@ export default function ItemStudio({ mode = 'item' } = {}) {
   /* 方块状态：楼梯/门/台阶同一 id 有很多变体，CubeStudio 要能挑 */
   const [variant, setVariant] = useState('');
   const [facing, setFacing] = useState(0);
+  const [skullWall, setSkullWall] = useState(false);
+  const [skullRot, setSkullRot] = useState(0);
+  const [skullFace, setSkullFace] = useState('north');
   /* 陶片花纹：侧图 + 图案叠出来的虚拟贴图，编号 '' 表示素坯 */
   const [pattern, setPattern] = useState('');
   const patternRef = useRef('');
@@ -155,6 +158,10 @@ export default function ItemStudio({ mode = 'item' } = {}) {
   const signBackGlowRef = useRef(false);
   const variantRef = useRef('');
   const facingRef = useRef(0);
+  const skullWallRef = useRef(false);
+  const skullRotRef = useRef(0);
+  const skullFaceRef = useRef('north');
+  const skullIdRef = useRef('');
   const [ver, setVer] = useState(0);          // 网格变了就 +1，触发 React 重绘 2D 层片
   const iconRef = useRef(null);
   const nameRef = useRef('new_item');
@@ -313,13 +320,31 @@ export default function ItemStudio({ mode = 'item' } = {}) {
     const blockSrc = c.blocks[rec.b || id] || c.blocks[id];
 
     /* 头颅不是 16³ 的 synth 立方体：SkullModel / DragonHeadModel 是方块实体模型，
-     * 贴图也不在 item/world 图集里，走独立贴图 + 逐角点 UV 的全分辨率通路。 */
-    const skull = skullFor(rec.b || id);
-    if (skull) {
+     * 贴图也不在 item/world 图集里，走独立贴图 + 逐角点 UV 的全分辨率通路。
+     * 方块状态：地面 0..15 旋转 / 墙挂四朝向，默认按物品 id 的 wall 变体。 */
+    const skullBase = skullFor(rec.b || id);
+    if (skullBase) {
+      if (skullIdRef.current !== id) {
+        skullIdRef.current = id;
+        skullWallRef.current = skullBase.wall;
+        skullRotRef.current = 0;
+        skullFaceRef.current = 'north';
+        setSkullWall(skullBase.wall);
+        setSkullRot(0);
+        setSkullFace('north');
+      }
+      const skull = skullFor(rec.b || id, {
+        wall: skullWallRef.current,
+        rotation: skullRotRef.current,
+        facing: skullFaceRef.current,
+      });
       try {
         await c.sampler.addImage(skull.tex, `./entity/${skull.file}`);
         const faces = skull.faces.map((f) => ({ ...f, tex: skull.tex }));
         const q = quadsFromFaces(faces, c.sampler);
+        /* 8³ 骷髅头不要按自身 8 texel 撑满视口，按一格方块 16 的比例留边；
+         * 龙首本身接近 16，保持原跨度。 */
+        q.span = Math.max(q.span, 16);
         const layers = q.layers.map((L) => ({ data: L.data, tex: c.sampler.crop(L.tex) }));
         quadsRef.current = q;
         gridRef.current = null;
@@ -560,6 +585,13 @@ export default function ItemStudio({ mode = 'item' } = {}) {
       variantRef.current = vk; facingRef.current = k;
       setVariant(vk); setFacing(k);
       return load(itemIdRef.current).then(() => ({ vk, k }));
+    };
+    window.__skullState = (wall, rot = 0, face = 'north') => {
+      skullWallRef.current = !!wall;
+      skullRotRef.current = rot;
+      skullFaceRef.current = face;
+      setSkullWall(!!wall); setSkullRot(rot); setSkullFace(face);
+      return load(itemIdRef.current).then(() => ({ wall: !!wall, rot, face }));
     };
   }, [load]);
 
@@ -1223,6 +1255,38 @@ export default function ItemStudio({ mode = 'item' } = {}) {
                 }}>
                   {[0, 1, 2, 3].map((k) => <option key={k} value={k}>{k * 90}°</option>)}
                 </select>
+              </div>
+            </>
+          )}
+          {catalog && itemId && SKULL_IDS.includes(itemId.replace(/^minecraft:/, '')) && (
+            <>
+              <label className="dim">头颅状态 · {skullWall ? '墙挂' : '地面'}</label>
+              <div className="row2">
+                <select value={skullWall ? 'wall' : 'floor'} onChange={(e) => {
+                  skullWallRef.current = e.target.value === 'wall';
+                  setSkullWall(skullWallRef.current);
+                  load(itemId);
+                }}>
+                  <option value="floor">地面</option>
+                  <option value="wall">墙挂</option>
+                </select>
+                {skullWall ? (
+                  <select value={skullFace} onChange={(e) => {
+                    skullFaceRef.current = e.target.value;
+                    setSkullFace(e.target.value);
+                    load(itemId);
+                  }}>
+                    {['north', 'south', 'west', 'east'].map((k) => <option key={k} value={k}>{k}</option>)}
+                  </select>
+                ) : (
+                  <select value={skullRot} onChange={(e) => {
+                    skullRotRef.current = +e.target.value;
+                    setSkullRot(+e.target.value);
+                    load(itemId);
+                  }}>
+                    {Array.from({ length: 16 }, (_, k) => <option key={k} value={k}>{k * 22.5}°</option>)}
+                  </select>
+                )}
               </div>
             </>
           )}

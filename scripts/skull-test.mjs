@@ -13,6 +13,13 @@ const bounds = (faces) => {
   return { lo, hi };
 };
 
+for (const id of [
+  'skeleton_skull', 'wither_skeleton_skull', 'zombie_head', 'creeper_head',
+  'skeleton_wall_skull', 'wither_skeleton_wall_skull', 'zombie_wall_head', 'creeper_wall_head',
+]) {
+  assert.equal(skullFor('minecraft:' + id)?.faces.length, 6, `${id} 不是 6 面 SkullModel`);
+}
+
 const skeleton = skullFor('minecraft:skeleton_skull');
 assert.ok(skeleton, 'skeleton_skull 未注册');
 assert.equal(skeleton.faces.length, 6);
@@ -22,6 +29,10 @@ assert.ok(sb.lo[0] >= 3.99 && sb.hi[0] <= 12.01, '骷髅头 x 未居中');
 assert.ok(sb.lo[1] >= -0.01 && sb.hi[1] <= 8.01, '骷髅头 y 未落在 0..8');
 assert.ok(sb.lo[2] >= 3.99 && sb.hi[2] <= 12.01, '骷髅头 z 未居中');
 assert.ok(skeleton.faces.every((f) => f.uvs?.length === 4), '骷髅头缺少逐角点 UV');
+const skullWall = skullFor('minecraft:skeleton_wall_skull');
+const wb = bounds(skullWall.faces);
+assert.ok(wb.lo[1] >= 3.99 && wb.hi[1] <= 12.01, '墙挂骷髅头 y 未抬到 4..12');
+assert.ok(wb.lo[2] >= 7.99 && wb.hi[2] <= 16.01, '墙挂骷髅头 z 未贴到墙面');
 
 const dragon = skullFor('minecraft:dragon_head');
 assert.ok(dragon, 'dragon_head 未注册');
@@ -34,6 +45,14 @@ for (let i = 0; i < 3; i++) {
 assert.ok(Math.abs((db.lo[0] + db.hi[0]) / 2 - 8) < 0.01, '龙首 x 未居中');
 assert.ok(Math.abs((db.lo[2] + db.hi[2]) / 2 - 8) < 0.01, '龙首 z 未居中');
 assert.ok(dragon.faces.every((f) => f.uvs?.length === 4), '龙首缺少逐角点 UV');
+/* 地面旋转 4 档 = 90°，深度轴换到 x 轴；证明状态变换真的生效，不是只改标签 */
+const turned = skullFor('minecraft:dragon_head', { rotation: 4 });
+const rb = bounds(turned.faces);
+assert.ok(rb.lo[0] >= -0.01 && rb.hi[0] <= 16.01, '龙首 90° 旋转后 x 超出方块');
+assert.ok(rb.lo[2] > 3 && rb.hi[2] < 13, '龙首 90° 旋转后 z 深度没有换轴');
+const dragonWall = skullFor('minecraft:dragon_wall_head');
+const dw = bounds(dragonWall.faces);
+assert.ok(dw.lo[1] >= 3.99 && dw.lo[1] <= 4.01, '墙挂龙首 y 未抬到 4');
 
 for (const f of ['skull_skeleton.png', 'skull_dragon.png']) {
   const p = `public/entity/${f}`;
