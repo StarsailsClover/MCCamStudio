@@ -291,17 +291,18 @@ function synthBlock(name) {
     };
   }
   if (/:decorated_pot$/.test(name)) {
-    /* 陶罐罐体：原版 DecoratedPotRenderer 用 texOffs(-14,13) 的 14x16x14 盒子，
-     * 贴图 32x32。boxUV 就是原版的 Cube 展开算法，负偏移按 32 环绕后裁到图内。 */
-    const T = 'entity/decorated_pot/decorated_pot_base';
-    const uv = boxUV({ u: -14, v: 13, w: 14, h: 16, d: 14, texW: 32, texH: 32 });
-    const clamp = (r) => [Math.max(0, r[0]), Math.max(0, r[1]), Math.min(32, r[2]), Math.min(32, r[3])];
-    /* 罐口：原版 neck 是 addBox(4,17,4, 8,3,8)，模型坐标比方块高出几格；
-     * 这里压回 14..16 让它落在方块内。 */
-    const nu = boxUV({ u: 0, v: 0, w: 8, h: 3, d: 8, texW: 32, texH: 32 });
+    /* 陶罐：侧面直接用 decorated_pot_side（原版就是给 16x16 的一面画的），
+     * 上下用 decorated_pot_base 的对应半格。之前把四个侧面硬塞进 32x32 的
+     * BoxUV 区域，四块互相压边，出来是一团色块。 */
+    const SIDE = 'entity/decorated_pot/decorated_pot_side';
+    const BASE = 'entity/decorated_pot/decorated_pot_base';
+    const side = (f) => ({ ...f, tex: SIDE, uv: [0, 0, 16, 16] });
+    const cap = (f) => ({ ...f, tex: BASE, uv: f.dir === 'up' ? [0, 0, 8, 4] : [8, 12, 16, 16] });
     return {
-      faces: [...boxFaces([1, 0, 1], [15, 16, 15], T).map((f) => ({ ...f, uv: clamp(uv[f.dir]) })),
-        ...boxFaces([4, 14, 4], [12, 16, 12], T).map((f) => ({ ...f, uv: clamp(nu[f.dir]) }))],
+      faces: [
+        ...boxFaces([1, 0, 1], [15, 16, 15], SIDE).map((f) => (f.dir === 'up' || f.dir === 'down' ? cap(f) : side(f))),
+        ...boxFaces([4, 14, 4], [12, 16, 12], SIDE).map((f) => (f.dir === 'up' || f.dir === 'down' ? cap(f) : side(f))),
+      ],
       synth: 1,
     };
   }
@@ -493,4 +494,4 @@ console.log('blocks.min.json', (fs.statSync(`${OUT}/blocks.min.json`).size / 102
 
 /* v1 只给离线分析用：默认不写进 public，避免 dist 多背 3.9MB */
 if (process.env.BAKE_V1) fs.writeFileSync(`${OUT}/blocks.json`, JSON.stringify({ tile: TILE, cols: COLS, atlasW: atlas.width, atlasH: atlas.height, uv: atlasUV, blocks }));
-console.log('atlas', atlas.width + 'x' + atlas.height, 'blocks.json', (fs.statSync(`${OUT}/blocks.json`).size / 1024).toFixed(0) + 'KB');
+console.log('atlas', atlas.width + 'x' + atlas.height, fs.existsSync(`${OUT}/blocks.json`) ? 'blocks.json ' + (fs.statSync(`${OUT}/blocks.json`).size / 1024).toFixed(0) + 'KB' : '(v1 未写)');
