@@ -3,9 +3,10 @@
  * 资产真源是 public/hud/assets.json（scripts/bake-hud.mjs 从 26.4 client.jar 抽出）。
  * 本组件只做索引、整数倍像素预览和快捷栏组合，不接管玩法状态。
  */
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AreaHeader } from './AreaTree.jsx';
 import { HUD_ASSETS } from '../hud/catalog.js';
+import { CONTAINER_LAYOUTS, SLOT } from '../hud/layout.js';
 import {
   Check, Copy, Grid3x3, Image as ImageIcon, Layers, Maximize2, Search, SlidersHorizontal, ZoomIn,
 } from './icons.jsx';
@@ -80,6 +81,42 @@ function HotbarComposite() {
   );
 }
 
+
+function NineSlice({ asset, w, h, border }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const cv = ref.current;
+    if (!cv || !asset) return undefined;
+    let alive = true;
+    const img = new Image();
+    img.onload = () => {
+      if (!alive) return;
+      const S = 2, B = border, W = w * S, H = h * S;
+      cv.width = W; cv.height = H;
+      const g = cv.getContext('2d');
+      g.imageSmoothingEnabled = false;
+      g.clearRect(0, 0, W, H);
+      const sw = img.naturalWidth, sh = img.naturalHeight;
+      const midW = Math.max(1, W - B * 2 * S), midH = Math.max(1, H - B * 2 * S);
+      const srcW = Math.max(1, sw - B * 2), srcH = Math.max(1, sh - B * 2);
+      /* 四角不拉伸 */
+      g.drawImage(img, 0, 0, B, B, 0, 0, B * S, B * S);
+      g.drawImage(img, sw - B, 0, B, B, W - B * S, 0, B * S, B * S);
+      g.drawImage(img, 0, sh - B, B, B, 0, H - B * S, B * S, B * S);
+      g.drawImage(img, sw - B, sh - B, B, B, W - B * S, H - B * S, B * S, B * S);
+      /* 四边只在一个方向拉伸 */
+      g.drawImage(img, B, 0, srcW, B, B * S, 0, midW, B * S);
+      g.drawImage(img, B, sh - B, srcW, B, B * S, H - B * S, midW, B * S);
+      g.drawImage(img, 0, B, B, srcH, 0, B * S, B * S, midH);
+      g.drawImage(img, sw - B, B, B, srcH, W - B * S, B * S, B * S, midH);
+      g.drawImage(img, B, B, srcW, srcH, B * S, B * S, midW, midH);
+    };
+    img.src = `./${asset.path}`;
+    return () => { alive = false; };
+  }, [asset, w, h, border]);
+  return <canvas ref={ref} className="hud-nine" />;
+}
+
 export default function HudStudio({ node, ctx }) {
   const [manifest, setManifest] = useState(null);
   const [cat, setCat] = useState('hud');
@@ -88,6 +125,9 @@ export default function HudStudio({ node, ctx }) {
   const [scale, setScale] = useState(2);
   const [bg, setBg] = useState('checker');
   const [crop, setCrop] = useState(true);
+  const [showSlots, setShowSlots] = useState(true);
+  const [nineW, setNineW] = useState(140);
+  const [nineH, setNineH] = useState(40);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -120,7 +160,7 @@ export default function HudStudio({ node, ctx }) {
   }, [all, cat, q]);
 
   const selected = all.find((a) => a.path === selPath) || all[0] || FALLBACK[0];
-  const pick = (a) => { setSelPath(a.path); setScale(a.scale || 2); setBg('checker'); setCrop(true); };
+  const pick = (a) => { setSelPath(a.path); setScale(a.scale || 2); setBg('checker'); setCrop(true); setShowSlots(true); };
   const chooseCat = (id) => {
     setCat(id);
     const first = all.find((a) => a.cat === id);
@@ -131,10 +171,32 @@ export default function HudStudio({ node, ctx }) {
     setCopied(true);
     setTimeout(() => setCopied(false), 1200);
   };
+
+  useEffect(() => {
+    window.__hudStudio = {
+      count: all.length,
+      selected: () => selected.path,
+      slots: () => document.querySelectorAll('.hud-slot').length,
+      select: (id) => {
+        const a = all.find((x) => x.id === id);
+        if (!a) return false;
+        pick(a);
+        return true;
+      },
+    };
+    return () => { delete window.__hudStudio; };
+  }, [all, selected.path]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const total = manifest?.count || all.length;
   const nine = selected.meta?.gui?.scaling;
   const anim = selected.meta?.animation;
+  useEffect(() => {
+    if (!nine) return;
+    setNineW(Math.max(nine.border * 2 + 2, Math.min(140, selected.size[0] + 24)));
+    setNineH(Math.max(nine.border * 2 + 2, Math.min(64, selected.size[1] + 18)));
+  }, [selected.id, nine?.border, selected.size[0], selected.size[1]]);
   const isScreen = selected.kind === 'screen' && selected.size[0] === 256 && selected.size[1] === 256;
+  const layout = CONTAINER_LAYOUTS[selected.id];
   const shotW = (isScreen && crop ? 176 : selected.size[0]) * scale;
   const shotH = (isScreen && crop ? 166 : selected.size[1]) * scale;
 
@@ -211,6 +273,11 @@ export default function HudStudio({ node, ctx }) {
               <div className="hud-bgseg">
                 <button type="button" className={crop ? 'on' : ''} onClick={() => setCrop(true)} title="原版 blit 区域 176×166">裁 176×166</button>
                 <button type="button" className={!crop ? 'on' : ''} onClick={() => setCrop(false)} title="完整 256×256 图集">全景</button>
+                {layout ? (
+                  <button type="button" className={showSlots ? 'on' : ''} onClick={() => setShowSlots((v) => !v)} title={`${layout.label} · ${layout.slots.length} 个槽位`}>
+                    槽位 {layout.slots.length}
+                  </button>
+                ) : null}
               </div>
             ) : null}
             <div className="hud-bgseg">
@@ -231,6 +298,22 @@ export default function HudStudio({ node, ctx }) {
                   draggable={false}
                   style={{ width: px(selected.size[0] * scale), height: px(selected.size[1] * scale), imageRendering: 'pixelated' }}
                 />
+                {layout && showSlots && crop ? (
+                  <div className="hud-slots" aria-hidden="true">
+                    {layout.slots.map((sl, i) => (
+                      <i
+                        key={i}
+                        className="hud-slot"
+                        style={{
+                          left: px(sl.x * scale),
+                          top: px(sl.y * scale),
+                          width: px(SLOT * scale),
+                          height: px(SLOT * scale),
+                        }}
+                      />
+                    ))}
+                  </div>
+                ) : null}
               </div>
             </div>
             <div className="hud-axis"><span>0</span><span>{isScreen && crop ? 176 : selected.size[0]}</span></div>
@@ -240,7 +323,7 @@ export default function HudStudio({ node, ctx }) {
             <ImageIcon size={11} />
             <span className="mono hud-path">{selected.source}</span>
             <span className="grow" />
-            <span className="mono">{isScreen && crop ? 'blit 176×166 · ' : ''}{selected.scale}× 默认</span>
+            <span className="mono">{isScreen && crop ? 'blit 176×166 · ' : ''}{layout && showSlots && crop ? `${layout.slots.length} 槽 · ` : ''}{selected.scale}× 默认</span>
           </div>
         </main>
 
@@ -254,8 +337,21 @@ export default function HudStudio({ node, ctx }) {
             <div className="hud-kv"><span>默认倍率</span><code>{selected.scale}×</code></div>
             <div className="hud-kv"><span>九宫格</span><code>{nine ? `${nine.border}px` : '—'}</code></div>
             <div className="hud-kv"><span>动画</span><code>{anim ? `${anim.frames?.length || '?'} 帧` : '单帧'}</code></div>
+            <div className="hud-kv"><span>槽位</span><code>{layout ? `${layout.slots.length} 个` : '—'}</code></div>
             <div className="hud-note">{selected.note || (selected.kind === 'screen' ? '256×256 图集；原版只 blit 左上 176×166 可见区' : '来自 26.4 client.jar，未重绘、未换色。')}</div>
           </section>
+
+          {nine ? (
+            <section className="hud-sec">
+              <h4><Maximize2 size={11} /> 九宫格拉伸</h4>
+              <div className="hud-nine-fields">
+                <label>W <input className="mono" type="number" min={nine.border * 2 + 2} max={360} value={nineW} onChange={(e) => setNineW(Math.max(nine.border * 2 + 2, Math.min(360, +e.target.value || 0)))} /></label>
+                <label>H <input className="mono" type="number" min={nine.border * 2 + 2} max={160} value={nineH} onChange={(e) => setNineH(Math.max(nine.border * 2 + 2, Math.min(160, +e.target.value || 0)))} /></label>
+              </div>
+              <div className="hud-nine-wrap"><NineSlice asset={selected} w={nineW} h={nineH} border={nine.border} /></div>
+              <div className="hud-hint">border {nine.border}px · 四角不拉伸，四边单轴拉伸，中间双向拉伸；2× 最近邻预览。</div>
+            </section>
+          ) : null}
 
           <section className="hud-sec">
             <h4><Layers size={11} /> 快捷栏组合</h4>

@@ -2,7 +2,7 @@
 
 状态：**H1 资产真值完成，H2 快捷栏组合 + 全量资产浏览器切片已开工**。写于 2026-12-12，基线 `26.2.0-alpha.50`。
 
-当前已落地：`public/hud/gui/**`（572 PNG / 55 mcmeta / 48 个九宫格）、`public/hud/assets.json`、`src/hud/catalog.js`（29 条人工命名）、`public/hud/curated.json`、`src/ui/HudStudio.jsx`。未落地：`layout.js`、`compose.js`、`pack.js`、九宫格拉伸编辑器、容器槽位与导出。
+当前已落地：`public/hud/gui/**`（572 PNG / 55 mcmeta / 48 个九宫格）、`public/hud/assets.json`、`src/hud/catalog.js`（29 条人工命名）、`public/hud/curated.json`、`src/ui/HudStudio.jsx`、`src/hud/layout.js`（inventory / generic_54 / crafting_table / furnace 四个常用容器槽位）。未落地：`compose.js`、`pack.js`、其余容器槽位、资源包导出；九宫格已有拉伸预览，但还不能导出拉伸后的九宫格定义。
 
 HUDStudio 是第四条资产线：把 26.4 的 HUD、物品栏/容器界面、原版控件从客户端资源里取出，
 做成可预览、可组合、可导出的 2D GUI 资产。**不是玩法线**，也不接管 UI 线的外壳与交互。
@@ -157,11 +157,11 @@ drawContainer(ctx, screenId, state, { scale })
   容器/标题用项目 id（如 `mccs:gui/container/inventory`）。
 - 不画替代图；缺图就是缺图。
 
-### H2 快捷栏与玩家物品栏（组合预览已做雏形）
+### H2 快捷栏与玩家物品栏（组合预览 + 物品栏槽位已做）
 
 - 快捷栏 + 选中框 + 心/饥饿/经验条组合预览已在右栏渲染；仍是样例状态，不是可拖拽物品栏。
 - 全量资产浏览器已接 `assets.json`：HUD 84 / 容器 155 / 控件 135 / 其他 198，支持搜索和整数倍预览。
-- 玩家物品栏：176×166 可见区、2×2 合成、盔甲槽、副手槽、背包区尚未做槽位布局。
+- 玩家物品栏：176×166 可见区、2×2 合成、盔甲槽、副手槽、背包区已按 18px 步进画出 46 槽位蒙版；仍不能拖拽物品或读写 NBT。
 - 槽位坐标、标题位置、玩家背包区从原版类抄，不从截图量；物品图标复用 ItemStudio 的图标输出。
 
 ### H3 完整 HUD 与容器族
@@ -202,11 +202,11 @@ drawContainer(ctx, screenId, state, { scale })
 
 ## 9. 已落地的 UI 切片
 
-- 第八工作区「界面」：`src/ui/HudStudio.jsx`，左栏全量 572 项资产（HUD 84 / 容器 155 / 控件 135 / 其他 198），带搜索；中间像素预览（棋盘/深/浅底、1–8×）；容器 `screen` 资产可切「裁 176×166 / 全景」，裁切只取左上 blit 区。右栏属性、九宫格/动画元数据、快捷栏组合与使用约定。
+- 第八工作区「界面」：`src/ui/HudStudio.jsx`，左栏全量 572 项资产（HUD 84 / 容器 155 / 控件 135 / 其他 198），带搜索；中间像素预览（棋盘/深/浅底、1–8×）；容器 `screen` 资产可切「裁 176×166 / 全景」，裁切只取左上 blit 区；玩家物品栏 / 箱子 54 / 工作台 / 熔炉已接 `src/hud/layout.js` 的槽位蒙版（18px 步进，inventory 46 槽）。右栏属性、九宫格/动画元数据、快捷栏组合与使用约定。
 - 29 条人工命名在 `src/hud/catalog.js`，按 jar 内 `source` 对齐全量 manifest；其余资产回退到文件名。
 - 入口接线：`src/state/layout.js`（`界面` → `hud`）、`TopBar`、`AreaTree`、`App.jsx`。
 - 回归：`scripts/ui-assert.mjs` 新增「界面」用例（4 分类、≥80 行、236/286 双栏、364px 预览、画布高）。
-- 截图：`docs/assets/hud.png`（1440×900，alpha.50）。
+- 截图：`docs/assets/hud.png`（HUD 资产浏览器）、`docs/assets/hud-container.png`（176×166 裁切 + 46 槽位蒙版），均 1440×900、alpha.50。
 - 资产清单：`public/hud/assets.json`（`npm run hud:assets`）；精选清单 `public/hud/curated.json`（`npm run hud:curated`）。
 
 ## 10. 交接给 UI 线

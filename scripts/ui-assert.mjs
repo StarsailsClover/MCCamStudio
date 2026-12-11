@@ -109,7 +109,7 @@ const CASES = [
   {
     /* 物品列表在 Popover 里，默认不挂载；这里断言面板本身和预览画布 */
     ws: '物品',
-    ready: 'document.querySelector(".item-panel")',
+    ready: 'document.querySelector(".item-panel") && window.__itemHost && window.__itemHost.names && window.__itemHost.names().length > 0',
     need: ['.item-panel', '.item-vp canvas', '.seg-row'],
   },
   {
@@ -214,8 +214,8 @@ for (const c of CASES) {
       itemCanvasH: h('.item-vp canvas'),
       /* 批量图标走真实渲染器：47 个物品 → 8 列拼图。64px 档是 512×(64+38)×6 */
       itemSheet: await (async () => {
-        if (!window.__item?.sheet) return null;
-        const url = await window.__item.sheet(64);
+        if (!window.__itemHost?.sheet) return null;
+        const url = await window.__itemHost.sheet(64);
         if (!url) return null;
         const img = new Image();
         img.src = url;
@@ -418,6 +418,29 @@ for (const c of CASES) {
     if (res.hudPropsW !== 286) fails.push(`HUD 右栏 ${res.hudPropsW}≠286`);
     if (res.hudPreviewW !== 364) fails.push(`HUD 预览宽 ${res.hudPreviewW}≠364`);
     if (res.hudCanvasH < 300) fails.push(`HUD 画布高 ${res.hudCanvasH}<300`);
+    const hudCrop = await page.evaluate(async () => {
+      const ok = window.__hudStudio?.select('mccs:gui/container/inventory');
+      await new Promise((r) => setTimeout(r, 350));
+      return { ok, slots: window.__hudStudio?.slots(), w: Math.round(document.querySelector('.hud-shot')?.getBoundingClientRect().width || 0) };
+    });
+    if (!hudCrop.ok) fails.push('HUD 槽位用例选不中 inventory');
+    if (hudCrop.slots !== 46) fails.push(`HUD inventory 槽位 ${hudCrop.slots}≠46`);
+    if (hudCrop.w !== 352) fails.push(`HUD 裁切宽 ${hudCrop.w}≠352`);
+    const hudNine = await page.evaluate(async () => {
+      const ok = window.__hudStudio?.select('minecraft:widget/button');
+      await new Promise((r) => setTimeout(r, 450));
+      const cv = document.querySelector('.hud-nine');
+      if (!cv) return { ok, exists: false };
+      const g = cv.getContext('2d');
+      const d = g ? g.getImageData(0, 0, cv.width, cv.height).data : [];
+      let n = 0;
+      for (let i = 3; i < d.length; i += 4) if (d[i] > 8) n++;
+      return { ok, exists: true, w: cv.width, h: cv.height, painted: n };
+    });
+    if (!hudNine.exists) fails.push('HUD 九宫格画布没挂上');
+    else if (hudNine.w !== 280 || hudNine.h !== 76) fails.push(`HUD 九宫格画布 ${hudNine.w}×${hudNine.h}≠280×76`);
+    else if (hudNine.painted < 1000) fails.push(`HUD 九宫格像素 ${hudNine.painted}<1000`);
+    await page.evaluate(() => window.__hudStudio?.select('minecraft:hud/hotbar'));
   }
   if (c.ws === '世界') {
     if (!res.worldScene) fails.push('WorldScene 没挂上');

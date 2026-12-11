@@ -44,7 +44,7 @@
 - **世界工作区（原生）**：顶栏第七页签“世界”挂 `WorldNative`，舞台直接持 `WorldScene`；BVH 导入、视频追踪、语音驱动、60fps 导出都在原生右栏，旧 WorldApp 已停止支持，只作冻结夹具，不再用 iframe，也不再提供入口。
 - **原生 BVH 导入**：右栏“动作”区接 `parseBVH()` + `retarget()`，上传 `.bvh` 后直接生成六骨轨道并打开 `WorldTrack`；`ui:assert` 真实上传 `wave.bvh` 并检查轨道打开、帧数 ≥2；截图 `docs/assets/world-bvh.png`。
 - **世界载入回归**：`a4c2948` 的月相取样在 `WorldScene.load()` 里引用了构造器作用域的 `q`，整页抛 `q is not defined`，表现是 65 区块一个都不载入。改成就地 `new URLSearchParams(location.search)`，世界恢复 65 区块 / 182,171 面；`world-workspace.png`、`world-track.png` 重拍。
-- **HUDStudio 资产工作区**：第八工作区「界面」落地 `HudStudio`，直接消费上游 H1 的 `public/hud/assets.json`：572 PNG / 55 mcmeta / 48 九宫格，按 HUD 84 / 容器 155 / 控件 135 / 其他 198 分类；29 条人工命名按 jar source 对齐，其余回退文件名。中间为像素级棋盘/深/浅底整数倍预览，右侧展示九宫格/动画元数据、属性检查器和快捷栏组合。`ui:assert` 覆盖 4 分类、≥80 行、236/286 双栏、364px 预览和画布高，截图 `docs/assets/hud.png`。
+- **HUDStudio 资产工作区**：第八工作区「界面」落地 `HudStudio`，直接消费上游 H1 的 `public/hud/assets.json`：572 PNG / 55 mcmeta / 48 九宫格，按 HUD 84 / 容器 155 / 控件 135 / 其他 198 分类；29 条人工命名按 jar source 对齐，其余回退文件名。中间为像素级棋盘/深/浅底整数倍预览，右侧展示九宫格/动画元数据、属性检查器和快捷栏组合。`ui:assert` 覆盖 4 分类、≥80 行、236/286 双栏、364px 预览、容器 176×166 裁切和 inventory 46 槽位；截图 `docs/assets/hud.png` / `hud-container.png`。
 - **TNPmeme 面部图集选择器（未接外壳）**：上游 `AtlasPicker` 只挂在旧 `WorldApp` 的 `.atlas-block`；统一实体工作区还没有面部眼层 rig，暂不硬接，已在 `docs/UI-INVENTORY.zh-CN.md` 标为待办。
 - **alpha.49 截图批次**：24 张界面截图重拍到 `26.2.0-alpha.49`，覆盖上游眼层/面部面板、头颅方块实体、世界雾与伪造存档、马铠与操控角色；`archive/alpha.48/` 保存上一批。`hud.png` 随后刷新到 `alpha.50`，其余 24 张尚未全量重拍。
 - **验收**：`ui:assert` 新增“内嵌编辑器”（宿主、目录行、标题、自动选中、画布像素、右栏宽、返回预览卸载、陶罐花纹、旗帜全分辨率）和“世界”（原生 scene / 252px 右栏 / 6 个工具区 / BVH 上传），现 **14 区全绿**（新增大纲过滤、动作轨道、盔甲纹饰、头颅状态）。
@@ -122,7 +122,7 @@
 - 新增 `src/ui/WorldTrack.jsx`：复用 `Curve`，左侧 `channelsOf()` 通道表，右侧曲线 + 舞台播放头 + scrub；拖动关键帧、切线、双击插帧、Delete、框选和滚轮缩放都走动画线同一套回调。
 - `WorldNative` 增加 `trackData / trackOpen / playing / stageTime`，视频追踪完成自动打开轨道并播放，`Space` 播放暂停，世界区域头“轨道”按钮可重复开合；`__worldNative()` 暴露 `setTrack()`。
 - 抽屉 190px，通道行 18px，8 个演示通道正好落在状态栏上方；`ui:assert` 覆盖通道数、曲线尺寸、scrub、播放和 `bottom <= statusbar.top`。
-- 截图与版本：`alpha.40` 的 18 张截图归档到 `docs/assets/archive/alpha.40/`，`alpha.42` 的 20 张归档到 `docs/assets/archive/alpha.42/`；当前 25 张中 `hud.png` 刷新到 `alpha.50`，其余 24 张为 `alpha.49`；新增 `world-track.png`、`world-bvh.png`、`world-output.png`、`entity-villager-baby.png`、`skull-editor.png`、`entity-horse.png` 与 `hud.png`，上一批归档到 `docs/assets/archive/alpha.48/`。
+- 截图与版本：`alpha.40` 的 18 张截图归档到 `docs/assets/archive/alpha.40/`，`alpha.42` 的 20 张归档到 `docs/assets/archive/alpha.42/`；当前 26 张中 `hud.png` / `hud-container.png` 刷新到 `alpha.50`，其余 24 张为 `alpha.49`；新增 `world-track.png`、`world-bvh.png`、`world-output.png`、`entity-villager-baby.png`、`skull-editor.png`、`entity-horse.png` 与 `hud.png`，上一批归档到 `docs/assets/archive/alpha.48/`。
 - 头颅状态 UI：上游 `54bdacd` 的地面 16 档 / 墙挂四朝向控件已随宿主进入外壳；预览从正交改为透视，`ui:assert` 覆盖墙挂 east。
 
 ## 本轮验收记录
