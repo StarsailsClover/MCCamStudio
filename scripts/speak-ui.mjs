@@ -220,14 +220,22 @@ ok('状态栏报了幅度与帧数', /已烘说话点头/.test(await page.evalua
   await page.waitForFunction(() => (window.__voiceNow()?.n ?? 0) >= 2, { timeout: 20000 });
   const got = await page.evaluate(() => window.__voiceNow());
   ok('上传 WAV 后 WebAudio 解码出了两个音节', got && got.n === 2, JSON.stringify(got));
-  ok('状态栏报了音节数', /语音：.*2 个音节/.test(await page.evaluate(() => document.querySelector('.status')?.textContent || '')),
+  /* 解码是异步的：音节数在 __voiceNow 到位之后还要再走一次 React 渲染才落到状态栏，
+   * 直接读一次会读到上一句（机器忙的时候尤其明显）。轮询到超时再判。 */
+  const saySyllables = await page.waitForFunction(
+    () => /语音：.*2 个音节/.test(document.querySelector('.status')?.textContent || ''),
+    { timeout: 8000 },
+  ).then(() => true).catch(() => false);
+  ok('状态栏报了音节数', saySyllables,
     await page.evaluate(() => document.querySelector('.status')?.textContent));
 }
 
 /* 清掉语音回到节拍合成 */
 await page.evaluate(() => [...document.querySelectorAll('.row.voice button')].find((b) => b.textContent === '清除')?.click());
-await new Promise((r) => setTimeout(r, 300));
-ok('清除后回到节拍合成（__voiceNow 为空）', (await page.evaluate(() => window.__voiceNow())) === null);
+/* 清除也是「先置状态、再重渲染」：等它真的空了，别用固定 300ms 赌 */
+const cleared = await page.waitForFunction(() => window.__voiceNow() === null, { timeout: 8000 })
+  .then(() => true).catch(() => false);
+ok('清除后回到节拍合成（__voiceNow 为空）', cleared);
 await page.evaluate(() => [...document.querySelectorAll('.row.voice button')].find((b) => b.textContent === '清除')?.click());
 await page.evaluate(() => { const c = [...document.querySelectorAll('label.check')].find((x) => x.textContent.includes('说话')); if (c.querySelector('input').checked) c.querySelector('input').click(); });
 
