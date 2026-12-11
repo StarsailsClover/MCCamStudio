@@ -9,6 +9,7 @@
  */
 //    GitHub@StarsailsClover
 import { buildRig } from '../entity/rig.js';
+import { faceUV } from '../entity/boxUV.js';
 import { rigFor } from '../entity/parts.js';
 import { BONE_INDEX } from '../lib/charGeom.js';
 import { mat } from '../lib/mat4.js';
@@ -77,7 +78,9 @@ export function buildMobGeometry(kind, meta) {
     const [u0, v0, u1, v1] = f.uv;
     const ua = (u0 + cell[0]) / AW, ub = (u1 + cell[0]) / AW;
     const va = (v0 + cell[1]) / AH, vb = (v1 + cell[1]) / AH;
-    const uv = [[ua, va], [ub, va], [ub, vb], [ua, vb]];
+    /* 六个面各自「贴图往哪边走」——统一走 faceUV，别按角点顺序硬套 */
+    const uv = faceUV(f.dir, f.corners, [ua * AW - cell[0], va * AH - cell[1], ub * AW - cell[0], vb * AH - cell[1]])
+      .map(([u, v]) => [(u + cell[0]) / AW, (v + cell[1]) / AH]);
     const bone = BONE_OF[f.part] ?? BONE_INDEX.body;
     const sh = SHADE[f.dir] ?? 0.8;
     for (const k of [0, 1, 2, 0, 2, 3]) {

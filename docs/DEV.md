@@ -341,5 +341,16 @@ same object again and a standing mob drifted away. It now returns a shallow copy
 scaled to 0.55); while a mob flashes, WebGL2 just swaps `bindTexture` and WebGPU swaps in `bgRed` — same
 slot, same UBO, different texture view. Zero uniform changes, the UBO stays at 720 B.
 
+## Face UVs come from a projection, not from the vertex order
+
+`buildRig` hands each face four corners in the order top-right → bottom-right → bottom-left → top-left,
+which is not the order a naive `[u0v0, u1v0, u1v1, u0v1]` assignment expects. `buildMobGeometry` used to
+do exactly that, which rotated every face by 90°: the zombie's two eyes stacked vertically and the creeper
+stopped looking like a creeper. The texture was never wrong — it comes straight out of client.jar.
+
+Everything now goes through `boxUV.faceUV(dir, corners, rect)`: front u runs left, back u runs right, east u
+runs +z, west −z, top v runs +z, bottom −z, and v always follows the model's downward y. The world mobs and
+the EntityStudio in `entity.html` share that one table.
+
 Shadows went from 0.52 to 0.66 alpha with the edge tightened from `smoothstep(0.05, 0.98, r)` to
 `(0.28, 1.0)`: enough contrast to read on grass without turning into a black disc.

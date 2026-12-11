@@ -34,6 +34,27 @@ export function boxUV({ u, v, w, h, d, mirror = false, texW = 64, texH = 64 }) {
   return rects;
 }
 
+/* 四个角点该取贴图上的哪一点（texel，原点左上）。
+ * 不能按角点顺序硬套 UV——那样每张面都会转 90°。这里按「原版 Cube 的贴图往哪边走」
+ * 逐面投影：正面 u 向左、v 向下，背面 u 向右，东面 u 向 +z，西面 u 向 -z，
+ * 上表面 u 向 +x、v 向 +z，下表面 v 向 -z。 */
+export function faceUV(dir, corners, [u0, v0, u1, v1]) {
+  const xs = corners.map((c) => c[0]), ys = corners.map((c) => c[1]), zs = corners.map((c) => c[2]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs);
+  const y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const z0 = Math.min(...zs), z1 = Math.max(...zs);
+  return corners.map((c) => {
+    let fu, fv;
+    if (dir === 'north') { fu = (x1 - c[0]) / (x1 - x0 || 1); fv = (c[1] - y0) / (y1 - y0 || 1); }
+    else if (dir === 'south') { fu = (c[0] - x0) / (x1 - x0 || 1); fv = (c[1] - y0) / (y1 - y0 || 1); }
+    else if (dir === 'east') { fu = (c[2] - z0) / (z1 - z0 || 1); fv = (c[1] - y0) / (y1 - y0 || 1); }
+    else if (dir === 'west') { fu = (z1 - c[2]) / (z1 - z0 || 1); fv = (c[1] - y0) / (y1 - y0 || 1); }
+    else if (dir === 'up') { fu = (c[0] - x0) / (x1 - x0 || 1); fv = (c[2] - z0) / (z1 - z0 || 1); }
+    else { fu = (c[0] - x0) / (x1 - x0 || 1); fv = (z1 - c[2]) / (z1 - z0 || 1); }
+    return [u0 + (u1 - u0) * fu, v0 + (v1 - v0) * fv];
+  });
+}
+
 /* 盒子在模型空间里的八个角（单位 1/16 方块，原点在盒子 pivot 处，y 向下为正） */
 export function boxCorners({ x, y, z, w, h, d }) {
   return [

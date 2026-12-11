@@ -4,6 +4,7 @@
  */
 //    GitHub@StarsailsClover
 import { buildRig } from './rig.js';
+import { faceUV } from './boxUV.js';
 import { HUMANOID } from './parts.js';
 const cv = document.getElementById('c');
 const gl = cv.getContext('webgl2', { preserveDrawingBuffer: true });
@@ -26,7 +27,7 @@ const data = [];
 const S = 0.9375 / 16;
 for (const f of parts) {
   const [u0, v0, u1, v1] = f.uv;
-  const uvq = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(([u, v]) => [u / 64, 1 - v / 64]);
+  const uvq = faceUV(f.dir, f.corners, [u0, v0, u1, v1]).map(([u, v]) => [u / 64, 1 - v / 64]);
   const c = f.corners;
   for (const k of [0, 1, 2, 0, 2, 3]) data.push(c[k][0] * S, c[k][1] * S, c[k][2] * S, uvq[k][0], uvq[k][1]);
 }
