@@ -99,6 +99,12 @@ export function placeAnimDemo(world) {
   if (table) {
     put(table[0], table[1], table[2], 'minecraft:polished_andesite');
     put(table[0], table[1] + 1, table[2], 'minecraft:enchanting_table');
+    /* 书架是附魔台符文吸收的触发条件；演示区放两格，否则新逻辑下不会有银河文字。 */
+    for (const [dx, dz] of [[-2, 0], [2, 0]]) {
+      const sx = table[0] + dx, sz = table[2] + dz;
+      put(sx, table[1] + 1, sz, 'minecraft:bookshelf');
+      put(table[0] + dx / 2, table[1] + 1, table[2] + dz / 2, 'minecraft:air');
+    }
   }
   const fire = at(3, 2);
   if (fire) {

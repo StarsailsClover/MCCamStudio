@@ -633,6 +633,25 @@ export class WorldScene {
   }
 
 
+  /* 原版附魔台只在「两格外有书架、中间一格可透光」时才吐符文。
+   * 这里按 EnchantingTableBlock.BOOKSHELF_OFFSETS / isValidBookShelf 同口径判定。 */
+  hasBookshelf(tb) {
+    const w = this.world;
+    if (!w) return false;
+    const shelf = (n) => !!n && /(^|:)bookshelf$/.test(n);
+    const air = (n) => !n || n === 'minecraft:air' || n === 'minecraft:cave_air' || n === 'minecraft:void_air';
+    for (let dy = 0; dy <= 1; dy++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        for (let dz = -2; dz <= 2; dz++) {
+          if (Math.abs(dx) !== 2 && Math.abs(dz) !== 2) continue;
+          if (!shelf(w.blockNameAtWorld(tb.x + dx, tb.y + dy, tb.z + dz))) continue;
+          if (air(w.blockNameAtWorld(tb.x + dx / 2, tb.y + dy, tb.z + dz / 2))) return true;
+        }
+      }
+    }
+    return false;
+  }
+
   /* L4 动画层：贴图帧动画 + 附魔台的书/符文，最多 20Hz 重建，静态区块不动 */
   updateAnim(t, eye, charPos) {
     const stamp = Math.floor(t * 20);
@@ -644,7 +663,7 @@ export class WorldScene {
     /* 书是普通受光模型，只有符文才走满亮；书跟着桌面所在格的光照走，避免整本发白 */
     const bookLight = (tb) => (this.world ? this.world.lightPacked(tb.x, tb.y + 1, tb.z) : 15 * 16);
     const book = buildBookData(this.animTables, t, uvOf, bookLight, charPos);
-    const glyph = buildGlyphData(this.animTables, t, uvOf, eye);
+    const glyph = buildGlyphData(this.animTables.filter((tb) => this.hasBookshelf(tb)), t, uvOf, eye);
     if (!book.length && !glyph.length) return;
     const data = new Float32Array(book.length + glyph.length);
     data.set(book, 0);
