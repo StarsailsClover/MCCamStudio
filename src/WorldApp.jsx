@@ -25,7 +25,7 @@ import { blinkAt } from './lib/blink.js';
 import { speakPitch, bakeSpeak } from './lib/speak.js';
 import { findOnsets, speakFromOnsets } from './lib/voice.js';
 import { gazeAt } from './lib/gaze.js';
-import { ghostTimes, ONION_PARTS, partsOf } from './lib/onion.js';
+import { ghostTimes, ONION_PARTS, partsOf, ONION_STEPS_FRAMES, ONION_DEFAULT_FRAMES, onionStepSec } from './lib/onion.js';
 import {
   channelsOf, channelsOfBone, sampleChannel, fitRange, normalizeSeries, handleAt,
   setTangent, clearTangent, offsetChannel,
@@ -185,9 +185,13 @@ export default function App() {
    * ref 给渲染循环读（每帧都要），state 只负责让勾选框重画 */
   const [onion, setOnion] = useState(false);
   const onionRef = useRef(false);
-  /* 步长按帧算（20 fps）：1 帧看衔接，2~3 帧看慢动作里的走势 */
-  const [onionStep, setOnionStep] = useState(1);
-  const onionStepRef = useRef(1);
+  /* 步长按帧算（20 fps）。默认 3 帧：真机验收时用默认的 1 帧（0.05s），
+   * 挥手这种快动作前后两张几乎与本体重合，画面上根本看不出是洋葱皮 */
+  const [onionStep, setOnionStep] = useState(() => {
+    const v = +(localStorage.getItem('mccam.onionStep') || ONION_DEFAULT_FRAMES);
+    return ONION_STEPS_FRAMES.includes(v) ? v : ONION_DEFAULT_FRAMES;
+  });
+  const onionStepRef = useRef(onionStep);
   /* 只叠哪些部位：看手臂弧线时整身的鬼影是噪声 */
   const [onionPart, setOnionPart] = useState('all');
   const onionPartRef = useRef('all');
@@ -1084,7 +1088,7 @@ export default function App() {
               const tr = customRef.current;
               const t = clockRef.current.t;
               if (!onionRef.current || clockRef.current.playing || !tr) return [];
-              return ghostTimes(t, tr.duration, onionStepRef.current / 20)
+              return ghostTimes(t, tr.duration, onionStepSec(onionStepRef.current))
                 .map((g) => ({ t: g.t, side: g.side, tint: g.tint, parts: partsOf(onionPartRef.current) }));
             },
           },
@@ -1159,7 +1163,7 @@ export default function App() {
             /* 洋葱皮只在暂停时出现：播放中前后帧本来就一闪而过，叠影只会糊成一片 */
             const track = customRef.current;
             const ghosts = onionRef.current && !clk.playing && track
-              ? ghostTimes(t, track.duration, onionStepRef.current / 20)
+              ? ghostTimes(t, track.duration, onionStepSec(onionStepRef.current))
                 .map((g) => ({ pose: buildPose(g.t).pose, tint: g.tint, parts: partsOf(onionPartRef.current) }))
               : null;
             scene.render({ eye, target: look, charPos: pos, charYaw: yaw, pose, face, ghosts, t });
@@ -1857,14 +1861,17 @@ export default function App() {
                 </label>
                 {onion && (
                   <div className="row onion-step">
-                    {[1, 2, 3].map((n) => (
+                    {ONION_STEPS_FRAMES.map((n) => (
                       <button key={n} className={onionStep === n ? 'on' : ''}
                         title={`前后各 ${n} 帧（${(n / 20).toFixed(2)}s）`}
-                        onClick={() => { onionStepRef.current = n; setOnionStep(n); }}>
+                        onClick={() => {
+                          onionStepRef.current = n; setOnionStep(n);
+                          try { localStorage.setItem('mccam.onionStep', String(n)); } catch { /* 无痕窗口 */ }
+                        }}>
                         {n} 帧
                       </button>
                     ))}
-                    <span className="mono dim">{(onionStep / 20).toFixed(2)}s</span>
+                    <span className="mono dim">{onionStepSec(onionStep).toFixed(2)}s</span>
                   </div>
                 )}
                 {onion && (

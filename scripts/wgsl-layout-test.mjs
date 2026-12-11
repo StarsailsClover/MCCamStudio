@@ -2,15 +2,19 @@
  * 云端没有 adapter，WGSL 跑不起来；这类「字段加了但大小没跟上」的错只能静态抓。
  */
 import fs from 'node:fs';
+import { BONE_COUNT } from '../src/lib/charGeom.js';
 
 const src = fs.readFileSync('src/world/backends/webgpu.js', 'utf8');
 let pass = 0, fail = 0;
 const ok = (n, c, extra = '') => { if (c) { pass++; console.log('  ok   ' + n); } else { fail++; console.log('  FAIL ' + n + (extra ? '  ' + extra : '')); } };
 
-const ubo = +/const UBO_BYTES = (\d+);/.exec(src)[1];
+/* UBO 尺寸现在由 BONE_COUNT 和尾部 vec4 个数推出来（加骨头时不用再手改数字） */
+const bones = BONE_COUNT;
+const tail = +/const UBO_TAIL_VEC4 = (\d+);/.exec(src)[1];
+const ubo = 128 + bones * 64 + tail * 16;
 const rawStruct = /const U_STRUCT = `([\s\S]*?)`;/.exec(src)[1];
 /* 只有 struct U { ... } 里面才是字段；模板变量 BONE_COUNT 换成真值 */
-const boneCount = +(/import \{ BONE_COUNT[^}]*\}/.test(src) ? 6 : 6);
+const boneCount = bones;
 const structBody = /struct U \{([\s\S]*?)\};/.exec(rawStruct)[1].replace(/\$\{BONE_COUNT\}/g, String(boneCount));
 
 const SIZE = { 'mat4x4f': 64, 'vec4f': 16, 'vec3f': 12, 'vec2f': 8, 'f32': 4, 'u32': 4 };

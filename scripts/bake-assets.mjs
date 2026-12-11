@@ -513,6 +513,37 @@ const blocks = {};
 const used = new Set();
 for (const f of blockstates) {
   const name = 'minecraft:' + f.replace('.json', '');
+  /* 墙挂悬挂牌：blockstate 的默认变体带 y=270（贴墙朝向），预览里会把板转偏，
+   * 文字层就跟不上；这里直接用未旋转的模型，板面和文字都在同一坐标系。 */
+  if (/_wall_hanging_sign$/.test(name)) {
+    const wood = name.replace(/^.*:/, '').replace(/_wall_hanging_sign$/, '');
+    try {
+      const m = loadModel(`block/${wood}_wall_hanging_sign`);
+      const r = m && modelFaces(m, 0, false, used);
+      if (r) { blocks[name] = { faces: r.faces }; continue; }
+    } catch { /* 掉回通用流程 */ }
+  }
+  /* 悬挂告示牌：attached × rotation(0..15，22.5° 一档) 共 32 个姿态，
+   * blockstate 里 rotation%4 选 rot_0..3、y=90*(rotation//4)，全部烤成 shapes。 */
+  if (/(^|:)\w+_hanging_sign$/.test(name) && !/_wall_hanging_sign$/.test(name)) {
+    try {
+      const st = readJ(`${A}/blockstates/${f}`).variants || {};
+      const shapes = {};
+      let def = null;
+      for (const [key, v0] of Object.entries(st)) {
+        const v = Array.isArray(v0) ? v0[0] : v0;
+        const m = v && loadModel(v.model);
+        const r = m && modelFaces(m, v.y || 0, v.x === 180, used);
+        if (!r) continue;
+        shapes[key] = r.faces;
+        if (!def) def = r.faces;
+      }
+      if (def && Object.keys(shapes).length > 1) {
+        blocks[name] = { faces: def, shapes };
+        continue;
+      }
+    } catch { /* 掉回通用流程 */ }
+  }
   const syn = synthBlock(name);
   if (syn) { for (const fa of syn.faces) used.add(fa.tex); blocks[name] = syn; continue; }
   const baked = bakeBlock(readJ(`${A}/blockstates/${f}`), used);

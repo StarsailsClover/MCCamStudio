@@ -12,7 +12,10 @@ const SAMPLES = 4;
  * bendv 688（四肢折角）· bendy 704（臂/腿折点）· ghost 720（叠影色 + 透明倍率）·
  * ovl 736（原版 overlay 混合：rgb + 系数）→ 752
  */
-const UBO_BYTES = 752;
+/* 尾部 vec4 的个数：eye/fogp/cam/rightv/upv/fwdv/sunv/charl/skyh/skyz/skyc/bendv/bendy/ghost/ovl
+ * 不写死总字节数：以后加骨头（BONE_COUNT 变 7）只要这个数对，UBO 和 struct 一起长 */
+const UBO_TAIL_VEC4 = 15;
+const UBO_BYTES = 128 + BONE_COUNT * 64 + UBO_TAIL_VEC4 * 16;
 
 const U_STRUCT = `
 struct U {

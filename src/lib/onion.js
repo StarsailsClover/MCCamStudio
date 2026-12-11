@@ -10,6 +10,13 @@
 
 /* 一步 = 20 fps 的一帧。视频追踪、动作预设、吸附网格都是这个步长。 */
 export const ONION_STEP = 0.05;
+/* 可选的步长（按帧）。1 帧只够看「接不接得上」，但快动作（挥手、转身）
+ * 前后 0.05s 几乎是同一个姿态，真机上叠出来和本体完全重合——所以默认给 3 帧，
+ * 想看大跨度的姿势差就拉到 6 / 12 帧。 */
+export const ONION_STEPS_FRAMES = [1, 3, 6, 12];
+export const ONION_DEFAULT_FRAMES = 3;
+/** 帧数 → 秒；不在预设里也照算，负数取绝对值 */
+export const onionStepSec = (frames) => Math.abs(+frames || 0) / 20;
 /* 过去的偏冷、将来的偏暖 —— 只靠透明度分不出前后 */
 export const ONION_TINTS = {
   prev: [0.34, 0.54, 0.98],
