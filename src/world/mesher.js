@@ -4,6 +4,7 @@
 import { OPAQUE_SKIP, CROSS } from '../assets/blocks.js';
 import { resolveTint } from './biome.js';
 import { isEmissive } from './emissive.js';
+import { amountOfLevel, fluidHeight, neighbourHeight, cornerHeights } from './fluid.js';
 
 const DIRS = [
   { n: [0, 1, 0], shade: 1.00 },
@@ -24,7 +25,8 @@ const NOAO = new URLSearchParams(location.search).has('noao');
    顶点 uv 设成 (-1, -1)，着色器见到就当「纯色 + tint」，不去采样图集。 */
 const WATER = 'minecraft:water';
 const WATER_TINT = [0.25, 0.46, 0.89];
-const WATER_TOP = 0.875;
+/* FluidRenderer 给顶面留的 0.001 内缩，避免和水体侧面 z-fighting */
+const FLUID_UP_OFFS = 0.001;
 const WATER_FACES = [
   { n: [0, 1, 0], shade: 1.00 },   // 顶面（离满格差 2 像素，原版观感）
   { n: [0, 0, -1], shade: 0.82 },
@@ -60,27 +62,51 @@ export function meshChunk(chunk, world) {
             /* 水的颜色 = BiomeColors.getAverageWaterColor（5×5 群系平均），不是常数 */
             const wcol = world.biomes ? resolveTint('water', world, wx, wy, wz) : WATER_TINT;
             const hasWaterAbove = world.blockNameAtWorld(wx, wy + 1, wz) === WATER;
+            /* 单块高度：FluidRenderer.getHeight —— 上方同类流体 → 1，否则 amount/9 */
+            const selfH = fluidHeight(amountOfLevel(pr && pr.level != null ? pr.level : 0), hasWaterAbove);
+            /* 四角高度：heightSelf 已经到 1 就不用问邻居；否则把东西南北与四个对角都取一遍，
+             * 实心邻居返回 -1 不参与加权（FluidRenderer.calculateAverageHeight） */
+            let cNW = selfH, cNE = selfH, cSW = selfH, cSE = selfH;
+            if (selfH < 1) {
+              const solidish = (dx, dy, dz) => {
+                const n2 = world.blockNameAtWorld(wx + dx, wy + dy, wz + dz);
+                return n2 ? (world.occludesAt ? world.occludesAt(wx + dx, wy + dy, wz + dz) : world.occludes(n2)) : false;
+              };
+              const hAt = (dx, dz, solid) => {
+                const n2 = world.blockNameAtWorld(wx + dx, wy, wz + dz);
+                if (n2 !== WATER) return neighbourHeight(null, false, solid);
+                const p2 = world.propsAtWorld ? world.propsAtWorld(wx + dx, wy, wz + dz) : null;
+                const above = world.blockNameAtWorld(wx + dx, wy + 1, wz + dz) === WATER;
+                return neighbourHeight(amountOfLevel(p2 && p2.level != null ? p2.level : 0), above, false);
+              };
+              const hN = hAt(0, -1, solidish(0, 0, -1));
+              const hS = hAt(0, 1, solidish(0, 0, 1));
+              const hW = hAt(-1, 0, solidish(-1, 0, 0));
+              const hE = hAt(1, 0, solidish(1, 0, 0));
+              const hNW = hAt(-1, -1, solidish(-1, 0, -1));
+              const hNE = hAt(1, -1, solidish(1, 0, -1));
+              const hSW = hAt(-1, 1, solidish(-1, 0, 1));
+              const hSE = hAt(1, 1, solidish(1, 0, 1));
+              /* cornerHeights 返回顺序是 NE, NW, SE, SW */
+              [cNE, cNW, cSE, cSW] = cornerHeights(selfH, hN, hS, hE, hW, hNE, hNW, hSE, hSW);
+            }
             for (const f of WATER_FACES) {
               if (f.n[1] && hasWaterAbove) continue;         // 顶上还有水就不用画
               const nb = world.blockNameAtWorld(wx + f.n[0], wy + f.n[1], wz + f.n[2]);
               if (nb === WATER) continue;                     // 水体内部
               if (nb && (world.occludesAt ? world.occludesAt(wx + f.n[0], wy + f.n[1], wz + f.n[2]) : world.occludes(nb))) continue;         // 被实心方块挡住
-              /* 水面高度看 level：0 是源头（差 2 像素），1..7 逐级更低，8 以上贴地 */
-              let top = WATER_TOP;
-              if (world.propsAtWorld) {
-                if (pr && pr.level != null) {
-                  const lv = Number(pr.level);
-                  top = lv <= 0 ? WATER_TOP : Math.max(0.05, (8 - lv) / 9);
-                }
-              }
-              const y1 = wy + (hasWaterAbove ? 1 : top);
               const x0 = wx, x1 = wx + 1, z0 = wz, z1 = wz + 1, y0 = wy;
+              /* 每个角一个高度：顶面减 0.001，侧面用同一组角高（原版也是这么拼的） */
+              const yNW = wy + (hasWaterAbove ? 1 : cNW), yNE = wy + (hasWaterAbove ? 1 : cNE);
+              const ySW = wy + (hasWaterAbove ? 1 : cSW), ySE = wy + (hasWaterAbove ? 1 : cSE);
               let q;
-              if (f.n[1]) q = [[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]];
-              else if (f.n[2] < 0) q = [[x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0]];
-              else if (f.n[2] > 0) q = [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]];
-              else if (f.n[0] < 0) q = [[x0, y0, z1], [x0, y0, z0], [x0, y1, z0], [x0, y1, z1]];
-              else q = [[x1, y0, z0], [x1, y0, z1], [x1, y1, z1], [x1, y1, z0]];
+              if (f.n[1]) {
+                q = [[x0, yNW - FLUID_UP_OFFS, z0], [x1, yNE - FLUID_UP_OFFS, z0],
+                     [x1, ySE - FLUID_UP_OFFS, z1], [x0, ySW - FLUID_UP_OFFS, z1]];
+              } else if (f.n[2] < 0) q = [[x1, y0, z0], [x0, y0, z0], [x0, yNW, z0], [x1, yNE, z0]];
+              else if (f.n[2] > 0) q = [[x0, y0, z1], [x1, y0, z1], [x1, ySE, z1], [x0, ySW, z1]];
+              else if (f.n[0] < 0) q = [[x0, y0, z1], [x0, y0, z0], [x0, yNW, z0], [x0, ySW, z1]];
+              else q = [[x1, y0, z0], [x1, y0, z1], [x1, ySE, z1], [x1, yNE, z0]];
               const lit = world.lightPacked(wx + f.n[0], wy + f.n[1], wz + f.n[2]);
               for (const k of [0, 1, 2, 0, 2, 3]) {
                 const c = q[k];
