@@ -28,6 +28,7 @@ const TESTS = [
   { name: 'curve-test', kind: 'node', file: 'scripts/curve-test.mjs' },
   { name: 'hole-test', kind: 'node', file: 'scripts/hole-test.mjs' },
   { name: 'loop-align-test', kind: 'node', file: 'scripts/loop-align-test.mjs' },
+  { name: 'tangent-split-test', kind: 'node', file: 'scripts/tangent-split-test.mjs' },
   { name: 'ease-test', kind: 'node', file: 'scripts/ease-test.mjs' },
   { name: 'editor-test', kind: 'node', file: 'scripts/editor-test.mjs' },
   { name: 'wgsl-layout-test', kind: 'node', file: 'scripts/wgsl-layout-test.mjs' },

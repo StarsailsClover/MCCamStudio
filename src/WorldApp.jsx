@@ -570,6 +570,8 @@ export default function App() {
    * 50 帧全画手柄会糊成一片，那时反而看不出形状。 */
   const curveChannels = custom ? channelsOf(custom) : [];
   const cch = curveChannels.find((c) => c.id === curveCh) || curveChannels[0] || null;
+  /* 选中帧两只臂的斜率：分叉时读出来不一样，界面上要能看见这个数 */
+  const hvNow = custom && cch ? handleAt(custom, selKey, cch.bone, cch.axis) : null;
 
   /* 宽度变化时重画（面板宽度跟着窗口走） */
   useEffect(() => {
@@ -702,27 +704,44 @@ export default function App() {
 
     /* 选中帧：方块 + 一条穿过它的切线（两端各一个可拖的圆） */
     const hv = handleAt(custom, selKey, cch.bone, cch.axis);
-    const hit = { lo, hi, padT, ih, key: null, ends: [], v0: hv ? hv.v : 0, chips, all: curveAll };
+    const hit = {
+      lo, hi, padT, ih, key: null, ends: [], v0: hv ? hv.v : 0, chips, all: curveAll,
+      /* 两只臂的斜率也挂上来：测试要读「分叉了没有」，不能只靠像素 */
+      mIn: hv ? hv.mIn : 0, mOut: hv ? hv.mOut : 0,
+      pinnedIn: !!(hv && hv.pinnedIn), pinnedOut: !!(hv && hv.pinnedOut), split: !!(hv && hv.split),
+    };
     if (hv && !curveAll) {
       const x0 = X(hv.t), y0 = Y(hv.v);
       hit.key = { x: x0, y: y0 };
       const HT = Math.max(HANDLE_MIN, dur * HANDLE_FRAC);
       const ta = Math.max(0, hv.t - HT), tb = Math.min(dur, hv.t + HT);
-      const ya = Y(hv.v - hv.m * (hv.t - ta)), yb = Y(hv.v + hv.m * (tb - hv.t));
-      g.strokeStyle = hv.pinned ? '#ffb066' : '#55647f';
+      /* 两只臂各画各的斜率：分叉时它们不共线，硬拐才看得出来 */
+      const ya = Y(hv.v - hv.mIn * (hv.t - ta)), yb = Y(hv.v + hv.mOut * (tb - hv.t));
       g.lineWidth = 1.2;
-      g.beginPath(); g.moveTo(X(ta), ya); g.lineTo(X(tb), yb); g.stroke();
-      for (const [xe, ye, st, side] of [[X(ta), ya, hv.t - ta, -1], [X(tb), yb, tb - hv.t, 1]]) {
+      g.strokeStyle = hv.pinnedIn ? '#ffb066' : '#55647f';
+      g.beginPath(); g.moveTo(X(ta), ya); g.lineTo(x0, y0); g.stroke();
+      g.strokeStyle = hv.pinnedOut ? '#ffb066' : '#55647f';
+      g.beginPath(); g.moveTo(x0, y0); g.lineTo(X(tb), yb); g.stroke();
+      for (const [xe, ye, st, side, which, pin] of [
+        [X(ta), ya, hv.t - ta, -1, 'in', hv.pinnedIn],
+        [X(tb), yb, tb - hv.t, 1, 'out', hv.pinnedOut],
+      ]) {
         if (st < 1e-6) continue;
         g.beginPath(); g.arc(xe, ye, 3, 0, Math.PI * 2);
-        g.fillStyle = hv.pinned ? '#ffb066' : '#1b2537';
+        g.fillStyle = pin ? '#ffb066' : '#1b2537';
         g.fill();
-        g.strokeStyle = hv.pinned ? '#ffd7ad' : '#55647f';
+        g.strokeStyle = pin ? '#ffd7ad' : '#55647f';
         g.stroke();
-        hit.ends.push({ x: xe, y: ye, span: st, side });
+        hit.ends.push({ x: xe, y: ye, span: st, side, which });
       }
+      /* 分叉时方块描一道白边：一眼看出这一帧两侧的斜率不一样 */
       g.fillStyle = hv.pinned ? '#ffb066' : '#cfe0ff';
       g.fillRect(x0 - 3, y0 - 3, 6, 6);
+      if (hv.split) {
+        g.strokeStyle = '#ffd7ad';
+        g.lineWidth = 1;
+        g.strokeRect(x0 - 5, y0 - 5, 10, 10);
+      }
     }
     /* 正在拉的选框：虚线，不填色（填色会盖住正在被框的曲线） */
     if (curveBox) {
@@ -848,9 +867,11 @@ export default function App() {
       applyCustom(setChannel(customRef.current, selKey, cch.bone, cch.axis, nv), 'cv' + selKey);
       setStatus(`第 ${selKey + 1} 帧 · ${cch.label} = ${nv.toFixed(3)}`);
     } else {
+      const which = d.end.which || 'both';
       const m = (d.end.side * (v - hit.v0)) / d.end.span;
-      applyCustom(setTangent(customRef.current, selKey, cch.bone, cch.axis, m), 'tan' + selKey);
-      setStatus(`第 ${selKey + 1} 帧 切线 ${m.toFixed(2)}/s · 相邻段已切成样条`);
+      applyCustom(setTangent(customRef.current, selKey, cch.bone, cch.axis, m, which), 'tan' + selKey + which);
+      setStatus(`第 ${selKey + 1} 帧 ${which === 'in' ? '左臂' : '右臂'}切线 ${m.toFixed(2)}/s`
+        + `${which === 'in' ? '（只管进来那一段）' : '（只管出去那一段）'} · 相邻段已切成样条`);
     }
   };
 
@@ -1383,6 +1404,9 @@ export default function App() {
     window.__fog = (a, b) => { if (sceneRef.current) sceneRef.current.fog = [a, b]; };
     window.__sec = (v) => { secRef.current = v; setSeconds(v); };
     /* 整循环对齐：不传参数只读，传 true 就按当前动作对齐一次（导出面板那个按钮的等价物） */
+    /* 选中第几帧：曲线视图的手柄、数值框都跟着它，headless 测试要能点名 */
+    window.__selKey = (i) => { setSelKey(Math.max(0, i | 0)); };
+
     window.__alignLoops = (go) => {
       const d = durRef.current || 0;
       const r = alignToLoops(secRef.current, d);
@@ -1762,7 +1786,7 @@ export default function App() {
                 <canvas className="curve" ref={curveCvRef}
                   onPointerDown={curveDown} onPointerMove={curveMove}
                   onPointerUp={curveUp} onPointerCancel={curveUp}
-                  title="拖方块改这一帧的值 · 拖两端的小圆改切线（相邻段自动切成样条）" />
+                  title="拖方块改这一帧的值 · 拖两端的小圆改切线：左圈管进来那一段，右圈管出去那一段（相邻段自动切成样条）" />
                 <div className="curve-ops">
                   <label className="num">值
                     <input type="number" step="0.01" value={curveDraft.v} disabled={!cch}
@@ -1778,6 +1802,18 @@ export default function App() {
                       onBlur={() => { curveTypingRef.current = false; applyDraft('m'); }}
                       onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
                   </label>
+                  {hvNow && (
+                    <span className="mono dim" title="左臂（进来那一段）/ 右臂（出去那一段）的斜率，小数点后两位">
+                      ←{hvNow.mIn.toFixed(2)} | {hvNow.mOut.toFixed(2)}→
+                    </span>
+                  )}
+                  {hvNow?.split && (
+                    <button title="把右臂的斜率写到两侧，这一帧回到一条直线"
+                      onClick={() => {
+                        applyCustom(setTangent(customRef.current, selKey, cch.bone, cch.axis, hvNow.mOut, 'both'), 'tanboth' + selKey);
+                        setStatus(`第 ${selKey + 1} 帧 两侧同值 ${hvNow.mOut.toFixed(2)}/s`);
+                      }}>两侧同值</button>
+                  )}
                   <button title="选中的帧在这个通道上整体抬 0.05" onClick={() => nudge(0.05)}>抬</button>
                   <button title="选中的帧在这个通道上整体压 0.05" onClick={() => nudge(-0.05)}>压</button>
                 </div>

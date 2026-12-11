@@ -83,8 +83,23 @@ const hermite = (v0, v1, m0, m1, span, k) => {
  *      「0 / 0.05 / 1」这种不均匀时间里会把切线算歪）；
  *   3. 这段自己的割线 —— 首尾段没有邻居，只能退化成直线斜率。 */
 const slope = (v0, v1, t0, t1) => (v1 - v0) / ((t1 - t0) || 1e-6);
-const explicit = (K, bone, key) =>
-  (K && K.tan && K.tan[bone] && K.tan[bone][key] != null ? K.tan[bone][key] : null);
+/* 单侧切线：一帧上可以只钉「进来那一段」或「出去那一段」。
+ * 老数据只有 tan，语义是两侧同值 —— 所以 tanIn/tanOut 缺省时回落到 tan。
+ * 「加速冲过去再急停」这种硬拐，就是 tanIn 大、tanOut 为 0 的一帧。 */
+export function tangentIn(K, bone, key) {
+  if (!K) return null;
+  const own = K.tanIn && K.tanIn[bone] && K.tanIn[bone][key];
+  if (own != null) return own;
+  return K.tan && K.tan[bone] && K.tan[bone][key] != null ? K.tan[bone][key] : null;
+}
+export function tangentOut(K, bone, key) {
+  if (!K) return null;
+  const own = K.tanOut && K.tanOut[bone] && K.tanOut[bone][key];
+  if (own != null) return own;
+  return K.tan && K.tan[bone] && K.tan[bone][key] != null ? K.tan[bone][key] : null;
+}
+const explicitIn = (K, bone, key) => tangentIn(K, bone, key);
+const explicitOut = (K, bone, key) => tangentOut(K, bone, key);
 
 const val = (p, key) => (p && p[key]) || 0;
 
@@ -102,11 +117,12 @@ function splinePose(prev, a, b, next, k, span) {
     for (const key of BONE_KEYS) {
       const va = val(pa, key), vb = val(pb, key);
       const vp = pp ? val(pp, key) : null, vn = pn ? val(pn, key) : null;
-      if (!va && !vb && !vp && !vn && explicit(a, bone, key) == null && explicit(b, bone, key) == null) continue;
+      if (!va && !vb && !vp && !vn && explicitIn(a, bone, key) == null && explicitOut(a, bone, key) == null
+        && explicitIn(b, bone, key) == null && explicitOut(b, bone, key) == null) continue;
       const sec = slope(va, vb, a.t, b.t);
-      const m0 = explicit(a, bone, key) ?? (!prev ? sec
+      const m0 = explicitOut(a, bone, key) ?? (!prev ? sec
         : (slope(vp, va, prev.t, a.t) * (b.t - a.t) + sec * (a.t - prev.t)) / ((b.t - prev.t) || 1e-6));
-      const m1 = explicit(b, bone, key) ?? (!next ? sec
+      const m1 = explicitIn(b, bone, key) ?? (!next ? sec
         : (sec * (next.t - b.t) + slope(vb, vn, b.t, next.t) * (b.t - a.t)) / ((next.t - a.t) || 1e-6));
       const v = hermite(va, vb, m0, m1, span, k);
       if (v) o[key] = v;
