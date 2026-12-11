@@ -628,6 +628,15 @@ input[type="range"]:hover::-webkit-slider-thumb { background: #e6e6e6; }
 .entity-bone { display: flex; justify-content: space-between; gap: 6px; min-height: 18px; align-items: center; color: var(--tx-2); font-size: 10px; }
 .entity-bone .mono { color: var(--tx-3); font-size: 9px; white-space: nowrap; }
 .entity-warn { color: #d8a657; font-size: 9.5px; white-space: nowrap; }
+.entity-field { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px; color: var(--tx-2); font-size: 10px; }
+.entity-field > span:first-child { display: inline-flex; align-items: center; gap: 4px; color: var(--tx-3); white-space: nowrap; }
+.entity-field .sel { min-width: 0; width: 112px; }
+.entity-field .sel:disabled { opacity: .45; }
+.entity-dye { display: flex; align-items: center; gap: 5px; }
+.entity-dye input[type="color"] { width: 22px; height: 18px; padding: 0; border: 1px solid var(--line); border-radius: 2px; background: var(--bg-3); cursor: pointer; }
+.entity-dye .mono { color: var(--tx-3); font-size: 8.5px; }
+.entity-gear .entity-hint { margin-top: 2px; }
+
 
 /* 物品工作区：旧四边形与体素层共用一块视口，上下两层 canvas */
 .item-vp > canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -639,5 +648,43 @@ input[type="range"]:hover::-webkit-slider-thumb { background: #e6e6e6; }
 .item-editor-embed { height: 100%; min-height: 0; overflow: hidden; }
 
 /* 世界页过渡宿主：iframe 自己管文档、样式和 WebGL 上下文 */
-.world-host { display: block; padding: 0; background: #14161a; }
-.world-host iframe { display: block; width: 100%; height: 100%; border: 0; background: #14161a; }
+.world-panel { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; min-height: 0; }
+.world-native { display: flex; }
+.wn-stage { position: relative; flex: 1 1 auto; min-width: 0; min-height: 0; background: #0f1014; overflow: hidden; }
+.wn-stage canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+.wn-stage canvas:active { cursor: grabbing; }
+.wn-ovl { position: absolute; left: 10px; top: 8px; display: flex; gap: 10px; pointer-events: none; color: var(--tx-2); font-size: 10.5px; text-shadow: 0 1px 2px #000; }
+.wn-ovl .dim { color: var(--tx-3); }
+.wn-help { position: absolute; left: 10px; bottom: 8px; color: var(--tx-3); font-size: 9.5px; pointer-events: none; text-shadow: 0 1px 2px #000; }
+.wn-empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--tx-3); font-size: 11px; }
+.wn-busy { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); min-width: 240px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 3px; background: var(--bg-2); color: var(--tx-2); font-size: 10px; }
+.wn-busy i { display: block; height: 3px; margin-top: 5px; background: var(--bg-3); }
+.wn-busy b { display: block; height: 100%; background: var(--ac); }
+.wn-rail { width: 252px; flex: 0 0 252px; border-left: 1px solid var(--line); background: var(--bg-2); overflow: auto; }
+.wn-sec { padding: 8px 9px 10px; border-bottom: 1px solid var(--line-2); }
+.wn-sec h4 { display: flex; align-items: center; gap: 5px; margin: 0 0 6px; color: var(--tx-3); font-size: 10px; font-weight: 600; letter-spacing: .04em; }
+.wn-field { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 23px; color: var(--tx-2); font-size: 10px; }
+.wn-field > span:first-child { color: var(--tx-3); white-space: nowrap; }
+.wn-field .sel { width: 112px; min-width: 0; }
+.wn-field input[type=range] { width: 112px; accent-color: var(--ac); }
+.wn-num { width: 62px; height: 19px; padding: 0 4px; border: 1px solid var(--line); border-radius: 2px; background: var(--bg); color: var(--tx-1); font: inherit; font-size: 10px; text-align: right; }
+.wn-text { width: 116px; height: 19px; padding: 0 5px; border: 1px solid var(--line); border-radius: 2px; background: var(--bg); color: var(--tx-1); font: inherit; font-size: 10px; }
+.wn-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 23px; padding: 0 8px; border: 1px solid var(--line); border-radius: 2px; background: var(--bg-3); color: var(--tx-1); font: inherit; font-size: 10px; cursor: pointer; }
+.wn-btn:hover { border-color: var(--ac); }
+.wn-btn:disabled { opacity: .45; cursor: default; }
+.wn-row { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
+.wn-file { position: relative; display: inline-flex; align-items: center; height: 23px; padding: 0 8px; border: 1px solid var(--line); border-radius: 2px; color: var(--tx-2); font-size: 10px; cursor: pointer; }
+.wn-file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.wn-status { margin: 6px 0 0; color: var(--tx-2); font-size: 9.5px; line-height: 1.45; }
+.wn-mono { margin: 5px 0 0; color: var(--tx-3); font: 9px/1.55 var(--mono, ui-monospace, Menlo, monospace); }
+.wn-mono.dim { color: var(--tx-4); }
+.wn-hint { margin: 5px 0 0; color: var(--tx-4); font-size: 9px; line-height: 1.5; }
+.wn-check { display: flex; align-items: center; gap: 4px; min-height: 18px; margin: 5px 0 0; color: var(--tx-2); font-size: 10px; }
+.wn-check input { width: 12px; height: 12px; accent-color: var(--ac); }
+.wn-scrub { display: flex; align-items: center; gap: 6px; }
+.wn-scrub input { flex: 1; min-width: 0; accent-color: var(--ac); }
+.wn-scrub .mono { width: 32px; text-align: right; color: var(--tx-3); font-size: 9px; }
+.wn-tp { display: flex; gap: 5px; }
+.wn-tp label { display: flex; align-items: center; gap: 3px; flex: 1; min-width: 0; color: var(--tx-3); font-size: 9px; }
+.wn-tp .wn-num { width: 100%; min-width: 0; text-align: left; }
+.world-legacy { height: 20px; padding: 0 6px; text-decoration: none; display: inline-flex; align-items: center; }

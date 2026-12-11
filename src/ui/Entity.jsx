@@ -7,20 +7,30 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AreaHeader } from './AreaTree.jsx';
 import { IconButton } from './widgets.jsx';
-import { Bone, Image as ImageIcon, PersonStanding, Play, Pause, RotateCw } from './icons.jsx';
-import { EntityView, ENTITY_MOBS, ENTITY_TEXTURES } from '../entity/EntityView.js';
+import { Bone, Image as ImageIcon, PersonStanding, Play, Pause, RotateCw, Palette, Shapes, Layers } from './icons.jsx';
+import { EntityView, ENTITY_MOBS, ENTITY_TEXTURES, ARMOR_MATS, ARMOR_MOBS } from '../entity/EntityView.js';
 import { CLIPS } from '../entity/clips.js';
+import { TRIM_HEX, TRIM_PATTERNS } from '../shared/trim.js';
 
 const fmt = (n, d = 0) => Number(n).toFixed(d);
 const CLIP_NAMES = { idle: '待机', walk: '行走', run: '奔跑', wave: '挥手', shoot: '射击', ignite: '点燃', look: '张望' };
 const STATE_NAMES = { idle: '待机', walk: '行走', run: '奔跑', attack: '攻击', fuse: '引信', dead: '消失' };
+const ARMOR_NAMES = { leather: '皮革', chainmail: '锁链', copper: '铜', diamond: '钻石', gold: '金', iron: '铁', netherite: '下界合金', turtle_scute: '海龟壳' };
+const TRIM_NAMES = { bolt: '闪电', coast: '海岸', dune: '沙丘', eye: '眼眸', flow: '流纹', host: '宿主', raiser: '攀升', rib: '肋骨', sentry: '哨兵', shaper: '塑形', silence: '寂静', snout: '鼻吻', spire: '尖塔', tide: '潮汐', vex: '恼鬼', ward: '守卫', wayfinder: '寻路', wild: '荒野' };
 
 /* 深链：?mob=skeleton&clip=wave&ai=1&yaw=3.4 —— 截图与分享视角用 */
 function fromQuery() {
   const q = new URLSearchParams(location.search);
   const mob = ENTITY_MOBS.some((m) => m.id === q.get('mob')) ? q.get('mob') : 'zombie';
   const clip = CLIPS[q.get('clip')] ? q.get('clip') : 'idle';
-  return { mob, clip, ai: q.get('ai') === '1', yaw: q.get('yaw') != null ? +q.get('yaw') : undefined, pitch: q.get('pitch') != null ? +q.get('pitch') : undefined };
+  const dy = (q.get('dye') || '').replace(/^#/, '');
+  const gear = {
+    mat: ARMOR_MATS.includes(q.get('armor')) ? q.get('armor') : '',
+    trim: TRIM_HEX[q.get('trim')] ? q.get('trim') : '',
+    pattern: TRIM_PATTERNS.includes(q.get('pattern')) ? q.get('pattern') : '',
+    dye: /^[0-9a-f]{6}$/i.test(dy) ? `#${dy}` : '#a06540',
+  };
+  return { mob, clip, ai: q.get('ai') === '1', yaw: q.get('yaw') != null ? +q.get('yaw') : undefined, pitch: q.get('pitch') != null ? +q.get('pitch') : undefined, gear };
 }
 
 export default function Entity({ node, ctx }) {
@@ -33,6 +43,7 @@ export default function Entity({ node, ctx }) {
   const [time, setTime] = useState(0);
   const [stats, setStats] = useState(null);
   const [status, setStatus] = useState('准备中…');
+  const [gear, setGear] = useState(init.current.gear);
 
   useEffect(() => {
     const cv = canvasRef.current;
@@ -42,6 +53,7 @@ export default function Entity({ node, ctx }) {
       v = new EntityView(cv, { mob, clip, ai, yaw: init.current.yaw, pitch: init.current.pitch });
       viewRef.current = v;
       setStatus('');
+      if (init.current.gear.mat) v.setGear(init.current.gear);
       /* 调试钩子：断言与截图脚本只读这里 */
       window.__entity = () => ({ ...v.stats(), view: v });
       window.__entitySet = (o = {}) => {
@@ -49,6 +61,7 @@ export default function Entity({ node, ctx }) {
         if (o.clip) { setClip(o.clip); v.setClip(o.clip); }
         if (o.time != null) { setTime(o.time); v.setTime(o.time); }
         if (o.ai != null) { setAi(o.ai); v.setAi(o.ai); }
+        if (o.gear) { setGear((g) => ({ ...g, ...o.gear })); v.setGear(o.gear); }
       };
     } catch (e) {
       setStatus('WebGL2 不可用：' + e.message);
@@ -86,6 +99,14 @@ export default function Entity({ node, ctx }) {
     viewRef.current?.setAi(next);
   };
 
+  const applyGear = (patch) => {
+    const next = { ...gear, ...patch };
+    setGear(next);
+    viewRef.current?.setGear(next);
+  };
+  const canArmor = ARMOR_MOBS.has(mob);
+  const armorLabel = gear.mat ? ` · ${ARMOR_NAMES[gear.mat] || gear.mat}${gear.trim ? `/${TRIM_NAMES[gear.pattern] || gear.pattern}/${gear.trim}` : ''}` : '';
+
   const angles = Object.entries(stats?.angles || {});
   const warn = stats && stats.texOk === false ? '贴图缺失 · 用角色皮肤' : '';
 
@@ -121,7 +142,7 @@ export default function Entity({ node, ctx }) {
           <canvas ref={canvasRef} />
           <div className="entity-ovl">
             <span className="mono">{ENTITY_MOBS.find((m) => m.id === mob)?.name} · {CLIP_NAMES[clip] || clip}</span>
-            <span className="mono dim">{ai ? `AI · ${STATE_NAMES[stats?.aiState] || stats?.aiState || '演示'}${stats?.aiDist != null ? ` · ${fmt(stats.aiDist, 1)} 格` : ''}` : '手动'}</span>
+            <span className="mono dim">{ai ? `AI · ${STATE_NAMES[stats?.aiState] || stats?.aiState || '演示'}${stats?.aiDist != null ? ` · ${fmt(stats.aiDist, 1)} 格` : ''}` : '手动'}{armorLabel}</span>
           </div>
           {status ? <div className="entity-empty">{status}</div> : null}
         </div>
@@ -160,6 +181,42 @@ export default function Entity({ node, ctx }) {
             </div>
             <div className="entity-hint">public/entity/&lt;kind&gt;.png · 箱式 UV</div>
           </section>
+          {canArmor ? (
+            <section className="entity-sec entity-gear">
+              <h4><Palette size={12} /> 装备 · 盔甲</h4>
+              <label className="entity-field">
+                <span>材质</span>
+                <select className="sel" value={gear.mat} onChange={(e) => applyGear({ mat: e.target.value, trim: '', pattern: '' })} title="盔甲材质">
+                  <option value="">无</option>
+                  {ARMOR_MATS.map((m) => <option key={m} value={m}>{ARMOR_NAMES[m] || m}</option>)}
+                </select>
+              </label>
+              <label className="entity-field">
+                <span><Shapes size={10} /> 纹饰</span>
+                <select className="sel" value={gear.trim} disabled={!gear.mat} onChange={(e) => applyGear({ trim: e.target.value })} title="纹饰材质">
+                  <option value="">无</option>
+                  {Object.keys(TRIM_HEX).map((m) => <option key={m} value={m}>{m}</option>)}
+                </select>
+              </label>
+              <label className="entity-field">
+                <span><Layers size={10} /> 图案</span>
+                <select className="sel" value={gear.pattern} disabled={!gear.mat || !gear.trim} onChange={(e) => applyGear({ pattern: e.target.value })} title="盔甲纹饰图案">
+                  <option value="">无</option>
+                  {TRIM_PATTERNS.map((p) => <option key={p} value={p}>{TRIM_NAMES[p] || p}</option>)}
+                </select>
+              </label>
+              {gear.mat === 'leather' ? (
+                <label className="entity-field">
+                  <span>染皮</span>
+                  <span className="entity-dye">
+                    <input type="color" value={gear.dye} onChange={(e) => applyGear({ dye: e.target.value })} title="皮革染色" />
+                    <span className="mono">{gear.dye.toUpperCase()}</span>
+                  </span>
+                </label>
+              ) : null}
+              <div className="entity-hint">装备本体 → 皮革缝线 → 纹饰蒙版，三层共面外扩 0.2 texel</div>
+            </section>
+          ) : null}
           <section className="entity-sec">
             <h4><Bone size={12} /> 骨骼</h4>
             {angles.length ? angles.map(([part, a]) => (

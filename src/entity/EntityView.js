@@ -5,18 +5,19 @@
  * 骨架、UV、片段、AI 仍然是真的，方便先把第六工作区接起来。
  */
 //    GitHub@StarsailsClover
-import { rigFor } from './parts.js';
+import { rigFor, HUMANOID } from './parts.js';
 import { buildRig, RIG_ROOT } from './rig.js';
 import { poseAt } from './anim.js';
 import { CLIPS } from './clips.js';
 import { MOBS, simulate } from './ai.js';
+import { TRIM_HEX, TRIM_PATTERNS, trimHex } from '../shared/trim.js';
 
 const VS = `#version 300 es
 in vec3 aPos; in vec2 aUV; uniform mat4 uMVP; out vec2 vUV;
 void main(){ vUV = aUV; gl_Position = uMVP * vec4(aPos, 1.0); }`;
 const FS = `#version 300 es
-precision mediump float; in vec2 vUV; out vec4 o; uniform sampler2D uTex;
-void main(){ vec4 c = texture(uTex, vUV); if (c.a < 0.1) discard; o = c; }`;
+precision mediump float; in vec2 vUV; out vec4 o; uniform sampler2D uTex; uniform vec4 uTint;
+void main(){ vec4 c = texture(uTex, vUV); if (c.a < 0.1) discard; o = vec4(c.rgb * uTint.rgb, c.a * uTint.a); }`;
 
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -36,6 +37,19 @@ export const ENTITY_MOBS = [
   { id: 'player', name: '玩家' },
 ];
 
+/* 26.4 equipment/humanoid 的材质；盔甲架等非人形模型不在 ENTITY_MOBS 里。 */
+export const ARMOR_MATS = ['leather', 'chainmail', 'copper', 'diamond', 'gold', 'iron', 'netherite', 'turtle_scute'];
+export const ARMOR_MOBS = new Set(['zombie', 'husk', 'drowned', 'skeleton', 'stray', 'wither_skeleton', 'player']);
+const ARMOR_PIECES = [
+  { key: 'helmet', parts: ['head', 'hat'], grow: 1, leggings: false },
+  { key: 'chest', parts: ['body', 'right_arm', 'left_arm'], grow: 1, leggings: false },
+  { key: 'leggings', parts: ['body', 'right_leg', 'left_leg'], grow: 0.5, leggings: true },
+  { key: 'boots', parts: ['right_leg', 'left_leg'], grow: 1, leggings: false },
+];
+const WHITE = [1, 1, 1, 1];
+const LEATHER_UNDYED = [160 / 255, 101 / 255, 64 / 255, 1];
+const hexTint = (hex) => [parseInt(hex.slice(1, 3), 16) / 255, parseInt(hex.slice(3, 5), 16) / 255, parseInt(hex.slice(5, 7), 16) / 255, 1];
+
 export class EntityView {
   constructor(canvas, { mob = 'zombie', clip = 'idle', texture = ENTITY_TEXTURES[mob] || ENTITY_TEXTURES.zombie, ai = false, yaw, pitch, dist } = {}) {
     this.canvas = canvas;
@@ -49,6 +63,14 @@ export class EntityView {
     this.last = performance.now();
     this.aiT = 0;
     this.clipDef = CLIPS[clip] || CLIPS.idle;
+    this.gear = { mat: '', trim: '', pattern: '', dye: '#a06540' };
+    this.armorMain = new Map();
+    this.armorLegs = new Map();
+    this.overlayMain = new Map();
+    this.overlayLegs = new Map();
+    this.trimTex = new Map();
+    this.imgCache = new Map();
+    this._gearSerial = 0;
     this._initGL();
     this._bindCamera();
     this._loadTexture(texture);
@@ -65,6 +87,7 @@ export class EntityView {
     gl.linkProgram(prog);
     this.prog = prog;
     this.uMVP = gl.getUniformLocation(prog, 'uMVP');
+    this.uTint = gl.getUniformLocation(prog, 'uTint');
     this.vao = gl.createVertexArray();
     gl.bindVertexArray(this.vao);
     this.vbo = gl.createBuffer();
@@ -117,6 +140,91 @@ export class EntityView {
     i.src = url;
   }
 
+  _loadImage(src) {
+    if (this.imgCache.has(src)) return this.imgCache.get(src);
+    const p = new Promise((res) => {
+      const img = new Image();
+      img.onload = () => res(img);
+      img.onerror = () => res(null);
+      img.src = src;
+    });
+    this.imgCache.set(src, p);
+    return p;
+  }
+
+  _makeTexture(img) {
+    const gl = this.gl;
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    return t;
+  }
+
+  _tintMask(img, material, armorMat) {
+    const c = document.createElement('canvas');
+    c.width = img.naturalWidth; c.height = img.naturalHeight;
+    const g = c.getContext('2d');
+    g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, c.width, c.height);
+    const pal = trimHex(material, armorMat).map((h) => [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)]);
+    const levels = [224, 192, 160, 128, 96, 64, 32, 0];
+    for (let i = 0; i < d.data.length; i += 4) {
+      if (!d.data[i + 3]) continue;
+      const v = d.data[i];
+      let best = 0, bd = 1e9;
+      for (let k = 0; k < levels.length; k++) {
+        const dd = Math.abs(v - levels[k]);
+        if (dd < bd) { bd = dd; best = k; }
+      }
+      d.data[i] = pal[best][0]; d.data[i + 1] = pal[best][1]; d.data[i + 2] = pal[best][2];
+    }
+    g.putImageData(d, 0, 0);
+    return c;
+  }
+
+  async _prepareGear(g) {
+    const jobs = [];
+    if (g.mat) {
+      if (!this.armorMain.has(g.mat)) jobs.push(this._loadImage(`/entity/armor/${g.mat}.png`).then((img) => {
+        if (img) this.armorMain.set(g.mat, this._makeTexture(img));
+      }));
+      if (!this.armorLegs.has(g.mat)) jobs.push(this._loadImage(`/entity/armor/${g.mat}_leggings.png`).then((img) => {
+        if (img) this.armorLegs.set(g.mat, this._makeTexture(img));
+      }));
+      if (g.mat === 'leather') {
+        for (const leggings of [false, true]) {
+          const map = leggings ? this.overlayLegs : this.overlayMain;
+          const key = 'leather';
+          if (!map.has(key)) jobs.push(this._loadImage(`/entity/armor/leather_overlay${leggings ? '_leggings' : ''}.png`).then((img) => {
+            if (img) map.set(key, this._makeTexture(img));
+          }));
+        }
+      }
+    }
+    if (g.mat && g.trim && g.pattern) {
+      for (const leggings of [false, true]) {
+        const key = `${g.pattern}__${g.trim}__${g.mat}${leggings ? '_l' : ''}`;
+        if (this.trimTex.has(key)) continue;
+        const src = `/entity/trim/${g.pattern}${leggings ? '_leggings' : ''}.png`;
+        jobs.push(this._loadImage(src).then((img) => {
+          if (img) this.trimTex.set(key, this._makeTexture(this._tintMask(img, g.trim, g.mat)));
+        }));
+      }
+    }
+    await Promise.all(jobs);
+  }
+
+  setGear(patch = {}) {
+    this.gear = { ...this.gear, ...patch };
+    const serial = ++this._gearSerial;
+    this._prepareGear({ ...this.gear }).then(() => {
+      if (serial === this._gearSerial) this._draw();
+    });
+    return this.gear;
+  }
+
   setMob(id) {
     this.state.mob = id;
     this.state.time = 0;
@@ -145,6 +253,7 @@ export class EntityView {
       length: this.clipDef.length, faces: this.faces, texOk: !!this.texOk,
       ai: this.state.ai, aiState: this.aiState || '', aiDist: this.aiDist ?? null,
       angles: this._angles || {},
+      gear: { ...this.gear }, canArmor: ARMOR_MOBS.has(this.state.mob),
     };
   }
 
@@ -167,9 +276,7 @@ export class EntityView {
     return M;
   }
 
-  _upload(pose) {
-    const gl = this.gl;
-    const rig = buildRig(rigFor(this.state.mob), pose);
+  _packFaces(rig, tw, th) {
     if (this.vbuf.length < rig.length * 30) this.vbuf = new Float32Array(rig.length * 30);
     const data = this.vbuf;
     const S = RIG_ROOT.scale, TY = RIG_ROOT.translate[1];
@@ -192,7 +299,7 @@ export class EntityView {
           case 'up': un = (x - mnx) / (mxx - mnx || 1); vn = (z - mnz) / (mxz - mnz || 1); break;
           case 'down': un = (x - mnx) / (mxx - mnx || 1); vn = (mxz - z) / (mxz - mnz || 1); break;
         }
-        return [u0 + un * (u1 - u0), v0 + vn * (v1 - v0)].map((v, i) => (i ? v / this.texH : v / this.texW));
+        return [u0 + un * (u1 - u0), v0 + vn * (v1 - v0)].map((v, i) => (i ? v / th : v / tw));
       };
       const q = cs.map(uvOf);
       for (const k of [0, 1, 2, 0, 2, 3]) {
@@ -201,11 +308,67 @@ export class EntityView {
         data[o++] = q[k][0]; data[o++] = q[k][1];
       }
     }
+    return data.subarray(0, o);
+  }
+
+  _bindVbo(data) {
+    const gl = this.gl;
     gl.bindVertexArray(this.vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
-    gl.bufferData(gl.ARRAY_BUFFER, data.subarray(0, o), gl.DYNAMIC_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
+  }
+
+  _upload(pose) {
+    const rig = buildRig(rigFor(this.state.mob), pose);
+    this._bindVbo(this._packFaces(rig, this.texW, this.texH));
     this.faces = rig.length;
-    return o / 5;
+    return rig.length * 6;
+  }
+
+  /* 盔甲：只放大几何，UV 仍按原 8×12×4 的展开盒取图；纹饰再外扩 0.2 texel 防共面。 */
+  _armorFaces(piece, pose, extra = 0) {
+    const stand = this.state.mob === 'armor_stand';
+    const src = stand ? [] : HUMANOID;
+    const parts = src.filter((p) => piece.parts.includes(p.name)).map((p) => {
+      const g = piece.grow + (p.name === 'hat' ? 0.5 : 0) + extra;
+      const [x, y, z, w, h, d] = p.box;
+      return {
+        ...p,
+        box: [x - g, y - g, z - g, w + g * 2, h + g * 2, d + g * 2],
+        uvBox: { x, y, z, w, h, d },
+      };
+    });
+    return buildRig(parts, pose);
+  }
+
+  _drawMesh(rig, texture, tw, th, blend, tint = WHITE) {
+    const gl = this.gl;
+    this._bindVbo(this._packFaces(rig, tw, th));
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.uniform4f(this.uTint, tint[0], tint[1], tint[2], tint[3]);
+    if (blend) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); }
+    gl.drawArrays(gl.TRIANGLES, 0, rig.length * 6);
+    if (blend) gl.disable(gl.BLEND);
+  }
+
+  _drawGear(pose) {
+    const g = this.gear;
+    if (!g.mat || !ARMOR_MOBS.has(this.state.mob)) return;
+    for (const piece of ARMOR_PIECES) {
+      const tex = piece.leggings ? this.armorLegs.get(g.mat) : this.armorMain.get(g.mat);
+      if (!tex) continue;
+      const pieced = piece.leggings || piece.key === 'boots' ? -0.1 : 0;
+      const tint = g.mat === 'leather' ? (g.dye && g.dye !== '#a06540' ? hexTint(g.dye) : LEATHER_UNDYED) : WHITE;
+      this._drawMesh(this._armorFaces(piece, pose, pieced), tex, 64, 32, false, tint);
+      if (g.mat === 'leather') {
+        const ov = piece.leggings ? this.overlayLegs.get('leather') : this.overlayMain.get('leather');
+        if (ov) this._drawMesh(this._armorFaces(piece, pose, pieced), ov, 64, 32, false);
+      }
+      if (g.trim && g.pattern) {
+        const tt = this.trimTex.get(`${g.pattern}__${g.trim}__${g.mat}${piece.leggings ? '_l' : ''}`);
+        if (tt) this._drawMesh(this._armorFaces(piece, pose, 0.2), tt, 64, 32, true);
+      }
+    }
   }
 
   _draw() {
@@ -222,7 +385,9 @@ export class EntityView {
     gl.clearColor(0.075, 0.085, 0.105, 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.bindTexture(gl.TEXTURE_2D, this.tex);
+    gl.uniform4f(this.uTint, 1, 1, 1, 1);
     gl.drawArrays(gl.TRIANGLES, 0, n);
+    this._drawGear(pose);
   }
 
   _loop(now) {
@@ -252,6 +417,8 @@ export class EntityView {
     cv.removeEventListener('pointerup', this._up);
     cv.removeEventListener('pointermove', this._move);
     cv.removeEventListener('wheel', this._wheel);
+    const extra = new Set([...this.armorMain.values(), ...this.armorLegs.values(), ...this.overlayMain.values(), ...this.overlayLegs.values(), ...this.trimTex.values()]);
+    for (const t of extra) this.gl.deleteTexture(t);
     this.gl.deleteTexture(this.tex);
     this.gl.deleteBuffer(this.vbo);
     this.gl.deleteVertexArray(this.vao);
