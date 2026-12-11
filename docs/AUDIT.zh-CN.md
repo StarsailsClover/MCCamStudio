@@ -1,6 +1,6 @@
-# 项目完成度审计 · `26.2.0-alpha.1`
+# 项目完成度审计 · `26.2.0-alpha.2`
 
-审计时间：2026-12-11 · 分支 `v26.1`（新外壳已合并）· 基线 `46e2fb4` · 版本 `26.2.0-alpha.1`
+审计时间：2026-12-11 · 分支 `v26.1`（新外壳已合并）· 基线 `8a69849`（外壳合并 `91495b9`）· 版本 `26.2.0-alpha.2`
 
 ## 结论
 
@@ -17,15 +17,16 @@
 | 结构工作区 | 95% | 6 样本、缩略图、分组、批量图；无编辑能力（按设计） |
 | 动画工作区 | 90% | 曲线 / 时间线 / 小地图 / 导出闭环 |
 | 验收链 | 90% | 11 区断言（含内嵌编辑器）+ 尺寸审计 + 动画居中 + 导出 RMSE；缺实体深链回归 |
-| 发布 / 分支收口 | 90% | 已并入 `v26.1`（26.2.0-alpha.1），旧世界页保留 `/world.html` |
+| 发布 / 分支收口 | 90% | 已并入 `v26.1`（26.2.0-alpha.2），旧世界页保留 `/world.html` |
 
 ## 本轮 UI 跟进：其他线新增界面
 
-- 盘点其他线的独立 UI：`src/item/ItemStudio.jsx`（882 行，含 CubeStudio / 方块状态 / 陶罐花纹 / 画笔 / 层片 / 作品库）、`src/struct/StructStudio.jsx`（209 行）、`src/entity/EntityStudio.js`（270 行）、`src/WorldApp.jsx`（2,039 行）。
+- 盘点其他线的独立 UI：`src/item/ItemStudio.jsx`（928 行，含 CubeStudio / 方块状态 / 陶罐花纹 / 画笔 / 层片 / 作品库）、`src/struct/StructStudio.jsx`（209 行）、`src/entity/EntityStudio.js`（270 行）、`src/WorldApp.jsx`（2,039 行）。
 - **物品工作区接完整编辑器**：顶栏“物品编辑 / 方块编辑”原样挂载 `ItemStudio` / `CubeStudio`，不再只有图标预览；样式用 `item-embed.css` 的 `@scope (.mccs-studio)` 隔离，独立页继续用 `item.css`。
 - **首屏自动选中**：Cube 模式选石头，物品模式选钻石剑；目录、状态行、视口立即有内容，避免打开就是黑屏。
 - **命令表接入**：`物品` 菜单 / F3 可搜“完整 ItemStudio”“CubeStudio”“返回物品预览”；`帮助 → 打开旧世界页` 保留 `WorldApp` 的世界工具入口。
-- **验收**：`ui:assert` 新增“内嵌编辑器”（宿主、目录行、标题、自动选中、画布像素、右栏宽、返回预览卸载），现 **11 区全绿**。
+- **陶罐花纹**：`decorated_pot` 是 `special` 但有方块面，方块目录筛选补上 `catalog.blocks[id].faces` 条件；花纹下拉补深色控件样式，断言里真的切到 `blade`。
+- **验收**：`ui:assert` 新增“内嵌编辑器”（宿主、目录行、标题、自动选中、画布像素、右栏宽、返回预览卸载、陶罐花纹），现 **11 区全绿**。
 - 详细矩阵见 `docs/UI-INVENTORY.zh-CN.md`。
 
 ## 本轮已补齐（D）
@@ -55,7 +56,7 @@
    - ✅ 方块 16³ 体素、`?block=` 深链、特殊物品按方块打开、体素拾取坐标。
    - ✅ `pack.js` 资源包烘焙已接 UI（alpha.44）；`item:pack` 通过 zip 结构 / CRC 验收。
    - ⏳ 仍有：特殊物品（`player_head`）仍不支持、只在原版资产里是 synth 立方体；待原版实机验收。
-2. **E · 分支收口（已完成，26.2.0-alpha.1）**
+2. **E · 分支收口（已完成，26.2.0-alpha.2）**
    - 以 `origin/v26.1` 为第二父提交合并，`index.html` 默认进入六工作区外壳；旧世界页保留 `/world.html`。
    - 引擎侧取主线 alpha.84/85/86（体素、结构、实体、方块状态、水面、陶罐 UV）；外壳侧保留 `src/ui` / `src/state` / `src/app`。
    - 合并提交：`0571fc0`（首次合入）、`534d4db`（alpha.85 同步）、`46e2fb4`（alpha.86 同步）。
@@ -66,7 +67,7 @@
 4. **实体 AI 成本**：`simulate(mob, t)` 每帧从 0 重算到 `aiT`（最长 24s × 30Hz），属于演示级实现；应换 `advance()` 增量推进。
 5. **实体状态同步**：右栏 180ms 轮询 `setState`；AI 切片段已同步，但没有逐帧性能钩子 / URL 状态回写。
 6. **WebGPU 真机未复验**：B2 的 11 float 光照、水透明 pass、云层代码只过了构建与 SwiftShader；真机在用户本地 Windows（ZC / STRIKE6）。
-7. ✅ `package-lock.json` 已同步到 `26.2.0-alpha.1`（含 `lucide-react` 与 `pngjs`）。
+7. ✅ `package-lock.json` 已同步到 `26.2.0-alpha.2`（含 `lucide-react` 与 `pngjs`）。
 8. **`public/entity/atlas.json` 不在仓库**：远端说明从 client.jar 解出、不入库；本分支的 `EntityView` 不依赖它，但文档仍提到。
 
 ### P2 · 体验/整洁

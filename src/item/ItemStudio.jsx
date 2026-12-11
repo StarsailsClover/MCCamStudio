@@ -77,7 +77,8 @@ export default function ItemStudio({ mode = 'item' } = {}) {
       .filter(([id, r]) => {
         if (isCube && !(r.k === 'block' || catalog.blocks[id]?.faces)) return false;   // CubeStudio 只看方块
         if (kind === 'editable' && !EDITABLE.has(r.k)) return false;
-        if (kind === 'block' && r.k !== 'block') return false;
+        /* 陶罐/箱子这类是 special，但有 blocks 面，仍算方块；否则花纹 UI 搜不到入口 */
+        if (kind === 'block' && r.k !== 'block' && !catalog.blocks[id]?.faces) return false;
         if (kind === 'flat' && r.k !== 'generated' && r.k !== 'handheld') return false;
         if (kind === 'other' && EDITABLE.has(r.k)) return false;
         if (ql && !id.toLowerCase().includes(ql)) return false;

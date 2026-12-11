@@ -455,6 +455,28 @@ try {
   if (emb.canvasW < 300) embedFails.push(`画布宽 ${emb.canvasW}<300`);
   if (emb.rightW < 250) embedFails.push(`工具栏 ${emb.rightW}<250`);
   if (emb.pix <= 0) embedFails.push(`视口无像素 ${emb.pix}`);
+
+  /* 其他线刚加的陶片花纹：special 方块也要能搜到，花纹下拉要真的换材质 */
+  await page.click('.mccs-studio .search');
+  await page.keyboard.type('decorated_pot', { delay: 20 });
+  await new Promise((r) => setTimeout(r, 350));
+  await page.evaluate(() => document.querySelector('.mccs-studio .row')?.click());
+  await new Promise((r) => setTimeout(r, 1100));
+  const pot = await page.evaluate(() => ({
+    status: document.querySelector('.mccs-studio .statusline')?.textContent || '',
+    label: [...document.querySelectorAll('.mccs-studio .is-right label')].map((x) => x.textContent).find((x) => x.includes('陶片花纹')) || '',
+    opts: [...document.querySelectorAll('.mccs-studio .is-right select option')].map((o) => o.value),
+  }));
+  if (!pot.status.includes('decorated_pot')) embedFails.push(`陶罐没打开（${pot.status}）`);
+  if (!pot.label.includes('陶片花纹')) embedFails.push('陶片花纹控件没出现');
+  if (!pot.opts.includes('blade')) embedFails.push(`花纹选项 ${pot.opts.length} 个，缺 blade`);
+  if (pot.opts.includes('blade')) {
+    await page.select('.mccs-studio .is-right select', 'blade');
+    await new Promise((r) => setTimeout(r, 900));
+    const pat = await page.evaluate(() => document.querySelector('.mccs-studio .statusline')?.textContent || '');
+    if (!pat.includes('blade')) embedFails.push(`花纹没换（${pat}）`);
+  }
+
   await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent.includes('返回预览'))?.click());
   await new Promise((r) => setTimeout(r, 500));
   const back = await page.evaluate(() => ({ host: !!document.querySelector('.mccs-studio'), panel: !!document.querySelector('.item-panel') }));

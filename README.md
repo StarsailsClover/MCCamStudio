@@ -21,7 +21,7 @@ npm run build          # static bundle in dist/
 Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x, y, z, yaw)`,
 `window.__fog(near, far)`, `window.__world()`, `window.__sec(s)`, `window.__exportB64()`.
 
-## What works today (v26.2.0-alpha.1)
+## What works today (v26.2.0-alpha.2)
 
 - **Real save → real geometry.** Region files are parsed (header table, zlib chunk, NBT), sections become a
   6-face-culled mesh with per-corner AO, one VAO per chunk. Radius 4 on the bundled save:
@@ -133,7 +133,7 @@ textures verbatim and normalises geometry to one block = 1.0, baking 47 items / 
 
 ![ItemStudio](docs/assets/itemstudio.png)
 
-The area header also carries **物品编辑 / 方块编辑**: those mount the other line's full 882-line
+The area header also carries **物品编辑 / 方块编辑**: those mount the other line's full 928-line
 `src/item/ItemStudio.jsx` inside the shell (catalog, brush, layers, cube state picker, pottery patterns,
 library, pack export). Its CSS is scoped under `.mccs-studio`, so the standalone pages and the shell no
 longer fight over `:root`/`body`. The embedded editor picks stone in cube mode and a diamond sword in item

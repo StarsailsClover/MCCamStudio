@@ -20,7 +20,7 @@ npm run build          # 静态产物在 dist/
 无头取图用的调试钩子：`window.__cam(az, el, dist)`、`window.__char(x, y, z, yaw)`、`window.__fog(near, far)`、
 `window.__world()`、`window.__sec(s)`、`window.__exportB64()`。
 
-## 目前能跑通的部分（v26.2.0-alpha.1）
+## 目前能跑通的部分（v26.2.0-alpha.2）
 
 > 这个中文 README 的正文停在 alpha.14，后面十几版没有再逐节重写；alpha.15 → alpha.44 的增量列在
 > 下面的「alpha.15 → alpha.44 补了什么」。英文 README 是逐版更新的。
@@ -109,7 +109,7 @@ Blender 是 GPL，这里没有它的一行源码；借的是那套「版式语�
 
 ![ItemStudio](docs/assets/itemstudio.png)
 
-物品区域头还带 **物品编辑 / 方块编辑**：直接挂载其他线的 882 行 `src/item/ItemStudio.jsx`
+物品区域头还带 **物品编辑 / 方块编辑**：直接挂载其他线的 928 行 `src/item/ItemStudio.jsx`
 （目录、画笔、层片、方块状态、陶罐花纹、作品库、资源包）。样式收在 `.mccs-studio` 作用域里，
 独立页和外壳不再争 `:root` / `body`；首次打开方块模式选石头、物品模式选钻石剑，视口不会是空白。
 
