@@ -3,7 +3,7 @@
  * 不做蒙皮、不做动画——那是 E1 的事。
  */
 //    GitHub@StarsailsClover
-import { boxUV, DIRS } from './boxUV.js';
+import { boxUV, faceUV, DIRS } from './boxUV.js';
 
 const FACES = {
   up: (x, y, z, w, h, d) => [[x, y, z], [x, y, z + d], [x + w, y, z + d], [x + w, y, z]],
@@ -48,16 +48,23 @@ export function buildRig(parts, angles = {}) {
       /* 盔甲盒子只放大几何、不改 UV：uvBox 保留原始 8×12×4 的展开尺寸 */
       /* CubeDeformation 只放大几何，不改 UV：原版的贴图是按未膨胀的 w/h/d 摊开的
        * （羊的毛层就是靠这个才落在 64×32 的 wool 贴图里）。盒子可以各带一份 uv 尺寸。 */
-      const uv = boxUV({ u, v, w, h, d, mirror: !!b.mirror, ...(p.uvBox || {}), ...(b.uv || {}) });
+      const mirror = !!b.mirror;
+      const uv = boxUV({ u, v, w, h, d, ...(p.uvBox || {}), ...(b.uv || {}) });
       for (const dir of DIRS) {
-        const corners = FACES[dir](x, y, z, w, h, d).map(([cx, cy, cz]) => {
+        /* UV 必须在盒子局部坐标里算，再跟着角点一起旋转。
+         * 如果拿旋转后的世界包围盒重算，前臂转成水平后 u/v 会跟着世界轴走，
+         * 竖直的 4×12 手臂贴图就会被横过来。 */
+        const local = FACES[dir](x, y, z, w, h, d);
+        const rect = mirror && dir === 'west' ? uv.east : mirror && dir === 'east' ? uv.west : uv[dir];
+        const uvs = faceUV(dir, local, rect, mirror);
+        const corners = local.map(([cx, cy, cz]) => {
           let wc = [cx + px, cy + py, cz + pz];
           /* 原版是 Rz·Ry·Rx 依次绕枢轴，静态 rot 先转，动画角再转一次 */
           if (stat) wc = rotateAboutPivot(wc, [px, py, pz], stat);
           if (rot) wc = rotateAboutPivot(wc, [px, py, pz], rot);
           return wc;
         });
-        out.push({ part: p.name, dir, corners, uv: uv[dir], cellKind: p.cellKind || null });
+        out.push({ part: p.name, dir, corners, uv: rect, uvs, cellKind: p.cellKind || null });
       }
     }
   }

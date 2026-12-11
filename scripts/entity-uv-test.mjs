@@ -4,7 +4,7 @@
  * 3) mirror 只在水平方向翻，v 不变
  */
 //    GitHub@StarsailsClover
-import { boxUV, boxCorners } from '../src/entity/boxUV.js';
+import { boxUV, boxCorners, faceUV } from '../src/entity/boxUV.js';
 
 let fail = 0;
 const ok = (c, m) => { if (c) console.log('  ok ', m); else { console.log('  FAIL', m); fail++; } };
@@ -57,16 +57,20 @@ for (const b of boxes) {
   ok(same, '同尺寸盒子平移后相对布局不变');
 }
 
-/* mirror */
+/* mirror：原版不把 UV 带翻到另一条带，而是在每个面自己的矩形内水平翻；
+ * west/east 两张带互换（在 buildRig 里做）。这里验证 northern 面 u 翻、v 不变。 */
 {
   const n = boxUV({ u: 16, v: 16, w: 8, h: 12, d: 4 });
-  const m = boxUV({ u: 16, v: 16, w: 8, h: 12, d: 4, mirror: true });
-  const vSame = Object.keys(n).every((k) => n[k][1] === m[k][1] && n[k][3] === m[k][3]);
-  const axis = 2 * 16 + 2 * (8 + 4);
-  const uFlipped = Object.keys(n).every((k) => axis - n[k][2] === m[k][0] && axis - n[k][0] === m[k][2]);
-  ok(vSame && uFlipped, 'mirror 只翻这个盒子的 u 展开带，v 不变');
+  const cs = [
+    [10, 0, 0], [2, 0, 0], [2, 12, 0], [10, 12, 0],
+  ];
+  const a = faceUV('north', cs, n.north, false);
+  const b = faceUV('north', cs, n.north, true);
+  const vSame = a.every(([u, v], i) => v === b[i][1]);
+  const uFlip = a.every(([u, v], i) => Math.abs((n.north[0] + n.north[2] - u) - b[i][0]) < 1e-9);
+  ok(vSame && uFlip, 'mirror 在面内翻 u，不翻到另一条展开带');
   /* 原版左右腿共用 0,22 一段贴图，镜像后不能跳到 48..64 那块空图 */
-  const leg = boxUV({ u: 0, v: 22, w: 4, h: 12, d: 4, mirror: true });
+  const leg = boxUV({ u: 0, v: 22, w: 4, h: 12, d: 4 });
   ok(leg.north[0] >= 0 && leg.north[2] <= 16, '共用贴图的镜像腿仍落在 0..16');
 }
 

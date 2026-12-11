@@ -43,6 +43,14 @@ ok(Math.min(...ys) === -8 && Math.max(...ys) === 24, `模型空间 y ${Math.min(
   const ra = posed.filter((f) => f.part === 'right_arm');
   const ys = ra.flatMap((f) => f.corners.map((c) => c[1]));
   ok(Math.max(...ys) - Math.min(...ys) > 10, `摆臂 30° 后右臂在竖直方向跨度 ${(Math.max(...ys) - Math.min(...ys)).toFixed(1)}`);
+
+  /* 手臂平举后，4×12 的贴图仍必须沿手臂长轴，不能被世界轴扭成横条 */
+  const arm0 = buildRig(HUMANOID, {}).find((f) => f.part === 'right_arm' && f.dir === 'north');
+  const arm90 = buildRig(HUMANOID, { right_arm: [-90, 0, 0] }).find((f) => f.part === 'right_arm' && f.dir === 'north');
+  const sameUV = JSON.stringify(arm0.uvs) === JSON.stringify(arm90.uvs);
+  const uvV = arm90.uvs.map((p) => p[1]);
+  ok(sameUV, '手臂旋转前后 north 面 UV 不变（UV 在盒子局部坐标算）');
+  ok(Math.max(...uvV) - Math.min(...uvV) === 12, `手臂 north 的 v 跨度 ${Math.max(...uvV) - Math.min(...uvV)} texel（12 = 竖条）`);
 }
 
 /* 粗/细手臂：classic 4 texel、slim 3 texel，pivot 不变 */

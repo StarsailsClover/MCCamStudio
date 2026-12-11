@@ -9,7 +9,6 @@
  */
 //    GitHub@StarsailsClover
 import { buildRig } from '../entity/rig.js';
-import { faceUV } from '../entity/boxUV.js';
 import { rigFor } from '../entity/parts.js';
 import { BONE_INDEX } from '../lib/charGeom.js';
 import { ANIMAL_PARTS, SHEEP_WOOL_PARTS } from '../entity/animalParts.js';
@@ -86,9 +85,9 @@ export function buildMobGeometry(kind, meta) {
   for (const f of rig) {
     /* 一个部位可以指到另一格图集（羊毛层），没有就落在本生物自己的格子 */
     const cell = f.cellKind ? (meta?.kinds?.[f.cellKind]?.cell || cell0) : cell0;
-    const [u0, v0, u1, v1] = f.uv;
-    /* 六个面各自「贴图往哪边走」——统一走 faceUV，别按角点顺序硬套 */
-    const uv = faceUV(f.dir, f.corners, [u0, v0, u1, v1])
+    /* buildRig 在盒子局部坐标里已经把 UV 算好；这里只做图集格子偏移。
+     * 不能拿 f.corners（已绕 pivot 旋转）重算，否则平举手臂的 4×12 会变成横条。 */
+    const uv = (f.uvs || [])
       .map(([u, v]) => [(u + cell[0]) / AW, (v + cell[1]) / AH]);
     const bone = BONE_OF[f.part] ?? BONE_INDEX.body;
     const sh = SHADE[f.dir] ?? 0.8;

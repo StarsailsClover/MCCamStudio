@@ -168,7 +168,7 @@ function packFaces(rig, tw, th) {
       }
       return [u0 + un * (u1 - u0), v0 + vn * (v1 - v0)].map((v, i) => (i ? v / th : v / tw));
     };
-    const q = cs.map(uvOf);
+    const q = f.uvs ? f.uvs.map(([u, v]) => [u / tw, v / th]) : cs.map(uvOf);
     for (const k of [0, 1, 2, 0, 2, 3]) {
       const c = cs[k];
       data[o++] = c[0] * S; data[o++] = TY - c[1] * S; data[o++] = c[2] * S;

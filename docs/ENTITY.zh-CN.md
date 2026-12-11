@@ -59,6 +59,12 @@ boxUV({ u: 16, v: 16, w: 8, h: 12, d: 4 })
 `-90°`（`-π/2.25` 只用于 aggressive/挥臂分支）。`mapPose('zombie'|'husk'|'drowned', …)` 会把
 双臂的 xRot 先加 `-90°`，再叠加走路/挥手片段；否则会渲染成玩家那种垂臂站姿。
 
+**UV 必须在盒子局部坐标算**：`buildRig` 先用 `FACES[dir](x,y,z,w,h,d)` 在盒子的局部坐标里
+算 `faceUV`，得到 `uvs`，再把这些角点绕枢轴旋转。不能拿旋转后的世界包围盒重算 UV——前臂
+`-90°` 平举后局部 y 会变成世界 z，4×12 的竖直手臂贴图会被横过来；`EntityView`、
+`EntityStudio`、`src/world/mobs.js` 都直接消费 `f.uvs`。`npm run entity:parts` 有回归断言：
+手臂旋转前后 north 面 `uvs` 必须完全一致，且 v 跨度仍是 12 texel。
+
 ## 对照证据
 
 `npm run entity:shot -- <zombie.png> out/entity-uv.png` 把六面矩形画在贴图上（不同颜色 = 不同朝向）。
