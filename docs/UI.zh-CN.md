@@ -76,6 +76,7 @@
 5. 状态优先放 `ctx.ui`（可序列化），重状态放组件内 ref；跨区域共享的才提升到 `App`。
 6. 提供调试钩子（`window.__xxx`），至少暴露 `ready` 与一个 `stats()`，截图脚本靠它等就绪。
 7. 用 `SWIFTSHADER=1 node scripts/ui-shot.mjs out/x.png 1440 900 --workspace=<名字>` 出图，贴进 `docs/assets/`。
+   空世界看摄影棚加 `--studio`，再钉时刻加 `--time=18`（等价于 URL 的 `?world=off&time=18`）。
    改完跑 `npm run ui:audit`：它按本文的尺寸表量真实 DOM，有偏差就退出码 1。
 8. 在 `docs/DEV.zh-CN.md` 的验收清单里加一条可自动化的检查。
 
@@ -230,6 +231,13 @@ SWIFTSHADER=1 node scripts/ui-shot.mjs out/perf-pop.png 1440 900 --workspace=动
 
 同一个毛病在**区域头**又犯了一次：物品选择器弹出来只剩 26px 的搜索行，网格全被裁掉。
 区域头现在也改成 `overflow: visible` 并加 `z-index: 20`，顺带盖住下面的画布。
+
+### 摄影棚模式
+
+`?world=off`（或视图菜单「摄影棚（无世界）」）不载存档，只留 1 单位同心方环地面、8 段渐隐网格、中轴强调色和脚下一块软阴影；
+`?time=` 从 `skyAt(hour)` 取地平线/天顶/太阳方向，默认 9.5，18 点是日落。断言看 `__scene().stats.studio === true`
+和 `__scene().debug.hour`，不要数区块。GL2 与 WebGPU 后端共用 `buildStudio()` 的 pos3+col4 缓冲；WebGPU 的 UBO
+从 320 B 扩到 352 B，新增 `horizonv` / `zenithv` 两个 vec4，偏移分别是 76 / 80 个 float。
 
 ### ui-shot 的两个小毛病
 

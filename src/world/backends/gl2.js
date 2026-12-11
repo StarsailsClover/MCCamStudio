@@ -59,12 +59,12 @@ void main(){ vNdc=aPos; gl_Position=vec4(aPos,0.9999,1.0); }`;
 const FS_SKY = `#version 300 es
 precision highp float;
 in vec2 vNdc;
-uniform vec3 uRight, uUp, uFwd, uSun; uniform float uTan, uAspect;
+uniform vec3 uRight, uUp, uFwd, uSun, uHor, uZen; uniform float uTan, uAspect;
 out vec4 o;
 void main(){
   vec3 d = normalize(uRight * (vNdc.x * uTan * uAspect) + uUp * (vNdc.y * uTan) + uFwd);
   float y = clamp(d.y, 0.0, 1.0);
-  vec3 col = mix(vec3(${SKY.join(',')}), vec3(${ZENITH.join(',')}), pow(y, 0.6));
+  vec3 col = mix(uHor, uZen, pow(y, 0.6));
   float s = max(dot(d, normalize(uSun)), 0.0);
   col += vec3(1.0, 0.92, 0.72) * (pow(s, 220.0) * 0.9 + pow(s, 14.0) * 0.10);
   o = vec4(col, 1.0);
@@ -74,6 +74,16 @@ const VS_SHADOW = `#version 300 es
 in vec3 aPos; in vec2 aUv; uniform mat4 uVP;
 out vec2 vUv;
 void main(){ vUv=aUv; gl_Position=uVP*vec4(aPos,1.0); }`;
+
+const VS_STUDIO = `#version 300 es
+in vec3 aPos; in vec4 aCol; uniform mat4 uVP;
+out vec4 vCol;
+void main(){ vCol=aCol; gl_Position=uVP*vec4(aPos,1.0); }`;
+
+const FS_STUDIO = `#version 300 es
+precision highp float;
+in vec4 vCol; out vec4 o;
+void main(){ if (vCol.a < 0.004) discard; o = vCol; }`;
 
 const FS_SHADOW = `#version 300 es
 precision highp float;
@@ -104,6 +114,7 @@ export class Gl2Backend {
     this.progC = this.program(VS_CHAR, FS_CHAR);
     this.progSky = this.program(VS_SKY, FS_SKY);
     this.progSh = this.program(VS_SHADOW, FS_SHADOW);
+    this.progSt = this.program(VS_STUDIO, FS_STUDIO);
     this.loc = new WeakMap();
 
     /* 全屏三角形 */
@@ -116,6 +127,23 @@ export class Gl2Backend {
       const l = gl.getAttribLocation(this.progSky, 'aPos');
       gl.enableVertexAttribArray(l);
       gl.vertexAttribPointer(l, 2, gl.FLOAT, false, 0, 0);
+    }
+    gl.bindVertexArray(null);
+
+    /* 摄影棚地面：pos3 + col4，动态顶点；只在没有世界时画 */
+    this.stVao = gl.createVertexArray();
+    gl.bindVertexArray(this.stVao);
+    this.stBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.stBuf);
+    this.stCap = 7 * 4096;
+    gl.bufferData(gl.ARRAY_BUFFER, this.stCap * 4, gl.DYNAMIC_DRAW);
+    {
+      const lp = gl.getAttribLocation(this.progSt, 'aPos');
+      const lc = gl.getAttribLocation(this.progSt, 'aCol');
+      gl.enableVertexAttribArray(lp);
+      gl.vertexAttribPointer(lp, 3, gl.FLOAT, false, 28, 0);
+      gl.enableVertexAttribArray(lc);
+      gl.vertexAttribPointer(lc, 4, gl.FLOAT, false, 28, 12);
     }
     gl.bindVertexArray(null);
 
@@ -276,7 +304,9 @@ export class Gl2Backend {
       gl.uniform3fv(this.u(p, 'uRight'), sky.right);
       gl.uniform3fv(this.u(p, 'uUp'), sky.up);
       gl.uniform3fv(this.u(p, 'uFwd'), sky.fwd);
-      gl.uniform3fv(this.u(p, 'uSun'), SUN);
+      gl.uniform3fv(this.u(p, 'uSun'), s.atm ? s.atm.sun : SUN);
+      gl.uniform3fv(this.u(p, 'uHor'), s.atm ? s.atm.horizon : SKY);
+      gl.uniform3fv(this.u(p, 'uZen'), s.atm ? s.atm.zenith : ZENITH);
       gl.uniform1f(this.u(p, 'uTan'), sky.tan);
       gl.uniform1f(this.u(p, 'uAspect'), sky.aspect);
       gl.bindVertexArray(this.skyVao);
@@ -300,6 +330,23 @@ export class Gl2Backend {
         gl.bindVertexArray(c.vao);
         gl.drawArrays(gl.TRIANGLES, 0, c.n);
       }
+      gl.bindVertexArray(null);
+    }
+
+    /* 摄影棚地面：没有世界时先铺地板，角色才不是悬在虚空里 */
+    if (s.studio && s.studio.length) {
+      const p = this.progSt;
+      gl.useProgram(p);
+      gl.uniformMatrix4fv(this.u(p, 'uVP'), false, vp);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.stBuf);
+      if (s.studio.length > this.stCap) {
+        this.stCap = s.studio.length;
+        gl.bufferData(gl.ARRAY_BUFFER, this.stCap * 4, gl.DYNAMIC_DRAW);
+      }
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, s.studio);
+      gl.bindVertexArray(this.stVao);
+      /* 地板必须写深度：同心环在掠射角会叠在一起，不写深度会把 alpha 累加成一堵灰墙 */
+      gl.drawArrays(gl.TRIANGLES, 0, s.studio.length / 7);
       gl.bindVertexArray(null);
     }
 

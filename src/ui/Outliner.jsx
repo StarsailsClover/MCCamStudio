@@ -14,12 +14,15 @@ export default function Outliner({ node, ctx }) {
 
   const tree = useMemo(() => {
     const per = stats ? Math.round(stats.chunks / 3) : 0;
+    const studio = !!stats?.studio;
     return [
       { id: 'scene', name: 'MCCS 场景', icon: Package, depth: 0, kids: true, meta: `${stats?.quads.toLocaleString() || 0} 面` },
-      { id: 'world', name: '世界 · v26.1 存档', icon: Boxes, depth: 1, kids: true, meta: `${stats?.chunks || 0} 区块` },
-      { id: 'r.0.0', name: 'r.0.0', icon: Layers, depth: 2, parent: 'world', meta: `${per} 区块` },
-      { id: 'r.0.-1', name: 'r.0.-1', icon: Layers, depth: 2, parent: 'world', meta: `${per} 区块` },
-      { id: 'r.-1.0', name: 'r.-1.0', icon: Layers, depth: 2, parent: 'world', meta: `${stats ? stats.chunks - per * 2 : 0} 区块` },
+      { id: 'world', name: studio ? '摄影棚 · 无世界' : '世界 · v26.1 存档', icon: Boxes, depth: 1, kids: !studio, meta: studio ? '无限地面' : `${stats?.chunks || 0} 区块` },
+      ...(studio ? [] : [
+        { id: 'r.0.0', name: 'r.0.0', icon: Layers, depth: 2, parent: 'world', meta: `${per} 区块` },
+        { id: 'r.0.-1', name: 'r.0.-1', icon: Layers, depth: 2, parent: 'world', meta: `${per} 区块` },
+        { id: 'r.-1.0', name: 'r.-1.0', icon: Layers, depth: 2, parent: 'world', meta: `${stats ? stats.chunks - per * 2 : 0} 区块` },
+      ]),
       { id: 'character', name: '角色 · Dissociate', icon: Box, depth: 1, parent: 'scene', meta: '皮肤' },
       { id: 'camera', name: '相机', icon: Camera, depth: 1, parent: 'scene', meta: `${ui.lens}mm` },
       { id: 'sun', name: '太阳', icon: Sun, depth: 1, parent: 'scene', meta: '固定' },

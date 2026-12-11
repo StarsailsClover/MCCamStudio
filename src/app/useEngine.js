@@ -10,6 +10,9 @@ import { decodeSkin } from '../lib/skin.js';
 export const W = 1280, H = 960;              // 导出分辨率
 export const DEFAULT_REGIONS = ['r.0.0', 'r.0.-1', 'r.-1.0'];
 
+/* 摄影棚模式：?world=off。没有区块，只画角色和一块无限地面（合并 B） */
+const STUDIO = typeof location !== 'undefined' && new URLSearchParams(location.search).get('world') === 'off';
+
 export function useEngine({ poseRef, tickRef }) {
   /* 画布可能因为区域被拆/合而换成新 DOM 节点，这时必须重绑后端；
    * 用 callback ref 记下每次挂载，epoch 变了就重建场景（姿态和角色位置都在 state 里，不会丢）。 */
@@ -78,15 +81,20 @@ export function useEngine({ poseRef, tickRef }) {
       const s = await scene.load({
         radius: radiusRef.current,
         regions: DEFAULT_REGIONS,
+        studio: STUDIO,
         onProgress: (p, msg) => { setProgress(p); setStatus(msg); },
       });
       const skin = await loadSkin(playerRef.current);
       scene.setSkin(skin);
-      const sp = scene.world.findSpawn() || { x: 0, z: 0, y: scene.world.topSolid(0, 0) ?? 64 };
+      const sp = scene.world
+        ? (scene.world.findSpawn() || { x: 0, z: 0, y: scene.world.topSolid(0, 0) ?? 64 })
+        : { x: 0, z: 0, y: 0 };
       charRef.current.pos = [sp.x + 0.5, sp.y + 1, sp.z + 0.5];
       setPoseState((p) => ({ ...p, pos: charRef.current.pos }));
       setStats(s);
-      setStatus(`就绪 · ${s.backend} · ${s.chunks} 区块 / ${s.quads.toLocaleString()} 面`);
+      setStatus(s.studio
+        ? `就绪 · ${s.backend} · 摄影棚`
+        : `就绪 · ${s.backend} · ${s.chunks} 区块 / ${s.quads.toLocaleString()} 面`);
     } catch (e) {
       setStatus('失败：' + e.message);
     } finally {

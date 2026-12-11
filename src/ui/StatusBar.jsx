@@ -19,11 +19,11 @@ export default function StatusBar({ ctx }) {
       <span className="sep" />
       <span>{hint}</span>
       <span className="sp" />
-      <span>{st ? `${st.chunks} 区块` : '未载入'}</span>
+      <span>{st ? (st.studio ? '摄影棚' : `${st.chunks} 区块`) : '未载入'}</span>
       <span className="sep" />
-      <span>{st ? `${st.quads.toLocaleString()} 面` : '—'}</span>
+      <span>{st ? (st.studio ? '无世界' : `${st.quads.toLocaleString()} 面`) : '—'}</span>
       <span className="sep" />
-      <span>{st ? `${st.mb.toFixed(1)} MB` : '—'}</span>
+      <span>{st ? (st.studio ? '—' : `${st.mb.toFixed(1)} MB`) : '—'}</span>
       <span className="sep" />
       <span className={ctx.camPreview ? 'pv' : undefined}>
         方位 {live.az.toFixed(2)} · 俯仰 {live.el.toFixed(2)} · 距离 {live.dist.toFixed(1)}

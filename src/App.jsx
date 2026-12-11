@@ -387,6 +387,7 @@ export default function App() {
     { id: 'view.front', label: '前视图', menu: '视图', key: 'Numpad 1', run: () => { offs.current.absAz = 0; offs.current.absEl = 0.02; syncLive(); } },
     { id: 'view.right', label: '右视图', menu: '视图', key: 'Numpad 3', run: () => { offs.current.absAz = Math.PI / 2; offs.current.absEl = 0.02; syncLive(); } },
     { id: 'view.top', label: '顶视图', menu: '视图', key: 'Numpad 7', run: () => { offs.current.absAz = 0; offs.current.absEl = 1.2; syncLive(); } },
+    { id: 'view.studio', label: '摄影棚（无世界）', menu: '视图', checked: new URLSearchParams(location.search).get('world') === 'off', run: () => { const u = new URL(location.href); if (u.searchParams.get('world') === 'off') u.searchParams.delete('world'); else u.searchParams.set('world', 'off'); location.href = u.toString(); } },
     { id: 'view.sidebar', label: '侧栏（N）', menu: '视图', key: 'N', run: () => patchUi({ sidebar: !ui.sidebar }) },
     { id: 'view.toolbar', label: '工具栏（T）', menu: '视图', key: 'T', run: () => patchUi({ toolbar: !ui.toolbar }) },
     { id: 'view.max', label: '最大化区域', menu: '视图', key: 'Ctrl+Space', run: () => setUi((u) => ({ ...u, maxId: u.maxId ? null : (findArea(u.tree, 'view3d')?.id || u.maxId) })) },

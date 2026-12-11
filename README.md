@@ -21,7 +21,7 @@ npm run build          # static bundle in dist/
 Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x, y, z, yaw)`,
 `window.__fog(near, far)`, `window.__world()`, `window.__sec(s)`, `window.__exportB64()`.
 
-## What works today (v26.1.0-alpha.37)
+## What works today (v26.1.0-alpha.38)
 
 - **Real save → real geometry.** Region files are parsed (header table, zlib chunk, NBT), sections become a
   6-face-culled mesh with per-corner AO, one VAO per chunk. Radius 4 on the bundled save:
@@ -37,7 +37,11 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
 - **Contact shadow.** A per-frame quad that follows the ground under the feet, clamped across step-downs so
   it does not hang off a cliff.
 - **Sky + fog.** Full-screen gradient rebuilt from the camera basis (horizon → zenith + sun glow); fog is
-  tied to the load radius so the world edge never shows up as a cut plane.
+  tied to the load radius so the world edge never shows up as a cut plane. As of alpha.38 the sun direction
+  and both endpoint colours come from one `skyAt(hour)` table, so `?time=18` gives a sunset and the studio
+  shares the same sky shader.
+- **Studio mode.** View → 摄影棚（无世界） (or `?world=off`) skips the save and draws a 1-unit ring floor
+  with eight fading grid lines and a centre accent, keeping the contact shadow under the feet.
 - **Frame budget on the status bar.** Clicking `帧 P50 / P95 ms` opens the last 240 raw frame intervals,
   with 16.7 / 33.3 ms budget lines, a P50 rule and max — spikes are visible, not averaged away.
   `npm run perf:check` plays 4 s and compares timeline advance (29.1 fps of 30) against frame timing.
@@ -55,6 +59,11 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   ~190 s of encode on SwiftShader (~17 fps). The encoder, not the renderer, is the bottleneck.
 
 ![Meadow](docs/assets/frame-meadow.png)
+
+Studio mode (`?world=off`) and the 18:00 sky (`?time=18`):
+
+![Studio](docs/assets/studio.png)
+![Sunset](docs/assets/studio-sunset.png)
 
 ## The editor shell: Blender's grammar, not its code
 

@@ -87,6 +87,17 @@ SWIFTSHADER=1 node scripts/ui-audit.mjs --workspace=结构
 第 3 条一度怎么点都没反应：装饰用的十字 `<line>` 画在圆点之后，盖住了命中区把 `pointerdown` 吃掉。
 现在网格线、曲线、十字线、播放头全部 `pointerEvents="none"`，只有圆点收事件。
 
+## 摄影棚 / 时间天空的验收
+
+```bash
+npx vite build
+SWIFTSHADER=1 node scripts/ui-shot.mjs out/studio-sunset.png 1440 900 --studio --time=18 --workspace=布局
+```
+
+自查三件事：`__scene().stats.studio` 为 `true`、`__scene().debug.hour` 等于 18、画面里没有区块；
+默认 `?time=` 不传时 `hour` 是 9.5，天空颜色应与 alpha.37 截图一致（`skyAt(9.5)` 就是原 `palette.js` 的常量）。
+改完跑 `npm run anim:center`，摄影棚只换了地面与天空，角色居中不应变化（仍应 ≤ 2.6px）。
+
 ## 本地验证 WebGPU
 
 云端只能跑到 WebGL2，真机 WebGPU 必须在本地这台 Windows 上验。两边跑同一份脚本，产物可以直接比：

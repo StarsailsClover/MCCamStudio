@@ -5,7 +5,7 @@
 import { SKY, ZENITH, SUN, wgslVec3 } from '../palette.js';
 
 const SAMPLES = 4;
-const UBO_BYTES = 320;
+const UBO_BYTES = 352;
 
 const U_STRUCT = `
 struct U {
@@ -19,6 +19,8 @@ struct U {
   upv: vec4f,
   fwdv: vec4f,
   sunv: vec4f,
+  horizonv: vec4f,
+  zenithv: vec4f,
 };
 @group(0) @binding(0) var<uniform> u: U;
 `;
@@ -126,7 +128,7 @@ struct VOut {
 @fragment fn fs(i: VOut) -> @location(0) vec4f {
   let d = normalize(u.rightv.xyz * (i.ndc.x * u.cam.x * u.cam.y) + u.upv.xyz * (i.ndc.y * u.cam.x) + u.fwdv.xyz);
   let y = clamp(d.y, 0.0, 1.0);
-  var col = mix(${wgslVec3(SKY)}, ${wgslVec3(ZENITH)}, pow(y, 0.6));
+  var col = mix(u.horizonv.xyz, u.zenithv.xyz, pow(y, 0.6));
   let s = max(dot(d, normalize(u.sunv.xyz)), 0.0);
   col += vec3f(1.0, 0.92, 0.72) * (pow(s, 220.0) * 0.9 + pow(s, 14.0) * 0.10);
   return vec4f(col, 1.0);
@@ -150,6 +152,24 @@ struct VOut { @builtin(position) clip: vec4f, @location(0) uv: vec2f };
   let a = (1.0 - smoothstep(0.05, 0.98, r)) * 0.52;
   if (a < 0.004) { discard; }
   return vec4f(0.03, 0.04, 0.06, a);
+}
+`;
+
+const WGSL_STUDIO = `
+${U_STRUCT}
+struct VIn { @location(0) pos: vec3f, @location(1) col: vec4f };
+struct VOut { @builtin(position) clip: vec4f, @location(0) col: vec4f };
+
+@vertex fn vs(v: VIn) -> VOut {
+  var o: VOut;
+  o.clip = u.vp * vec4f(v.pos, 1.0);
+  o.col = v.col;
+  return o;
+}
+
+@fragment fn fs(i: VOut) -> @location(0) vec4f {
+  if (i.col.a < 0.004) { discard; }
+  return i.col;
 }
 `;
 
@@ -237,6 +257,16 @@ export class WebGpuBackend {
     }, { depth: true, blend: true });
 
     this.pipeSky = await this.pipeline(WGSL_SKY, null, { depth: true, blend: false, sky: true });
+    this.pipeStudio = await this.pipeline(WGSL_STUDIO, {
+      buffers: [{
+        arrayStride: 28,
+        attributes: [
+          { shaderLocation: 0, offset: 0, format: 'float32x3' },
+          { shaderLocation: 1, offset: 12, format: 'float32x4' },
+        ],
+      }],
+    }, { depth: true, blend: true });
+
     this.pipeShadow = await this.pipeline(WGSL_SHADOW, {
       buffers: [{
         arrayStride: 20,
@@ -255,6 +285,12 @@ export class WebGpuBackend {
       layout: this.pipeShadow.getBindGroupLayout(0),
       entries: [{ binding: 0, resource: { buffer: this.ubo } }],
     });
+    this.bgStudio = device.createBindGroup({
+      layout: this.pipeStudio.getBindGroupLayout(0),
+      entries: [{ binding: 0, resource: { buffer: this.ubo } }],
+    });
+    this.studioBuf = device.createBuffer({ size: 7 * 4096 * 4, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+    this.studioCap = 7 * 4096;
     this.shadowBuf = device.createBuffer({ size: 6 * 20, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
     this.syncSize();
     this.ok = true;
@@ -398,7 +434,12 @@ export class WebGpuBackend {
     u[60] = s.sky.right[0]; u[61] = s.sky.right[1]; u[62] = s.sky.right[2]; u[63] = 0;
     u[64] = s.sky.up[0]; u[65] = s.sky.up[1]; u[66] = s.sky.up[2]; u[67] = 0;
     u[68] = s.sky.fwd[0]; u[69] = s.sky.fwd[1]; u[70] = s.sky.fwd[2]; u[71] = 0;
-    u[72] = SUN[0]; u[73] = SUN[1]; u[74] = SUN[2]; u[75] = 0;
+    const sun = s.atm ? s.atm.sun : SUN;
+    const hor = s.atm ? s.atm.horizon : SKY;
+    const zen = s.atm ? s.atm.zenith : ZENITH;
+    u[72] = sun[0]; u[73] = sun[1]; u[74] = sun[2]; u[75] = 0;
+    u[76] = hor[0]; u[77] = hor[1]; u[78] = hor[2]; u[79] = 0;
+    u[80] = zen[0]; u[81] = zen[1]; u[82] = zen[2]; u[83] = 0;
     this.device.queue.writeBuffer(this.ubo, 0, u);
   }
 
@@ -435,6 +476,22 @@ export class WebGpuBackend {
         pass.setVertexBuffer(0, c.buf);
         pass.draw(c.n);
       }
+    }
+
+    if (s.studio && s.studio.length) {
+      if (s.studio.length > this.studioCap) {
+        this.studioBuf.destroy();
+        this.studioCap = s.studio.length;
+        this.studioBuf = this.device.createBuffer({
+          size: this.studioCap * 4,
+          usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
+        });
+      }
+      this.device.queue.writeBuffer(this.studioBuf, 0, s.studio);
+      pass.setPipeline(this.pipeStudio);
+      pass.setBindGroup(0, this.bgStudio);
+      pass.setVertexBuffer(0, this.studioBuf);
+      pass.draw(s.studio.length / 7);
     }
 
     if (s.shadow) {

@@ -6,6 +6,8 @@ import { loadAssets } from './blocks.js';
 import { loadWorld } from './world.js';
 import { meshChunk } from './mesher.js';
 import { buildCharGeometry } from '../lib/charGeom.js';
+import { buildStudio } from '../lib/studio.js';
+import { skyAt } from './sky.js';
 import { createBackend } from './backends/index.js';
 
 /* ── 矩阵 ── */
@@ -59,7 +61,14 @@ export class WorldScene {
     this.quads = 0;
     this.vertBytes = 0;
     this.time = 0;
+    this.studio = false;
     this.fog = [60, 150];
+    /* 一天里的时刻：0…24，默认 9.5（上午），?time= 可钉住，18 点能看日落 */
+    const q = new URLSearchParams(location.search);
+    const raw = q.get('time') ?? q.get('hour');
+    const h = raw == null ? NaN : Number(raw);
+    this.hour = Number.isFinite(h) ? Math.max(0, Math.min(24, h)) : 9.5;
+    this.atm = skyAt(this.hour);
     this.lastShadow = new Float32Array(30);
   }
 
@@ -73,24 +82,31 @@ export class WorldScene {
   info() { return this.backend.info(); }
 
   /* ── 载入：资源 → 区块 → 逐区块网格与上传（每块让出主线程） ── */
-  async load({ base = 'world', radius = 4, regions = ['r.0.0', 'r.0.-1', 'r.-1.0'], onProgress } = {}) {
+  async load({ base = 'world', radius = 4, regions = ['r.0.0', 'r.0.-1', 'r.-1.0'], onProgress, studio = false } = {}) {
     const t0 = performance.now();
     const assets = await loadAssets(base);
-    const world = await loadWorld({ base, regions, radius });
-    if (!world.chunks.size) throw new Error('no chunks in radius ' + radius);
-    world.palette = assets.palette;
-    this.world = world;
+    this.studio = !!studio;
+    let list = [];
+    if (!studio) {
+      const world = await loadWorld({ base, regions, radius });
+      if (!world.chunks.size) throw new Error('no chunks in radius ' + radius);
+      world.palette = assets.palette;
+      this.world = world;
+      list = [...world.chunks.values()];
+    } else {
+      /* 摄影棚：不读世界，只留角色和一块无限地面 */
+      this.world = null;
+    }
     this.assets = assets;
     const loadMs = performance.now() - t0;
 
     const t1 = performance.now();
-    const list = [...world.chunks.values()];
     let done = 0;
     this.chunks = [];
     this.quads = 0;
     this.vertBytes = 0;
     for (const c of list) {
-      const m = meshChunk(c, world);
+      const m = meshChunk(c, this.world);
       if (m.data.length) this.chunks.push(this.uploadChunk(m.data));
       this.quads += m.quads;
       done++;
@@ -103,7 +119,7 @@ export class WorldScene {
     /* 视距边缘要藏进雾里，否则会看到世界的「切面」 */
     const far = radius * 16;
     this.fog = [far * 0.30, far * 0.88];
-    this.stats = { chunks: list.length, quads: this.quads, loadMs, meshMs: this.meshMs, mb: this.vertBytes / 1048576, backend: this.backendName };
+    this.stats = { chunks: list.length, quads: this.quads, loadMs, meshMs: this.meshMs, mb: this.vertBytes / 1048576, studio: this.studio, backend: this.backendName };
     return this.stats;
   }
 
@@ -153,17 +169,32 @@ export class WorldScene {
     const visible = [];
     for (const c of this.chunks) if (this.inView(c.box, vp)) visible.push(c);
 
-    const shadow = this.world ? this.shadowData(charPos) : null;
+    const shadow = this.world ? this.shadowData(charPos) : this.studioShadow(charPos);
+    /* 没有世界时铺摄影棚地面：角色脚底就是地面 */
+    const studio = this.world ? null : buildStudio(charPos[0], charPos[2], charPos[1] - 1);
     const model = mat.trs(charPos, charYaw, 1 / 16);
     const head = mat.pivot([0, 24, 0], headPitch, headYaw);
 
-    this.debug = { W, H, aspect: +aspect.toFixed(3), visible: visible.length, total: this.chunks.length };
+    const atm = skyAt(this.hour);
+    this.debug = { W, H, aspect: +aspect.toFixed(3), visible: visible.length, total: this.chunks.length, hour: this.hour };
     this.backend.render({
       W, H, vp, eye, fog: this.fog,
       sky: { right, up, fwd: f, tan: Math.tan(fov / 2), aspect },
-      chunks: visible, shadow, model, head, t,
+      atm,
+      chunks: visible, shadow, studio, model, head, t,
     });
     this.time = t;
+  }
+
+  /* 摄影棚没有地形，脚下一块固定大小的软阴影，角色才不像悬空 */
+  studioShadow([cx, cy, cz]) {
+    const R = 0.68, y = cy - 1 + 0.004;
+    const q = [[-R, -R], [R, -R], [R, R], [-R, -R], [R, R], [-R, R]];
+    const out = new Float32Array(30);
+    q.forEach(([x, z], i) => {
+      out.set([cx + x, y, cz + z, x / R, z / R], i * 5);
+    });
+    return out;
   }
 
   /* 每帧重建的阴影四边形：四角各自贴地 */
