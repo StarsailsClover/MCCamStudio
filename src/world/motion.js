@@ -99,6 +99,18 @@ function sweepBox(box, axis, delta, solid) {
   return best;
 }
 
+/* 盒子是否与实心格相交（潜行防走落用，对应 Entity.noCollision 的否定） */
+function intersectsSolid(box, solid) {
+  for (let x = Math.floor(box[0]); x <= Math.floor(box[3] - EPS); x++) {
+    for (let y = Math.max(-64, Math.floor(box[1])); y <= Math.min(320, Math.floor(box[4] - EPS)); y++) {
+      for (let z = Math.floor(box[2]); z <= Math.floor(box[5] - EPS); z++) {
+        if (solid(x, y, z)) return true;
+      }
+    }
+  }
+  return false;
+}
+
 export class PlayerBody {
   constructor({ pos = [0, 64, 0], yaw = 0, sneaking = false, sprinting = false } = {}) {
     this.pos = pos.slice();
@@ -147,12 +159,40 @@ export class PlayerBody {
     }
     if (this.jumpCooldown > 0) this.jumpCooldown--;
 
+    /* Player.maybeBackOffFromEdge：潜行且贴地时，把「走出去脚下就没方块」的那部分位移减半，
+     * 一直减到站得住为止——原版站在方块边缘不会掉下去就是这个。 */
+    if (this.sneaking && this.onGround && this.vel[1] <= 0) {
+      let d = this.vel[0], e = this.vel[2];
+      while (d !== 0 && !intersectsSolid(
+        [this.pos[0] - PHYS.width / 2 + d, this.pos[1] - PHYS.stepHeight, this.pos[2] - PHYS.width / 2,
+          this.pos[0] + PHYS.width / 2 + d, this.pos[1] + PHYS.sneakHeight, this.pos[2] + PHYS.width / 2],
+        (x, y, z) => world.solid(x, y, z))) {
+        d = Math.abs(d) < 0.05 ? 0 : d * 0.5;
+      }
+      while (e !== 0 && !intersectsSolid(
+        [this.pos[0] - PHYS.width / 2, this.pos[1] - PHYS.stepHeight, this.pos[2] - PHYS.width / 2 + e,
+          this.pos[0] + PHYS.width / 2, this.pos[1] + PHYS.sneakHeight, this.pos[2] + PHYS.width / 2 + e],
+        (x, y, z) => world.solid(x, y, z))) {
+        e = Math.abs(e) < 0.05 ? 0 : e * 0.5;
+      }
+      this.vel[0] = d; this.vel[2] = e;
+    }
+
     /* ── move：Y → X → Z，水平被挡且贴地时尝试上台阶 ── */
     const moveAxis = (axis, delta) => {
       const box = aabbOf(this.pos, this.sneaking);
       const d = sweepBox(box, axis, delta, (x, y, z) => world.solid(x, y, z));
       if (axis === 0 || axis === 2) { if (Math.abs(d - delta) > EPS) this.horizontalCollision = true; }
-      else { if (Math.abs(d - delta) > EPS) this.onGround = delta < 0; }
+      else {
+        /* 竖直轴：撞到地/顶就把竖直速度清掉；没撞到就说明离地了。
+         * onGround 必须在这里重算——只按「这一 tick 是否向下撞到」来定，跟原版 Entity.move 一致。 */
+        if (Math.abs(d - delta) > EPS) {
+          this.onGround = delta < 0;
+          this.vel[1] = 0;
+        } else if (delta < 0) {
+          this.onGround = false;
+        }
+      }
       this.pos[axis] += d;
       return d;
     };
@@ -178,7 +218,6 @@ export class PlayerBody {
     this.vel[0] = this.vel[0] * (fric * PHYS.airDrag);
     this.vel[2] = this.vel[2] * (fric * PHYS.airDrag);
     this.vel[1] = movementY * PHYS.verticalDrag;
-    if (this.onGround && this.vel[1] < 0) this.vel[1] = 0;
     return this;
   }
 }

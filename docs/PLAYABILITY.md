@@ -97,3 +97,39 @@ Two merge scars were fixed along the way: `scene.pickFrom` now normalises both p
 the tree (`{block:[x,y,z], face}` from the world line, `{x,y,z,name,normal}` from the UI line's restored stub) into one
 superset, and `breakOverlayData` caches the `{verts, stage}` object instead of the raw `Float32Array`, which used to
 throw on every frame after the first.
+
+### Controls (implemented in `src/world/controller.js`)
+
+`?play=1` boots the operator mode: the canvas grabs the pointer, and the avatar is driven at a fixed 20 Hz tick
+through `PlayerBody` from `motion.js` (the ported `travelInAir` / `Entity.move`), not through the old 4.317 m/s
+straight-line stub.
+
+| input | vanilla behaviour | port |
+| --- | --- | --- |
+| W A S D | move relative to the camera yaw | `Entity.getInputVector` with `modifyInput`, then `squareInput` |
+| Space | jump (hold to keep hopping) | `jumpFromGround`, `jumpPower 0.42` |
+| Shift | sneak: 0.3× speed, eye 1.62 → 1.27, no walking off ledges | `Attributes.SNEAKING_SPEED`, `Player.maybeBackOffFromEdge` |
+| Ctrl or double-tap W | sprint (+30 %), sprint-jump adds the 0.2 impulse | `SPEED_MODIFIER_SPRINTING`, `jumpFromGround` |
+| mouse | lock pointer, yaw/pitch the camera (Esc releases) | `MouseHandler` sensitivity 0.0024 rad/px |
+| 1–9 / wheel | hotbar selection | `Inventory.selected` |
+| left button | attack if a mob is in the 3.0 reach, otherwise mine the targeted block | `Player.attack`, `MultiPlayerGameMode` |
+| right button | place the held block, 4-tick delay between repeats | `BlockItem.useOn`, `rightClickDelay = 4` |
+| Q | drop the selected stack | `Player.drop` (entity spawn still owned by the item line) |
+
+The hotbar is a React overlay (`Hotbar.jsx`) fed by `Inventory` (`inventory.js`); icons are drawn from
+`items.json` — sprites straight, blocks as a 30°/225° isometric cube with the side/front/top textures, matching the
+vanilla GUI projection. The starting kit is a sword, a pickaxe, grass, logs, torches, a crafting table, a furnace,
+bread and apples.
+
+Placement follows `BlockPlaceContext`: a replaceable target (air, water, grass, snow…) is replaced in place, otherwise
+the new block goes on the hit face; the cell must be free and must not intersect the player's own box (sneak height
+included), which is why aiming at your own feet refuses to place — same as vanilla.
+
+Combat uses `Player.getAttackRange = 3.0`, `hasLineOfSight` via the block pick distance, the vanilla damage table
+(`diamond_sword` 7, fist 1), `getAttackStrengthScale` (13-tick cooldown for a sword) and `0.4` knockback. Broken blocks
+are converted with `Block.getDrops` defaults (grass → dirt, glass → nothing) and enter the inventory after the
+`ItemEntity.PICKUP_DELAY` of 10 ticks; the dropped-item entity itself is drawn by the entity line, so the current port
+skips the visual and keeps the timing.
+
+Still owned by other lines: the `E` inventory screen and container menus (HUDStudio), the item entity renderer
+(EntityStudio/ItemStudio), villager offers (save data + UI).
