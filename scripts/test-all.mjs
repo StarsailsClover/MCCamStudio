@@ -38,6 +38,7 @@ const TESTS = [
   { name: 'encode-test', kind: 'node', file: 'scripts/encode-test.mjs' },
   { name: 'library-test', kind: 'node', file: 'scripts/library-test.mjs' },
   { name: 'expression-test', kind: 'node', file: 'scripts/expression-test.mjs' },
+  { name: 'speak-test', kind: 'node', file: 'scripts/speak-test.mjs' },
   { name: 'firstpaint', kind: 'gpu', file: 'scripts/firstpaint.mjs' },
   { name: 'studio-floor', kind: 'gpu', file: 'scripts/studio-floor.mjs' },
   { name: 'pose-video', kind: 'gpu', file: 'scripts/pose-video.mjs' },
@@ -49,6 +50,7 @@ const TESTS = [
   { name: 'loop-ui', kind: 'gpu', file: 'scripts/loop-ui.mjs' },
   { name: 'cut-ui', kind: 'gpu', file: 'scripts/cut-ui.mjs' },
   { name: 'expr-ui', kind: 'gpu', file: 'scripts/expr-ui.mjs' },
+  { name: 'speak-ui', kind: 'gpu', file: 'scripts/speak-ui.mjs' },
 ];
 
 const LAUNCH_FAIL = /Failed to launch the browser process|Target closed|Session closed/;

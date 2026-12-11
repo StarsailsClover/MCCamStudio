@@ -108,6 +108,22 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   row 15 is the neck, and a collar covers it, leaving a one-pixel smudge on the chin), and it is drawn
   in **both** face paths: the per-frame 2D repaint and the eye-screen mode, where the face texture is
   the iris-free blank and would otherwise never show a mouth at all.
+  **Speaking** is head nods, not mouth shapes. `mouth` stays as an *option*, but the technique the
+  Blockbuster-era crowd actually uses — and what a viewer reads as "he is talking" — is one dip of the
+  head per syllable, with uneven amplitudes and a beat of rest at the commas (`src/lib/speak.js`).
+  It is an **additive layer**, like idle breathing: tick 「说话」 and it plays over whatever is loaded
+  (built-in action, custom track, BVH, video-tracked), so a clip that had no speech in it can be made
+  to talk without touching a key. The layer is deterministic (a hash of the syllable index — same `t`,
+  same angle, or preview and export drift apart and nothing can be tested), amplitude jitters 0.35–1×
+  so it does not read as a metronome, and ~18 % of syllables are silent so it breathes. Nodes are
+  half-waves: the head only ever dips below the base pose and comes back, never above, which leaves a
+  small downward DC bias (≈ 0.35 × amplitude) — that is the "head slightly lowered while talking" look,
+  and the test pins the ceiling on it. Two ways to keep it: leave the checkbox on (preview only), or
+  「烘说话点头」 which resamples the whole track at 20 fps and adds the nod into `head.rx` — after
+  that it is ordinary keyframes, so it exports, saves to the library and can be hand-edited. Baking
+  bakes the *whole* track, not just the head channel: a pose is a whole in this format, and writing
+  only `head` would leave the other bones disagreeing with the original between samples. Baking twice
+  doubles the nod — that is what baking means, and the tooltip says so.
   **Time-reverse** flips a selection inside its own span (`t' = lo + hi - t`) and swaps `in` ↔ `out`
   with it — played backwards, an ease-in *is* an ease-out, while `hold` / `linear` / `smooth` are
   self-symmetric. **Mirror left/right** swaps arm and leg pairs and negates `ry` / `rz` / `tx` but not

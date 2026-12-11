@@ -7,7 +7,7 @@ import { probe, wantedBackend, rememberBackend } from './world/backends/index.js
 import { decodeSkin } from './lib/skin.js';
 import { encodeCanvas } from './lib/encode.js';
 import { idlePose } from './lib/pose.js';
-import { applyTrack } from './lib/timeline.js';
+import { applyTrack, evaluateTrack } from './lib/timeline.js';
 import { ACTION_BY_ID, ACTION_OPTIONS } from './lib/actions.js';
 import { trackVideo, loadEngine, mediaPipeInfer, sampleVideo, canSeek, seekOnce, probeDuration } from './lib/videoTrack.js';
 import { poseFromLandmarks } from './lib/poseTrack.js';
@@ -21,6 +21,7 @@ import { parseBVH, retarget } from './lib/bvh.js';
 import { createHistory, record, endGesture, undo, redo, canUndo, canRedo } from './lib/history.js';
 import { readLibrary, writeLibrary, addEntry, dropEntry, findEntry, entryLabel } from './lib/library.js';
 import { blinkAt } from './lib/blink.js';
+import { speakPitch, bakeSpeak } from './lib/speak.js';
 import { gazeAt } from './lib/gaze.js';
 import { ghostTimes } from './lib/onion.js';
 import {
@@ -120,6 +121,15 @@ export default function App() {
   const vidRef = useRef(null);
   const [playing, setPlaying] = useState(true);
   const [playhead, setPlayhead] = useState(0);
+  /* 说话：不靠嘴形，靠上下点头（Blockbuster 那一代工具的通行做法）。
+   * 可叠加在任何动作上，和 idle 呼吸同一条路子；想进成片再「烘成关键帧」 */
+  const [speakOn, setSpeakOn] = useState(false);
+  const [speakAmt, setSpeakAmt] = useState(0.1);
+  const speakRef = useRef(false);
+  const speakAmtRef = useRef(0.1);
+  const SPEAK_RATE = 4.2;
+  const SPEAK_SEED = 7;
+
   /* 循环开关：轨道的 loop 字段决定求值（首尾补帧 / 末帧夹住），
    * 但这个字段以前没有 UI —— 只能手改 JSON，「· 循环」那行字永远亮着。 */
   const [loopOn, setLoopOn] = useState(true);
@@ -766,6 +776,10 @@ export default function App() {
     if (bendForceRef.current) {
       for (const k in bendForceRef.current) if (pose[k]) pose[k].bend = bendForceRef.current[k];
     }
+    /* 说话点头：叠加层，所以任何动作（内置/自定义/BVH/视频追踪）都能直接说话 */
+    if (speakRef.current && pose.head) {
+      pose.head.rx += speakPitch(t, { rate: SPEAK_RATE, amount: speakAmtRef.current, seed: SPEAK_SEED });
+    }
     /* 视线带着头动一点：MC 角色没有眼球骨骼，头是唯一看得见的视线信号 */
     if (faceRef.current.on) {
       pose.head.ry += face.gaze.x * faceRef.current.look;
@@ -1074,6 +1088,17 @@ export default function App() {
     }
   };
 
+  /* 把说话点头烘进轨道：整条重采样成 20 fps，之后它就是一串普通关键帧，
+   * 能进导出、能进本地库、也能再手改 */
+  const doBakeSpeak = () => {
+    const cur = customRef.current;
+    if (!cur) { setStatus('先有一份可编辑的动作，再烘'); return; }
+    const next = bakeSpeak(cur, evaluateTrack, { fps: 20, amount: speakAmtRef.current, rate: SPEAK_RATE, seed: SPEAK_SEED });
+    endGesture(histRef.current);
+    applyCustom(next, 'speak-bake');
+    setStatus(`已烘说话点头：${next.keys.length} 帧 / ${next.duration.toFixed(2)}s · 幅度 ${speakAmtRef.current.toFixed(2)}rad`);
+  };
+
   const exportMp4 = async () => {
     const r = await renderMp4();
     if (!r) return;
@@ -1262,6 +1287,17 @@ export default function App() {
             <input type="checkbox" checked={faceOn} onChange={(e) => { faceRef.current.on = e.target.checked; setFaceOn(e.target.checked); }} />
             {' '}眨眼 / 眼动
           </label>
+          <label className="check" title="MC 的脸只有 8×8，嘴表达不了「在说话」；动画圈的做法是每个音节点一下头">
+            <input type="checkbox" checked={speakOn}
+              onChange={(e) => { speakRef.current = e.target.checked; setSpeakOn(e.target.checked); }} />
+            {' '}说话（上下点头，不靠嘴形）
+          </label>
+          {speakOn && (
+            <label>点头幅度 {speakAmt.toFixed(2)}rad
+              <input type="range" min="0.03" max="0.22" step="0.01" value={speakAmt}
+                onChange={(e) => { const v = +e.target.value; speakAmtRef.current = v; setSpeakAmt(v); }} />
+            </label>
+          )}
           <label>动作
             <select value={action} onChange={(e) => pickAction(e.target.value)}>
               {ACTION_OPTIONS.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
@@ -1591,6 +1627,15 @@ export default function App() {
                         );
                       })}
                     </details>
+                    <div className="row">
+                      <button onClick={doBakeSpeak} title="把当前的说话点头按 20 fps 烘成关键帧（在已烘过的轨道上再烘会叠两层）">
+                        烘说话点头
+                      </button>
+                      <button onClick={() => { speakRef.current = !speakRef.current; setSpeakOn(speakRef.current); }}
+                        title="开关预览（烘焙之前先听节奏）">
+                        {speakOn ? '关掉说话' : '试说话'}
+                      </button>
+                    </div>
                     <div className="row">
                       <button onClick={saveTrack}>导出动作文件</button>
                       <button onClick={() => fileRef.current && fileRef.current.click()}>导入</button>

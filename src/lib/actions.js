@@ -6,8 +6,29 @@
  * - 角度全是弧度，只写和静止姿态的差值（叠加在 idle 上）。
  */
 //    GitHub@StarsailsClover
+import { speakPitch } from './speak.js';
 
 const D = Math.PI / 180;
+
+/* 说话：不是上面那条「点头」（两下礼貌点头，有始有终），而是**持续的说话节奏**——
+ * 每个音节点一下头、幅度错落、逗号处停一拍（Blockbuster 那一代的做法，不用嘴形）。
+ * 6 s 一循环，20 fps 采样：和烘焙出来的轨道同一个网格，改成自定义轨道后能直接接着手改。
+ * 这里只在头上做，手臂留给用户自己叠（说话时手怎么动是表演问题，不是模板问题）。 */
+function makeTalk() {
+  const dur = 6, fps = 20, keys = [];
+  for (let i = 0; i <= Math.round(dur * fps); i++) {
+    const t = i / fps;
+    /* 3.7 s 的慢漂移让头不是直勾勾钉在正面；眨眼 3.2 s 一次，落在两拍之间 */
+    const ry = 0.05 * Math.sin((Math.PI * 2 * t) / 3.7);
+    const blink = (t % 3.2) < 0.2 ? 1 : 0;
+    keys.push({
+      t: +t.toFixed(3),
+      pose: { head: { rx: speakPitch(t, { rate: 4.2, amount: 0.11, seed: 12 }), ry } },
+      face: { blinkL: blink, blinkR: blink },
+    });
+  }
+  return { id: 'talk', name: '说话', nameEn: 'Talk', duration: dur, loop: true, keys };
+}
 
 /* 挥手：右臂抬到侧上方来回摆三下再放下。4 s 一循环。
  * 抬到 -139° 时手臂斜上外展，还在「挥手」的范畴里，略微外倾——再往外甩就成「举手投降」了。 */
@@ -165,7 +186,8 @@ const strut = {
   ],
 };
 
-export const ACTIONS = [wave, nod, look, bow, jump, point, clap, tilt, strut];
+export const talk = makeTalk();
+export const ACTIONS = [wave, talk, nod, look, bow, jump, point, clap, tilt, strut];
 export const ACTION_BY_ID = Object.fromEntries(ACTIONS.map((a) => [a.id, a]));
 
 /* 供 UI 用：第一项是「不编排」，回到纯 idle */
