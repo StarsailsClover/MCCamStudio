@@ -1,0 +1,74 @@
+# MCCamStudio 上下文锚点
+
+> 建立时间：2026-12-11　用途：在切到 TNPmeme 等其他项目后，快速恢复 MCCS 的当前状态、已定方案与未完成项。
+
+## 1. 仓库与分支
+
+- 项目：MCCamStudio（浏览器 Minecraft 世界/动画工作室）
+- 仓库：`StarsailsClover/MCCamStudio`
+- 主分支：`v26.1`
+- 最新已推送提交：`9172ffa fix(face): clamp iris inside each 2-texel eye socket`
+- 云端工作目录：`/home/user/Doubao/chats/38459753449163522/MCCamStudio`
+- 本地验证工作树：`D:\Workspace\01-Active\_mccam-eyecheck`（detached 于 `9172ffa`，独立 `node_modules`）
+- 本地原始工作副本：`D:\Workspace\01-Active\MCCamStudio`（旧提交 `6893f29`，带用户未提交的 docs 改动，**不要动**）
+
+## 2. 面部/眼动当前方案（已定）
+
+主脸统一走 **TNPmeme 主脸的贴图路线**，不再使用 `buildEyePair` 作为主脸：
+
+- `scene.setSkin()` 只创建 `createFaceRig()`，`this.eyePair = null`
+- `render()` 不绘制 3D 眼屏，脸部始终 `paintFace`
+- `paintFace`：
+  - 只擦虹膜列（Dissociate 为 `u10/u13, y13..14`）
+  - `y=12` 睫毛/眼线整行保留
+  - 每帧从 `blank` 重烘 64×64，把 `rig.irises` 的原皮肤像素搬到 gaze 位置
+  - 不新画瞳孔、不放大虹膜
+- 眨眼：`sweep()` 覆盖整个眼带 `row..row+eye.h-1`，不是只盖一行
+- 虹膜夹紧：横向夹在每只眼自己的 2 texel 眼窝（`u9..10` / `u13..14`），纵向夹在眼带内
+- 静帧 `gaze=0, blink=0` 与原皮肤逐像素一致
+
+Dissociate 关键值：
+
+- 皮肤：`public/skins/character.png`，64×64
+- `row=13`，`iris={x:10,y:13,w:1,h:2}`，`eye={x:8,y:13,w:8,h:2}`，`browRow=12`
+- `y12` 睫毛色 `(138,93,112)`；`y13 x10=(166,111,133)`，`x13=(208,168,184)`；`y14 x10=(196,156,172)`，`x13=(224,204,212)`
+- Steve 单行眼：`row=12,h=1`
+
+## 3. 已明确否决
+
+- 把 TNPmeme 的 `buildEyePair()` 当主脸：会在 8×8 脸上产生放大黑瞳孔/合成高光，即用户说的“手画眼”
+- 用合成瞳孔/高光/纯色眼白 socket 覆盖原皮肤
+- 把 `y12` 睫毛行误判成虹膜擦掉
+
+TNPmeme 参考结论：主脸走 `eraseIris` + `paintFace`/`irisQuads`；`buildEyePair` 只是独立演示网格，不是主脸。
+
+## 4. 测试与验证
+
+- `node scripts/test-all.mjs --node`：33/33 组
+- `node scripts/eye-rig-test.mjs`：20 pass / 0 fail
+- `node scripts/expression-test.mjs`：22/22
+- `node scripts/brow-test.mjs`：22/22
+- 云端 WebGL2 近景：`scripts/_face-close4.mjs`
+- 本地真实 WebGPU：Edge `C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe`，工作树 `_mccam-eyecheck`，截图在 `out/eyecheck/`
+- 云端 headless WebGPU 已证实不可用：`WebGPU device lost: destroyed Device was destroyed`
+
+## 5. 未完成 / 待决策
+
+1. **亚像素虹膜**：当前贴图路线只有 1 texel 位移，gaze 整格跳；TNPmeme 主脸的 `irisQuads` 纹理面板支持亚像素。下一步可接，但不要重新启用 `buildEyePair`。
+2. **纵向 gaze**：目前只把两行虹膜压进眼带，没有真正上下移动；是否值得做待视觉优先级确认。
+3. **用户验收**：当前“贴图路线 + 原皮肤虹膜”的视觉效果尚未得到用户最终验收；近距离/低对比光照下虹膜偏淡。
+4. **遗留代码**：`src/lib/eyePair.js` 与后端 `setEyeGeometry` 仍作为可选实验保留；`scene.js` 已不调用，若重新接上可能复发“放大黑瞳孔”。
+5. **调试产物**：云端 `scripts/_face-*.mjs`、本地 `scripts/local-*.mjs` 均未提交，不属于 `v26.1`。
+
+## 6. 快速恢复入口
+
+- 面部像素：`src/lib/face.js` → `createFaceRig` / `paintFace` / `sweep`
+- 场景路径：`src/world/scene.js` → `setSkin()` / `render()` 脸部段
+- 回归：`scripts/eye-rig-test.mjs`
+- 研究记录：`_devdocs/research/2026-12-11-eye-screens.md`
+- 审计：`_devdocs/AUDIT.md` 第二十二、二十三批
+
+## 7. 跨项目备注（TNPmeme）
+
+- TNPmeme 克隆：`/tmp/TNPmeme`，主脸关键函数：`src/lib/skin.js` 的 `eraseIris`，`src/lib/lid.js` 的 `lidQuads` / `irisQuads`
+- 当前正在处理：Lastress 皮肤（与 Dissociate 眼位相近，`eye={8,13,8,2}`, `iris={10,13,1,2}`），自动检测会把红色刘海误判成虹膜，导致左下正面放大面板出现大片黑块；需要修 `autoDetect` 并导出 Lastress 视频。
