@@ -25,6 +25,16 @@ const CARD_QUADS = true;
  *   translate(0.5,0.5,0.5) → TEXT_OFFSET(0, 1/3, 7/150) → scale(1/96, -1/96, 1/96)
  * 也就是文字平面 15×6.67 texel（90×40 字体像素），中心 x=8 / y=13.33 / z=8.747，
  * 每行居中、行高 10 字体像素。位图字 8px、Unifont 16px，画在同一张 90×40 画布上。 */
+/* 绕方块中心 (8,8) 把角点转任意角度，悬挂牌的 22.5° 档用得上 */
+function spinDeg(faces, deg) {
+  const a = (deg * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
+  const rot = ([x, y, z]) => {
+    const X = x - 8, Z = z - 8;
+    return [X * c - Z * s + 8, y, X * s + Z * c + 8];
+  };
+  return faces.map((f) => ({ ...f, corners: f.corners.map(rot) }));
+}
+
 function signTextPixels(text, hex, glow, W = 90, LH = 10) {
   /* 画布比文字区高 16：Unifont 上伸较高，不留白第一行会被切。
    * 26.4 的中日韩走 TTF（默认 size 11），和位图拉丁的 8px 视觉高度对齐，
@@ -331,8 +341,11 @@ export default function ItemStudio({ mode = 'item' } = {}) {
               ['front', signTextRef.current, signColorRef.current, signGlowRef.current, czF],
               ['back', signBackTextRef.current, signBackColorRef.current, signBackGlowRef.current, czB],
             ];
+            const rotN = Number((variantRef.current.match(/rotation=(\d+)/) || [])[1] || 0);
             for (const [tag, txt, colName, glow, cz] of sides) {
               if (!txt.trim()) continue;
+              /* 16 档 22.5° 旋转姿态的板面已经转了，文字层还没跟，先不画免得浮在板外 */
+              if (hang && rotN) continue;
               const hex = BANNER_DYE[colName] || BANNER_DYE.black;
               const px = signTextPixels(txt, hex, glow, W, LH);
               c.sampler.raw[`sign__text_${tag}`] = { ...px, uv: [0, 0, 1, 1, px.W, px.H] };

@@ -523,22 +523,26 @@ for (const f of blockstates) {
       if (r) { blocks[name] = { faces: r.faces }; continue; }
     } catch { /* 掉回通用流程 */ }
   }
-  /* 悬挂告示牌有 attached 状态（直接吊在方块下 / 用链条），几何不同，烤成 shapes */
+  /* 悬挂告示牌：attached × rotation(0..15，22.5° 一档) 共 32 个姿态，
+   * blockstate 里 rotation%4 选 rot_0..3、y=90*(rotation//4)，全部烤成 shapes。 */
   if (/(^|:)\w+_hanging_sign$/.test(name) && !/_wall_hanging_sign$/.test(name)) {
-    const wood = name.replace(/^.*:/, '').replace(/_hanging_sign$/, '');
-    const one = (tpl) => {
-      try {
-        const m = loadModel(`block/${tpl}`);
-        const r = m && modelFaces(m, 0, false, used);
-        return r ? r.faces : null;
-      } catch { return null; }
-    };
-    const loose = one(`${wood}_hanging_sign_rot_0`);
-    const attached = one(`${wood}_hanging_sign_attached_rot_0`);
-    if (loose && attached) {
-      blocks[name] = { faces: loose, shapes: { 'attached=false': loose, 'attached=true': attached } };
-      continue;
-    }
+    try {
+      const st = readJ(`${A}/blockstates/${f}`).variants || {};
+      const shapes = {};
+      let def = null;
+      for (const [key, v0] of Object.entries(st)) {
+        const v = Array.isArray(v0) ? v0[0] : v0;
+        const m = v && loadModel(v.model);
+        const r = m && modelFaces(m, v.y || 0, v.x === 180, used);
+        if (!r) continue;
+        shapes[key] = r.faces;
+        if (!def) def = r.faces;
+      }
+      if (def && Object.keys(shapes).length > 1) {
+        blocks[name] = { faces: def, shapes };
+        continue;
+      }
+    } catch { /* 掉回通用流程 */ }
   }
   const syn = synthBlock(name);
   if (syn) { for (const fa of syn.faces) used.add(fa.tex); blocks[name] = syn; continue; }
