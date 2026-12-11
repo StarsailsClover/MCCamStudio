@@ -18,7 +18,7 @@ export default function WorldHost({ node, ctx }) {
         right={(
           <a
             className="tb-btn"
-            href="/world.html"
+            href="./world.html"
             target="_blank"
             rel="noreferrer"
             title="在新窗口打开旧世界页"
@@ -33,7 +33,7 @@ export default function WorldHost({ node, ctx }) {
         <span className="mono" style={{ color: 'var(--tx-3)' }}>旧 WorldApp · 全部工具</span>
       </AreaHeader>
       <div className="area-body world-host">
-        <iframe src="/world.html?embed=1" title="MCCamStudio 世界页" />
+        <iframe src="./world.html?embed=1" title="MCCamStudio 世界页" />
       </div>
     </>
   );
