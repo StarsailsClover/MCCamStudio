@@ -209,6 +209,18 @@ export function moveKeys(track, indices, dt, primary) {
 }
 
 /** 批量删帧。至少留一帧，否则时间轴就没有可求值的东西了 */
+/** 把第 i 帧挪到 t 秒（角色关键帧在时间轴上拖动）。
+ *  夹在左右邻居之间：越过邻居会让排序和「第 i 帧」这个引用一起失效。 */
+export function moveKeyTime(track, i, t) {
+  const keys = track?.keys;
+  if (!keys || !keys[i]) return track;
+  const lo = i > 0 ? keys[i - 1].t + 0.01 : 0;
+  const hi = i < keys.length - 1 ? keys[i + 1].t - 0.01 : (track.duration || 0);
+  const nt = Math.round(Math.max(lo, Math.min(hi, t)) * 100) / 100;
+  if (Math.abs(nt - keys[i].t) < 0.005) return track;
+  return { ...track, keys: keys.map((k, j) => (j === i ? { ...k, t: nt } : k)) };
+}
+
 export function removeKeys(track, indices) {
   const set = new Set(indices);
   const keys = track.keys.filter((_, j) => !set.has(j));

@@ -407,6 +407,32 @@ ok('换一帧手臂角度不一样', Math.abs(f30.pose.rarm.rz - wave.pose.rarm.
   ok('拖动后接缝仍在原帧', retimed.seams === 1);
   ok('拖动后时长变长', retimed.dur > postS.dur, `${postS.dur} → ${retimed.dur}`);
 
+  /* ── 角色关键帧可拖：时间变了，接缝标记跟着走 ── */
+  const dragInfo = await page.evaluate(() => {
+    const a = window.__anim();
+    const i = a.track.keys.findIndex((k) => k.seam);
+    const lane = document.querySelector('.tl-lane[data-ch="rarm.rz"]');
+    const key = lane?.querySelector(`.key[data-i="${i}"]`);
+    const tr = document.querySelector('.tl-track').getBoundingClientRect();
+    const [st, en] = window.__shot().range;
+    const t = a.track.keys[i].t;
+    const x = tr.left + ((t * 30 - st) / Math.max(1, en - st)) * tr.width;
+    key.setPointerCapture = () => {};
+    const ev = (type, cx) => new PointerEvent(type, { bubbles: true, pointerId: 2, clientX: cx, clientY: tr.top + 50, button: 0 });
+    key.dispatchEvent(ev('pointerdown', x));
+    key.dispatchEvent(ev('pointermove', x + 18));
+    key.dispatchEvent(ev('pointerup', x + 18));
+    return { i, t };
+  });
+  await new Promise((r) => setTimeout(r, 400));
+  const movedKey = await page.evaluate((i) => {
+    const a = window.__anim();
+    return { t: a.track.keys[i].t, seam: a.track.keys[i].seam === true, sel: a.sel };
+  }, dragInfo.i);
+  ok('拖角色关键帧改的是时间', movedKey.t > dragInfo.t + 0.03, `${dragInfo.t.toFixed(2)} → ${movedKey.t.toFixed(2)}`);
+  ok('接缝标记跟着帧走', movedKey.seam === true);
+  ok('拖完选中这一帧', movedKey.sel === dragInfo.i, String(movedKey.sel));
+
   /* ── 逐段裁剪：只接前半段 ── */
   const beforeTrim = await page.evaluate(() => window.__anim().track.duration);
   await page.select('[data-act="trim"]', 'first');

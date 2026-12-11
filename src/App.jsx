@@ -6,7 +6,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useEngine, W, H } from './app/useEngine.js';
 import { camPose } from './lib/camPath.js';
 import { previewAt, ACTION_OPTIONS, actionDuration } from './lib/preview.js';
-import { initialAnim, poseFor, copyAction, dropTrack, appendAction, keyAt, setBone, setValueAt, setTangentAt, insertAt, deleteAt, pickChannel, setSeamGap, nearestKey, selectedKey, boneValue } from './state/anim.js';
+import { initialAnim, poseFor, copyAction, dropTrack, appendAction, keyAt, setBone, setValueAt, setTangentAt, insertAt, deleteAt, pickChannel, setSeamGap, moveAnimKey, nearestKey, selectedKey, boneValue } from './state/anim.js';
 import { initialShot, evalShot, setKey, removeKey, moveKey, editKey, moveKeys, setHandle, hasKey, FPS, shotSeconds } from './state/shot.js';
 import { workspaceTree, setKind, splitArea, joinArea, findArea, resizeSplit, countKind } from './state/layout.js';
 import { encodeCanvas } from './lib/encode.js';
@@ -693,6 +693,7 @@ export default function App() {
     /* 把当前下拉里的动作接在轨道末尾（过渡秒数由面板给） */
     animAppend: (id, blend, trim) => setAnimState((a) => appendAction(a, id, blend, trim)),
     animRetimeSeam: (t, gap) => setAnimState((a) => setSeamGap(a, t, gap)),
+    animMoveKey: (i, t) => setAnimState((a) => moveAnimKey(a, i, t)),
     animBone: (b, ax) => boneValue(animRef.current, b, ax),
     ...areaCtx,
   };

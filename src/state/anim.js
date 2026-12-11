@@ -5,7 +5,7 @@
  * 外壳这边不需要第二套轨道实现，只是把「谁在改」从 ref 换成 React state。
  */
 import { ACTION_BY_ID } from '../lib/actions.js';
-import { cloneTrack, insertKey, removeKeys, setChannel, setFace } from '../lib/editor.js';
+import { cloneTrack, insertKey, removeKeys, moveKeyTime, setChannel, setFace } from '../lib/editor.js';
 import { faceValue } from '../lib/curve.js';
 import { setTangent, clearTangent } from '../lib/curve.js';
 import { applyTrack } from '../lib/timeline.js';
@@ -51,6 +51,13 @@ export function appendAction(anim, id = anim.action, blend = 0.35, trim = 'full'
 export function setSeamGap(anim, t, gap) {
   if (!anim.track) return anim;
   return { ...anim, track: retimeSeam(anim.track, t, gap) };
+}
+
+/** 拖时间轴上的角色关键帧：只改时间，不动值 */
+export function moveAnimKey(anim, i, t) {
+  if (!anim.track) return anim;
+  const track = moveKeyTime(anim.track, i, t);
+  return { ...anim, track, sel: i };
 }
 
 export function dropTrack(anim) {

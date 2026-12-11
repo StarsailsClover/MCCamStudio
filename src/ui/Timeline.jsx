@@ -64,6 +64,7 @@ export default function Timeline({ node, ctx }) {
   const charCh = anim?.track ? channelsOf(anim.track) : [];
   /* 接缝：joinTracks 记下的时间点 + 它到下一帧的跨度（就是那段过渡） */
   const seamDrag = useRef(null);
+  const charDrag = useRef(null);
   const seams = (anim?.track ? seamTimes(anim.track) : []).map((t) => {
     const next = anim.track.keys.find((k) => k.t > t + 0.004);
     return { t, end: next ? next.t : t + 0.35 };
@@ -201,21 +202,38 @@ export default function Timeline({ node, ctx }) {
                   <div className="tl-lane grp" style={{ height: ROW_H }} />
                   {charCh.map((c) => (
                     <div className="tl-lane" key={c.id} data-ch={c.id} style={{ height: ROW_H }}>
-                      {anim.track.keys.map((k, i) => (
-                        <span
-                          key={i}
-                          className="key"
-                          data-i={i}
-                          style={{ left: at(Math.round(k.t * FPS)), background: AXIS_COLOR[c.axis] || '#c9c9c9' }}
-                          title={`${c.label} @ ${k.t.toFixed(2)}s`}
-                          onPointerDown={(e) => {
-                            e.stopPropagation();
-                            ctx.animPickChannel(c.bone, c.axis);
-                            ctx.animPickKey(i);
-                            setFrame(Math.round(k.t * FPS));
-                          }}
-                        />
-                      ))}
+                      {anim.track.keys.map((k, i) => {
+                        const isDrag = charDrag.current?.i === i;
+                        return (
+                          <span
+                            key={i}
+                            className={`key ${isDrag ? 'dragging' : ''}`}
+                            data-i={i}
+                            style={{ left: at(Math.round(k.t * FPS)), background: AXIS_COLOR[c.axis] || '#c9c9c9' }}
+                            title={`${c.label} @ ${k.t.toFixed(2)}s · 左右拖改时间`}
+                            onPointerDown={(e) => {
+                              e.stopPropagation();
+                              e.currentTarget.setPointerCapture(e.pointerId);
+                              ctx.animPickChannel(c.bone, c.axis);
+                              ctx.animPickKey(i);
+                              setFrame(Math.round(k.t * FPS));
+                              charDrag.current = { i, x: e.clientX, moved: false };
+                            }}
+                            onPointerMove={(e) => {
+                              const d = charDrag.current;
+                              if (!d || d.i !== i || !trackRef.current) return;
+                              if (Math.abs(e.clientX - d.x) > 3) d.moved = true;
+                              if (!d.moved) return;
+                              const r = trackRef.current.getBoundingClientRect();
+                              const t = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+                              const f = Math.round(start + t * span);
+                              ctx.animMoveKey(i, f / FPS);
+                              setFrame(f);
+                            }}
+                            onPointerUp={() => { charDrag.current = null; }}
+                          />
+                        );
+                      })}
                     </div>
                   ))}
                 </>

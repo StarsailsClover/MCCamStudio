@@ -5,6 +5,7 @@
 import { joinTracks, poseGap, seamSeconds, seamKey, sliceTrack, trimTrack, seamTimes, retimeSeam } from '../src/lib/stitch.js';
 import { channelsOf } from '../src/lib/curve.js';
 import { evaluateTrack } from '../src/lib/timeline.js';
+import { moveKeyTime } from '../src/lib/editor.js';
 
 let pass = 0, fail = 0;
 const ok = (n, c, extra = '') => { if (c) { pass++; console.log('  ✓ ' + n); } else { fail++; console.log('  ✗ ' + n + (extra ? '  ' + extra : '')); } };
@@ -91,6 +92,21 @@ console.log('接缝记录');
   const S3 = trimTrack(B, 'second');
   const J5 = joinTracks(A, S3, { blend: 0.3 });
   ok('接上取段后的动作时长更短', J5.duration < joinTracks(A, B, { blend: 0.3 }).duration, `${J5.duration}`);
+}
+
+console.log('拖动关键帧时间');
+{
+  const J3 = joinTracks(A, B, { blend: 0.35 });
+  const M = moveKeyTime(J3, 1, 1.2);
+  ok('接缝帧可以挪后', Math.abs(M.keys[1].t - 1.2) < 1e-9, String(M.keys[1].t));
+  ok('接缝标记跟着帧走', seamTimes(M)[0] === 1.2, JSON.stringify(seamTimes(M)));
+  ok('值不变', M.keys[1].pose.rarm.rz === 1);
+  const over = moveKeyTime(J3, 1, 99);
+  ok('不能越过右邻居', over.keys[1].t < over.keys[2].t && Math.abs(over.keys[2].t - over.keys[1].t - 0.01) < 1e-9,
+    `${over.keys[1].t} / ${over.keys[2].t}`);
+  const back = moveKeyTime(J3, 1, -5);
+  ok('不能越过左邻居', back.keys[1].t > back.keys[0].t && Math.abs(back.keys[1].t - back.keys[0].t - 0.01) < 1e-9);
+  ok('没动就返回原对象', moveKeyTime(J3, 1, 1.001) === J3);
 }
 
 console.log(`\nstitch-test: ${pass} pass / ${fail} fail`);
