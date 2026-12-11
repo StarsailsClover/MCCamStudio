@@ -21,7 +21,7 @@
 | 画笔 / 层片 / 取色 / 撤销 / 作品库 | `ItemStudio` 的 `tool / layer / library` | 随完整编辑器接入 | ✅ |
 | 物品目录（1,686 条） | `src/item/catalog.js` + `catalog.json` | 完整编辑器左栏 | ✅ |
 | MC 26.4 字体（MC Bitmap / Unifont） | `public/font/fonts.css`、`mc-ascii.ttf`、`mc-unifont.woff2` | 已挂到全部 HTML 入口，供 `.mc-text` 使用 | — 暂无调用点，不硬造界面 |
-| 方块目录（837 条） | 同上，`mode=cube` 过滤 | CubeStudio 左栏 | ✅ |
+| 方块目录（1,303 条） | 同上，`mode=cube` 直接读 `blocks` 表 | CubeStudio 左栏 | ✅ 含 111 个十字方块 |
 | 资源包导出 | `src/item/pack.js` | 完整编辑器右栏 + 原预览顶栏 | ✅ |
 | 物品编辑器主题 token | `src/item/item-embed.css` | `.mccs-studio` 的 `--bg/--panel/--line/--ink/--dim/--accent` 已映射外壳 `--c-*/--line-2/--tx*` | ✅ 深色控件/选中态/文本域已换灰阶，独立页不受影响 |
 | F3 操作搜索 | `src/ui/SearchMenu.jsx` | 全局 F3 / 顶栏“搜索” | ✅ Blender 式分组、类别 Lucide 图标、↑↓/Enter/Esc、最近操作；选中行/高亮色走 token |
@@ -29,7 +29,7 @@
 | 动画曲线 / 时间线 token | `Graph.jsx` / `Timeline.jsx` | 动画工作区 | ✅ 网格、零线、播放头、框选、自动关键帧红点改走 `--graph-*` / `--red` / `--tx-3`，不在 UI 里散落十六进制 |
 | 大纲漏斗与搜索 | `src/ui/Outliner.jsx` | 大纲区域头 | ✅ 相机/物体漏斗真过滤（不再只调暗）、行内清除搜索、空态图标 |
 | StructStudio 独立页 | `src/struct/StructStudio.jsx`（209 行） | 结构工作区 `src/ui/Struct.jsx`（365 行） | ✅ 外壳为超集：样本轨、分组、批量图、生成器 |
-| EntityStudio 独立页（盔甲/纹饰/染皮） | `src/entity/EntityStudio.js`（496 行，非 React） | 实体工作区 `src/ui/Entity.jsx` + 时间线 | ✅ 模型/片段/骨骼/贴图/AI 已原生；`EntityView` 已移植 `setGear` / `armorFaces` / `tintMask` / 皮革 overlay，右栏 8 材质、18 图案、染皮；盔甲架仍因贴图缺失不列 |
+| EntityStudio 独立页（盔甲/纹饰/染皮） | `src/entity/EntityStudio.js`（496 行，非 React） | 实体工作区 `src/ui/Entity.jsx` + 时间线 | ✅ 模型/片段/骨骼/贴图/AI 已原生；`EntityView` 已移植 `setGear` / `armorFaces` / `tintMask` / 皮革 overlay，右栏 8 材质、18 图案、染皮；盔甲架、苦力怕、细臂玩家已列 |
 | WorldApp 旧世界页 | `src/WorldApp.jsx`（2,153 行） | 第七工作区“世界”原生 `WorldNative` | ✅ 原生舞台直挂 `WorldScene`：后端、载入、时刻、传送、皮肤、相机、当前帧 PNG、结构粘贴、MP4 导出；视频追踪、语音驱动和说话点头已进原生右栏，60fps/曲线编辑保留完整页入口 |
 | gltest | `gltest.html` | 不进入产品外壳 | — 开发页 |
 
@@ -59,7 +59,7 @@
 
 - **WorldApp 深度工具**：原生舞台已覆盖渲染后端 / 世界传送 / 时刻 / 皮肤 / 相机 / 当前帧 / 结构粘贴 / MP4 导出；视频动作追踪、语音驱动仍在 `world.html`。
 - **两套 ItemStudio 去留**：现在外壳通过宿主复用独立页，代码仍有两套入口（`src/ui/ItemStudio.jsx` 预览版、`src/item/ItemStudio.jsx` 完整版）。UI 线先保证两套视觉与入口一致；是否合并组件由后续架构决定。
-- **实体盔甲架**：`cad2aa4` 的盔甲架逻辑已在独立页，但 `public/entity/armorstand.png` 仍缺失；统一实体下拉暂不列“盔甲架”，避免回退成玩家皮肤。
-- **盔甲架贴图缺失**：`cad2aa4` 期望 `public/entity/armorstand.png`，仓库里没有；因此统一实体下拉也暂不列“盔甲架”，避免回退成玩家皮肤。
+- **实体盔甲架**：`80632c7` 已入库 `public/entity/armorstand.png`；统一实体下拉已列，可穿盔甲。
+- **实体扩充**：新增苦力怕、流浪者、凋灵骷髅、尸壳、溺尸、细臂玩家；苦力怕有真骨架，盔甲架走 `HumanoidArmorModel` 枢轴。
 - **样式 token 深化**：物品/方块编辑器已把 `--bg/--panel/--line/--ink/--dim/--accent` 映射到外壳 `--c-* / --line-2 / --tx*`；原生世界舞台全部走 `.wn-*` + 外壳 token，不再加载 `world.css`。下一步只清完整页残留硬编码。
-- **截图**：`docs/assets/` 的 10 张主界面截图已刷新到 `alpha.32`：`ui.png`、`anim.png`、`anim-track.png`、`face-channels.png`、`item-editor.png`、`cube-editor.png`、`entity.png`、`entity-armor.png`、`struct.png`、`world-workspace.png`。`banner-editor.png`、`sign-editor.png`、`hanging-sign.png`、`glint-editor.png`、`armor-trim.png`、`command-search.png`、`outliner-filter.png` 仍是 `alpha.25` 基线，待下一轮 ItemStudio 状态图统一刷新。旧的 UI 截图归档在 `docs/assets/archive/pre-alpha22/`、`alpha.22`、`alpha.23`、`alpha.24`、`alpha.25`、`alpha.26`、`alpha.28`、`alpha.29`、`alpha.31`，只作对照，文档不引用；独立页截图仍在 `out/page-*.png`。
+- **截图**：`docs/assets/` 的 10 张主界面截图已刷新到 `alpha.33`：`ui.png`、`anim.png`、`anim-track.png`、`face-channels.png`、`item-editor.png`、`cube-editor.png`、`entity.png`、`entity-armor.png`、`struct.png`、`world-workspace.png`。`banner-editor.png`、`sign-editor.png`、`hanging-sign.png`、`glint-editor.png`、`armor-trim.png`、`command-search.png`、`outliner-filter.png` 仍是 `alpha.25` 基线，待下一轮 ItemStudio 状态图统一刷新。旧的 UI 截图归档在 `docs/assets/archive/pre-alpha22/`、`alpha.22`、`alpha.23`、`alpha.24`、`alpha.25`、`alpha.26`、`alpha.28`、`alpha.29`、`alpha.31`、`alpha.32`，只作对照，文档不引用；独立页截图仍在 `out/page-*.png`。

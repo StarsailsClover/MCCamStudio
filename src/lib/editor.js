@@ -221,6 +221,53 @@ export function moveKeyTime(track, i, t) {
   return { ...track, keys: keys.map((k, j) => (j === i ? { ...k, t: nt } : k)) };
 }
 
+/* ── 复制 / 粘贴关键帧 ───────────────────────────────────────────────────
+ * 复制的是**整帧**：pose、face、ease、切线一起带走，相对时间以第一帧为 0。
+ * 粘贴到已有帧上时整帧覆盖（但保留它的 t 和 seam 标记），
+ * 粘到空位就按时间插进去 —— 这样「复制一段姿势」在中间也能落得下。 */
+const deep = (v) => (v == null ? v : JSON.parse(JSON.stringify(v)));
+
+export function copyKeys(track, indices) {
+  const list = [...new Set(indices)].filter((i) => track?.keys?.[i]).sort((a, b) => a - b);
+  if (!list.length) return null;
+  const t0 = track.keys[list[0]].t;
+  const items = list.map((i) => {
+    const k = track.keys[i];
+    const it = { dt: Math.round((k.t - t0) * 100) / 100, pose: deep(k.pose) || {}, face: deep(k.face) || {} };
+    if (k.ease) it.ease = k.ease;
+    if (k.tan) it.tan = deep(k.tan);
+    return it;
+  });
+  return { span: Math.round((track.keys[list[list.length - 1]].t - t0) * 100) / 100, items };
+}
+
+export function pasteKeys(track, clip, at) {
+  if (!track || !clip?.items?.length) return { track, ids: [] };
+  const dur = track.duration || 0;
+  const span = clip.span || 0;
+  const base = Math.max(0, Math.min(at, Math.max(0, dur - span)));
+  let keys = [...track.keys];
+  const ids = [];
+  for (const it of clip.items) {
+    const t = Math.round((base + it.dt) * 100) / 100;
+    const data = { pose: deep(it.pose) || {}, face: deep(it.face) || {} };
+    if (it.ease) data.ease = it.ease;
+    if (it.tan) data.tan = deep(it.tan);
+    const hit = keys.findIndex((k) => Math.abs(k.t - t) < 0.006);
+    if (hit >= 0) {
+      keys[hit] = { ...keys[hit], ...data, ease: it.ease, tan: it.tan };
+      ids.push(hit);
+      continue;
+    }
+    let pos = keys.findIndex((k) => k.t > t);
+    if (pos < 0) pos = keys.length;
+    keys.splice(pos, 0, { t, ...data });
+    for (let j = 0; j < ids.length; j++) if (ids[j] >= pos) ids[j] += 1;
+    ids.push(pos);
+  }
+  return { track: { ...track, keys }, ids };
+}
+
 export function removeKeys(track, indices) {
   const set = new Set(indices);
   const keys = track.keys.filter((_, j) => !set.has(j));

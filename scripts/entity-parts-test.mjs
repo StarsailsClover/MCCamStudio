@@ -1,6 +1,6 @@
 /* E0：人形骨架表必须和原版常量对得上，且每个盒子的 UV 都能展开 */
 //    GitHub@StarsailsClover
-import { HUMANOID, humanoid, SKELETON, rigFor, boxOf, texOf } from '../src/entity/parts.js';
+import { HUMANOID, humanoid, SKELETON, CREEPER, rigFor, mapPose, boxOf, texOf } from '../src/entity/parts.js';
 import { boxUV } from '../src/entity/boxUV.js';
 import { buildRig, rotateAboutPivot } from '../src/entity/rig.js';
 
@@ -63,6 +63,19 @@ ok(Math.min(...ys) === -8 && Math.max(...ys) === 24, `模型空间 y ${Math.min(
   ok(rigFor('skeleton') === SKELETON && rigFor('player_slim')[3].box[3] === 3, 'rigFor 按实体取骨架');
   const faces = buildRig(SKELETON, {});
   ok(faces.length === SKELETON.length * 6, `骷髅网格 ${faces.length} 面`);
+}
+
+/* 苦力怕：不是人形，6 个盒子；片段通道映射到四条腿 */
+{
+  ok(CREEPER.length === 6 && rigFor('creeper') === CREEPER, '苦力怕骨架 6 个盒子');
+  const p = mapPose('creeper', { rleg: [10, 0, 0], larm: [20, 0, 0], lleg: [-10, 0, 0], rarm: [-20, 0, 0] });
+  ok(JSON.stringify(p.leg_fl) === '[10,0,0]' && JSON.stringify(p.leg_br) === '[20,0,0]', '前左/后右对角同相');
+  ok(JSON.stringify(p.leg_fr) === '[-10,0,0]' && JSON.stringify(p.leg_bl) === '[-20,0,0]', '前右/后左对角同相');
+  ok(mapPose('zombie', { right_arm: [1, 2, 3] }).right_arm[2] === 3, '非苦力怕姿态原样透传');
+  const cg = buildRig(CREEPER, mapPose('creeper', { rleg: [10, 0, 0], lleg: [-10, 0, 0] }));
+  ok(cg.length === 36, `苦力怕网格 ${cg.length} 面`);
+  const ys = cg.flatMap((f) => f.corners.map((c) => c[1]));
+  ok(Math.min(...ys) <= -1.99 && Math.max(...ys) <= 24.3, `苦力怕模型 y ${Math.min(...ys).toFixed(2)}..${Math.max(...ys).toFixed(2)}`);
 }
 
 console.log(fail ? `\n${fail} 项失败` : '\n全部通过');

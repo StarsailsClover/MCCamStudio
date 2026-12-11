@@ -4,7 +4,7 @@
  *       见 scripts/bake-armor.mjs 与 _devdocs/research/2026-12-11-armor-entity.md
  */
 //    GitHub@StarsailsClover
-import { rigFor, HUMANOID } from './parts.js';
+import { rigFor, HUMANOID, mapPose } from './parts.js';
 import { buildRig, RIG_ROOT } from './rig.js';
 import { poseAt, blendPose } from './anim.js';
 import { CLIPS } from './clips.js';
@@ -179,7 +179,7 @@ function packFaces(rig, tw, th) {
 }
 
 function upload(pose) {
-  const rig = buildRig(rigFor(mobSel.value), pose);
+  const rig = buildRig(rigFor(mobSel.value), mapPose(mobSel.value, pose));
   const buf = packFaces(rig, texW, texH);
   gl.bindVertexArray(vao);
   gl.bindBuffer(gl.ARRAY_BUFFER, vbo);

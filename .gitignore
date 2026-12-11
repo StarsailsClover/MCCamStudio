@@ -11,8 +11,16 @@ Thumbs.db
 .idea/
 # logs
 *.log
+# 实体单张运行时贴图是资产，图集是构建产物
 public/entity/*.png
-# 盔甲架是 EntityStudio 的单张运行时贴图，不是构建中间产物
+!public/entity/zombie.png
+!public/entity/husk.png
+!public/entity/drowned.png
+!public/entity/skeleton.png
+!public/entity/stray.png
+!public/entity/wither_skeleton.png
+!public/entity/creeper.png
+!public/entity/villager.png
 !public/entity/armorstand.png
 
 # 18MB 的中间产物，仓库只留 woff2
