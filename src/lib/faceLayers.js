@@ -1,26 +1,24 @@
-/* TNPmeme 主脸的眼睛层：虹膜 / 眼睑 / 睫毛都是独立的贴图 quad。
+/* MCCS 眼层适配器：几何全部由 TNPmeme 原实现生成，这里只做贴图/骨索引适配。
  *
- * 为什么不再只改 64×64 贴图：8×8 的脸只有整 texel，gaze 一帧跳一格；
- * TNPmeme 的主脸把虹膜留成一张 1×2 的小面板，靠几何做亚像素位移，
- * 眨眼则是「眼皮从上往下压 + 睫毛整条下滑」而不是把像素涂掉。
+ * 真正复用的部分（见 ./tnpLid.js，逐函数搬自 TNPmeme/src/lib/lid.js）：
+ *   eyesOf / autoLid / autoLash / lidQuads / irisQuads / irisOffsets
+ * 也就是说「眼皮从哪一行压到哪一行」「虹膜在眼眶里怎么偏」「两眼间距锁定」
+ * 这些核心公式不再由 MCCS 自己写一遍。
  *
- * 顶点格式与 charGeom 完全一致（8 float：pos.xyz, uv.xy, shade, bone, overlay），
- * 所以两个后端都能直接复用角色管线，只需要换一张 decal 贴图。
+ * MCCS 与 TNPmeme 的差异只在渲染管线：
+ *   - TNPmeme 的虹膜/睫毛各自有独立小贴图，UV 是 0..1 的面板坐标；
+ *     MCCS 把眼白/虹膜/眼皮都画进同一张 64×64 decal，所以这里把
+ *     tnpLid 输出的 UV 重映射到原皮肤 atlas，并把 z / 骨索引换成 MCCS 的层级。
+ *   - 眼白是 MCCS 的三层结构新增的最底层，TNPmeme 没有单独 quad。
  */
 import { BONE_INDEX } from './charGeom.js';
+import { eyesOf, autoLid, autoLash, lidQuads, irisQuads } from './tnpLid.js';
 
 const S = 64;
 const HEAD = BONE_INDEX.head;
 const SHADE = 0.8;
 /* 脸皮孔后面的三层：眼白最低、虹膜居中、眼皮/睫毛再往前。
- * 全部在头壳内部（头正面 4，头发外壳 4.52），所以刘海/头发会真实遮挡眼皮，
- * 不会出现「眼皮压在刘海上」。脸皮本身在 paintFaceBase 里挖成 alpha=0 的孔，
- * 孔由眼白 quad 补上——这就是 TNPmeme 的三层顺序。
- *
- * 睫毛有两种模式：
- *   brow   —— 睫毛就是眉毛那一行；下滑时眼皮必须盖住原行，否则会剩一条旧眉。
- *   merged —— 睫毛从眼窝顶起算；原眉不动，只压眼窝。
- * 睁眼 p=0 时两种模式的眼皮高度都为 0。 */
+ * 全部在头壳内部（头正面 4，头发外壳 4.52），所以刘海/头发会真实遮挡眼皮。 */
 const Z_SCLERA = 4.010;
 const Z_IRIS = 4.020;
 const Z_LID = 4.030;
@@ -28,18 +26,15 @@ const Z_LASH = 4.040;
 /* decal 贴图 (0,0) 这一格被写成眼皮色；所有眼皮 quad 都采样它。 */
 export const LID_U = 0.5 / S;
 export const LID_V = 0.5 / S;
+const INSET = 0.06 / S;
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const Y = (v) => 40 - v;
 
+/* 通用 quad：用于 MCCS 新增的眼白层；坐标与 TNPmeme 的 strip 同一套。 */
 function quad(out, x0, x1, vTop, vBot, z, u0, u1, v0, v1, shade = SHADE) {
-  /* 0.02 texel 的外扩 + UV 内缩：相邻 texel 的最近邻采样在边界上会漏出
-   * 底图的眼白，屏幕上就是一条 1px 白缝。外扩遮住几何缝，UV 内缩保证
-   * 边缘仍然采到目标 texel，不会把隔壁的眼白/头发拉进来。 */
   const P = 0.06;
   const y0 = Y(vTop - P), y1 = Y(vBot + P);
-  /* 脸正面 u8..16 映射到模型 x -4..4：texel 列 x 的模型坐标是 x-12。
-   * 这里只做坐标换算，UV 仍用 texel 列 / 64。 */
   const X0 = x0 - 12 - P, X1 = x1 - 12 + P;
   const A = [X0, y0, z], B = [X1, y0, z], C = [X1, y1, z], D = [X0, y1, z];
   const q = P / S;
@@ -53,10 +48,73 @@ function quad(out, x0, x1, vTop, vBot, z, u0, u1, v0, v1, shade = SHADE) {
   }
 }
 
-/* 眼皮：一整块纯色；uv 固定到 decal 贴图的 (0,0) 格 */
-function lidQuad(out, x0, x1, vTop, vBot) {
-  if (vBot - vTop < 1e-4) return;
-  quad(out, x0, x1, vTop, vBot, Z_LID, LID_U, LID_U, LID_V, LID_V);
+/* 把 TNPmeme 的虹膜面板 UV（0..0.5 / 0.5..1）换成原皮肤 atlas 的两列。
+ * 同时处理镜像（右眼采左眼两列并水平翻转）和加深（只压 iris shade）。 */
+function remapIris(raw, eyes, iris, opts) {
+  const out = new Float32Array(raw.length);
+  const irisW = Math.max(1, iris.w || 1);
+  const offL = iris.x - eyes[0].x;
+  const offR = eyes[1].w - iris.w - offL;
+  const leftIrisX = iris.x;
+  const rightIrisX = eyes[1].x + offR;
+  const mirror = opts.irisMode === 'mirror';
+  const dark = clamp(Number(opts.irisDark) || 0, 0, 1);
+  const shade = SHADE * (1 - 0.45 * dark);
+  for (let i = 0; i < raw.length; i += 8) {
+    const side = i < 6 * 8 ? 0 : 1;
+    const t = side === 0 ? raw[i + 3] / 0.5 : (raw[i + 3] - 0.5) / 0.5;
+    const u0 = side === 0 ? leftIrisX / S
+      : mirror ? (leftIrisX + irisW) / S : rightIrisX / S;
+    const u1 = side === 0 ? (leftIrisX + irisW) / S
+      : mirror ? leftIrisX / S : (rightIrisX + irisW) / S;
+    out[i] = raw[i];
+    out[i + 1] = raw[i + 1];
+    out[i + 2] = Z_IRIS;
+    out[i + 3] = t < 0.5 ? u0 + INSET : u1 - INSET;
+    out[i + 4] = raw[i + 4] < 0.5
+      ? iris.y / S + INSET
+      : (iris.y + iris.h) / S - INSET;
+    out[i + 5] = shade;
+    out[i + 6] = HEAD;
+    out[i + 7] = 0;
+  }
+  return out;
+}
+
+/* 眼皮：几何来自 lidQuads，UV 换成 decal 的 (0,0) 眼皮色。 */
+function remapLid(raw) {
+  const out = new Float32Array(raw.length);
+  for (let i = 0; i < raw.length; i += 8) {
+    out[i] = raw[i];
+    out[i + 1] = raw[i + 1];
+    out[i + 2] = Z_LID;
+    out[i + 3] = LID_U;
+    out[i + 4] = LID_V;
+    out[i + 5] = SHADE;
+    out[i + 6] = HEAD;
+    out[i + 7] = 0;
+  }
+  return out;
+}
+
+/* 睫毛：UV 换成原皮肤睫毛行；睁眼的那只眼不重复画（底图已有原睫毛）。 */
+function remapLash(raw, eyes, lash, pL, pR) {
+  const eyeW = eyes[0].w;
+  const out = [];
+  for (let i = 0; i < raw.length; i += 8) {
+    const side = i < 6 * 8 ? 0 : 1;
+    const open = side === 0 ? pL : pR;
+    if (open <= 0.001) continue;
+    const e = eyes[side];
+    const u = side === 0 ? raw[i + 3] / 0.5 : (raw[i + 3] - 0.5) / 0.5;
+    out.push(
+      raw[i], raw[i + 1], Z_LASH,
+      u < 0.5 ? (e.x + 0.06) / S : (e.x + eyeW - 0.06) / S,
+      (lash.y + 0.5) / S,
+      SHADE, HEAD, 0,
+    );
+  }
+  return new Float32Array(out);
 }
 
 /**
@@ -65,93 +123,58 @@ function lidQuad(out, x0, x1, vTop, vBot) {
  * @param {{x:number,y:number,L?:object,R?:object}|null} gaze
  * @param {number} blinkL
  * @param {number} blinkR
- * @param {{mode?:'brow'|'merged', irisMode?:'skin'|'mirror', irisDark?:number}} opts
+ * @param {{mode?:'brow'|'merged', irisMode?:'skin'|'mirror', irisDark?:number,
+ *          irisAlign?:number, irisLock?:boolean, irisGap?:number}} opts
  * @returns {Float32Array}
  */
 export function buildFaceLayers(rig, gaze, blinkL = 0, blinkR = 0, opts = {}) {
   if (!rig) return new Float32Array(0);
-  const mirrorIris = opts.irisMode === 'mirror';
-  const irisDark = clamp(Number(opts.irisDark) || 0, 0, 1);
-  const irisShade = SHADE * (1 - 0.45 * irisDark);
-  const out = [];
   const g = gaze || { x: 0, y: 0 };
+  const eyeRect = rig.eye || { x: 8, y: rig.iris.y, w: 8, h: rig.iris.h };
+  const eyes = eyesOf(eyeRect, rig.iris);
   const eyeY = rig.iris.y;
   const eyeH = rig.iris.h;
   const irisW = Math.max(1, rig.iris.w || 1);
-  const leftIrisX = rig.iris.x;
-  /* TNPmeme 的 eyesOf：先按整条眼带 eyeRect 求脸中线，再由虹膜框推出左右眼窝。
-   * 眼窝至少比虹膜宽 1 texel；Dissociate 的 u10 在左眼窝右半边，u13 在右眼窝左半边，
-   * 两颗都朝鼻梁。之前的 eyeW/2 让两颗各往外偏 0.5 texel，看起来像各看各的。 */
-  const eyeW = Math.max(irisW + 1, 2);
-  const centerX = (rig.eye?.x ?? 8) + (rig.eye?.w ?? 8) / 2 - 0.5;
-  const leftEyeX = clamp(leftIrisX + irisW - eyeW, 8, 15);
-  const rightEyeX = clamp(2 * centerX - (leftEyeX + eyeW - 1), 8, 15);
-  const offL = leftIrisX - leftEyeX;
-  const offR = eyeW - irisW - offL;
-  const rightIrisX = rightEyeX + offR;
-  /* 间距锁定 = 保持皮肤原间距；解锁后虹膜各向外让 gap/2 texel。
-   * 眼窝/脸皮孔不动，只有虹膜在眼眶里移动。 */
-  const gapWant = clamp(Number(opts.irisGap) || 0, 0, 2);
-  const gap = opts.irisLock === false ? gapWant : 0;
-  const lashY = clamp(rig.row - 1, 8, 15);
-  const lashH = 1;
-  /* TNPmeme 的 brow 模式把睫毛行（眉毛行）当起点：p>0 时眼皮从
-   * lashY 压到新睫毛位，正好盖掉留在原位的旧眉；p=0 时高度为 0。
-   * merged 模式才从眼窝顶起算，原眉保持不动。 */
-  const mode = opts.mode === 'merged' ? 'merged' : 'brow';
-  const home = mode === 'brow' ? lashY : eyeY;
-  const vEnd = eyeY + eyeH - lashH;
-
-  /* 眼白：贴在脸皮孔后面、虹膜下面。脸皮在 paintFaceBase 里把眼窝挖成
-   * alpha=0，所以这层才是「最底层眼白」；头发壳仍在 4.52，能挡住眼皮。 */
-  const scleraU = (leftEyeX + 0.5) / S;
-  const scleraV = ((rig.eye?.y ?? eyeY) + 0.5) / S;
-  for (const sx of [leftEyeX, rightEyeX]) {
-    quad(out, sx, sx + eyeW, eyeY, eyeY + eyeH, Z_SCLERA,
-      scleraU, scleraU, scleraV, scleraV);
-  }
-
-  /* 虹膜：base 落在原始虹膜列中心（左 u10.5、右 u13.5），±0.5 texel
-   * 亚像素平移。贴图仍从原始皮肤的 u10/u13 取 1×2，不重画、不放大。 */
+  const eyeW = eyes[0].w;
+  const room = Math.max(1e-6, eyeW - irisW);
   const dxL = clamp((g.x || 0) + (g.L?.x || 0), -0.5, 0.5);
   const dxR = clamp((g.x || 0) + (g.R?.x || 0), -0.5, 0.5);
   const dyL = clamp(((g.y || 0) + (g.L?.y || 0)) * 0.5, -0.275, 0.275);
   const dyR = clamp(((g.y || 0) + (g.R?.y || 0)) * 0.5, -0.275, 0.275);
-  const uL = leftIrisX / S;
-  /* 镜像模式：右眼采样左眼那一列，并且水平翻转 UV——不翻的话虹膜内部的
-   * 高光/明暗会反着指，两只眼会像各看各的。默认仍是原皮肤各采各的。 */
-  const uR0 = (mirrorIris ? leftIrisX + irisW : rightIrisX) / S;
-  const uR1 = (mirrorIris ? leftIrisX : rightIrisX + irisW) / S;
-  const v0 = eyeY / S, v1 = (eyeY + eyeH) / S;
-  /* base 必须落在原始虹膜 u10/u13 上，不是眼窝中心：
-   * 左眼虹膜占 [10,11]，静止时 quad 就是 [10,11]；±0.5 时到 [9.5,10.5]/[10.5,11.5]，
-   * 和旧贴图路线的 [9,10]/[10,11] 极限一致。 */
+  const avgDx = (dxL + dxR) / 2;
+  const avgDy = (dyL + dyR) / 2;
   const align = clamp(Number(opts.irisAlign) || 0, -0.5, 0.5);
-  const leftBase = leftEyeX + offL + irisW / 2 + align + dxL - gap / 2;
-  const rightBase = rightEyeX + offR + irisW / 2 + align + dxR + gap / 2;
-  quad(out,
-    leftBase - irisW / 2, leftBase + irisW / 2,
-    eyeY + dyL, eyeY + dyL + eyeH,
-    Z_IRIS, uL, uL + irisW / S, v0, v1, irisShade);
-  quad(out,
-    rightBase - irisW / 2, rightBase + irisW / 2,
-    eyeY + dyR, eyeY + dyR + eyeH,
-    Z_IRIS, uR0, uR1, v0, v1, irisShade);
+  const pCommon = 0.5 + (avgDx + align) / room;
+  const qCommon = 0.5 + avgDy / 0.55;
+  const gap = opts.irisLock === false ? clamp(Number(opts.irisGap) || 0, 0, 2) : 0;
+  const pL = clamp(blinkL, 0, 1);
+  const pR = clamp(blinkR, 0, 1);
 
-  const sides = [
-    { x: leftEyeX, p: clamp(blinkL, 0, 1), dx: dxL, dy: dyL, u: uL },
-    { x: rightEyeX, p: clamp(blinkR, 0, 1), dx: dxR, dy: dyR, u: rightIrisX / S },
-  ];
-  for (const s of sides) {
-    const lashTop = home + (vEnd - home) * s.p;
-    /* 眼皮盖住「睫毛原位 → 当前睫毛位置」之间的一切 */
-    lidQuad(out, s.x, s.x + eyeW, home, lashTop);
-    /* 闭眼时才有必要搬睫毛；睁眼时底图上已经有原睫毛（也保留眉毛表情） */
-    if (s.p > 0.001) {
-      quad(out, s.x, s.x + eyeW, lashTop, lashTop + lashH, Z_LASH,
-        s.x / S, (s.x + eyeW) / S, lashY / S, (lashY + lashH) / S);
-    }
+  const out = [];
+  /* 眼白：MCCS 三层结构的最底层，贴在脸皮孔后面、虹膜下面。 */
+  const scleraU = (eyes[0].x + 0.5) / S;
+  const scleraV = (eyeRect.y + 0.5) / S;
+  for (const e of eyes) {
+    quad(out, e.x, e.x + eyeW, eyeY, eyeY + eyeH, Z_SCLERA,
+      scleraU, scleraU, scleraV, scleraV);
   }
+
+  /* 虹膜：TNPmeme 的 irisQuads 生成基础几何，再叠加 MCCS 的单眼偏移 / UV。 */
+  const rawIris = irisQuads(eyes, rig.iris, pCommon, qCommon, 0, 0.55,
+    opts.irisLock !== false, gap);
+  for (let i = 0; i < rawIris.length; i += 8) {
+    const side = i < 6 * 8 ? 0 : 1;
+    rawIris[i] += side === 0 ? dxL - avgDx : dxR - avgDx;
+    rawIris[i + 1] += side === 0 ? dyL - avgDy : dyR - avgDy;
+  }
+  out.push(...remapIris(rawIris, eyes, rig.iris, opts));
+
+  /* 眼皮 / 睫毛：从 TNPmeme 的 lidQuads 直接取几何。 */
+  const lidColor = rig.lid || autoLid(rig.base, eyeRect);
+  const lash = autoLash(rig.base, eyes, lidColor);
+  const q = lidQuads(eyes, pL, pR, lash, 0, opts.mode === 'merged' ? 'merged' : 'brow');
+  out.push(...remapLid(q.lid));
+  out.push(...remapLash(q.lash, eyes, lash, pL, pR));
+
   return new Float32Array(out);
 }
-

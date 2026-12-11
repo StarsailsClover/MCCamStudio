@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HUDStudio · MCCamStudio</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./font/fonts.css" />
+  <link rel="stylesheet" href="./src/hud/hud.css" />
+</head>
+<body>
+  <div class="hud-shell">
+    <header class="hud-top">
+      <div class="hud-brand">
+        <span class="hud-mark"></span>
+        <strong>HUDStudio</strong>
+        <span class="hud-tag">H3 · 26.4 GUI</span>
+      </div>
+      <div class="hud-top-meta">
+        <span id="asset-count">assets…</span>
+        <span>GUI 320×240</span>
+      </div>
+    </header>
+
+    <main class="hud-main">
+      <aside class="hud-side">
+        <section class="hud-block">
+          <h2>预览</h2>
+          <div class="hud-seg" role="group" aria-label="预览类型">
+            <button type="button" data-mode="hud">状态 HUD</button>
+            <button type="button" data-mode="hotbar">快捷栏</button>
+            <button type="button" data-mode="inventory">物品栏</button>
+            <button type="button" data-mode="container">容器</button>
+          </div>
+        </section>
+
+        <section class="hud-block" id="container-controls" hidden>
+          <h2>容器</h2>
+          <label class="hud-row" for="screen"><span>界面</span></label>
+          <select id="screen">
+            <option value="crafting_table">工作台</option>
+            <option value="furnace">熔炉</option>
+            <option value="generic_54">箱子 6 行</option>
+            <option value="chest_3">箱子 3 行</option>
+            <option value="shulker_box">潜影盒</option>
+          </select>
+          <p class="hud-hint">背景按 Screen 可见区 blit；槽位来自 CraftingMenu / AbstractFurnaceMenu / ChestMenu / ShulkerBoxMenu。</p>
+        </section>
+
+        <section class="hud-block" id="hotbar-controls">
+          <h2>快捷栏 / 状态</h2>
+          <label class="hud-row" for="slot">
+            <span>选中槽</span>
+            <output id="slot-out">0</output>
+          </label>
+          <input id="slot" type="range" min="0" max="8" step="1" value="0" />
+          <label class="hud-row" for="stat-health">
+            <span>生命</span><output id="stat-health-out">16</output>
+          </label>
+          <input id="stat-health" data-stat="health" type="range" min="0" max="40" step="1" value="16" />
+          <label class="hud-row" for="stat-absorption">
+            <span>伤害吸收</span><output id="stat-absorption-out">4</output>
+          </label>
+          <input id="stat-absorption" data-stat="absorption" type="range" min="0" max="20" step="1" value="4" />
+          <label class="hud-row" for="stat-armor">
+            <span>护甲</span><output id="stat-armor-out">12</output>
+          </label>
+          <input id="stat-armor" data-stat="armor" type="range" min="0" max="20" step="1" value="12" />
+          <label class="hud-row" for="stat-food">
+            <span>饥饿</span><output id="stat-food-out">14</output>
+          </label>
+          <input id="stat-food" data-stat="food" type="range" min="0" max="20" step="1" value="14" />
+          <label class="hud-row" for="stat-air">
+            <span>氧气</span><output id="stat-air-out">180</output>
+          </label>
+          <input id="stat-air" data-stat="airSupply" type="range" min="0" max="300" step="10" value="180" />
+          <label class="hud-row" for="stat-xp">
+            <span>经验进度</span><output id="stat-xp-out">0.62</output>
+          </label>
+          <input id="stat-xp" data-stat="xpProgress" type="range" min="0" max="1" step="0.01" value="0.62" />
+          <label class="hud-row" for="stat-level">
+            <span>经验等级</span><output id="stat-level-out">7</output>
+          </label>
+          <input id="stat-level" data-stat="xpLevel" type="range" min="0" max="30" step="1" value="7" />
+          <label class="hud-row" for="stat-effect">
+            <span>心形/状态</span>
+          </label>
+          <select id="stat-effect">
+            <option value="normal">普通</option>
+            <option value="poison">中毒</option>
+            <option value="wither">凋零</option>
+            <option value="frozen">冰冻</option>
+            <option value="hardcore">硬核</option>
+            <option value="vehicle">载具</option>
+          </select>
+          <p class="hud-hint">坐标来自 26.4 Hud#extractPlayerHealth / ContextualBar；不推演玩法，只画样例状态。</p>
+        </section>
+
+        <section class="hud-block">
+          <h2>缩放</h2>
+          <label class="hud-row" for="scale">
+            <span>整数倍</span>
+            <select id="scale">
+              <option value="2">2×</option>
+              <option value="3" selected>3×</option>
+              <option value="4">4×</option>
+            </select>
+          </label>
+        </section>
+
+        <section class="hud-block hud-notes">
+          <h2>边界</h2>
+          <p>H2 交付快捷栏与玩家物品栏；H3 交付生命/护甲/饥饿/氧气/经验条与准星。物品图标与玩家 3D 预览留给玩法线和实体线。</p>
+          <p>资产：<code>public/hud/assets.json</code>；绘制：<code>src/hud/draw.js</code>。</p>
+        </section>
+      </aside>
+
+      <section class="hud-stage" aria-label="HUD 预览">
+        <div class="hud-canvas-wrap">
+          <canvas id="hud-canvas" width="960" height="720"></canvas>
+        </div>
+      </section>
+    </main>
+
+    <footer class="hud-foot">
+      <span id="hud-status">加载中…</span>
+      <span>nearest neighbour · 原版 26.4 资源 · GUI 像素</span>
+    </footer>
+  </div>
+  <script type="module" src="./src/hud/main.js"></script>
+</body>
+</html>

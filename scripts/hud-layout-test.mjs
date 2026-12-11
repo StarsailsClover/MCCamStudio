@@ -1,0 +1,170 @@
+/* HUD H2 布局回归：对着 26.4 的 Gui / AbstractContainerScreen / InventoryMenu 常量。
+ * 纯 node；不依赖浏览器或图片解码。
+ */
+//    GitHub@StarsailsClover
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {
+  hotbarLayout, inventoryLayout, INVENTORY, statusLayout, heartSprite, foodSprite, armorSprite, airSprite,
+  containerLayout,
+} from '../src/hud/layout.js';
+import { H3_ASSETS } from '../src/hud/assets.js';
+
+const h0 = hotbarLayout(320, 240, 0);
+assert.equal(h0.x, 69, 'hotbar x = 160 - 91');
+assert.equal(h0.y, 218, 'hotbar y = 240 - 22');
+assert.equal(h0.w, 182);
+assert.equal(h0.h, 22);
+assert.deepEqual(h0.selection, { x: 68, y: 217, w: 24, h: 23 }, 'slot 0 selection');
+assert.equal(h0.slots.length, 9, 'hotbar 9 slots');
+assert.deepEqual(h0.slots[0], { id: 'hotbar.0', x: 72, y: 221, w: 16, h: 16 }, 'slot 0 item');
+assert.deepEqual(h0.slots[8], { id: 'hotbar.8', x: 232, y: 221, w: 16, h: 16 }, 'slot 8 item');
+assert.equal(h0.offhand.side, 'left', 'right main hand -> left offhand');
+assert.deepEqual(h0.offhand.frame, { x: 40, y: 217, w: 29, h: 24 });
+assert.deepEqual(h0.offhand.item, { x: 43, y: 221, w: 16, h: 16 });
+
+const h8 = hotbarLayout(320, 240, 8);
+assert.deepEqual(h8.selection, { x: 228, y: 217, w: 24, h: 23 }, 'slot 8 selection');
+assert.equal(h8.selectedSlot, 8);
+assert.equal(hotbarLayout(320, 240, 99).selectedSlot, 8, 'slot clamp high');
+assert.equal(hotbarLayout(320, 240, -3).selectedSlot, 0, 'slot clamp low');
+assert.equal(hotbarLayout(320, 240, 0, 'left').offhand.side, 'right', 'left main hand -> right offhand');
+
+const inv = inventoryLayout(320, 240);
+assert.equal(inv.x, 72, 'inventory centered x');
+assert.equal(inv.y, 37, 'inventory centered y');
+assert.equal(inv.w, 176);
+assert.equal(inv.h, 166);
+assert.equal(inv.all.length, 46, 'InventoryMenu has 46 slots');
+assert.deepEqual(inv.slots.result, { id: 'result', x: 226, y: 65, w: 16, h: 16 });
+assert.deepEqual(inv.slots.crafting[0], { id: 'craft.0.0', x: 170, y: 55, w: 16, h: 16 });
+assert.deepEqual(inv.slots.crafting[3], { id: 'craft.1.1', x: 188, y: 73, w: 16, h: 16 });
+assert.deepEqual(inv.slots.armor[0], { id: 'armor.helmet', x: 80, y: 45, w: 16, h: 16 });
+assert.deepEqual(inv.slots.armor[3], { id: 'armor.boots', x: 80, y: 99, w: 16, h: 16 });
+assert.deepEqual(inv.slots.main[0], { id: 'main.0.0', x: 80, y: 121, w: 16, h: 16 });
+assert.deepEqual(inv.slots.main[26], { id: 'main.2.8', x: 224, y: 157, w: 16, h: 16 });
+assert.deepEqual(inv.slots.hotbar[0], { id: 'hotbar.0', x: 80, y: 179, w: 16, h: 16 });
+assert.deepEqual(inv.slots.hotbar[8], { id: 'hotbar.8', x: 224, y: 179, w: 16, h: 16 });
+assert.deepEqual(inv.slots.offhand, { id: 'offhand', x: 149, y: 99, w: 16, h: 16 });
+assert.deepEqual(inv.title, [169, 43]);
+assert.deepEqual(inv.inventoryTitle, [80, 109]);
+assert.equal(inv.emptyIcons['armor.helmet'], 'minecraft:container/slot/helmet');
+assert.equal(inv.emptyIcons.offhand, 'minecraft:container/slot/shield');
+assert.equal(INVENTORY.imageW, 176);
+assert.equal(INVENTORY.imageH, 166);
+
+/* H3 固定资产必须在 manifest 里，不能在预览时才发现缺图。 */
+const manifest = JSON.parse(fs.readFileSync('public/hud/assets.json', 'utf8'));
+const manifestIds = new Set(manifest.assets.map((a) => a.id));
+for (const id of H3_ASSETS) assert.ok(manifestIds.has(id), `H3 asset missing: ${id}`);
+
+/* 绘制顺序：背景先画，槽位/空图标后画。用假 ctx 记录 drawImage。 */
+const { drawHotbar, drawInventory, drawStatus, drawContainer } = await import('../src/hud/draw.js');
+const calls = [];
+const labels = [];
+const ctx = {
+  save() {}, restore() {}, imageSmoothingEnabled: true, font: '', textBaseline: '', fillStyle: '',
+  drawImage(img, ...args) { calls.push([img.id, ...args]); },
+  measureText(text) { return { width: String(text).length * 6 }; },
+  fillText(text, x, y) { labels.push([text, x, y]); },
+};
+const fake = (id) => ({ id, width: 16, height: 16 });
+const assets = { get: fake };
+const hl = drawHotbar(ctx, { assets, guiWidth: 320, guiHeight: 240, selectedSlot: 0 });
+assert.deepEqual(calls[0], ['minecraft:hud/hotbar', 69, 218, 182, 22], 'hotbar draw first');
+assert.deepEqual(calls[1], ['minecraft:hud/hotbar_selection', 68, 217, 24, 23], 'selection draw second');
+assert.equal(calls.length, 2, 'empty hotbar has no item/frame');
+assert.equal(hl.slots.length, 9);
+
+calls.length = 0;
+const il = drawInventory(ctx, { assets, guiWidth: 320, guiHeight: 240 });
+assert.deepEqual(calls[0], ['mccs:gui/container/inventory', 0, 0, 176, 166, 72, 37, 176, 166], 'inventory crop');
+assert.equal(calls.length, 6, 'background + 4 armor + offhand empty icons');
+assert.deepEqual(labels, [['Crafting', 169, 43]], 'InventoryScreen 只画 Crafting 标题');
+assert.equal(il.all.length, 46);
+
+/* H3：状态条 / 准星 / 经验条，常量来自 Hud + ContextualBar。 */
+const st = statusLayout(320, 240, { health: 16, absorption: 4, armor: 12, food: 14, airSupply: 180, xpProgress: 0.62, xpLevel: 7 });
+assert.equal(st.left, 69);
+assert.equal(st.right, 251);
+assert.equal(st.hearts.y, 201, 'hearts base = 240 - 39');
+assert.equal(st.hearts.count, 10, '8 health + 2 absorption hearts');
+assert.equal(st.hearts.rows, 2);
+assert.equal(st.hearts.rowHeight, 10);
+assert.equal(st.armor.y, 181, 'armor above two heart rows');
+assert.equal(st.food.y, 201);
+assert.equal(st.air.y, 181, 'air shares the armor row');
+assert.equal(st.air.y, st.armor.y, 'armor and air stay on the same row');
+assert.deepEqual(st.xp, { x: 69, y: 211, w: 182, h: 5, progress: 0.62, level: 7, barW: 113, levelY: 205 });
+assert.deepEqual(st.crosshair, { x: 152, y: 112, w: 15, h: 15 });
+assert.deepEqual(st.attack, { x: 152, y: 129, w: 16, h: 4, indicator: 'crosshair', progress: 0, full: false, pixels: 0 });
+assert.deepEqual(st.hotbarAttack, { y: 220, x: 47, w: 18, h: 18, indicator: 'crosshair', progress: 0, pixels: 0 });
+assert.equal(statusLayout(320, 240, { health: 20, absorption: 0 }).armor.y, 191, 'single row armor = 240 - 49');
+assert.equal(statusLayout(320, 240, { health: 20, absorption: 0 }).air.y, 191, 'single row air shares armor row');
+assert.equal(statusLayout(320, 240, { health: 40, absorption: 20 }).armor.y, 173, 'three rows armor shifts up');
+assert.equal(statusLayout(320, 240, { health: 40, absorption: 20 }).air.y, 173, 'three rows air shares armor row');
+assert.equal(heartSprite('normal', { hardcore: true, half: true, blinking: true }), 'minecraft:hud/heart/hardcore_half_blinking');
+assert.equal(heartSprite('poisoned', { half: true }), 'minecraft:hud/heart/poisoned_half');
+assert.equal(heartSprite('absorbing', { hardcore: true }), 'minecraft:hud/heart/absorbing_hardcore_full');
+assert.equal(heartSprite('vehicle', { container: true }), 'minecraft:hud/heart/vehicle_container');
+assert.equal(heartSprite('normal', { container: true }), 'minecraft:hud/heart/container');
+assert.equal(foodSprite('full', true), 'minecraft:hud/food_full_hunger');
+assert.equal(armorSprite('half'), 'minecraft:hud/armor_half');
+assert.equal(airSprite('empty'), 'minecraft:hud/air_empty');
+
+calls.length = 0;
+labels.length = 0;
+const sx = drawStatus(ctx, { assets, guiWidth: 320, guiHeight: 240, health: 20, absorption: 0, armor: 20, food: 20, airSupply: 300, xpProgress: 0.5, xpLevel: 7 });
+assert.equal(sx.hearts.count, 10);
+assert.equal(calls.filter((c) => c[0] === 'minecraft:hud/armor_full').length, 10, '10 full armor icons');
+assert.equal(calls.filter((c) => c[0] === 'minecraft:hud/heart/container').length, 10, '10 heart containers');
+assert.equal(calls.filter((c) => c[0] === 'minecraft:hud/heart/full').length, 10, '10 full hearts');
+assert.equal(calls.filter((c) => c[0] === 'minecraft:hud/food_empty').length, 10, '10 food backgrounds');
+assert.equal(calls.filter((c) => c[0] === 'minecraft:hud/food_full').length, 10, '10 full food');
+assert.equal(calls.filter((c) => c[0] === 'minecraft:hud/crosshair').length, 1);
+assert.equal(labels.filter((l) => l[0] === '7').length, 5, 'XP level 7 has 4 shadows + 1 fill');
+/* H3 容器族：工作台 / 熔炉 / 箱子 / 潜影盒。 */
+const ct = containerLayout('crafting_table', 320, 240);
+assert.equal(ct.x, 72); assert.equal(ct.y, 37); assert.equal(ct.w, 176); assert.equal(ct.h, 166);
+assert.deepEqual(ct.slots.result, { id: 'result', x: 196, y: 72, w: 16, h: 16 });
+assert.deepEqual(ct.slots.crafting[0], { id: 'craft.0.0', x: 102, y: 54, w: 16, h: 16 });
+assert.deepEqual(ct.slots.crafting[8], { id: 'craft.2.2', x: 138, y: 90, w: 16, h: 16 });
+assert.deepEqual(ct.slots.main[0], { id: 'main.0.0', x: 80, y: 121, w: 16, h: 16 });
+assert.deepEqual(ct.title, [101, 43]);
+assert.deepEqual(ct.inventoryTitle, [80, 109]);
+
+const fu = containerLayout('furnace', 320, 240);
+assert.deepEqual(fu.slots.input, { id: 'input', x: 128, y: 54, w: 16, h: 16 });
+assert.deepEqual(fu.slots.fuel, { id: 'fuel', x: 128, y: 90, w: 16, h: 16 });
+assert.deepEqual(fu.slots.result, { id: 'result', x: 188, y: 72, w: 16, h: 16 });
+assert.equal(fu.title, null, 'furnace title is centered at render time');
+
+const chest = containerLayout('generic_54', 320, 240);
+assert.equal(chest.h, 222); assert.equal(chest.y, 9);
+assert.equal(chest.slots.chest.length, 54);
+assert.deepEqual(chest.slots.chest[0], { id: 'chest.0.0', x: 80, y: 27, w: 16, h: 16 });
+assert.deepEqual(chest.slots.main[0], { id: 'main.0.0', x: 80, y: 148, w: 16, h: 16 });
+assert.deepEqual(chest.slots.hotbar[0], { id: 'hotbar.0', x: 80, y: 206, w: 16, h: 16 });
+assert.equal(chest.inventoryTitle[1], 137);
+
+const sh = containerLayout('shulker_box', 320, 240);
+assert.equal(sh.h, 167); assert.equal(sh.y, 36);
+assert.equal(sh.slots.shulker.length, 27);
+assert.deepEqual(sh.slots.main[0], { id: 'main.0.0', x: 80, y: 120, w: 16, h: 16 });
+
+calls.length = 0;
+labels.length = 0;
+const cl = drawContainer(ctx, { assets, screenId: 'furnace', guiWidth: 320, guiHeight: 240 });
+assert.deepEqual(calls[0], ['mccs:gui/container/furnace', 0, 0, 176, 166, 72, 37, 176, 166]);
+assert.equal(cl.all.length, 39);
+assert.deepEqual(labels, [['Furnace', 139, 43], ['Inventory', 80, 109]]);
+
+calls.length = 0;
+labels.length = 0;
+drawContainer(ctx, { assets, screenId: 'generic_54', guiWidth: 320, guiHeight: 240 });
+assert.deepEqual(calls, [
+  ['mccs:gui/container/generic_54', 0, 0, 176, 125, 72, 9, 176, 125],
+  ['mccs:gui/container/generic_54', 0, 126, 176, 96, 72, 134, 176, 96],
+], 'generic_54 必须按 Screen 两段 blit');
+assert.deepEqual(labels, [['Chest', 80, 15], ['Inventory', 80, 137]]);
+console.log(`hud layout: hotbar 9 / inventory 46 / status 10 hearts / containers 4 / 176×166 · 坐标通过`);

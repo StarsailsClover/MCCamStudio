@@ -6,7 +6,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AreaHeader } from './AreaTree.jsx';
 import { HUD_ASSETS } from '../hud/catalog.js';
-import { CONTAINER_LAYOUTS, SLOT } from '../hud/layout.js';
+import { CONTAINERS, inventoryLayout, containerLayout } from '../hud/layout.js';
 import {
   Check, Copy, Grid3x3, Image as ImageIcon, Layers, Maximize2, Search, SlidersHorizontal, ZoomIn,
 } from './icons.jsx';
@@ -196,9 +196,13 @@ export default function HudStudio({ node, ctx }) {
     setNineH(Math.max(nine.border * 2 + 2, Math.min(64, selected.size[1] + 18)));
   }, [selected.id, nine?.border, selected.size[0], selected.size[1]]);
   const isScreen = selected.kind === 'screen' && selected.size[0] === 256 && selected.size[1] === 256;
-  const layout = CONTAINER_LAYOUTS[selected.id];
+  const screenKey = selected.id.startsWith('mccs:gui/container/') ? selected.id.slice('mccs:gui/container/'.length) : '';
+  const layout = screenKey === 'inventory'
+    ? inventoryLayout(176, 166)
+    : (CONTAINERS[screenKey] ? containerLayout(screenKey, 176, CONTAINERS[screenKey].h) : null);
+  const screenH = layout?.h || 166;
   const shotW = (isScreen && crop ? 176 : selected.size[0]) * scale;
-  const shotH = (isScreen && crop ? 166 : selected.size[1]) * scale;
+  const shotH = (isScreen && crop ? screenH : selected.size[1]) * scale;
 
   return (
     <div className="hud-studio">
@@ -271,11 +275,11 @@ export default function HudStudio({ node, ctx }) {
             </div>
             {isScreen ? (
               <div className="hud-bgseg">
-                <button type="button" className={crop ? 'on' : ''} onClick={() => setCrop(true)} title="原版 blit 区域 176×166">裁 176×166</button>
+                <button type="button" className={crop ? 'on' : ''} onClick={() => setCrop(true)} title={`原版 blit 区域 176×${screenH}`}>裁 176×{screenH}</button>
                 <button type="button" className={!crop ? 'on' : ''} onClick={() => setCrop(false)} title="完整 256×256 图集">全景</button>
                 {layout ? (
-                  <button type="button" className={showSlots ? 'on' : ''} onClick={() => setShowSlots((v) => !v)} title={`${layout.label} · ${layout.slots.length} 个槽位`}>
-                    槽位 {layout.slots.length}
+                  <button type="button" className={showSlots ? 'on' : ''} onClick={() => setShowSlots((v) => !v)} title={`${label(selected)} · ${layout.all.length} 个槽位`}>
+                    槽位 {layout.all.length}
                   </button>
                 ) : null}
               </div>
@@ -300,15 +304,16 @@ export default function HudStudio({ node, ctx }) {
                 />
                 {layout && showSlots && crop ? (
                   <div className="hud-slots" aria-hidden="true">
-                    {layout.slots.map((sl, i) => (
+                    {layout.all.map((sl) => (
                       <i
-                        key={i}
+                        key={sl.id}
                         className="hud-slot"
+                        title={sl.id}
                         style={{
-                          left: px(sl.x * scale),
-                          top: px(sl.y * scale),
-                          width: px(SLOT * scale),
-                          height: px(SLOT * scale),
+                          left: px((sl.x - 1) * scale),
+                          top: px((sl.y - 1) * scale),
+                          width: px(18 * scale),
+                          height: px(18 * scale),
                         }}
                       />
                     ))}
@@ -323,7 +328,7 @@ export default function HudStudio({ node, ctx }) {
             <ImageIcon size={11} />
             <span className="mono hud-path">{selected.source}</span>
             <span className="grow" />
-            <span className="mono">{isScreen && crop ? 'blit 176×166 · ' : ''}{layout && showSlots && crop ? `${layout.slots.length} 槽 · ` : ''}{selected.scale}× 默认</span>
+            <span className="mono">{isScreen && crop ? `blit 176×${screenH} · ` : ''}{layout && showSlots && crop ? `${layout.all.length} 槽 · ` : ''}{selected.scale}× 默认</span>
           </div>
         </main>
 
@@ -337,7 +342,7 @@ export default function HudStudio({ node, ctx }) {
             <div className="hud-kv"><span>默认倍率</span><code>{selected.scale}×</code></div>
             <div className="hud-kv"><span>九宫格</span><code>{nine ? `${nine.border}px` : '—'}</code></div>
             <div className="hud-kv"><span>动画</span><code>{anim ? `${anim.frames?.length || '?'} 帧` : '单帧'}</code></div>
-            <div className="hud-kv"><span>槽位</span><code>{layout ? `${layout.slots.length} 个` : '—'}</code></div>
+            <div className="hud-kv"><span>槽位</span><code>{layout ? `${layout.all.length} 个` : '—'}</code></div>
             <div className="hud-note">{selected.note || (selected.kind === 'screen' ? '256×256 图集；原版只 blit 左上 176×166 可见区' : '来自 26.4 client.jar，未重绘、未换色。')}</div>
           </section>
 

@@ -639,3 +639,12 @@
 - 右臂/左臂箱体从 `[-7,-3]/[3,7]` 修正为 TNPmeme/原版 `[-8,-4]/[4,8]`，腿 `[-4,0]/[0,4]`；之前臂盒向躯干内缩 1 格，和 body 共面重叠，右臂看起来像材质损坏。
 - 回归：`eye-rig-test` 33 pass / 0 fail（新增间距锁定、2 texel 虹膜）；`test-all --node` 34/35，唯一 `hole-test` 失败是本地缺 `ffmpeg`，不是代码失败。`npm run build` 通过。
 - 本地 WebGPU 截图：`atlas-panel.png`（面板 + 图集 + 实时眼层）、`atlas-only.png`（蓝/红框）、`atlas-drag.png`（拖成 2×2 后孔变 12 格）、`atlas-gap.png`（解锁间距）、`char-full.png`（手臂箱体修正后）。
+
+## 2026-12-12 第二十九批：真正接入 TNPmeme 的 lidQuads / irisQuads
+
+- 前二十八批里的 `faceLayers.js` 是“按 TNPmeme 结构重写”，不是代码复用；用户追问后审计确认：`AtlasPicker` 是逐行搬的，但 `lid.js` 只有公式同源，`eyeModel.js/eyepair.js/eyeTrack.js` 没进主路径。
+- 新增 `src/lib/tnpLid.js`：直接从 `TNPmeme/src/lib/lid.js` 搬 `eyesOf / autoLid / autoLash / lashStrip / lidQuads / irisOffsets / irisQuads`。唯一改动是顶点第 7 分量：TNPmeme 的固定 `1`（头）换成 MCCS 的 `BONE_INDEX.head`。
+- `src/lib/faceLayers.js` 改成适配器：眼白仍由 MCCS 补（TNPmeme 没有单独 sclera quad）；虹膜几何来自 `irisQuads`，眼皮/睫毛几何来自 `lidQuads`；只重映射 decal UV、z 层级和单眼偏移，不再自己写眼皮/虹膜公式。
+- 适配细节：虹膜/睫毛在 TNPmeme 里是独立小贴图，UV 0..0.5/0.5..1；MCCS 统一用 64×64 decal，所以 `remapIris/remapLash` 把 UV 换到原皮肤 atlas。睁眼那只眼不重复画 `lidQuads` 的 lash（底图已有原睫毛），闭眼才出现。
+- 回归：`eye-rig-test` 33 pass / 0 fail；`test-all --node` 37/38，唯一 `hole-test` 失败仍是本地缺 `ffmpeg`；`npm run build` 通过。
+- 仍需：真机/本地 WebGPU 的睁眼/闭眼近景需按新实现重截并让用户验收；`eyeModel.js` 的 3D 眼珠/肌肉仍未接主路径。

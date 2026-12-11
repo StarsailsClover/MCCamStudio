@@ -109,3 +109,11 @@ TNPmeme 参考结论：主脸走 `eraseIris` + `paintFace`/`irisQuads`；`buildE
 - 虹膜间距默认锁定；`faceStyle.irisLock=false` 时用 `faceStyle.irisGap`，几何在 `faceLayers.js` 的 `gap`，眼窝孔不跟着动。
 - 手臂箱体已对齐 TNPmeme：`rarm [-8,-4]`、`larm [4,8]`、`rleg [-4,0]`、`lleg [0,4]`；不要再向内缩，否则会和 body 共面。
 - 回归：`node scripts/eye-rig-test.mjs` = 33 pass；`node scripts/test-all.mjs --node` 本地 34/35（`hole-test` 依赖 ffmpeg，本地没装）。
+
+## 11. 2026-12-12 真正复用 TNPmeme lidQuads / irisQuads
+
+- `src/lib/tnpLid.js` 是 `TNPmeme/src/lib/lid.js` 的搬运版：`eyesOf/autoLid/autoLash/lashStrip/lidQuads/irisOffsets/irisQuads` 全部保留；唯一改动是顶点 part 从 TNPmeme 的 `1` 改成 MCCS 的 `BONE_INDEX.head`。
+- `src/lib/faceLayers.js` 现在是适配器：虹膜几何 = `irisQuads`，眼皮/睫毛几何 = `lidQuads`；MCCS 只补眼白、把 UV 重映射到 64×64 decal、覆盖 z 层级、加单眼偏移。不要再把 `eyesOf`/`lidQuads` 的公式在 faceLayers 里重写一遍。
+- 睁眼不画 `lidQuads` 的 lash（底图已有原睫毛），闭眼才画；这是 MCCS 与 TNPmeme 独立贴图管线的差异，不是改 TNPmeme 的几何公式。
+- 当前回归：`eye-rig-test` 33 pass / 0 fail；`test-all --node` 37/38（`hole-test` 本地缺 ffmpeg）；`npm run build` 通过。
+- 仍待：用户对本地 WebGPU 新版睁眼/闭眼近景验收；`eyeModel.js` 的 3D 眼珠/肌肉仍未进主路径。

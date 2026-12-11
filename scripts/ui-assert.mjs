@@ -426,6 +426,14 @@ for (const c of CASES) {
     if (!hudCrop.ok) fails.push('HUD 槽位用例选不中 inventory');
     if (hudCrop.slots !== 46) fails.push(`HUD inventory 槽位 ${hudCrop.slots}≠46`);
     if (hudCrop.w !== 352) fails.push(`HUD 裁切宽 ${hudCrop.w}≠352`);
+    const hudChest = await page.evaluate(async () => {
+      const ok = window.__hudStudio?.select('mccs:gui/container/generic_54');
+      await new Promise((r) => setTimeout(r, 120));
+      return { ok, slots: window.__hudStudio?.slots(), h: Math.round(document.querySelector('.hud-shot')?.getBoundingClientRect().height || 0) };
+    });
+    if (!hudChest.ok) fails.push('HUD 槽位用例选不中 generic_54');
+    if (hudChest.slots !== 90) fails.push(`HUD generic_54 槽位 ${hudChest.slots}≠90`);
+    if (hudChest.h !== 444) fails.push(`HUD generic_54 裁切高 ${hudChest.h}≠444`);
     const hudNine = await page.evaluate(async () => {
       const ok = window.__hudStudio?.select('minecraft:widget/button');
       await new Promise((r) => setTimeout(r, 450));
