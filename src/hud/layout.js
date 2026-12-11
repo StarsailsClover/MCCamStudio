@@ -288,8 +288,10 @@ function screenDef(texture, groups, {
   progress = null,
   rows = 0,
   labels = true,
+  overlays = [],
+  emptyIcons = {},
 } = {}) {
-  return { texture, w, h, groups, title, inventoryTitle, player, progress, rows, labels };
+  return { texture, w, h, groups, title, inventoryTitle, player, progress, rows, labels, overlays, emptyIcons };
 }
 
 const FURNACE_GROUPS = [
@@ -390,6 +392,36 @@ const CONTAINERS = {
     { key: 'result', x: 220, y: 37 },
   ], { w: 276, h: 166, player: [108, 84], inventoryTitle: [107, 72] }),
 
+  /* 马/鹦鹉螺：AbstractMountInventoryScreen；储物格固定按 5×3 预览（原版最多 15 格）。 */
+  horse: screenDef('mccs:gui/container/horse', [
+    { key: 'saddle', x: 8, y: 18 },
+    { key: 'armor', x: 8, y: 36 },
+    { key: 'storage', x: 80, y: 18, cols: 5, rows: 3 },
+  ], {
+    overlays: [
+      { id: 'minecraft:container/horse/chest_slots', x: 79, y: 17, w: 90, h: 54 },
+      { id: 'minecraft:container/slot', x: 7, y: 17, w: 18, h: 18 },
+      { id: 'minecraft:container/slot', x: 7, y: 35, w: 18, h: 18 },
+    ],
+    emptyIcons: {
+      saddle: 'minecraft:container/slot/saddle',
+      armor: 'minecraft:container/slot/horse_armor',
+    },
+  }),
+  nautilus: screenDef('mccs:gui/container/nautilus', [
+    { key: 'saddle', x: 8, y: 18 },
+    { key: 'armor', x: 8, y: 36 },
+  ], {
+    overlays: [
+      { id: 'minecraft:container/slot', x: 7, y: 17, w: 18, h: 18 },
+      { id: 'minecraft:container/slot', x: 7, y: 35, w: 18, h: 18 },
+    ],
+    emptyIcons: {
+      saddle: 'minecraft:container/slot/saddle',
+      armor: 'minecraft:container/slot/nautilus_armor_inventory',
+    },
+  }),
+
   shulker_box: screenDef('mccs:gui/container/shulker_box', [
     { key: 'shulker', x: 8, y: 18, cols: 9, rows: 3 },
   ], { h: 167, inventoryTitle: [8, 73] }),
@@ -438,7 +470,7 @@ function grid(key, x, y, cols, rows) {
 }
 
 /** 容器布局；返回 GUI 像素坐标。 */
-export function containerLayout(screenId, guiWidth, guiHeight, { items = {} } = {}) {
+export function containerLayout(screenId, guiWidth, guiHeight, { items = {}, storageColumns = 5 } = {}) {
   const def = CONTAINERS[screenId];
   if (!def) throw new Error(`containerLayout: unknown screen ${screenId}`);
   const x = intDiv2(guiWidth - def.w);
@@ -446,8 +478,14 @@ export function containerLayout(screenId, guiWidth, guiHeight, { items = {} } = 
   const player = playerSlots(x + def.player[0], y + def.player[1]);
   const slots = {};
   let all = [];
+  const horseColumns = screenId === 'horse'
+    ? Math.max(0, Math.min(5, Math.floor(Number(storageColumns) || 0)))
+    : null;
+  const groups = def.groups
+    .filter((g) => !(screenId === 'horse' && g.key === 'storage' && horseColumns === 0))
+    .map((g) => (screenId === 'horse' && g.key === 'storage' ? { ...g, cols: horseColumns } : g));
 
-  for (const g of def.groups) {
+  for (const g of groups) {
     const cols = g.cols || 1, rows = g.rows || 1;
     const idKey = g.prefix || g.key;
     const group = (cols === 1 && rows === 1)
@@ -460,6 +498,11 @@ export function containerLayout(screenId, guiWidth, guiHeight, { items = {} } = 
   slots.hotbar = player.hotbar;
   all = [...all, ...player.main, ...player.hotbar];
 
+  const overlays = def.overlays
+    .map((o) => ({ ...o, x: x + o.x, y: y + o.y }))
+    .filter((o) => !(screenId === 'horse' && o.id === 'minecraft:container/horse/chest_slots' && horseColumns === 0))
+    .map((o) => (screenId === 'horse' && o.id === 'minecraft:container/horse/chest_slots'
+      ? { ...o, w: horseColumns * 18 } : o));
   const title = def.title ? [x + def.title[0], y + def.title[1]] : null;
   const progress = def.progress ? {
     kind: def.progress,
@@ -470,6 +513,7 @@ export function containerLayout(screenId, guiWidth, guiHeight, { items = {} } = 
     screenId, x, y, w: def.w, h: def.h,
     texture: def.texture, rows: def.rows,
     title, inventoryTitle: [x + def.inventoryTitle[0], y + def.inventoryTitle[1]],
-    labels: def.labels, slots, all, emptyIcons: {}, items, progress,
+    labels: def.labels, slots, all, emptyIcons: def.emptyIcons, overlays,
+    storageColumns: horseColumns, items, progress,
   };
 }

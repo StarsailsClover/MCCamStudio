@@ -59,6 +59,10 @@
               <option value="dropper">投掷器</option>
               <option value="brewing_stand">酿造台</option>
             </optgroup>
+            <optgroup label="坐骑">
+              <option value="horse">马 / 羊驼</option>
+              <option value="nautilus">鹦鹉螺</option>
+            </optgroup>
             <optgroup label="工作站">
               <option value="anvil">铁砧</option>
               <option value="enchanting_table">附魔台</option>
@@ -77,6 +81,10 @@
             <input id="lit" type="range" min="0" max="1" step="0.01" value="0.65" />
             <label class="hud-row" for="burn"><span>烧炼</span><output id="burn-out">0.45</output></label>
             <input id="burn" type="range" min="0" max="1" step="0.01" value="0.45" />
+          </div>
+          <div id="horse-controls" hidden>
+            <label class="hud-row" for="storage"><span>储物列</span><output id="storage-out">5</output></label>
+            <input id="storage" type="range" min="0" max="5" step="1" value="5" />
           </div>
           <p class="hud-hint">背景按 Screen 可见区 blit；槽位来自对应 Menu；熔炉火焰/进度来自 AbstractFurnaceScreen。</p>
         </section>

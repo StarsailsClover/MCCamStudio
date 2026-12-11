@@ -317,6 +317,8 @@ const CONTAINER_TITLES = Object.freeze({
   smithing: 'Upgrade Gear',
   crafter: 'Crafter',
   merchant: 'Trading',
+  horse: 'Horse',
+  nautilus: 'Nautilus',
   shulker_box: 'Shulker Box',
   generic_54: 'Chest',
 });
@@ -359,9 +361,10 @@ export function drawContainer(ctx, {
   labels = {},
   litProgress = 0,
   burnProgress = 0,
+  storageColumns = 5,
 } = {}) {
   if (!assets) throw new Error('drawContainer: assets required');
-  const L = containerLayout(screenId, guiWidth, guiHeight);
+  const L = containerLayout(screenId, guiWidth, guiHeight, { storageColumns });
   ctx.save();
   ctx.imageSmoothingEnabled = false;
   const bg = assets.get(L.texture);
@@ -371,6 +374,9 @@ export function drawContainer(ctx, {
     ctx.drawImage(bg, 0, 126, L.w, 96, L.x, L.y + topH, L.w, 96);
   } else {
     ctx.drawImage(bg, 0, 0, L.w, L.h, L.x, L.y, L.w, L.h);
+  }
+  for (const o of L.overlays) {
+    ctx.drawImage(assets.get(o.id), o.x, o.y, o.w, o.h);
   }
   drawFurnaceProgress(ctx, assets, L, litProgress, burnProgress);
 
@@ -391,7 +397,11 @@ export function drawContainer(ctx, {
 
   for (const s of L.all) {
     const img = imageOf(items[s.id]);
-    if (img) ctx.drawImage(img, s.x, s.y, s.w, s.h);
+    if (img) {
+      ctx.drawImage(img, s.x, s.y, s.w, s.h);
+    } else if (L.emptyIcons[s.id]) {
+      ctx.drawImage(assets.get(L.emptyIcons[s.id]), s.x, s.y, 16, 16);
+    }
   }
   ctx.restore();
   return L;

@@ -215,6 +215,31 @@ assert.deepEqual(me.slots.result, { id: 'result', x: 242, y: 74, w: 16, h: 16 })
 assert.deepEqual(me.slots.main[0], { id: 'main.0.0', x: 130, y: 121, w: 16, h: 16 });
 assert.deepEqual(me.inventoryTitle, [129, 109]);
 
+const hr = containerLayout('horse', 320, 240);
+assert.deepEqual([hr.w, hr.h, hr.x, hr.y], [176, 166, 72, 37]);
+assert.deepEqual(hr.slots.saddle, { id: 'saddle', x: 80, y: 55, w: 16, h: 16 });
+assert.deepEqual(hr.slots.armor, { id: 'armor', x: 80, y: 73, w: 16, h: 16 });
+assert.equal(hr.slots.storage.length, 15);
+assert.deepEqual(hr.slots.storage[0], { id: 'storage.0.0', x: 152, y: 55, w: 16, h: 16 });
+assert.deepEqual(hr.slots.storage[14], { id: 'storage.2.4', x: 224, y: 91, w: 16, h: 16 });
+assert.deepEqual(hr.slots.main[0], { id: 'main.0.0', x: 80, y: 121, w: 16, h: 16 });
+assert.deepEqual(hr.overlays[0], { id: 'minecraft:container/horse/chest_slots', x: 151, y: 54, w: 90, h: 54 });
+assert.equal(hr.emptyIcons.armor, 'minecraft:container/slot/horse_armor');
+
+const hr3 = containerLayout('horse', 320, 240, { storageColumns: 3 });
+assert.equal(hr3.slots.storage.length, 9);
+assert.equal(hr3.overlays[0].w, 54);
+assert.equal(hr3.storageColumns, 3);
+const hr0 = containerLayout('horse', 320, 240, { storageColumns: 0 });
+assert.equal(hr0.slots.storage, undefined);
+assert.equal(hr0.overlays.length, 2);
+
+const na = containerLayout('nautilus', 320, 240);
+assert.equal(na.slots.storage, undefined);
+assert.deepEqual(na.slots.armor, { id: 'armor', x: 80, y: 73, w: 16, h: 16 });
+assert.equal(na.overlays.length, 2);
+assert.equal(na.emptyIcons.armor, 'minecraft:container/slot/nautilus_armor_inventory');
+
 const sm = containerLayout('smithing', 320, 240);
 assert.deepEqual(sm.slots.template, { id: 'template', x: 80, y: 85, w: 16, h: 16 });
 assert.deepEqual(sm.slots.result, { id: 'result', x: 170, y: 85, w: 16, h: 16 });
