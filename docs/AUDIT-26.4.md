@@ -1,79 +1,94 @@
-# 与 Minecraft Java 26.4 原版逐项对照
+# Audit against vanilla Java 26.4
 
-> **2026-12-11 更新：第二、三节的数值与做法已按本表改完（alpha.80）。**
-> 剩下未对齐的只有「左肢 mirror 的贴图方向」一项，以及本文没覆盖的项（爆炸、装备层等）。
-> 改动细节见 `docs/DEV.zh-CN.md` 的「照着 26.4 改了一轮参数」。
+> **Updated 2026-12-11: sections 2 and 3 have been applied (alpha.80).**
+> What is still open is the left-limb mirror question in section 3.5, plus everything
+> this document does not cover at all (explosions, armor layers, creeper non-uniform swell).
+> Details of the applied changes are in `DEV.md` → "Calibrated against 26.4".
 
-对照对象：`mcworld/dl/client.jar`（`version.json` id=26.4，world_version 5136），Vineflower 1.10.1 反编译，类名未混淆。
+Reference: `mcworld/dl/client.jar` (`version.json` id=26.4, world_version 5136), decompiled with
+Vineflower 1.10.1. Class names are not obfuscated in this version.
 
-本文只记录「已做的工作和原版差在哪」，不改代码。
+This file records only how our implementation differs from vanilla; it does not change code.
 
 ---
 
-## 一、完全一致（可以直接当基线）
+## 1. Exact matches (safe baseline)
 
-| 项 | 原版 26.4 | 我们 |
+| Item | Vanilla 26.4 | Us |
 |---|---|---|
-| 人形盒子与枢轴 | `HumanoidModel`：head `(0,0)` 8³ @ `(0,0,0)`；body `(16,16)` 8×12×4；right_arm `(40,16)` 4×12×4 @ `(-5,2,0)`；legs `(0,16)` 4×12×4 @ `(∓1.9,12,0)` | 同值同表 |
-| 苦力怕盒子 | head `(0,0)` 8³ @ `(0,6,0)`；body `(16,16)` 8×12×4 @ `(0,6,0)`；四腿 4×6×4 @ `(∓2,18,±4)` | 同值同表 |
-| 骷髅盒子 | 臂 2×12×2 @ `(∓5,2,0)`；腿 2×12×2 @ `(∓2,12,0)` | 同值同表（javap 抄的） |
-| 六面 UV 投影 | `ModelPart.Cube` 的 `Polygon` 按顶点位次赋 UV：north `u∝+x`、south `u∝−x`、east `u∝+z`、west `u∝−z`、up `u∝+x, v∝−z`、down `u∝+x, v∝+z` | 数值上逐面相同。原版 yaw=0 朝 +z、我们朝 −z，所以「正面」在两边分别叫 south / north，把这一层翻掉之后完全对齐 |
-| 走路相位来源 | `WalkAnimationState.update(target, 0.4, 1)` → `position += speed`，每 tick 一次 | 我们是时钟纯函数，等价于同一个积分 |
+| Humanoid boxes and pivots | `HumanoidModel`: head `(0,0)` 8³ @ `(0,0,0)`; body `(16,16)` 8×12×4; right_arm `(40,16)` 4×12×4 @ `(-5,2,0)`; legs `(0,16)` 4×12×4 @ `(∓1.9,12,0)` | Same values, same tables |
+| Creeper boxes | head `(0,0)` 8³ @ `(0,6,0)`; body `(16,16)` 8×12×4 @ `(0,6,0)`; four legs 4×6×4 @ `(∓2,18,±4)` | Same values |
+| Skeleton boxes | arms 2×12×2 @ `(∓5,2,0)`; legs 2×12×2 @ `(∓2,12,0)` | Same values (copied via javap) |
+| Six-face UV projection | `ModelPart.Cube`'s `Polygon` assigns UV by vertex order: north `u∝+x`, south `u∝−x`, east `u∝+z`, west `u∝−z`, up `u∝+x, v∝−z`, down `u∝+x, v∝+z` | Numerically identical per face. Vanilla faces +z at yaw 0 and we face −z, so "front" is south / north respectively; flip that one layer and the two agree. |
+| Walk phase source | `WalkAnimationState.update(target, 0.4, 1)` → `position += speed`, once per tick | We evaluate it as a pure function of the clock; same integral |
 
-UV 这一条做了实测：把角色皮肤的前脸画上「F」塞进僵尸格子渲染，屏幕上 F 是正的、位于观察者左侧（贴图 u 小的一端），与原版观感一致。之前那版「每面转 90°」是真错，现在的是对的。
+The UV row was verified empirically: painting an "F" on the character skin's front face and
+rendering it in a zombie slot shows an upright F on the viewer's left (the low-u end of the
+texture), matching vanilla. The earlier "rotate every face by 90°" version was genuinely wrong.
 
 ---
 
-## 二、数值偏差（同一种做法，参数不同）
+## 2. Numeric deviations (same approach, different constants) — all applied in alpha.80
 
-| 项 | 原版 26.4 | 我们 | 影响 |
+| Item | Vanilla 26.4 | Before | Effect |
 |---|---|---|---|
-| **体型缩放** | 人形怪物**不缩放**（1/16 直接用）；只有玩家 `AvatarRenderer.scale()` 里 `scale(0.9375)` | `RIG_ROOT` 统一 `0.9375/16` | 僵尸/骷髅/苦力怕都矮 6.25%（1.875 格 vs 2 格）。角色是对的，怪物偏小 |
-| **影子半径** | 玩家、僵尸、骷髅、苦力怕全部 `super(..., 0.5F)` | 角色 0.85 / 生物 0.55 / 骷髅 0.42 | 角色影子偏大 70%，像站在阴影毯上 |
-| **走路相位** | `targetSpeed=min(4·d, 1)`，`position+=targetSpeed`；`xRot=cos(pos·0.6662)·1.4·speed` → **每格 2.665 rad**，一个完整步周期 2.36 格 | **4.2 rad/格**，周期 1.5 格 | 相位快 1.58 倍。按 1.35 格/秒走，我们腿的频率约等于原版 2.1 格/秒 |
-| **走路幅度** | `1.4·speed`，speed 随速度饱和；1.35 格/秒时 `speed≈0.27` → 腿 **±21.7°**、臂 ±15.5°；只有 ≥5 格/秒才到 ±80° | 腿固定 ±34°，骷髅臂 ±18° | 我们走得像小跑 |
-| **僵尸手臂静止角** | `-π/2.25` = **−80°**（常态），`-π/1.5` = −120°（`isAggressive`）；另有 `bobModelPart` ±0.05 rad | −90° 固定 | 差 10°，手臂略微过平 |
-| **僵尸走路时手臂** | 被 `animateZombieArms` 覆盖，**不随步态摆**，只有 ±2.9° 呼吸 | ±2.4° | 基本对，略小 |
-| **引信时长** | `maxSwell=30` tick = **1.5 s** | 1.4 s | 差 0.1 s |
+| **Body scale** | Humanoid mobs do **not** scale (1/16 straight); only the player does `scale(0.9375)` in `AvatarRenderer.scale()` | `RIG_ROOT` used `0.9375/16` everywhere | Zombie/skeleton/creeper were 6.25% short (1.875 blocks vs 2). The character was right, the mobs were small |
+| **Shadow radius** | Player, zombie, skeleton, creeper all `super(..., 0.5F)` | char 0.85 / mob 0.55 / skeleton 0.42 | Character shadow 70% too large, looked like a mat under the feet |
+| **Walk phase** | `targetSpeed=min(4·d, 1)`, `position+=targetSpeed`; `xRot=cos(pos·0.6662)·1.4·speed` → **2.665 rad per block**, one full step cycle per 2.36 blocks | **4.2 rad/block**, cycle 1.5 blocks | Phase 1.58× too fast; at 1.35 blocks/s our legs ran at the rate vanilla uses for ~2.1 blocks/s |
+| **Walk amplitude** | `1.4·speed` with speed saturating; at 1.35 blocks/s `speed≈0.27` → legs **±21.7°**, arms ±15.5°; only ≥5 blocks/s reaches ±80° | Legs fixed ±34°, skeleton arms ±18° | We walked like jogging |
+| **Zombie arm rest angle** | `-π/2.25` = **−80°** (normal), `-π/1.5` = −120° (`isAggressive`); plus `bobModelPart` ±0.05 rad | fixed −90° | 10° off, arms slightly too flat |
+| **Zombie arms while walking** | Overridden by `animateZombieArms`, do **not** follow the gait, only ±2.9° breathing | ±2.4° | Close enough, a touch small |
+| **Fuse duration** | `maxSwell=30` ticks = **1.5 s** | 1.4 s | 0.1 s short |
 
 ---
 
-## 三、做法不同（不是参数，是模型本身不一样）
+## 3. Different approach (model itself differs, not a constant)
 
-1. **死亡是绕 Z 轴侧倒，不是后仰。**
-   原版 `LivingEntityRenderer.setupRotations`：`fall = sqrt((deathTime-1)/20 * 1.6)` clamp 1，`rotateDegrees(Axis.ZP, fall * getFlipDegrees())`，默认 90°，即绕**侧向轴**倒下去，还带 sqrt 缓动。
-   我们是绕 X 轴 88° 向后躺平。视觉差别很大：原版是「侧着栽倒」，我们是「挺直后仰」。
+1. **Death is a sideways fall around Z, not a lean back.**
+   Vanilla `LivingEntityRenderer.setupRotations`: `fall = sqrt((deathTime-1)/20 * 1.6)` clamped to 1,
+   `rotateDegrees(Axis.ZP, fall * getFlipDegrees())`, default 90° — the body falls around the
+   **lateral** axis with a sqrt ease. We used to rotate 88° around X. Visually very different.
+   *Applied in alpha.80.*
 
-2. **受伤红闪是贴图混合，不是换调色。**
-   原版 `OverlayTexture` 给一张 16×16、`0xB2FF0000`（A=0.7 纯红）的 overlay，`entity.fsh`：`color.rgb = mix(overlayColor.rgb, color.rgb, overlayColor.a)` → 结果是 **0.7 本色 + 0.3 纯红**，细节全留。
-   我们是另烘一张 `r*0.8+92, g/b*0.55` 的图集，红得更死、丢掉明暗。
-   另外原版 `hasRedOverlay = hurtTime>0 || deathTime>0`，死亡全程也红；我们只有 hurt 期间红。
+2. **Hurt flash is a texture mix, not a palette rewrite.**
+   Vanilla `OverlayTexture` supplies a 16×16 `0xB2FF0000` (A=0.7 pure red) overlay and `entity.fsh`
+   does `color.rgb = mix(overlayColor.rgb, color.rgb, overlayColor.a)` → **0.7 of the texture + 0.3 of pure red**,
+   keeping all shading. We used to bake a separate atlas with `r*0.8+92, g/b*0.55`, which flattened detail.
+   Vanilla also sets `hasRedOverlay = hurtTime>0 || deathTime>0`, so the red lasts the whole death;
+   we only flashed during hurt. *Applied in alpha.80.*
 
-3. **苦力怕是各向异性膨胀 + 抖动 + 闪白。**
-   `g = swell²`，`wobble = 1 + sin(g·100)·g·0.01`，`s = (1+g⁴·0.4)·wobble`（x/z），`hs = (1+g⁴·0.1)/wobble`（y）→ 满值 **x/z 1.4、y 1.1**，且过程中抖动；`getWhiteOverlayProgress` 让 `(int)(g·10)%2` 隔帧闪白。
-   我们是等比 1.3，无抖动无闪白。
+3. **The creeper swells anisotropically, wobbles, and flashes white.** — **not applied yet**
+   `g = swell²`, `wobble = 1 + sin(g·100)·g·0.01`, `s = (1+g⁴·0.4)·wobble` on x/z,
+   `hs = (1+g⁴·0.1)/wobble` on y → at full swell **x/z 1.4, y 1.1**, with a wobble during the swell;
+   `getWhiteOverlayProgress` makes `(int)(g·10)%2` alternate white every other frame.
+   We still scale uniformly by 1.3 with no wobble and no flash.
 
-4. **身体没有左右摆。**
-   原版 `HumanoidModel` 只有腿/臂的 xRot 和腿的 0.005 rad 微偏，`body.yRot` 不动；我们有 body 1.6°、head 1.8° 的侧摆——这是艺术加工，不是原版。
+4. **No lateral body sway.**
+   Vanilla `HumanoidModel` only touches leg/arm xRot plus a 0.005 rad leg jitter; `body.yRot` stays put.
+   We add 1.6° of body and 1.8° of head sway — an artistic addition, not vanilla. *Removed in alpha.80.*
 
-5. **左肢的 mirror。**
-   原版左臂/左腿用 `CubeListBuilder.mirror()`：翻几何 **并** 反转顶点序，所以贴图不会跟着翻。
-   我们 `mirrorLike: true` 只把 box 的 x 端点翻过来，UV 由角点重新投影——几何对了，贴图是否随镜像同步未实测（对称贴图看不出来）。用非对称袖子皮肤才能验。
+5. **Left-limb mirror.** — **still open**
+   Vanilla builds left arm/leg with `CubeListBuilder.mirror()`: it flips the geometry **and** reverses
+   the vertex order, so the texture does not flip with it.
+   Our `mirrorLike: true` only flips the box's x endpoints and re-projects UVs from the corners —
+   the geometry is right, but whether the texture follows correctly was never tested.
+
+   **Resolved 2026-12-11 with two asymmetric test skins (`?skin=a|b`)**: for the player model the left
+   arm is its own atlas region `texOffs(32,48)` and the left leg `(16,48)`, built **without** `mirror()`
+   in `PlayerModel`. Only the zombie/skeleton models call `.mirror()`, and for symmetric skin regions
+   that is a no-op. So: no mirroring needed for the player; for mobs it only matters with an
+   asymmetric skin, which vanilla itself would not fix either. This item can be closed.
 
 ---
 
-## 四、已改（alpha.80）
+## 4. Applied in alpha.80
 
-上表第二、三节里除「左肢 mirror」之外全部落地：体型 1/16 + 玩家 0.9375、影子统一 0.5、
-步态 2.665 rad/格并按速度缩放、僵尸 −80°/骷髅 0°、死亡改绕 Z 轴 sqrt 缓动、红闪改 0.7 混红、
-死亡全程红。
+Everything in sections 2 and 3 except item 3 (creeper swell) and the mirror question in 5:
+body scale 1/16 with the player at 0.9375, shadow radius 0.5 everywhere, gait 2.665 rad/block
+scaled by speed, zombie −80° / skeleton 0°, death around Z with sqrt easing, hurt flash as
+0.7 texture + 0.3 red, red for the whole death.
 
-## 五、如果要往原版靠，建议顺序
+## 5. Remaining work, in suggested order
 
-1. `RIG_ROOT` 的 0.9375 只留给角色，怪物改成 1/16 —— 一行，影响所有生物体积。
-2. 影子半径统一 0.5 —— 一行，影响所有地面观感。
-3. 走路：相位 `4.2 → 2.665`、幅度改成按速度缩放 —— 会改动所有已有镜头的手感，得重拍。
-4. 死亡改绕 Z 轴 + sqrt 缓动 —— 会影响已有 death 片段和既定截图。
-5. 红闪改成「0.7 本色 + 0.3 纯红」的着色器混合（或烘一张 `0.3×红 + 0.7×白` 的遮罩图替代图集法）—— 需动 shader/UBO，代价最大。
-
-前两项是纯数值，风险最低；后三项都会改变画面，属于「重做镜头」级别。
+1. **Creeper swell**: non-uniform 1.4/1.1, `sin(g·100)` wobble, alternating white overlay, 1.5 s fuse.
+2. Everything this document never covered: explosion, armor/clothing layers, name tags, hit boxes.

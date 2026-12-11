@@ -1,0 +1,83 @@
+# Status and plan
+
+Self-audit of the 26.4 calibration pass, plus what comes next. Written 2026-12-11.
+
+Everything below is either "done and checked", "done but only eyeballed", or "not done".
+Nothing is listed as done on the strength of it compiling.
+
+---
+
+## 1. What exists
+
+| Area | State | How it was verified |
+|---|---|---|
+| Anvil loading (region + NBT, sparse palettes, block states) | done | Loads a real 26.4 save and renders it |
+| Block models (1303 blocks, six-face UV, non-cube geometry) | done | Rendered side by side with vanilla screenshots |
+| Meshing (culling, per-corner AO, directional shading, one draw call per chunk) | done | Visual + frame time |
+| Water pass, sky, clouds, two-level fog | done | Visual |
+| Character rig (boxes, UVs, pose, clips, timeline) | done | Rendered against `HumanoidModel`/`PlayerModel` values |
+| Mob rigs (zombie, skeleton, creeper) | done | Rendered against `HumanoidRenderer` etc. |
+| World clips (attack / hurt / swell / death) and `sampleHold`/`phase` freeze | done | Frame stills at fixed phases |
+| Behaviour machine (`brain.js`) | done | Two-frame behaviour stills |
+| Walk-along-polyline (`__walk`) | done | Rendered sequence |
+| GL2 backend | done | Every still in this repo |
+| WebGPU backend | **written, not verified on hardware** | Only runs under SwiftShader on the cloud box at 3–4 fps |
+| MP4 export at 60 fps | done | End-to-end regression |
+| 26.4 calibration (scale, shadow, gait, death, hurt flash) | done | Values read from decompiled source, then rendered |
+| Two test skins (`?skin=a`, `?skin=b`) | done | Rendered, and used to settle the mirror question |
+
+## 2. Defects found while auditing my own work
+
+1. **Arm strip (fixed, `496142a`).** The pale band on the right arm was not a texture bug: every
+   second-layer pixel was inflated by 0.5, so the body overlay's outermost column cleared the
+   shoulder line and floated in front of the arm. Fixed by using vanilla arm boxes
+   (`[-7,-3]`/`[3,7]`) and inflating only the head shell, where the hair needs the volume.
+2. **Mob scale** (fixed in `7fe8691`): `RIG_ROOT` had the player's 0.9375 applied to mobs too,
+   which also made them hover 0.094 blocks because `LIFT` assumes 24/16.
+3. **Hurt flash** was a palette rewrite that destroyed shading; replaced with the vanilla
+   `0.7 texture + 0.3 red` mix in both backends.
+4. **Death** was a lean back around X; vanilla falls sideways around Z with a sqrt ease.
+5. **Creeper swell still wrong**: uniform 1.3, no wobble, no alternating white, 1.4 s fuse
+   instead of 1.5 s. This is the last known behavioural deviation.
+6. **`docs/*` language**: three audits were committed in Chinese only, breaking the repo's
+   "English primary + `.zh-CN` copy" convention. Fixed in this commit.
+
+## 3. Process lessons worth keeping
+
+- `__mob(kind, x, y, z, yaw, pose, anim)` takes **seven** arguments. An extra `0` shifts `pose`
+  into `anim` and the legs simply never move — which looks exactly like "the animation is not wired
+  up". Check argument count before debugging animation.
+- `out/still.mjs` evaluates a **synchronous** `new Function`; anything that needs to await must go
+  through `out/probe3.mjs`, or use the `waitMs` argument.
+- `?time=` only changes the sky colour, it does not advance the scene clock. Freeze a pose with
+  `{phase: ...}`, not by leaning on `t`.
+- `az=3.1416` looks at a **character** from behind (character yaw 0 faces −z) but at a **mob** from
+  the front (mobs use the opposite yaw convention). Easy to mislabel a screenshot.
+- Cloud "long take" captures time out around 600 s at 3–4 fps; shoot stills, assemble locally.
+
+## 4. Plan
+
+Ordered by "what unblocks the most".
+
+1. **Creeper swell to vanilla** — non-uniform `x/z 1.4, y 1.1` from `g = swell²`, the
+   `sin(g·100)` wobble, the alternating white overlay, `maxSwell = 30` ticks. Acceptance: three
+   stills at g = 0.33 / 0.66 / 1.0 matching the vanilla formula's numbers, fuse timing measured
+   from the timeline.
+2. **Read lighting from the save** (`SkyLight`/`BlockLight`) instead of re-running BFS, keeping BFS
+   as the fallback for missing chunks. Acceptance: a cave with a lamp looks the same as in game;
+   a hidden-but-lit spot stays lit.
+3. **Biome tints** — parse the section `biomes` palette, sample per (x,z), swap the model
+   constants for the biome table. Acceptance: snow plains grass is white-green, swamp water murky,
+   cherry leaves pink.
+4. **Dimension abstraction + Nether** — see `NETHER.md`. Acceptance: the three stills listed there.
+5. **WebGPU on real hardware** — the backend is unverified. Needs the local Windows box with Edge
+   and a 60–98 fps check, plus a numeric probe that GL2 and WebGPU produce the same pixels for the
+   same frame.
+
+## 5. Open questions for the owner
+
+- Do we rewrite the four Chinese commit messages from this pass? Their hashes are interleaved with
+  commits from the other machine, so rewording rewrites other people's hashes. Current decision:
+  leave history alone, use English conventional commits from now on.
+- SSH commit signing is required by the workflow doc but the cloud box has no signing key
+  (`~/.ssh` only holds `known_hosts`). Either provision a key or record an explicit exception.

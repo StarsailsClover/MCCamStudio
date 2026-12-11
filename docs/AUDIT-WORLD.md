@@ -1,70 +1,91 @@
-# 主世界完成度审计
+# Overworld completeness audit
 
-范围：`src/world/*`（加载、网格、光照、天空）+ `src/assets/*`（方块资产）+ 后端着色。
-基线：Minecraft Java 26.4 存档格式与观感。结论先说：**能拿真实存档拍片，但离「忠实还原」还差三块硬骨头——光照是重算的、群系没读、实体没读。**
+Scope: `src/world/*` (loading, meshing, lighting, sky) + `src/assets/*` (block assets) + the two
+backends' shading. Baseline: Minecraft Java 26.4 save format and look.
+
+Short version: **we can shoot a real save, but three hard gaps remain — lighting is recomputed,
+biomes are never read, and entities are never read.**
 
 ---
 
-## 一、已经对得上的
+## 1. What already matches
 
-| 能力 | 实现 | 备注 |
+| Capability | Implementation | Notes |
 |---|---|---|
-| Anvil 读档 | `region.js` + `nbt.js`：读 `r.x.z.mca`、稀疏 palette、`block_states.data` 位宽自适应、单值 section 快路径 | 属性（`Properties`）单独留了一份，楼梯朝向/门上下半能读到 |
-| 区块裁剪 | `loadWorld({ regions, radius })`，默认 4 格半径 = 9×9 区块 | 越界区块直接丢，不建表 |
-| 方块模型 | `blocks.min.json` 从 26.4 资源烘焙，**1303 个方块**，六面 UV + 非立方体几何（楼梯/台阶/栅栏/门/告示牌…） | 面表带 `CROSS`（十字植被）与 `OPAQUE_SKIP`/`TRANSPARENT` |
-| 方块态 | palette 里的 `facing`/`half`/`open`/`waterlogged` 已进 mesher | 刚接上的一环（`mesher` 现在问 block state，不再只问名字） |
-| 网格 | `mesher.js`：六面邻接剔除、逐角 AO、面朝向明暗（1.00/0.80/0.62/0.50）、按 11 float 顶点上传 | 一个区块一次 draw call |
-| 水 | 单独通道，`alpha 0.78`、顶面 `0.875`、`uv=(-1,-1)` 走纯色 tint | 不采样图集 |
-| 光照烘焙 | `light.js`：天光高度图 BFS + 方块光 BFS（18 种自发光方块），结果按世界坐标存两张 Uint8 | **重算，不读存档** |
-| 天空 | `sky.js`：一天 12 个关键时刻的地平线/天顶色、太阳方位、天光强度、云受光色 | 只输出数值，两个后端共用 |
-| 云 | `clouds.js`：视线与 y=192 平面求交，块状噪声平铺 | `?clouds=off` 可关 |
-| 雾 | `scene.fog = [far*0.30, far*0.88]`，跟视距走 | 只有远近两档，没有群系/水下雾 |
-| 生物 | `mobs.js` + `brain.js`：盒子/UV/骨骼/六个 WorldClip/行为机 | 程序化，**不读存档实体** |
-| 接地阴影 | 每只身体一块 0.5 半径圆斑 | 26.4 对齐 |
+| Anvil loading | `region.js` + `nbt.js`: reads `r.x.z.mca`, sparse palettes, adaptive `block_states.data` bit width, single-value section fast path | Block properties are kept separately, so stair facing and door halves survive |
+| Chunk clipping | `loadWorld({ regions, radius })`, default radius 4 blocks = 9×9 chunks | Out-of-range chunks are dropped |
+| Block models | `blocks.min.json` baked from 26.4 assets, **1303 blocks**, six-face UV plus non-cube geometry (stairs, slabs, fences, doors, signs…) | Face table carries `CROSS` (cross plants) and `OPAQUE_SKIP`/`TRANSPARENT` |
+| Block states | `facing`/`half`/`open`/`waterlogged` from the palette reach the mesher | Newest link: the mesher now asks for a block state, not just a name |
+| Meshing | `mesher.js`: six-face neighbour culling, per-corner AO, face-direction shading (1.00/0.80/0.62/0.50), 11 floats per vertex | One draw call per chunk |
+| Water | Separate pass, `alpha 0.78`, top face at `0.875`, `uv=(-1,-1)` for flat tint | Does not sample the atlas |
+| Light baking | `light.js`: skylight heightmap BFS + block light BFS (18 emissive blocks), stored as two world-space Uint8 maps | **Recomputed, not read from the save** |
+| Sky | `sky.js`: 12 key times of day with horizon/zenith colours, sun direction, sky intensity, cloud lighting | Numbers only; shared by both backends |
+| Clouds | `clouds.js`: ray/plane intersection at y=192, tiled block noise | `?clouds=off` disables |
+| Fog | `scene.fog = [far*0.30, far*0.88]`, follows render distance | Two values only; no biome or underwater fog |
+| Mobs | `mobs.js` + `brain.js`: boxes, UVs, skeletons, six WorldClips, behaviour machine | Procedural, **no save entities** |
+| Contact shadow | One 0.5-radius blob under each body | Aligned with 26.4 |
 
 ---
 
-## 二、有差距的（按对画面的影响排序）
+## 2. Gaps, ordered by visual impact
 
-### 1. 光照是重算的，不是存档里的
-`nbt.js` 完全不读 section 的 `SkyLight`/`BlockLight`，`light.js` 用「高度图 + 自发光方块表」重新 BFS 一遍。
+### 2.1 Lighting is recomputed, not read
+`nbt.js` never reads a section's `SkyLight`/`BlockLight`; `light.js` re-runs BFS from a heightmap
+plus a table of emissive blocks.
 
-- **现象**：红石灯、海晶灯、自定义光源（命令放的光、发光地衣以外的模组方块）不亮；洞穴里原本就有的光会消失；被建筑遮住但存档里仍是 15 的位置会变暗。
-- **代价**：中。改成读存档光需要解析 `SkyLight`/`BlockLight` 两个 2048 字节数组并接进 `lightAtWorld`，BFS 作为「缺块时的兜底」。
-- **顺带**：这也是下界的**前置条件**——下界天光恒 0，重算会把顶板下方照亮。
+- **Symptoms**: redstone lamps, sea lanterns and command-placed lights do not glow; light that
+  exists in a cave disappears; spots that are still 15 in the save but hidden by a build go dark.
+- **Cost**: medium. Reading it means parsing the two 2048-byte arrays and feeding `lightAtWorld`,
+  keeping the BFS as a fallback for missing chunks.
+- **Also**: this is a prerequisite for the Nether — skylight is always 0 there, and recomputing
+  would light the space under the bedrock ceiling.
 
-### 2. 群系没读
-section 的 `biomes` palette 没解析，草方块/树叶/水面的 tint 来自模型里的常量。
+### 2.2 Biomes are never read
+The section `biomes` palette is not parsed; grass, leaves and water tints come from constants in
+the model.
 
-- **现象**：雪原的草是绿的、沙漠的草也是绿的、沼泽水不浑、樱花树叶不变粉。
-- **代价**：小。`paletteOf` 旁边加一个 `biomes` 解析（同样是 palette + data），按 (x,z) 取一次存进 chunk，mesher 把 tint 从常量换成 biome color 表。
+- **Symptoms**: snow biomes have green grass, deserts have green grass, swamp water is clear,
+  cherry leaves never turn pink.
+- **Cost**: small. Parse `biomes` next to `paletteOf` (same palette+data shape), sample one value
+  per (x,z) into the chunk, and let the mesher look up a biome colour table instead of a constant.
 
-### 3. 存档实体没读
-只读方块，`Entities`/`entities/*.mcs` 没碰。世界里的村民、掉落物、画、盔甲架都不会出现。
+### 2.3 Save entities are never read
+Only blocks are read; `Entities`/`entities/*.mcs` are untouched. Villagers, item drops, paintings
+and armor stands in the world never appear.
 
-- **代价**：大。需要实体类型 → 模型/贴图的映射表，等于把 `mobs.js` 扩展成「实体注册表」。
+- **Cost**: large. Needs an entity-type → model/texture registry, i.e. growing `mobs.js` into a
+  real entity registry.
 
-### 4. 方块实体只有烘焙模型
-箱子永远是关的、告示牌一片空白、床是四个方块、熔炉没有火。模型层没有「按 NBT 改几何」的通道。
+### 2.4 Block entities only get their baked model
+Chests are always closed, signs are blank, beds are four separate blocks, furnaces have no fire.
+The model layer has no "change geometry from NBT" path.
 
-### 5. 流体只有水
-岩浆在 `blocks.min.json` 里是一个普通方块，画出来是**不透明静态立方体**：不发光（虽然 `EMIT` 表里有 lava=15，但那是给方块光用的）、顶面不下沉、没有流动方向。
+### 2.5 Fluids: water only
+Lava is an ordinary block in `blocks.min.json`, so it draws as an **opaque static cube**: it emits
+no light (even though `EMIT` has lava=15, that only feeds block light), its surface does not sink,
+and it has no flow direction.
 
-### 6. 天气与昼夜
-没有雨雪；`hour` 是滑杆/URL 参数，不跟存档 `level.dat` 的 `DayTime` 走，也没有「时间自动流逝」。
+### 2.6 Weather and time of day
+No rain or snow. `hour` is a slider/URL parameter; it does not follow `DayTime` from `level.dat`
+and time does not advance on its own.
 
-### 7. 结构层是调试用的
-`props.js` 是「往世界塞方块」的调试接口（塞树、塞火把），不是读 `structure`/`feature`。存档里已生成的结构本来就在方块里，所以拍片够用，做「生成」不够。
+### 2.7 The structure layer is a debug tool
+`props.js` is a "put blocks into the world" debug interface (trees, torches), not a reader for
+`structure`/`feature`. Structures already in the save are in the block data, so shooting is fine;
+generating is not.
 
-### 8. 没有维度概念
-`loadWorld` 的 `base` 写死 `'world'`，`DEFAULT_REGIONS` 写死三个 `r.*`，没有 `DIM-1`/`DIM1` 的选择，也没有按 dimension 调高度/天空/雾。
+### 2.8 No dimension concept
+`loadWorld`'s `base` is hard-coded to `'world'`, `DEFAULT_REGIONS` to three `r.*` names, with no
+`DIM-1`/`DIM1` selection and no per-dimension height, sky or fog.
 
 ---
 
-## 三、建议顺序
+## 3. Suggested order
 
-1. **读存档光照**（1）——单独一项就能把「像不像」拉上一个台阶，也是下界的门票。
-2. **读群系 tint**（2）——投入最小、画面收益最直观。
-3. **维度抽象**（8）——为下界铺路，把「天空/雾/环境光/高度」变成 dimension 参数。
-4. 流体（5）与方块实体（4）——拍特写时才露馅。
-5. 存档实体（3）——等真要做「有人在的世界」再上。
+1. **Read lighting from the save** (2.1) — on its own it lifts "does it look right" a notch, and it
+   is the ticket into the Nether.
+2. **Biome tints** (2.2) — least effort, most visible payoff.
+3. **Dimension abstraction** (2.8) — paves the way for the Nether by turning sky/fog/ambient/height
+   into dimension parameters.
+4. Fluids (2.5) and block entities (2.4) — only visible in close-ups.
+5. Save entities (2.3) — once we actually want "a world with people in it".
