@@ -136,12 +136,15 @@ profession / profession_level 两层，所以幼年只有 `base + baby/type`，�
 
 这一节原来列的三件事都已完成：与 `zombie.png` 的逐像素比对变成了 `F/E/W/U` 自检贴图，
 部件层级从模型类的 `javap` 读了出来，动画链路（关键帧、混合、片段、行为机）落在
-`anim.js` / `clips.js` / `ai.js` 里。
+`anim.js` / `clips.js` / `ai.js` 里。村民成年三层变体与 `BabyVillagerModel` 也已接完。
+
+**边界**：EntityStudio 只负责实体构建、建模、骨骼、UV 和原版动画；交易、等级经验、
+繁殖、AI 目标和生成规则归玩法线，不在这里补。
 
 仍未完成：
 
-1. `skeleton_skull`、`dragon_wall_head`、`decorated_pot`——原版用各自的方块实体模型画，
+1. `skeleton_skull`、`dragon_wall_head`——原版用各自的方块实体模型画，
    贴图在 `textures/entity/*` 下，不在烘焙器生成的方块图集里。需要另开一路贴图来源，
-   而不是再塞一个 `synth` 盒子。
+   而不是再塞一个 `synth` 盒子。`decorated_pot` 已在 ItemStudio 完成，不再列入。
 2. 世界端 mesher 没有方块属性，所以世界里的楼梯永远是 `straight`、门永远只有下半截。
    结构查看器没有这个限制。
