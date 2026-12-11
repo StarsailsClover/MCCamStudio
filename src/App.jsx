@@ -6,7 +6,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useEngine, W, H } from './app/useEngine.js';
 import { camPose } from './lib/camPath.js';
 import { previewAt, ACTION_OPTIONS, actionDuration } from './lib/preview.js';
-import { createHistory, record, endGesture, undo, redo } from './lib/history.js';
+import { createHistory, record, endGesture, undo, redo, canUndo, canRedo } from './lib/history.js';
 import { initialAnim, poseFor, copyAction, dropTrack, appendAction, keyAt, setBone, setValueAt, setTangentAt, insertAt, deleteAt, pickChannel, setSeamGap, moveAnimKey, nearestKey, selectedKey, boneValue } from './state/anim.js';
 import { initialShot, evalShot, setKey, removeKey, moveKey, editKey, moveKeys, setHandle, hasKey, FPS, shotSeconds } from './state/shot.js';
 import { workspaceTree, setKind, splitArea, joinArea, findArea, resizeSplit, countKind } from './state/layout.js';
@@ -68,6 +68,8 @@ export default function App() {
     setAnimState(r.track);
     return true;
   }, []);
+  const animCanUndo = canUndo(animHist.current);
+  const animCanRedo = canRedo(animHist.current);
   const [frame, setFrameState] = useState(0);
   const [playing, setPlaying] = useState(false);
   /* 接缝预演：非空时播放只在 [from,to] 帧之间循环，不动 shot.range */
@@ -450,6 +452,8 @@ export default function App() {
     { id: 'file.pack', label: '导出动画（MP4）', menu: '文件', key: 'Ctrl+F12', run: exportMp4 },
     { id: 'file.still', label: '导出当前帧（PNG）', menu: '文件', key: 'F12', run: exportPng },
 
+    { id: 'edit.undo', label: '撤销动画编辑', menu: '编辑', key: 'Ctrl+Z', disabled: !animCanUndo, run: animUndo },
+    { id: 'edit.redo', label: '重做动画编辑', menu: '编辑', key: 'Ctrl+Shift+Z', disabled: !animCanRedo, run: animRedo },
     { id: 'edit.prefs', label: '首选项（渲染后端）', menu: '编辑', run: () => patchUi({ propsTab: 'render' }) },
     { id: 'sel.all', label: '全选', menu: '选择', key: 'A', run: () => patchUi({ selection: 'character' }) },
     { id: 'sel.none', label: '取消选择', menu: '选择', key: 'Alt+A', run: () => patchUi({ selection: 'none' }) },
@@ -507,7 +511,7 @@ export default function App() {
     { id: 'help.world', label: '打开旧世界页（全部世界工具）', menu: '帮助', run: () => window.open('world.html', '_blank') },
     { id: 'help.search', label: '搜索操作', menu: '帮助', key: 'F3', run: () => setSearchOpen(true) },
   ], [engine, exportMp4, exportPng, keyAll, unkeyAll, patchUi, setFrame, setPlayingSafe, syncLive,
-    ui.sidebar, ui.toolbar, ui.overlay, ui.loop, ui.itemPanel, ui.item, shot.autoClamp]);
+    ui.sidebar, ui.toolbar, ui.overlay, ui.loop, ui.itemPanel, ui.item, shot.autoClamp, animCanUndo, animCanRedo, animUndo, animRedo]);
 
   const opsRef = useRef(ops);
   opsRef.current = ops;
@@ -627,7 +631,7 @@ export default function App() {
     window.__seam = () => seamRef.current;
     window.__animHist = () => ({ undo: animHist.current.stack.length, redo: animHist.current.redo.length });
     window.__perf = () => engine.perf;
-    window.__ops = () => opsRef.current.map(({ id, label, menu, key, checked }) => ({ id, label, menu, key, checked: !!checked }));
+    window.__ops = () => opsRef.current.map(({ id, label, menu, key, checked, disabled }) => ({ id, label, menu, key, checked: !!checked, disabled: !!disabled }));
     window.__op = (id) => { const o = opsRef.current.find((x) => x.id === id); if (o) o.run(); return !!o; };
     /* 出片比对时把 HUD 关掉：fps 数字两边必然不同，不该算进画面差异 */
     window.__hud = (on) => setUi((u) => ({ ...u, overlay: { ...u.overlay, stats: !!on, axes: !!on } }));
@@ -732,6 +736,7 @@ export default function App() {
     animRetimeSeam: (t, gap) => applyAnim((a) => setSeamGap(a, t, gap), 'seam-drag'),
     animMoveKey: (i, t) => applyAnim((a) => moveAnimKey(a, i, t), 'char-drag'),
     animEndGesture, animUndo, animRedo,
+    animCanUndo, animCanRedo,
     animBone: (b, ax) => boneValue(animRef.current, b, ax),
     ...areaCtx,
   };

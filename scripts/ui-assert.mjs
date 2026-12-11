@@ -334,6 +334,9 @@ for (const o of ops) {
 }
 if (dup) opFails.push(`重复 id ${dup} 个`);
 if (ops.length < 40) opFails.push(`操作数 ${ops.length}<40`);
+if (!opIds.has('edit.undo') || !opIds.has('edit.redo')) opFails.push('编辑菜单缺少撤销/重做');
+const undoOp = ops.find((o) => o.id === 'edit.undo');
+if (undoOp && undoOp.key !== 'Ctrl+Z') opFails.push('撤销操作缺少 Ctrl+Z');
 const MENUS = ['文件', '编辑', '视图', '渲染', '动画', '物品', '帮助', '选择', '添加'];
 const stray = ops.filter((o) => !MENUS.includes(o.menu));
 if (stray.length) opFails.push(`未知菜单 ${stray.slice(0, 2).map((o) => o.menu).join('/')}`);
@@ -485,6 +488,7 @@ const keyDrag = await page.evaluate(() => {
   const r = k.getBoundingClientRect();
   return { x: r.x + r.width / 2, y: r.y + r.height / 2, i: +k.dataset.i, t: +window.__anim().track.keys[+k.dataset.i].t };
 });
+let dragged = keyDrag?.t ?? 0;
 if (!keyDrag) animFails.push('时间线没有角色关键帧菱形');
 else {
   await page.mouse.move(keyDrag.x, keyDrag.y);
@@ -492,8 +496,35 @@ else {
   await page.mouse.move(keyDrag.x + 40, keyDrag.y, { steps: 8 });
   await page.mouse.up();
   await new Promise((r) => setTimeout(r, 350));
-  const dragged = await page.evaluate((i) => +window.__anim().track.keys[i].t, keyDrag.i);
+  dragged = await page.evaluate((i) => +window.__anim().track.keys[i].t, keyDrag.i);
   if (Math.abs(dragged - keyDrag.t) < 0.01) animFails.push(`角色关键帧拖动无效（${keyDrag.t}→${dragged}）`);
+  /* Blender 式撤销/重做：拖动后按钮必须可用，点一次回到拖动前，再点恢复 */
+  const undoState = await page.evaluate(() => {
+    const b = [...document.querySelectorAll('button')].find((x) => (x.title || '').includes('撤销动画编辑'));
+    const r = [...document.querySelectorAll('button')].find((x) => (x.title || '').includes('重做动画编辑'));
+    return { undo: b ? !b.disabled : false, redo: r ? !r.disabled : false, undoTitle: b?.title || '', redoTitle: r?.title || '' };
+  });
+  if (!undoState.undo) animFails.push('拖动后撤销按钮仍不可用');
+  if (!undoState.undoTitle.includes('Ctrl+Z')) animFails.push('撤销按钮缺少 Ctrl+Z 提示');
+  if (!undoState.redoTitle.includes('Ctrl+Shift+Z')) animFails.push('重做按钮缺少 Ctrl+Shift+Z 提示');
+  await page.waitForFunction(() => {
+    const b = [...document.querySelectorAll('button')].find((x) => (x.title || '').includes('撤销动画编辑'));
+    return !!b && !b.disabled;
+  }, null, { timeout: 1500 }).catch(() => {});
+  const histBefore = await page.evaluate(() => window.__animHist());
+  await page.evaluate(() => [...document.querySelectorAll('button')].find((x) => (x.title || '').includes('撤销动画编辑'))?.click());
+  await new Promise((r) => setTimeout(r, 300));
+  const undone = await page.evaluate((i) => +window.__anim().track.keys[i].t, keyDrag.i);
+  const histAfter = await page.evaluate(() => window.__animHist());
+  if (Math.abs(undone - keyDrag.t) > 0.01) animFails.push(`撤销没有恢复关键帧时间（${undone}≠${keyDrag.t} hist ${JSON.stringify(histBefore)}->${JSON.stringify(histAfter)}）`);
+  await page.waitForFunction(() => {
+    const b = [...document.querySelectorAll('button')].find((x) => (x.title || '').includes('重做动画编辑'));
+    return !!b && !b.disabled;
+  }, null, { timeout: 1500 }).catch(() => {});
+  await page.evaluate(() => [...document.querySelectorAll('button')].find((x) => (x.title || '').includes('重做动画编辑'))?.click());
+  await new Promise((r) => setTimeout(r, 300));
+  const redone = await page.evaluate((i) => +window.__anim().track.keys[i].t, keyDrag.i);
+  if (Math.abs(redone - dragged) > 0.01) animFails.push(`重做没有恢复关键帧时间（${redone}≠${dragged}）`);
 }
 rows.push({ ws: '动作轨道', fails: animFails });
 

@@ -3,6 +3,8 @@
 Old UI screenshots are kept here so the current `docs/assets/*.png` can be regenerated
 without losing earlier visual states.
 
+- `alpha.28/` — the pre-undo-UI versions of `ui.png`, `anim.png`, `anim-track.png`
+  and `face-channels.png`, kept before the timeline undo/redo buttons and disabled states.
 - `alpha.26/` — the ten main screenshots from `26.2.0-alpha.26`, kept before
   the `26.2.0-alpha.28` atlas-UV and screenshot refresh.
 - `alpha.25/` — the screenshots replaced in the `26.2.0-alpha.26` refresh (layout,

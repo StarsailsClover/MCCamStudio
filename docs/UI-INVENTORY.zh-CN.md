@@ -13,7 +13,7 @@
 | 告示牌 / 悬挂牌全分辨率 | `e739fb1` 的 `forcedBlock` + `ea65b4c` 的正面/背面/悬挂文本 + `7647f21` 的 16 档姿态 + `c02aac5` 的文字随板面旋转 | 随完整编辑器接入 | ✅ 方块几何、全分辨率、最多 4 行文字；正面/背面各一套文字、颜色、发光；普通/墙挂/悬挂三套变换；`rotation` 22.5° 档下文字与模型同向旋转，UI 保留正/背输入；改色/改字会使 `sign__text_front/back` 缓存失效并重传 |
 | 附魔光效 | `29da302` 的 `glint` / `uGlint` / `uTime` 时间脉冲 | 内嵌完整编辑器右栏 | ✅ 开关“附魔光效”，透视/正交都生效；截图 `docs/assets/glint-editor.png` |
 | 盔甲纹饰（物品图标） | `ce1cf76` / `b485651` 的 `TRIM_ARMOR` / `shared/trim.js` / `Sampler.overlay` | 内嵌完整 ItemStudio 右栏 | ✅ 胸甲等盔甲出现“盔甲纹饰”材质+图案两个下拉；同材质用 darker 色板；截图 `docs/assets/armor-trim.png` |
-| 动作预览 / 动作轨道 | `4d12cc2` 的 `preview.js`、`7384625` 的 `anim.js` | 动画工作区 → 属性 → 物体 | ✅ “动作预览”可选内置动作；“复制为可编辑”后长 9 帧轨道，`BoneTree` 6 组骨骼/数字字段可拖；截图 `docs/assets/anim-track.png` |
+| 动作预览 / 动作轨道 | `4d12cc2` 的 `preview.js`、`7384625` 的 `anim.js` | 动画工作区 → 属性 → 物体 | ✅ “动作预览”可选内置动作；“复制为可编辑”后长 9 帧轨道，`BoneTree` 6 组骨骼/数字字段可拖；时间线有 Blender 式撤销/重做（Ctrl+Z / Ctrl+Shift+Z，空栈置灰）；截图 `docs/assets/anim-track.png` |
 | 曲线视图 / 帧操作 | `b0d613c` 的 `curveView.js` + `Curve.jsx`、`28ea677` 的插帧/删帧 | 动画工作区 → 属性 → 动作预览下方 | ✅ 按通道画曲线、拖方块改值、拖两端小圆改切线；双击空白插帧、选中后 Delete 删帧；`Spline` 通道图标 + 通道数 + 图标化操作提示；canvas 颜色走 `--c-*/--line/--sel-hi/--warn` token |
 | 曲线通道列表 | `Graph.jsx` 左侧 `.graph-list` | 动画工作区 → 曲线区左侧 | ✅ Blender 式通道区：4 行通道、颜色条、关键帧数、Eye/EyeOff 显隐；点行切换当前通道，隐藏当前通道自动落到下一条可见通道；列表可折叠。通道行 22px、列表宽 112px |
 | 面部通道树 | `ccb7cac` 的 `FaceTree` / `FACE_CHANNELS` | 动画工作区 → 属性 → 物体 → 动作预览 | ✅ 8 个面部通道（闭眼/视线/嘴形/眉毛等）与骨骼树同款折叠与 `NumberField`，随可编辑轨道出现；`ui:assert` 检查折叠树和 8 行；截图 `docs/assets/face-channels.png` |
@@ -52,7 +52,8 @@
 15. **验收**：`ui:assert` 检查内嵌编辑器（宿主、目录行数、标题、自动选中、画布宽/像素、右栏宽、返回预览卸载、陶罐花纹 `blade`、旗帜 `red + creeper`、告示牌 `oak_sign` + 文字层、全分辨率状态）、原生世界 scene、252px 右栏、舞台宽度、6 个工具区（含结构/输出）、完整 WorldApp 入口、大纲漏斗与 F3 搜索（类别图标/键盘提示栏）；现在 14 个区域全绿（新增大纲过滤、动作轨道、盔甲纹饰）。
 16. **曲线通道列表**：`Graph.jsx` 左侧新增 112px 通道区，4 条通道带颜色条、关键帧计数和 Eye/EyeOff 显隐；隐藏当前通道时自动切到下一条可见通道，避免坐标轴/读数停在一个看不见的通道上。`ui:assert` 动画区新增通道列表宽度、行数、显隐按钮检查。
 17. **实体盔甲/纹饰/染皮**：把独立 EntityStudio 的 `ARMOR_PIECES`、`armorFaces`、`tintMask`、皮革 `overlay` 和 8 级灰纹饰蒙版移植进 `EntityView`；`uTint` 统一处理皮革染色，纹饰层比本体外扩 0.2 texel 防共面。实体右栏新增“装备 · 盔甲”区：8 材质、18 图案、皮革染色；僵尸/骷髅/玩家可穿，村民不显示。`?armor=diamond&trim=gold&pattern=coast` 可深链；截图 `docs/assets/entity-armor.png`。
-18. **上游 UI 跟进**：`c449b60` 的时间线角色通道（角色动作/相机分组、点击行切曲线通道）、`ba6dc20` 的“接”动作 + “过渡” + “拼到末尾”已随 rebase 进入外壳；`anim-track.png`、`anim.png`、`face-channels.png` 已按 alpha.24 重拍。
+18. **撤销/重做 UI**：`80fa2c3` 的动画历史栈已接进外壳；时间线头加 Lucide `Undo2 / Redo2`，无历史时禁用；编辑菜单同步加“撤销动画编辑 / 重做动画编辑”及快捷键，`ui:assert` 真实拖动后点按钮验证时间回退/恢复，再点重做恢复。
+19. **上游 UI 跟进**：`c449b60` 的时间线角色通道（角色动作/相机分组、点击行切曲线通道）、`ba6dc20` 的“接”动作 + “过渡” + “拼到末尾”已随 rebase 进入外壳；`anim-track.png`、`anim.png`、`face-channels.png` 已按 alpha.24 重拍。
 
 ## 未跟进 / 下一步
 

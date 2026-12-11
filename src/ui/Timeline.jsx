@@ -84,8 +84,8 @@ export default function Timeline({ node, ctx }) {
             <span className="mono" style={{ color: 'var(--tx-3)' }}>/ {end}</span>
             <IconButton icon={Diamond} title="在当前帧插入关键帧（I）" size={13} onClick={() => ctx.keyAll()} />
             <IconButton icon={RefreshCw} title="清空当前帧关键帧（Alt+I）" size={13} onClick={() => ctx.unkeyAll()} />
-            <IconButton icon={Undo2} title="撤销动画编辑（Ctrl+Z）" size={13} onClick={() => ctx.animUndo?.()} />
-            <IconButton icon={Redo2} title="重做动画编辑（Ctrl+Shift+Z）" size={13} onClick={() => ctx.animRedo?.()} />
+            <IconButton icon={Undo2} title="撤销动画编辑（Ctrl+Z）" size={13} disabled={!ctx.animCanUndo} onClick={() => ctx.animUndo?.()} />
+            <IconButton icon={Redo2} title="重做动画编辑（Ctrl+Shift+Z）" size={13} disabled={!ctx.animCanRedo} onClick={() => ctx.animRedo?.()} />
             <button className={`area-icon ${ui.autoKey ? 'accent' : ''}`} title="自动关键帧" aria-pressed={ui.autoKey} onClick={() => patchUi({ autoKey: !ui.autoKey })}>
               <span style={{ width: 8, height: 8, borderRadius: '50%', background: ui.autoKey ? 'var(--red)' : 'var(--tx-3)', display: 'block' }} />
             </button>

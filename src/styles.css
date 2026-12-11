@@ -124,6 +124,8 @@ svg.lucide { flex: none; }
 .area-icon:hover { background: var(--c-3); color: var(--tx); }
 .area-icon.on { background: var(--c-4); color: #fff; }
 .area-icon.accent { color: var(--sel-hi); }
+.area-icon:disabled { color: var(--tx-4); cursor: default; }
+.area-icon:disabled:hover { background: transparent; color: var(--tx-4); }
 .area-body { position: relative; flex: 1 1 auto; min-height: 0; display: flex; overflow: hidden; }
 
 /* ---------- 视口 ---------- */
@@ -359,6 +361,8 @@ input[type="range"]:hover::-webkit-slider-thumb { background: #e6e6e6; }
 .mi .sc { margin-left: auto; color: var(--tx-3); font-size: 10px; font-family: ui-monospace, monospace; }
 .mi:hover .sc { color: var(--sel-dim); }
 .mi.on { background: color-mix(in srgb, var(--sel) 78%, #000); }
+.mi:disabled { color: var(--tx-4); cursor: default; }
+.mi:disabled:hover { background: none; color: var(--tx-4); }
 .mi-sep { height: 1px; margin: 3px 6px; background: var(--line-2); }
 
 /* F3 搜索 */

@@ -40,6 +40,7 @@ export default function TopBar({ ctx }) {
                       label={o.label}
                       shortcut={o.key}
                       checked={o.checked}
+                      disabled={o.disabled}
                       onClick={() => { ctx.runOp(o.id); close(); }}
                     />
                   </React.Fragment>

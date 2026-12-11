@@ -28,7 +28,7 @@
 - **陶罐花纹**：`decorated_pot` 是 `special` 但有方块面，方块目录筛选补上 `catalog.blocks[id].faces` 条件；花纹下拉补深色控件样式，断言里真的切到 `blade`。
 - **alpha.17 UI 组件**：F3 搜索加 Lucide 类别图标、键盘提示栏和 token 选中色；大纲漏斗改为真相机/物体过滤并加行内清除；`ui:assert` 由 12 区扩到 13 区。
 - **alpha.17 增量**：`c02aac5` 悬挂牌文字随 16 档 22.5° 旋转；`29da302` 完整编辑器加附魔光效脉冲（UI 右栏开关，断言检查）；`4662eb0` 世界页改画原版太阳与八相月盘（iframe 内自动生效）；`ea32829` 骨架回到六根骨，动画 UI 的通道表仍是 Camera/Character，不受影响。
-- **动作预览 / 动作轨道**：`4d12cc2` 给统一外壳加“动作预览”，`7384625` 让内置动作可复制成可编辑轨道。UI 用 `BoneTree` 取代浏览器原生 `<details>/<input type=range>`：6 组骨骼、每轴 20px、`NumberField` 拖动改选中帧；`ui:assert` 新增“动作轨道”，验证复制 `wave` 后 9 帧、6 组、曲线视图和状态行。截图 `docs/assets/anim-track.png`。
+- **动作预览 / 动作轨道**：`4d12cc2` 给统一外壳加“动作预览”，`7384625` 让内置动作可复制成可编辑轨道。UI 用 `BoneTree` 取代浏览器原生 `<details>/<input type=range>`：6 组骨骼、每轴 20px、`NumberField` 拖动改选中帧；`ui:assert` 新增“动作轨道”，验证复制 `wave` 后 9 帧、6 组、曲线视图和状态行；时间线撤销/重做按钮按历史栈置灰，真实拖动后撤销恢复时间、重做再恢复。截图 `docs/assets/anim-track.png`。
 - **面部通道树**：`ccb7cac` 把闭眼、视线、嘴形、眉毛等 8 个面部通道并入可编辑轨道，UI 以 `FaceTree` 接在骨骼树下方，字段沿用 `NumberField`；`ui:assert` 动作轨道区检查 `.anim-face` 与 8 行；截图 `docs/assets/face-channels.png`。
 - **曲线通道列表**：`Graph.jsx` 左侧新增 112px 通道区，4 行通道带颜色条、关键帧计数和 Eye/EyeOff 显隐；点行切换当前通道，隐藏当前通道会自动切到下一条可见通道。`ui:assert` 动画区新增列表宽度/行数/显隐按钮检查，截图 `docs/assets/anim.png`。
 - **实体装备进统一外壳**：`EntityView` 移植 `ARMOR_PIECES` / `armorFaces` / `tintMask` / 皮革 overlay / `setGear`，新增 `uTint`；右栏装备区接 8 材质、18 图案、皮革染色，支持 `?armor=diamond&trim=gold&pattern=coast` 深链。僵尸/骷髅/玩家可穿，村民隐藏；盔甲架仍因 `public/entity/armorstand.png` 缺失不列。
