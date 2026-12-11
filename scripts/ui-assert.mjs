@@ -468,6 +468,13 @@ const animUi = await page.evaluate(() => ({
   keys: window.__animKeyCount?.(),
   dragHint: [...document.querySelectorAll('.tl-lane .key')].some((k) => (k.title || '').includes('左右拖改时间')),
   curveZoomHint: (document.querySelector('.curve-hint .curve-zoom')?.textContent || '').includes('滚轮缩放'),
+  curveZoomBox: (() => {
+    const z = document.querySelector('.curve-hint .curve-zoom');
+    const h = document.querySelector('.curve-hint');
+    if (!z || !h) return null;
+    const zr = z.getBoundingClientRect(), hr = h.getBoundingClientRect();
+    return { x: zr.x, right: zr.right, hx: hr.x, hright: hr.right, w: zr.width, h: hr.width };
+  })(),
 }));
 if (!animPicked) animFails.push('动作预览里没有“挥手”');
 if (!animCopied) animFails.push('复制为可编辑按钮没启用');
@@ -483,6 +490,50 @@ if (!(animUi.keys > 0)) animFails.push(`复制后轨道没有关键帧（${animU
 if (!animUi.text.includes('正在编辑第')) animFails.push('动作轨道状态行没有“正在编辑第”');
 if (!animUi.dragHint) animFails.push('角色关键帧没有“左右拖改时间”提示');
 if (!animUi.curveZoomHint) animFails.push('曲线视图没有滚轮缩放提示');
+if (!animUi.curveZoomBox) animFails.push('曲线缩放提示不在 DOM');
+else if (animUi.curveZoomBox.w < 20 || animUi.curveZoomBox.x < animUi.curveZoomBox.hx - 1 || animUi.curveZoomBox.right > animUi.curveZoomBox.hright + 1) {
+  animFails.push(`曲线缩放提示被裁（${JSON.stringify(animUi.curveZoomBox)}）`);
+}
+/* 时间线 Shift 多选 + 整组平移：两个选中帧必须拿到同一个 Δ */
+const multiKeys = await page.evaluate(() => {
+  const first = document.querySelector('.tl-lane .key');
+  if (!first) return null;
+  const lane = first.closest('.tl-lane');
+  const ks = [...lane.querySelectorAll('.key')].slice(0, 2);
+  return ks.map((k) => {
+    const r = k.getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2, i: +k.dataset.i, t: +window.__anim().track.keys[+k.dataset.i].t };
+  });
+});
+if (!multiKeys || multiKeys.length < 2) animFails.push('时间线没有两个可多选的关键帧');
+else {
+  await page.mouse.click(multiKeys[0].x, multiKeys[0].y);
+  await page.keyboard.down('Shift');
+  await page.mouse.click(multiKeys[1].x, multiKeys[1].y);
+  await page.keyboard.up('Shift');
+  await new Promise((r) => setTimeout(r, 250));
+  const pickedMulti = await page.evaluate(() => window.__anim().multi || []);
+  if (!(pickedMulti.length >= 2)) animFails.push(`Shift 多选没有生效（${pickedMulti.length}）`);
+  const multiBadge = await page.evaluate(() => document.querySelector('.tl-multi')?.textContent || '');
+  if (!multiBadge.includes(`多选 ${pickedMulti.length}`)) animFails.push(`时间线没有多选计数（“${multiBadge}”）`);
+  const beforeMulti = await page.evaluate((ids) => ids.map((i) => +window.__anim().track.keys[i].t), [multiKeys[0].i, multiKeys[1].i]);
+  await page.mouse.move(multiKeys[0].x, multiKeys[0].y);
+  await page.mouse.down();
+  await page.mouse.move(multiKeys[0].x + 20, multiKeys[0].y, { steps: 6 });
+  await page.mouse.up();
+  await new Promise((r) => setTimeout(r, 300));
+  const afterMulti = await page.evaluate((ids) => ids.map((i) => +window.__anim().track.keys[i].t), [multiKeys[0].i, multiKeys[1].i]);
+  const d0 = +(afterMulti[0] - beforeMulti[0]).toFixed(3);
+  const d1 = +(afterMulti[1] - beforeMulti[1]).toFixed(3);
+  if (!(d0 > 0.005)) animFails.push(`多选整组没有平移（${beforeMulti[0]}→${afterMulti[0]}）`);
+  if (Math.abs(d0 - d1) > 0.011) animFails.push(`多选整组位移不一致（${d0} vs ${d1}）`);
+  /* 一次拖动仍应是一步撤销；撤销后回到组拖前 */
+  await page.waitForFunction(() => [...document.querySelectorAll('button')].some((b) => (b.title || '').includes('撤销动画编辑') && !b.disabled), null, { timeout: 1500 }).catch(() => {});
+  await page.evaluate(() => [...document.querySelectorAll('button')].find((x) => (x.title || '').includes('撤销动画编辑'))?.click());
+  await new Promise((r) => setTimeout(r, 300));
+  const undoneMulti = await page.evaluate((ids) => ids.map((i) => +window.__anim().track.keys[i].t), [multiKeys[0].i, multiKeys[1].i]);
+  if (Math.abs(undoneMulti[0] - beforeMulti[0]) > 0.011) animFails.push(`多选整组撤销没有恢复（${undoneMulti[0]}≠${beforeMulti[0]}）`);
+}
 /* 曲线滚轮缩放：窗口必须变窄，点“全览”必须回到整条轨道 */
 const curveBox = await page.evaluate(() => {
   const c = document.querySelector('.curve');
@@ -552,6 +603,34 @@ else {
   await new Promise((r) => setTimeout(r, 300));
   const redone = await page.evaluate((i) => +window.__anim().track.keys[i].t, keyDrag.i);
   if (Math.abs(redone - dragged) > 0.01) animFails.push(`重做没有恢复关键帧时间（${redone}≠${dragged}）`);
+  /* 时间线 Delete：Shift 选两帧后一次删掉，再撤销恢复 */
+  const delBefore = await page.evaluate(() => window.__animKeyCount());
+  const delKeys = await page.evaluate(() => {
+    const first = document.querySelector('.tl-lane .key');
+    if (!first) return null;
+    const lane = first.closest('.tl-lane');
+    return ['3', '4'].map((i) => lane.querySelector(`[data-i="${i}"]`)).filter(Boolean).map((k) => {
+      const r = k.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    });
+  });
+  if (!delKeys || delKeys.length < 2) animFails.push('Delete 测试没有两个关键帧');
+  else {
+    await page.mouse.click(delKeys[0].x, delKeys[0].y);
+    await page.keyboard.down('Shift');
+    await page.mouse.click(delKeys[1].x, delKeys[1].y);
+    await page.keyboard.up('Shift');
+    const delState = await page.evaluate(() => ({ multi: window.__anim().multi, sel: window.__anim().sel }));
+    if (delState.multi?.length !== 2) animFails.push(`Delete 前多选数 ${delState.multi?.length}≠2`);
+    await page.keyboard.press('Delete');
+    await new Promise((r) => setTimeout(r, 350));
+    const delAfter = await page.evaluate(() => window.__animKeyCount());
+    if (delAfter !== delBefore - 2) animFails.push(`Delete 没有删掉 2 帧（${delBefore}→${delAfter} multi ${JSON.stringify(delState)}）`);
+    await page.evaluate(() => [...document.querySelectorAll('button')].find((x) => (x.title || '').includes('撤销动画编辑'))?.click());
+    await new Promise((r) => setTimeout(r, 300));
+    const delUndone = await page.evaluate(() => window.__animKeyCount());
+    if (delUndone !== delBefore) animFails.push(`Delete 撤销没有恢复（${delUndone}≠${delBefore}）`);
+  }
 }
 rows.push({ ws: '动作轨道', fails: animFails });
 

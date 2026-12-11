@@ -7,7 +7,7 @@ import { useEngine, W, H } from './app/useEngine.js';
 import { camPose } from './lib/camPath.js';
 import { previewAt, ACTION_OPTIONS, actionDuration } from './lib/preview.js';
 import { createHistory, record, endGesture, undo, redo, canUndo, canRedo } from './lib/history.js';
-import { initialAnim, poseFor, copyAction, dropTrack, appendAction, keyAt, setBone, setValueAt, setTangentAt, insertAt, deleteAt, pickKey, pickKeys, deleteKeys, setValueMany, pickChannel, setSeamGap, moveAnimKey, nearestKey, selectedKey, boneValue } from './state/anim.js';
+import { initialAnim, poseFor, copyAction, dropTrack, appendAction, keyAt, setBone, setValueAt, setTangentAt, insertAt, deleteAt, deleteKeys, pickKey, pickKeys, setValueMany, moveAnimKeys, pickChannel, setSeamGap, moveAnimKey, nearestKey, selectedKey, boneValue } from './state/anim.js';
 import { initialShot, evalShot, setKey, removeKey, moveKey, editKey, moveKeys, setHandle, hasKey, FPS, shotSeconds } from './state/shot.js';
 import { workspaceTree, setKind, splitArea, joinArea, findArea, resizeSplit, countKind } from './state/layout.js';
 import { encodeCanvas } from './lib/encode.js';
@@ -70,6 +70,13 @@ export default function App() {
   }, []);
   const animCanUndo = canUndo(animHist.current);
   const animCanRedo = canRedo(animHist.current);
+  const animDeleteSelected = useCallback(() => {
+    applyAnim((a) => {
+      if (!a.track) return a;
+      const ids = a.multi?.length ? a.multi : [a.sel];
+      return ids.length > 1 ? deleteKeys(a, ids) : deleteAt(a, a.sel);
+    });
+  }, [applyAnim]);
   const [frame, setFrameState] = useState(0);
   const [playing, setPlaying] = useState(false);
   /* 接缝预演：非空时播放只在 [from,to] 帧之间循环，不动 shot.range */
@@ -547,6 +554,10 @@ export default function App() {
       const tag = e.target?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (modalRef.current && e.key !== 'Escape') return;
+      /* 动画工作区：Delete 删除时间线多选；曲线画布自己已处理，不重复删 */
+      if ((e.key === 'Delete' || e.key === 'Backspace') && uiRef.current.workspace === '动画' && !e.target?.closest?.('.curve')) {
+        e.preventDefault(); animDeleteSelected(); return;
+      }
       /* Shift+Z 的 e.key 是 'Z'：先归一，否则 Ctrl+Shift+Z 永远匹配不到 */
       const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
       if (k === 'F3') { e.preventDefault(); setSearchOpen(true); return; }
@@ -578,7 +589,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [beginModal, exportMp4, exportPng, keyAll, unkeyAll, patchUi, runOp, setFrame, setPlayingSafe, animUndo, animRedo]);
+  }, [beginModal, exportMp4, exportPng, keyAll, unkeyAll, patchUi, runOp, setFrame, setPlayingSafe, animUndo, animRedo, animDeleteSelected]);
 
   /* Ctrl+Space 最大化 */
   useEffect(() => {
@@ -736,7 +747,7 @@ export default function App() {
     /* 把当前下拉里的动作接在轨道末尾（过渡秒数由面板给） */
     animAppend: (id, blend, trim) => applyAnim((a) => appendAction(a, id, blend, trim)),
     animRetimeSeam: (t, gap) => applyAnim((a) => setSeamGap(a, t, gap), 'seam-drag'),
-    animMoveKey: (i, t, gid = 0) => applyAnim((a) => moveAnimKey(a, i, t), `char-drag:${gid}`),
+    animMoveKey: (i, t, gid = 0, ids) => applyAnim((a) => (ids && ids.length > 1 ? moveAnimKeys(a, ids, t - (a.track?.keys[i]?.t ?? t)) : moveAnimKey(a, i, t)), `char-drag:${gid}`),
     animEndGesture, animUndo, animRedo,
     animCanUndo, animCanRedo,
     animBone: (b, ax) => boneValue(animRef.current, b, ax),

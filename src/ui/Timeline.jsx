@@ -105,6 +105,7 @@ export default function Timeline({ node, ctx }) {
         <span className="mono" style={{ color: 'var(--tx-3)' }}>–</span>
         <NumberField value={end} onChange={(v) => ctx.setRange(start, Math.max(start + 1, v))} digits={0} step={1} min={start + 1} max={9999} style={{ width: 46 }} />
         <span className="mono" style={{ color: 'var(--tx-3)' }}>· {FPS}fps</span>
+        {anim?.multi?.length > 1 ? <span className="tl-multi">多选 {anim.multi.length}</span> : null}
         <IconButton icon={Repeat} title="循环播放（到末帧回到起始帧）" on={ui.loop} size={13} onClick={() => patchUi({ loop: !ui.loop })} />
       </AreaHeader>
 
@@ -214,15 +215,18 @@ export default function Timeline({ node, ctx }) {
                             className={`key ${isDrag ? 'dragging' : ''} ${(anim.multi || []).includes(i) ? 'multi' : ''}`}
                             data-i={i}
                             style={{ left: at(Math.round(k.t * FPS)), background: AXIS_COLOR[c.axis] || '#c9c9c9' }}
-                            title={`${c.label} @ ${k.t.toFixed(2)}s · 左右拖改时间`}
+                            title={`${c.label} @ ${k.t.toFixed(2)}s · 左右拖改时间 · Shift 多选`}
                             onPointerDown={(e) => {
                               e.stopPropagation();
-                              e.currentTarget.setPointerCapture(e.pointerId);
                               ctx.animPickChannel(c.bone, c.axis);
-                              ctx.animPickKey(i, e.shiftKey);
+                              if (e.shiftKey) { ctx.animPickKey(i, true); return; }
+                              const selected = (anim.multi || []).includes(i);
+                              if (!selected) ctx.animPickKey(i, false);
+                              const ids = selected && (anim.multi || []).length > 1 ? [...anim.multi] : [i];
+                              e.currentTarget.setPointerCapture(e.pointerId);
                               setFrame(Math.round(k.t * FPS));
                               charGid.current += 1;
-                              charDrag.current = { i, x: e.clientX, moved: false };
+                              charDrag.current = { i, x: e.clientX, moved: false, ids };
                             }}
                             onPointerMove={(e) => {
                               const d = charDrag.current;
@@ -232,7 +236,7 @@ export default function Timeline({ node, ctx }) {
                               const r = trackRef.current.getBoundingClientRect();
                               const t = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
                               const f = Math.round(start + t * span);
-                              ctx.animMoveKey(i, f / FPS, charGid.current);
+                              ctx.animMoveKey(i, f / FPS, charGid.current, d.ids);
                               setFrame(f);
                             }}
                             /* 不在这里清撤销组：每次按下已有独立 gid，避免 pointerup 提前断组产生空步 */
