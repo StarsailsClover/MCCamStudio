@@ -718,6 +718,38 @@ input[type="range"]:hover::-webkit-slider-thumb { background: #e6e6e6; }
 .wn-busy i { display: block; height: 3px; margin-top: 5px; background: var(--bg-3); }
 .wn-busy b { display: block; height: 100%; background: var(--ac); }
 .wn-rail { width: 252px; flex: 0 0 252px; border-left: 1px solid var(--line); background: var(--bg-2); overflow: auto; }
+/* 世界舞台的动作轨道：底部固定高度，曲线复用外壳 .curve */
+.world-track-btn.on { background: var(--c-3); color: var(--tx); border-color: var(--sel-hi); }
+.world-track-btn:disabled { opacity: .42; cursor: not-allowed; }
+.wt { flex: 0 0 190px; min-height: 0; display: flex; flex-direction: column; border-top: 1px solid var(--line); background: var(--c-1); }
+.wt-hd { flex: 0 0 24px; display: flex; align-items: center; gap: 7px; padding: 0 8px; border-bottom: 1px solid var(--line); background: var(--c-2); }
+.wt-title { display: inline-flex; align-items: center; gap: 4px; color: var(--tx-2); font-size: 10.5px; font-weight: 600; white-space: nowrap; }
+.wt-name { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tx); font-size: 10.5px; }
+.wt-meta { color: var(--tx-3); font-size: 9px; white-space: nowrap; }
+.wt-clock { color: var(--tx-2); font-size: 9.5px; white-space: nowrap; }
+.wt-icon { width: 21px; height: 20px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: var(--r); background: transparent; color: var(--tx-3); cursor: pointer; }
+.wt-icon:hover { background: var(--c-3); color: var(--tx); }
+.wt-icon.on { color: var(--sel-hi); }
+.wt-body { flex: 1 1 auto; min-height: 0; display: flex; }
+.wt-side { width: 150px; flex: 0 0 150px; min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--line); background: var(--c-1); }
+.wt-side-hd { height: 18px; flex: 0 0 18px; display: flex; align-items: center; gap: 4px; padding: 0 7px; border-bottom: 1px solid var(--line-2); color: var(--tx-3); font-size: 9px; letter-spacing: .04em; }
+.wt-side-hd span { margin-left: auto; font-family: var(--mono); }
+.wt-channels { flex: 1 1 auto; overflow: auto; }
+.wt-ch { width: 100%; height: 18px; flex: 0 0 18px; display: flex; align-items: center; gap: 4px; padding: 0 7px; border: 0; border-left: 2px solid transparent; background: transparent; color: var(--tx-2); font-size: 10px; text-align: left; cursor: pointer; }
+.wt-ch:hover { background: var(--c-3); color: var(--tx); }
+.wt-ch.on { background: var(--c-2); border-left-color: var(--sel-hi); color: var(--tx); }
+.wt-ch span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wt-ch b { margin-left: auto; color: var(--tx-3); font-family: var(--mono); font-size: 9px; font-weight: 400; }
+.wt-empty { padding: 8px 7px; color: var(--tx-3); font-size: 9.5px; line-height: 1.5; }
+.wt-main { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.wt-curve { flex: 1 1 auto; min-height: 0; overflow: hidden; }
+.wt-curve .curve-wrap { height: 100%; margin: 0; border: 0; border-radius: 0; display: flex; flex-direction: column; }
+.wt-curve .curve-head { display: none; }
+.wt-curve .curve-hint { flex: 0 0 18px; padding: 2px 6px; }
+.wt-curve .curve { flex: 1 1 auto; min-height: 0; height: auto !important; }
+.wt-scrub { flex: 0 0 22px; display: flex; align-items: center; gap: 7px; padding: 0 8px; border-top: 1px solid var(--line-2); background: var(--c-1); }
+.wt-scrub input[type="range"] { flex: 1 1 auto; min-width: 0; accent-color: var(--sel-hi); }
+.wt-scrub span { width: 34px; color: var(--tx-3); font-size: 9px; text-align: right; }
 .wn-sec { padding: 8px 9px 10px; border-bottom: 1px solid var(--line-2); }
 .wn-sec h4 { display: flex; align-items: center; gap: 5px; margin: 0 0 6px; color: var(--tx-3); font-size: 10px; font-weight: 600; letter-spacing: .04em; }
 .wn-field { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 23px; color: var(--tx-2); font-size: 10px; }

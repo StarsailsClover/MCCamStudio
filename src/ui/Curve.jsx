@@ -11,7 +11,7 @@ import { Spline, MousePointer2, Plus, Trash2 } from './icons.jsx';
 
 const H = 110;
 
-export default function Curve({ track, sel, multi = [], ch: chProp, onCh, onValue, onValueMany, onTangent, onPick, onPickMany, onInsert, onDelete, onGestureStart, onGestureEnd, height = H }) {
+export default function Curve({ track, sel, multi = [], ch: chProp, playhead = null, onCh, onValue, onValueMany, onTangent, onPick, onPickMany, onInsert, onDelete, onGestureStart, onGestureEnd, height = H }) {
   const gid = useRef(0);
   const cvRef = useRef(null);
   const [w, setW] = useState(280);
@@ -111,6 +111,16 @@ export default function Curve({ track, sel, multi = [], ch: chProp, onCh, onValu
     for (const f of [0, 0.5, 1]) { const y = 8 + f * (h - 16); g.moveTo(7, y); g.lineTo(w - 7, y); }
     g.stroke();
 
+    /* 播放头：世界舞台的动作轨道和动画时间线共用同一张曲线画布 */
+    if (playhead != null && Number.isFinite(playhead)) {
+      const x = lay.toX(Math.max(lay.t0, Math.min(lay.t1, playhead)));
+      g.strokeStyle = C.curve;
+      g.globalAlpha = 0.55;
+      g.lineWidth = 1;
+      g.beginPath(); g.moveTo(x, 8); g.lineTo(x, h - 8); g.stroke();
+      g.globalAlpha = 1;
+    }
+
     /* 曲线 */
     g.strokeStyle = C.curve;
     g.lineWidth = 1.4;
@@ -154,7 +164,7 @@ export default function Curve({ track, sel, multi = [], ch: chProp, onCh, onValu
       g.strokeRect(x + 0.5, y + 0.5, rw, rh);
       g.setLineDash([]);
     }
-  }, [track, ch, w, sel, multi, height, view, marq]);
+  }, [track, ch, w, sel, multi, height, view, marq, playhead]);
 
   /* 无头测试要能点到某个关键帧：把画布坐标系里的落点递出去 */
   useEffect(() => {

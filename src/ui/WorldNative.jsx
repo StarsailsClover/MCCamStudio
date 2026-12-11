@@ -14,7 +14,8 @@ import { trackVideo } from '../lib/videoTrack.js';
 import { TRACK_TIERS } from '../lib/trackTiers.js';
 import { findOnsets, speakFromOnsets } from '../lib/voice.js';
 import { encodeCanvas } from '../lib/encode.js';
-import { Globe, Sun, Crosshair, Camera, Image as ImageIcon, RefreshCw, RotateCw, Gauge, Layers, Package, PersonStanding, Upload, AudioLines } from './icons.jsx';
+import WorldTrack from './WorldTrack.jsx';
+import { Globe, Sun, Crosshair, Camera, Image as ImageIcon, RefreshCw, RotateCw, Gauge, Layers, Package, PersonStanding, Upload, AudioLines, Clapperboard } from './icons.jsx';
 
 const W = 1280, H = 960;
 const REGIONS = ['r.0.0', 'r.0.-1', 'r.-1.0'];
@@ -86,15 +87,30 @@ export default function WorldNative({ node, ctx }) {
   const [exporting, setExporting] = useState(false);
   const [expProgress, setExpProgress] = useState(0);
   const [track, setTrack] = useState(null);
+  const [trackData, setTrackData] = useState(null);
+  const [trackOpen, setTrackOpen] = useState(false);
   const [trackTier, setTrackTier] = useState('lite');
   const [trackBusy, setTrackBusy] = useState(null);
   const [trackErr, setTrackErr] = useState('');
   const [voice, setVoice] = useState(null);
   const [speaking, setSpeaking] = useState(false);
+  const [playing, setPlaying] = useState(true);
+  const [stageTime, setStageTime] = useState(0);
+  const playingRef = useRef(true);
 
   useEffect(() => { radiusRef.current = radius; }, [radius]);
   useEffect(() => { hourRef.current = hour; }, [hour]);
   useEffect(() => { speakingRef.current = speaking; }, [speaking]);
+  useEffect(() => { playingRef.current = playing; }, [playing]);
+  useEffect(() => {
+    if (!trackData) return undefined;
+    const h = (e) => {
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName)) return;
+      if (e.code === 'Space') { e.preventDefault(); setPlaying((p) => !p); }
+    };
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  }, [trackData]);
 
   /* 原生舞台的姿势：有自建轨道就按循环取帧，否则待机呼吸。
    * 语音不烘轨，直接叠加头部点头，换轨道/换视频都不会丢。 */
@@ -173,12 +189,12 @@ export default function WorldNative({ node, ctx }) {
         setStatus('渲染就绪 · 点「载入世界」拉取存档');
         try { scene.setSkin(await fetchSkin('character')); } catch (e) { console.warn('[world] 皮肤加载失败：', e.message); }
 
-        let last = performance.now(), frames = 0, mark = last;
+        let last = performance.now(), frames = 0, mark = last, uiMark = last;
         const tick = () => {
           if (disposed) return;
           resize();
           const now = performance.now();
-          clockRef.current.t += Math.min(0.05, (now - last) / 1000);
+          if (playingRef.current) clockRef.current.t += Math.min(0.05, (now - last) / 1000);
           last = now;
           const t = clockRef.current.t;
           const { az, el, dist } = camRef.current;
@@ -204,6 +220,7 @@ export default function WorldNative({ node, ctx }) {
           }
           frames++;
           if (now - mark > 500) { setFps((frames * 1000) / (now - mark)); frames = 0; mark = now; }
+          if (trackRef.current && playingRef.current && now - uiMark > 100) { setStageTime(t); uiMark = now; }
           raf = requestAnimationFrame(tick);
         };
         raf = requestAnimationFrame(tick);
@@ -324,6 +341,11 @@ export default function WorldNative({ node, ctx }) {
       if (!tr) throw new Error(report?.error || '没生成轨道');
       trackRef.current = tr;
       setTrack({ name: f.name, frames: tr.keys.length, duration: tr.duration });
+      setTrackData(tr);
+      setTrackOpen(true);
+      setPlaying(true);
+      clockRef.current.t = 0;
+      setStageTime(0);
       setTrackBusy(`完成 · ${tr.keys.length} 帧 / ${tr.duration.toFixed(2)}s`);
       setStatus(`动作：${f.name} · ${tr.keys.length} 帧`);
       setTimeout(() => setTrackBusy(null), 2600);
@@ -368,8 +390,14 @@ export default function WorldNative({ node, ctx }) {
 
   const clearTrack = () => {
     trackRef.current = null;
-    setTrack(null); setTrackBusy(null); setTrackErr('');
+    setTrack(null); setTrackData(null); setTrackOpen(false); setTrackBusy(null); setTrackErr('');
     setStatus('动作已清除，回到待机');
+  };
+  const applyTrackData = (next) => {
+    if (!next || !Array.isArray(next.keys) || !next.keys.length) return;
+    trackRef.current = next;
+    setTrackData(next);
+    setTrack({ name: next.name || '自建轨道', frames: next.keys.length, duration: next.duration });
   };
   const clearVoice = () => {
     voiceRef.current = null;
@@ -438,9 +466,11 @@ export default function WorldNative({ node, ctx }) {
   useEffect(() => {
     window.__worldNative = () => ({ ready, backend, stats, scene: sceneRef.current, paste: pasteStructure,
       track: track && { name: track.name, frames: track.frames, duration: track.duration },
+      trackOpen, playing, time: stageTime, trackData,
+      setTrack: (tr) => { applyTrackData(tr); setTrackOpen(true); setPlaying(false); clockRef.current.t = 0; setStageTime(0); },
       voice: voice && { name: voice.name, n: voice.n, dur: voice.dur }, speaking });
     return () => { delete window.__worldNative; };
-  }, [ready, backend, stats, track, voice, speaking]);
+  }, [ready, backend, stats, track, voice, speaking, trackOpen, playing, stageTime, trackData]);
   return (
     <div className="world-panel">
       <AreaHeader
@@ -450,6 +480,15 @@ export default function WorldNative({ node, ctx }) {
         right={(
           <>
             <span className="mono" style={{ color: 'var(--tx-3)' }}>{backendLabel} · {fps ? `${fps.toFixed(0)} fps` : '—'}</span>
+            <button
+              className={`tb-btn world-track-btn ${trackOpen ? 'on' : ''}`}
+              type="button"
+              disabled={!trackData}
+              title={trackData ? '打开动作轨道（曲线 / 关键帧）' : '先载入一段视频动作'}
+              onClick={() => setTrackOpen((v) => !v)}
+            >
+              <Clapperboard size={11} /> 轨道
+            </button>
             <a className="tb-btn world-legacy" href="./world.html" target="_blank" rel="noreferrer" title="曲线/轨道编辑、60fps 导出等完整工具">
               完整 WorldApp
             </a>
@@ -630,6 +669,18 @@ export default function WorldNative({ node, ctx }) {
           </section>
         </aside>
       </div>
+
+      {trackOpen && trackData ? (
+        <WorldTrack
+          track={trackData}
+          time={trackData.duration > 0 ? stageTime % trackData.duration : stageTime}
+          playing={playing}
+          onToggle={() => setPlaying((p) => !p)}
+          onSeek={(t) => { clockRef.current.t = t; setStageTime(t); }}
+          onChange={applyTrackData}
+          onClose={() => setTrackOpen(false)}
+        />
+      ) : null}
     </div>
   );
 }

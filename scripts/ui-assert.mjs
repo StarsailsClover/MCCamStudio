@@ -424,6 +424,63 @@ for (const c of CASES) {
       });
       if (!speakOn) fails.push('语音驱动开关点不亮');
     }
+
+    /* 动作轨道：视频追踪的曲线要能在世界页直接打开、选通道、拖播放头和播放 */
+    await page.evaluate(() => {
+      const keys = [
+        { t: 0, pose: { body: { ty: 0 }, head: { rx: 0, ry: 0 }, rarm: { rx: 0.8 }, larm: { rx: -0.7 } }, face: { gaze: { x: 0, y: 0 }, blinkL: 0.1 } },
+        { t: 0.5, pose: { body: { ty: 0.12 }, head: { rx: 0.18, ry: 0.35 }, rarm: { rx: 1.25 }, larm: { rx: -0.4 } }, face: { gaze: { x: 0.4, y: 0.15 }, blinkL: 0.8 } },
+        { t: 1, pose: { body: { ty: 0 }, head: { rx: 0, ry: 0 }, rarm: { rx: 0.8 }, larm: { rx: -0.7 } }, face: { gaze: { x: 0, y: 0 }, blinkL: 0.1 } },
+      ];
+      window.__worldNative?.().setTrack({ id: 'assert', name: 'assert_track', duration: 1, loop: true, keys });
+    });
+    await new Promise((r) => setTimeout(r, 350));
+    const wt = await page.evaluate(() => {
+      const panel = document.querySelector('.wt');
+      const box = panel?.getBoundingClientRect();
+      const status = document.querySelector('.statusbar')?.getBoundingClientRect();
+      const canvas = document.querySelector('.wt-curve canvas');
+      const scrub = document.querySelector('.wt-scrub input');
+      const chans = [...document.querySelectorAll('.wt-ch')];
+      return {
+        open: !!panel,
+        h: box ? Math.round(box.height) : 0,
+        bottom: box ? Math.round(box.bottom) : 0,
+        statusTop: status ? Math.round(status.top) : 0,
+        channels: chans.length,
+        first: chans[0]?.textContent.trim() || '',
+        canvasW: canvas ? Math.round(canvas.getBoundingClientRect().width) : 0,
+        canvasH: canvas ? Math.round(canvas.getBoundingClientRect().height) : 0,
+        scrubW: scrub ? Math.round(scrub.getBoundingClientRect().width) : 0,
+        title: document.querySelector('.wt-hd')?.textContent || '',
+        state: window.__worldNative?.().trackOpen,
+      };
+    });
+    if (!wt.open || !wt.state) fails.push('世界动作轨道没打开');
+    if (wt.channels < 6) fails.push(`轨道通道 ${wt.channels}<6`);
+    if (wt.canvasW < 300 || wt.canvasH < 80) fails.push(`轨道曲线 ${wt.canvasW}×${wt.canvasH} 太小`);
+    if (wt.scrubW < 200) fails.push(`轨道播放头宽 ${wt.scrubW}<200`);
+    if (wt.h < 170) fails.push(`轨道面板高 ${wt.h}<170`);
+    if (wt.bottom > wt.statusTop + 1) fails.push(`轨道面板 ${wt.bottom} 压到状态栏 ${wt.statusTop}`);
+    if (!wt.title.includes('assert_track')) fails.push('轨道头没有显示轨道名');
+    await page.evaluate(() => document.querySelectorAll('.wt-ch')[1]?.click());
+    await new Promise((r) => setTimeout(r, 120));
+    const chSel = await page.evaluate(() => document.querySelector('.wt-ch.on')?.title || '');
+    if (!chSel) fails.push('轨道通道点不亮');
+    await page.evaluate(() => {
+      const i = document.querySelector('.wt-scrub input');
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      setter.call(i, '0.5'); i.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await new Promise((r) => setTimeout(r, 160));
+    const seekT = await page.evaluate(() => window.__worldNative?.().time ?? -1);
+    if (Math.abs(seekT - 0.5) > 0.06) fails.push(`轨道 scrub ${seekT.toFixed(2)}≠0.50`);
+    await page.evaluate(() => document.querySelector('.wt-hd button[title^="播放"]')?.click());
+    await new Promise((r) => setTimeout(r, 180));
+    const playOn = await page.evaluate(() => window.__worldNative?.().playing);
+    if (!playOn) fails.push('轨道播放按钮没启动');
+    await page.evaluate(() => document.querySelector('.wt-hd button[title^="暂停"]')?.click());
+    await new Promise((r) => setTimeout(r, 120));
   }
 
   rows.push({ ws: c.ws, fails });

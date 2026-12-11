@@ -40,6 +40,7 @@ const EVAL = kv('eval');              // 截图前执行一段页面脚本，用
 const ANIM_TRACK = argv.includes('--anim-track'); // 打开动作轨道并展开骨骼树
 const LOAD_WORLD = argv.includes('--load-world'); // 世界工作区里点「载入/重载」，截真实场景
 const FACE = argv.includes('--face'); // 动作轨道里展开面部通道树并滚到可见处
+const TRACK_DEMO = argv.includes('--track-demo'); // 世界工作区注入一条可复现的动作轨道
 /* 默认拍统一外壳；--world 回到旧世界页（动画/皮肤线自己的验收仍用那个入口） */
 const WORLD = argv.includes('--world') || argv.includes('--entry=world');
 
@@ -115,6 +116,31 @@ if (LOAD_WORLD && !WORLD) {
   }
   await new Promise((r) => setTimeout(r, 1600));
 }
+/* 动作轨道截图：没有视频也能复现一条同样的曲线，验证轨道面板和播放头 */
+if (TRACK_DEMO && !WORLD) {
+  if (WS !== '世界') {
+    await page.evaluate((w) => window.__ws(w), '世界');
+    await new Promise((r) => setTimeout(r, 900));
+  }
+  await page.waitForFunction(() => !!window.__worldNative, { timeout: 60000 });
+  await page.evaluate(() => {
+    const keys = [];
+    for (let i = 0; i <= 40; i++) {
+      const t = i * 0.05;
+      const pose = {
+        body: { ty: +(0.12 * Math.sin(t * Math.PI)).toFixed(4) },
+        head: { rx: +(0.18 * Math.sin(t * 2.2)).toFixed(4), ry: +(0.35 * Math.sin(t * 1.4)).toFixed(4) },
+        rarm: { rx: +(0.8 + 0.45 * Math.sin(t * 2.4)).toFixed(4) },
+        larm: { rx: +(-0.7 + 0.3 * Math.sin(t * 2.4 + 1)).toFixed(4) },
+      };
+      const face = { gaze: { x: +(0.4 * Math.sin(t * 1.6)).toFixed(4), y: +(0.15 * Math.cos(t * 1.2)).toFixed(4) } };
+      if (i % 30 === 0) face.blinkL = 0.8;
+      keys.push({ t: +t.toFixed(3), pose, face });
+    }
+    window.__worldNative?.().setTrack({ id: 'demo', name: 'webgpu_track_demo', duration: 2, loop: true, keys });
+  });
+  await new Promise((r) => setTimeout(r, 700));
+}
 /* 想拍弹出层就点一下；选择器不存在时直接报错，免得拍出一张「看着正常其实没打开」的图 */
 if (ITEM) {
   if (WS !== '物品') {
@@ -158,11 +184,6 @@ if (ITEM) {
     await page.evaluate(() => window.__itemGlint?.(true));
     await new Promise((r) => setTimeout(r, 600));
   }
-  if (EVAL) {
-    const ret = await page.evaluate((code) => window.eval(code), EVAL);
-    console.log('eval', ret);
-    await new Promise((r) => setTimeout(r, 900));
-  }
   if (VARIANT) {
     const set = await page.evaluate((v) => {
       const label = [...document.querySelectorAll('.mccs-studio .is-right label')].find((x) => x.textContent.includes('方块状态'));
@@ -186,6 +207,12 @@ if (ITEM) {
     await new Promise((r) => setTimeout(r, 700));
   }
   await new Promise((r) => setTimeout(r, 600));
+}
+/* 调试钩子：不属于某个内嵌编辑器也能在截图前跑一段，打印返回值 */
+if (EVAL) {
+  const ret = await page.evaluate((code) => window.eval(code), EVAL);
+  console.log('eval', ret);
+  await new Promise((r) => setTimeout(r, 900));
 }
 if (KEY) {
   await page.keyboard.press(KEY);
