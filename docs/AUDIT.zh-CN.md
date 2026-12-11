@@ -1,25 +1,33 @@
-# 项目完成度审计 · `26.1.0-alpha.42`
+# 项目完成度审计 · `26.1.0-alpha.43`
 
-审计时间：2026-12-11 · 分支 `ui/workbench` · 基线 `57b660c` + 本轮 C 阶段改动
+审计时间：2026-12-11 · 分支 `ui/workbench` · 基线 `6d01425` + 本轮 D 阶段改动
 
 ## 结论
 
 统一外壳的 **六个工作区已经能一起跑**：布局 / 动画 / 渲染 / 物品 / 结构 / 实体。
-按 `docs/MERGE-PLAN.zh-CN.md` 的 A→E 主线，**A、B、C 已完成，D、E 未开始**；
-当前整体完成度约 **78%**，剩余工作集中在物品引擎升级与分支收口，不是 UI 返工。
+按 `docs/MERGE-PLAN.zh-CN.md` 的 A→E 主线，**A、B、C、D 已完成，E 未开始**；
+当前整体完成度约 **92%**，剩余工作集中在分支收口与少量收尾。
 
 | 模块 | 完成度 | 状态 |
 | --- | --- | --- |
 | 统一外壳 / 布局 / 操作表 | 100% | 六工作区、区域拆分、F3、尺寸规范全绿 |
 | 世界引擎（A + B） | 100% | 压缩资产、摄影棚、天空、云、光照、道具、水面 |
 | 实体工作区（C） | 90% | 真骨架 / 片段 / AI / 四张皮肤已接；细节见 C 残留 |
-| 物品工作区 | 60% | UI 与图标导出可用，渲染仍是旧 `createItemView` |
+| 物品工作区 | 90% | 方块走 16³ 体素，平板保留旧四边形；资源包烘焙未接 |
 | 结构工作区 | 95% | 6 样本、缩略图、分组、批量图；无编辑能力（按设计） |
 | 动画工作区 | 90% | 曲线 / 时间线 / 小地图 / 导出闭环 |
 | 验收链 | 85% | 10 区断言 + 尺寸审计 + 动画居中 + 导出 RMSE；缺实体深链回归 |
 | 发布 / 分支收口 | 40% | 未 merge，版本线与远端 alpha.68 分叉 |
 
-## 本轮已补齐（C）
+## 本轮已补齐（D）
+
+- 移植 `src/item/{grid,voxelize,mesh,pick,catalog}.js` 与 `voxelRenderer.js`，新增 `VoxelItemView` 适配层。
+- `ItemStudio` 变双引擎：12 个 `kind:model` 方块走 16³ 体素，其余 35 个 sprite 保留旧四边形；切换不丢选择器与批量拼图。
+- `?block=minecraft:stone` / `?block=chest` 深链；体素方块悬停显示 `x,y,z` 与进入面；图标统计显示 4096 格 / 1536 面。
+- `npm run item:voxel` 新增 12 方块体素/旧图 128px 对照 + RMSE；`npm run check` 纳入该项。
+- 文档图 `docs/assets/item-sheet.png` 与 `itemstudio.png` 换成体素版本；`ITEMSTUDIO` / `README` / `MERGE-PLAN` 同步 alpha.43。
+
+## 前一轮已补齐（C）
 
 - `src/entity/*` 从远端移植，`EntityStudio.js` 的 `#cv` 单页脚本抽成 `EntityView` 类。
 - 第六工作区接进 `layout` / `AREA_KINDS` / `App` / `TopBar`，右栏：模型 / 片段 / 时间 / 贴图 / 骨骼。
@@ -32,10 +40,10 @@
 
 ### P0 · 阻断“单一产品”收口
 
-1. **D · 物品引擎升级（未开始）**
-   - 远端有 `catalog / grid / voxelize / mesh / pick / pack` 六个模块（约 1,247 行），本分支只有 `src/item/render.js`。
-   - 缺：真 3D 体素道具、`?block=` 深链、特殊物品按方块打开、资源包烘焙导出。
-   - 本分支 `ItemStudio.jsx` 的 47 物品 / 分组 / 批量拼图不回退；升级应走适配层，不重写页面。
+1. **D · 物品引擎升级（已完成）**
+   - ✅ `catalog / grid / voxelize / mesh / pick / render` 已移植，`VoxelItemView` 适配层接进 ItemStudio。
+   - ✅ 方块 16³ 体素、`?block=` 深链、特殊物品按方块打开、体素拾取坐标。
+   - ⏳ 仍有：`pack.js` 资源包烘焙未接 UI；这是 D 的收尾，不是主线阻断。
 2. **E · 分支收口（未开始）**
    - `ui/workbench` 与 `origin/v26.1` 已分叉：本分支 40+ 提交，远端 96 提交（alpha.68）。
    - 剩余冲突预计只剩 README / package / lock；但**合并方向需要产品决策**，不能直接 merge / force push。
@@ -46,7 +54,7 @@
 4. **实体 AI 成本**：`simulate(mob, t)` 每帧从 0 重算到 `aiT`（最长 24s × 30Hz），属于演示级实现；应换 `advance()` 增量推进。
 5. **实体状态同步**：右栏 180ms 轮询 `setState`；AI 切片段已同步，但没有逐帧性能钩子 / URL 状态回写。
 6. **WebGPU 真机未复验**：B2 的 11 float 光照、水透明 pass、云层代码只过了构建与 SwiftShader；真机在用户本地 Windows（ZC / STRIKE6）。
-7. **`package-lock.json` 版本仍是 `alpha.4`**：与 `package.json` 的 alpha.42 不一致，发布前应 `npm install` 重新生成。
+7. **`package-lock.json` 版本仍是 `alpha.4`**：与 `package.json` 的 alpha.43 不一致，发布前应 `npm install --package-lock-only` 重新生成。
 8. **`public/entity/atlas.json` 不在仓库**：远端说明从 client.jar 解出、不入库；本分支的 `EntityView` 不依赖它，但文档仍提到。
 
 ### P2 · 体验/整洁

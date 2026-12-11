@@ -2,6 +2,7 @@
 
 MCCS 原来只有「相机」这一件事：世界、角色、镜头、时间线。ItemStudio 是同一套编辑器外壳里的
 第二个工作区（顶栏「物品」），从 client.jar 里读真实的物品模型和贴图，出的是能直接用的图标。
+方块从 alpha.43 起改走体素引擎：16³ 顶点色壳，而不是一张贴图贴在六个面上。
 
 ![物品批量拼图](assets/item-sheet.png)
 
@@ -25,6 +26,35 @@ await v.exportPng(128);          // 离屏 FBO，不碰主画布
   索引却用全局偏移，第二组起全是野索引，方块会塌成两片纸。
 - **导出走离屏 framebuffer**，不借主画布。改 `canvas.width` 会把 WebGL 上下文重置，
   批量导出十几个物品时尤其不稳（SwiftShader 下直接掉上下文）。
+
+## 体素引擎（alpha.43）
+
+`src/item/render.js` 继续服务 47 个手挑物品；方块与 `?block=` 深链走新的一层：
+
+```js
+const v = new VoxelItemView(canvas);
+await v.load('minecraft:grass_block');   // catalog → voxelizeBlock → buildMesh
+v.draw('preview' | 'icon');
+await v.exportPng(128);
+v.pickAt(x, y);                         // 屏幕 → 射线 → 体素坐标
+```
+
+- `catalog.js` 读 `public/item/{items.json,atlas.png}` 与 `public/world/{blocks.min.json,atlas.png}`，
+  1,686 条道具；方块按 16³ 网格栅格化，草方块顶面吃 `tintOf()` 的草色。
+- `voxelize.js` 负责平板 / 方块两种体素化，`fillInterior()` 把方块内部灌实；
+  `mesh.js` 六面剔除 + 逐面明暗 + 可选 AO；`pick.js` 做 CPU Amanatides-Woo 拾取。
+- 体素顶点只有 `pos3 color3 shade`，不采样贴图，所以图标的每个像素都是真实颜色，
+  不再有「贴图 UV 半像素内缩」这类问题。
+- 平板物品仍走旧四边形渲染器：贴图细节与 `display.gui` 变换比体素更合适。
+- 深链：`?block=minecraft:stone`、`?block=chest`（特殊物品按方块打开）。
+
+![?block=minecraft:stone](assets/item-deeplink.png)
+
+验收：
+
+```bash
+npm run item:voxel    # 12 个方块各出体素/旧图两张 128px 图标，拼对照图 + RMSE
+```
 
 ## 资产管线
 
@@ -75,9 +105,10 @@ WebGL 里 `v=0` 是图片首行，所以最后除以 16 直接用，不再翻一
 
 - 顶栏「物品」工作区，整块给 ItemStudio；侧栏（N）调图标尺寸 16/32/64/128/256、背景、像素化、机位。
 - 物品选择器：47 个物品，按 最近 / 方块 / 工具 / 食物 / 材料 / 杂项 分组，中英文搜索、↑↓ 选、Enter 打开。
-- 左键旋转、滚轮缩放；预览（自由视角）与图标（MC 机位）两种模式。
+- 左键旋转、滚轮缩放；预览（自由视角）与图标（MC 机位）两种模式；方块自动走体素，顶栏「体素」可切回旧模型。
+- 体素方块悬停显示 `x,y,z` 与进入面；`?block=` 打开任意方块。
 - 导出 PNG：透明底、`readPixels` 原图，不是截图。
-- 调试钩子：`__item.names() / show(name) / state() / png(size)`。
+- 调试钩子：`__item.names() / show(name) / state() / png(size) / voxel() / block(id)`。
 
 ## 物品选择器（47 个）
 
@@ -102,9 +133,10 @@ WebGL 里 `v=0` 是图片首行，所以最后除以 16 直接用，不再翻一
 
 ## 下一步
 
-1. **自定义模型**：读 Blockbench 的 `.bbmodel` 和资源包里的 `models/item/*.json`（现在只读 jar）。
-2. **材质覆盖**：给 `tintindex` 换群系色、给皮革/药水加染色层。
-3. **批量导出**：拼图已做（`npm run item:sheet`，**界面里物品区头的网格按钮**同一条路径，
+1. **资源包烘焙**：把体素网格按面合并成 `assets/mccs` + `pack.mcmeta`（`pack.js` 尚未接进 UI）。
+2. **自定义模型**：读 Blockbench 的 `.bbmodel` 和资源包里的 `models/item/*.json`（现在只读 jar）。
+3. **材质覆盖**：给 `tintindex` 换群系色、给皮革/药水加染色层。
+4. **批量导出**：拼图已做（`npm run item:sheet`，**界面里物品区头的网格按钮**同一条路径，
    47 个物品 8 列、每格 128px 带名字/ID）；还缺整套 16/32/64 多档 + `pack.mcmeta` 骨架。
-4. **物品条目**：接 NBT / 战利品表，按真实物品栈（附魔光效、数量角标）出图。
-5. **后端**：ItemStudio 目前只走 WebGL2；WebGPU 版等世界那边的管线稳定后再抽公共层。
+5. **物品条目**：接 NBT / 战利品表，按真实物品栈（附魔光效、数量角标）出图。
+6. **后端**：ItemStudio 目前只走 WebGL2；WebGPU 版等世界那边的管线稳定后再抽公共层。

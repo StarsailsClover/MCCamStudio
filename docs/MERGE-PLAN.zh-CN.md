@@ -70,8 +70,9 @@ git -C /tmp/mccs-merge diff --name-only --diff-filter=U
 - ✅ **C · EntityStudio 第六工作区（alpha.42）**：`src/entity/*` 已移植，`EntityView` 从远端 `#cv` 单页脚本抽成可挂载类；
   实体区域接进布局 / `AREA_KINDS` / 顶栏，右栏模型 / 片段 / 时间 / 贴图 / 骨骼；四张 64×64 皮肤进 `public/entity/`；
   `ui:assert` 增加实体区（面数 42、贴图就绪、画布像素），`ui:audit` 增加 `.entity-row` 20px。
-- ⏳ D · 物品引擎升级
-- ⏳ E · 收口合并
+- ✅ **D · 物品引擎升级（alpha.43）**：移植 `catalog / grid / voxelize / mesh / pick / render`，新增 `VoxelItemView`；
+  方块走 16³ 体素壳，平板物品保留旧四边形；`?block=` 深链与特殊物品按方块打开；`npm run item:voxel` 对照验收。
+- ⏳ E · 收口合并（仅剩 README / package / lock 三处）
 
 ## 推荐路线：以本分支为壳，分四批移植
 
@@ -93,10 +94,10 @@ git -C /tmp/mccs-merge diff --name-only --diff-filter=U
 - 资源 `public/entity/*.png` 从 jar 解出，不进仓库
 - 验收：`entity:*` 测试脚本 + 新工作区断言
 
-**D. 物品引擎升级（1 天）**
-- 移植 `ItemRenderer`、`catalog.js`、`pick.js`、`voxelize.js`，给本分支的 `createItemView` 写适配层
-- 接 `?block=` 深链与「特殊物品按方块打开」
-- 验收：物品选择器断言 + 图标导出 RMSE 对比
+**D. 物品引擎升级（1 天，已完成）**
+- ✅ 移植 `ItemRenderer`、`catalog.js`、`pick.js`、`voxelize.js`，新增 `VoxelItemView` 适配层
+- ✅ 方块走体素、平板走旧四边形；`?block=` 深链与特殊物品按方块打开
+- ✅ 验收：物品选择器断言保持 47 格；`npm run item:voxel` 出 12 方块对照图与 RMSE
 
 **E. 收口合并（半天）**
 - 此时剩余冲突应只剩 README/package/lock；用一次真正的 merge 落历史

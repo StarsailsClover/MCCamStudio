@@ -1,6 +1,6 @@
 {
   "name": "mccamstudio",
-  "version": "26.1.0-alpha.42",
+  "version": "26.1.0-alpha.43",
   "private": true,
   "type": "module",
   "description": "MCCamStudio — a browser Minecraft world / animation studio. Reads a real Anvil save, renders it with WebGPU (WebGL2 fallback) and exports H.264 in the page.",
@@ -32,12 +32,13 @@
     "anim:check": "node scripts/anim-check.mjs out/anim-sheet.png && python3 scripts/anim-sheet.py out/anim-sheet.png",
     "export:check": "node scripts/export-check.mjs",
     "anim:center": "node scripts/anim-check.mjs out/anim-sheet.png --center && python3 scripts/anim-center.py \"[0,45,90,135,180]\"",
-    "check": "npm run ui:audit && npm run ui:assert && npm run anim:center && node scripts/export-check.mjs --range=0,60",
+    "check": "npm run ui:audit && npm run ui:assert && npm run item:voxel && npm run anim:center && node scripts/export-check.mjs --range=0,60",
     "precheck": "vite build",
     "ui:assert": "node scripts/ui-assert.mjs",
     "perf:check": "node scripts/perf-check.mjs 4",
     "struct:sheet": "node scripts/struct-sheet.mjs out/struct-sheet.png 384",
-    "item:sheet": "node scripts/item-sheet.mjs out/item-sheet.png 128"
+    "item:sheet": "node scripts/item-sheet.mjs out/item-sheet.png 128",
+    "item:voxel": "node scripts/item-voxel-check.mjs out/item-voxel.png"
   },
   "dependencies": {
     "lucide-react": "^1.89.0",

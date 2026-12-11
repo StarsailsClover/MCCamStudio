@@ -21,7 +21,7 @@ npm run build          # static bundle in dist/
 Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x, y, z, yaw)`,
 `window.__fog(near, far)`, `window.__world()`, `window.__sec(s)`, `window.__exportB64()`.
 
-## What works today (v26.1.0-alpha.42)
+## What works today (v26.1.0-alpha.43)
 
 - **Real save → real geometry.** Region files are parsed (header table, zlib chunk, NBT), sections become a
   6-face-culled mesh with per-corner AO, one VAO per chunk. Radius 4 on the bundled save:
@@ -51,6 +51,9 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   geometry-free and never clip at the far plane. `?clouds=off` disables them; View → Overlay → Clouds toggles them live.
 - **Studio mode.** View → 摄影棚（无世界） (or `?world=off`) skips the save and draws a 1-unit ring floor
   with eight fading grid lines and a centre accent, keeping the contact shadow under the feet.
+- **Voxel item engine.** Blocks now render as 16³ vertex-coloured voxel shells (`catalog` / `voxelize` /
+  `mesh` / `pick`), while the 47 curated sprites keep the quad renderer. `?block=minecraft:stone`
+  opens any block; hovering reports voxel coordinates.
 - **Entity workspace.** A sixth workspace renders the real humanoid rig (head / body / arms / legs, 42 quads)
   with box UVs, seven animation clips, a scrubber and an AI demo; zombie / skeleton / villager / player
   have their own 64×64 skins. Drag to orbit, wheel to zoom.

@@ -8,6 +8,7 @@ import { AreaHeader } from './AreaTree.jsx';
 import { Popover, MenuItem, MenuCat, IconButton, NumberField, Segmented } from './widgets.jsx';
 import { Package, Download, ChevronDown, RotateCw, Sun, Grid3x3, Square, Check, Search } from './icons.jsx';
 import { createItemView } from '../item/render.js';
+import { VoxelItemView } from '../item/voxelView.js';
 
 const BASE = '/items';
 const SIZES = [16, 32, 64, 128, 256];
@@ -57,7 +58,10 @@ export default function ItemStudio({ node, ctx }) {
   const { ui, patchUi } = ctx;
   const st = ui.item;
   const canvasRef = useRef(null);
+  const voxelCanvasRef = useRef(null);
   const viewRef = useRef(null);
+  const voxelRef = useRef(null);
+  const voxelActiveRef = useRef(false);
   const wrapRef = useRef(null);
   const drag = useRef(null);
   const wheelT = useRef(0);
@@ -66,6 +70,11 @@ export default function ItemStudio({ node, ctx }) {
   const [data, setData] = useState(null);
   const [err, setErr] = useState('');
   const [pick, setPick] = useState('');
+  const [voxel, setVoxel] = useState(null);
+  const [blockLink, setBlockLink] = useState('');
+  const [voxelErr, setVoxelErr] = useState('');
+  const [hover, setHover] = useState(null);
+  const hoverT = useRef(0);
   const [cursor, setCursor] = useState(0);
   const [recents, setRecents] = useState([]);
   const [sheetMsg, setSheetMsg] = useState('');
@@ -74,6 +83,10 @@ export default function ItemStudio({ node, ctx }) {
   useEffect(() => { loadItems().then(setData).catch((e) => setErr(String(e))); }, []);
 
   const item = data?.items?.[st.name] || null;
+  const engineOn = st.voxel !== false;
+  const targetVoxel = blockLink || (item?.kind === 'model' ? `minecraft:${st.name}` : '');
+  const voxelActive = !!voxel && !!targetVoxel && voxelActiveRef.current;
+  const legacyHidden = voxelActive || (!!blockLink && !item);
 
   /* 渲染器建一次；画布随区域尺寸走 */
   useEffect(() => {
@@ -90,6 +103,55 @@ export default function ItemStudio({ node, ctx }) {
     if (wrapRef.current) ro.observe(wrapRef.current);
     return () => { ro.disconnect(); view.dispose(); viewRef.current = null; };
   }, []);
+
+  /* 体素层：方块与 ?block= 深链走新的 ItemRenderer，旧渲染器继续管 47 个手挑物品 */
+  useEffect(() => {
+    if (!voxelCanvasRef.current) return undefined;
+    let v;
+    try { v = new VoxelItemView(voxelCanvasRef.current); } catch (e) { setVoxelErr('体素引擎：' + e.message); return undefined; }
+    voxelRef.current = v;
+    const ro = new ResizeObserver(() => {
+      const el = wrapRef.current;
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      v.resize(Math.max(1, Math.round(r.width)), Math.max(1, Math.round(r.height)));
+    });
+    if (wrapRef.current) ro.observe(wrapRef.current);
+    return () => { ro.disconnect(); v.dispose(); voxelRef.current = null; };
+  }, []);
+
+  /* 目标方块 / 深链变化：体素化、建网格，失败就退回旧渲染器 */
+  useEffect(() => {
+    const v = voxelRef.current;
+    if (!v) return undefined;
+    let alive = true;
+    setHover(null);
+    if (!engineOn || !targetVoxel) {
+      v.clear(); setVoxel(null); setVoxelErr(''); voxelActiveRef.current = false;
+      return () => { alive = false; };
+    }
+    v.load(targetVoxel).then((s) => {
+      if (!alive) return;
+      if (!s) { v.clear(); setVoxel(null); setVoxelErr('体素引擎不支持 ' + targetVoxel); voxelActiveRef.current = false; return; }
+      setVoxel(s); setVoxelErr(''); voxelActiveRef.current = true;
+      v.draw(st.mode || 'preview');
+    }).catch((e) => {
+      if (!alive) return;
+      setVoxel(null); setVoxelErr('体素载入失败：' + e.message); voxelActiveRef.current = false;
+    });
+    return () => { alive = false; };
+  }, [targetVoxel, engineOn, st.mode]);
+
+  /* ?block=minecraft:stone：打开任意方块；本地 47 项能对上就同步选中 */
+  useEffect(() => {
+    if (!data) return;
+    const want = new URLSearchParams(location.search).get('block');
+    if (!want) return;
+    const id = want.includes(':') ? want : `minecraft:${want}`;
+    setBlockLink(id);
+    const local = Object.keys(data.items).find((n) => `minecraft:${n}` === id);
+    if (local) patchUi({ item: { ...ui.item, name: local } });
+  }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* 物品 / 外观变化后重传 */
   useEffect(() => {
@@ -114,9 +176,25 @@ export default function ItemStudio({ node, ctx }) {
   const move = (e) => {
     const d = drag.current;
     const v = viewRef.current;
-    if (!d || !v) return;
+    if (!d) {
+      if (voxelActiveRef.current && voxelRef.current && wrapRef.current) {
+        const now = performance.now();
+        if (now - hoverT.current > 70) {
+          hoverT.current = now;
+          const r = wrapRef.current.getBoundingClientRect();
+          setHover(voxelRef.current.pickAt(e.clientX - r.left, e.clientY - r.top));
+        }
+      }
+      return;
+    }
+    if (!v) return;
     const dx = e.clientX - d.x, dy = e.clientY - d.y;
     d.x = e.clientX; d.y = e.clientY;
+    if (voxelActiveRef.current && voxelRef.current) {
+      voxelRef.current.orbit(dx, dy);
+      voxelRef.current.draw(st.mode || 'preview');
+      return;
+    }
     v.set({ az: v.state.az - dx * 0.008, el: Math.max(-1.5, Math.min(1.5, v.state.el + dy * 0.008)) });
     v.draw();
   };
@@ -131,10 +209,15 @@ export default function ItemStudio({ node, ctx }) {
     if (!el) return undefined;
     const onWheel = (e) => {
       e.preventDefault();
-      const v = viewRef.current;
-      if (!v) return;
-      v.set({ zoom: Math.max(0.35, Math.min(4, v.state.zoom * Math.exp(-e.deltaY * 0.0012))) });
-      v.draw();
+      if (voxelActiveRef.current && voxelRef.current) {
+        voxelRef.current.zoomBy(e.deltaY);
+        voxelRef.current.draw(st.mode || 'preview');
+      } else {
+        const v = viewRef.current;
+        if (!v) return;
+        v.set({ zoom: Math.max(0.35, Math.min(4, v.state.zoom * Math.exp(-e.deltaY * 0.0012))) });
+        v.draw();
+      }
       clearTimeout(wheelT.current);
       wheelT.current = setTimeout(() => force((n) => n + 1), 180);
     };
@@ -173,7 +256,7 @@ export default function ItemStudio({ node, ctx }) {
   useEffect(() => { cellRefs.current[cursor]?.scrollIntoView({ block: 'nearest' }); }, [cursor]);
 
   const exportPng = async () => {
-    const url = await viewRef.current?.exportPng(st.size);
+    const url = await (voxelActiveRef.current ? voxelRef.current : viewRef.current)?.exportPng(st.size);
     if (!url) return;
     const a = document.createElement('a');
     a.href = url;
@@ -201,14 +284,25 @@ export default function ItemStudio({ node, ctx }) {
     c.width = cell; c.height = cell;
     const view = createItemView(c);
     view.resize(cell, cell);
+    const vc = document.createElement('canvas');
+    vc.width = cell; vc.height = cell;
+    const vox = new VoxelItemView(vc);
+    vox.resize(cell, cell);
     try {
       for (let i = 0; i < names.length; i++) {
         const name = names[i];
         const it = items[name];
         setSheetMsg(`出图 ${i + 1}/${names.length}`);
-        await view.setItem(it, `${BASE}/tex`);   // 等贴图解码完，避免洋红占位
-        view.set({ pixelated: true, mode: 'icon' });
-        const url = await view.exportPng(cell);
+        let url = null;
+        if (it.kind === 'model') {
+          const s = await vox.load(`minecraft:${name}`);
+          if (s) url = await vox.exportPng(cell);
+        }
+        if (!url) {
+          await view.setItem(it, `${BASE}/tex`);   // 等贴图解码完，避免洋红占位
+          view.set({ pixelated: true, mode: 'icon' });
+          url = await view.exportPng(cell);
+        }
         const img = new Image();
         img.src = url;
         await img.decode();
@@ -230,7 +324,9 @@ export default function ItemStudio({ node, ctx }) {
       }
     } finally {
       view.dispose();
+      vox.dispose();
       c.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext();
+      vc.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext();
       setSheetMsg('');
     }
     return sheet.toDataURL('image/png');
@@ -248,15 +344,33 @@ export default function ItemStudio({ node, ctx }) {
   useEffect(() => {
     window.__item = {
       names: () => Object.keys(data?.items || {}),
-      show: (n) => patchUi({ item: { ...ui.item, name: n } }),
+      show: (n) => { setBlockLink(''); patchUi({ item: { ...ui.item, name: n } }); },
       state: () => viewRef.current?.state,
-      png: (px) => viewRef.current?.exportPng(px || st.size),
+      png: (px) => (voxelActiveRef.current ? voxelRef.current : viewRef.current)?.exportPng(px || st.size),
       sheet: (cell) => buildSheet(cell),
+      voxel: () => voxelRef.current?.stats,
+      block: (id) => setBlockLink(id.includes(':') ? id : `minecraft:${id}`),
     };
   }, [data, patchUi, ui.item, st.size, buildSheet]);
 
-  const q = item?.quads?.length || 0;
+  const q = voxelActive ? voxel.quads : (item?.quads?.length || 0);
   const tx = item?.texs?.length || 0;
+  const cam = voxelActive && voxelRef.current ? { az: voxelRef.current.yaw, el: voxelRef.current.pitch, zoom: voxelRef.current.zoom } : null;
+  const shortBlock = blockLink ? blockLink.replace(/^minecraft:/, '').replace(/_/g, ' ') : '';
+  const label = item?.label || shortBlock || '载入中…';
+  const camDeg = cam ? { az: cam.az * 180 / Math.PI, el: cam.el * 180 / Math.PI, zoom: cam.zoom } : null;
+  const setCam = (patch) => {
+    if (voxelActive && voxelRef.current) {
+      voxelRef.current.setCamera(patch);
+      voxelRef.current.draw(st.mode || 'preview');
+    } else {
+      const w = viewRef.current;
+      if (!w) return;
+      w.set(patch);
+      w.draw();
+    }
+    force((n) => n + 1);
+  };
 
   return (
     <>
@@ -278,7 +392,7 @@ export default function ItemStudio({ node, ctx }) {
           button={({ toggle, open }) => (
             <button className={`tb-btn item-pick ${open ? 'open' : ''}`} onClick={toggle} style={{ height: 20, padding: '0 6px' }}>
               <Package size={13} strokeWidth={1.7} style={{ marginRight: 4 }} />
-              {item?.label || '物品'} <ChevronDown size={11} />
+              {item?.label || shortBlock || '物品'} <ChevronDown size={11} />
             </button>
           )}
         >
@@ -286,6 +400,7 @@ export default function ItemStudio({ node, ctx }) {
             let n = -1;
             const choose = (name) => {
               patchUi({ item: { ...ui.item, name } });
+              setBlockLink('');
               pushRecentItem(name);
               setRecents(readRecentItems());
               close();
@@ -354,6 +469,14 @@ export default function ItemStudio({ node, ctx }) {
             {m.label}
           </button>
         ))}
+        <button
+          className={`tb-btn ${engineOn ? 'on' : ''}`}
+          title="体素引擎：方块按 16³ 壳渲染，支持 ?block= 深链"
+          onClick={() => patchUi({ item: { ...ui.item, voxel: !engineOn } })}
+          style={{ height: 20, padding: '0 6px' }}
+        >
+          体素
+        </button>
       </AreaHeader>
 
       <div
@@ -364,21 +487,23 @@ export default function ItemStudio({ node, ctx }) {
         onPointerUp={up}
         onPointerCancel={up}
       >
-        <canvas ref={canvasRef} />
+        <canvas ref={canvasRef} className="legacy-canvas" style={{ opacity: legacyHidden ? 0 : 1 }} />
+        <canvas ref={voxelCanvasRef} className="voxel-canvas" />
 
         <div className="vp-hud vp-stats">
-          <span className="hd">{item?.label || '载入中…'}</span>
-          <span>{q ? `${q} 面` : '　'}</span>
-          <span className="sub">{tx ? `${tx} 张贴图 · ${item?.kind === 'sprite' ? '平面' : '方块模型'}` : '　'}</span>
-          <span className="sub">{err || (item?.gui ? `GUI ${item.gui.rot.join(' / ')} · ${item.gui.scale}` : 'GUI 默认')}</span>
+          <span className="hd">{label}</span>
+          <span>{voxelActive ? `${voxel.size} · ${voxel.texels} 格` : q ? `${q} 面` : '　'}</span>
+          <span className="sub">{voxelActive ? `体素 · ${voxel.kindLabel}${voxel.note || ''}` : tx ? `${tx} 张贴图 · ${item?.kind === 'sprite' ? '平面' : '方块模型'}` : '　'}</span>
+          <span className="sub">{voxelErr || err || (voxelActive ? `${voxel.quads} 面 · AO` : item?.gui ? `GUI ${item.gui.rot.join(' / ')} · ${item.gui.scale}` : 'GUI 默认')}</span>
+          <span className="sub">{voxelActive ? (hover ? `拾取 ${hover.x},${hover.y},${hover.z} · 面 ${hover.face}` : '体素拾取：悬停查看坐标') : ''}</span>
         </div>
 
         <div className="vp-hud vp-cam">
-          {st.name} · {st.size}×{st.size}
+          {shortBlock || st.name} · {st.size}×{st.size}
         </div>
 
         <div className="vp-hint">
-          {st.mode === 'icon' ? '图标机位由模型自带的 display.gui 决定 · 导出即所见' : '左键旋转 · 滚轮缩放 · 图标模式对标 MC 背包'}
+          {voxelActive ? (st.mode === 'icon' ? '体素图标：正交 · 平光 · 导出即所见' : '体素方块：左键旋转 · 滚轮缩放 · 真 16³ 壳') : st.mode === 'icon' ? '图标机位由模型自带的 display.gui 决定 · 导出即所见' : '左键旋转 · 滚轮缩放 · 图标模式对标 MC 背包'}
         </div>
 
       {ui.itemPanel ? (
@@ -411,33 +536,34 @@ export default function ItemStudio({ node, ctx }) {
           <div className="panel-body">
             <div className="row"><label>方位</label>
               <NumberField
-                value={Math.round((viewRef.current?.state.az || 0) * 180 / Math.PI)}
-                onChange={(v) => { const w = viewRef.current; if (!w) return; w.set({ az: v * Math.PI / 180 }); w.draw(); }}
+                value={Math.round(camDeg ? camDeg.az : (viewRef.current?.state.az || 0) * 180 / Math.PI)}
+                onChange={(v) => setCam(voxelActive ? { yaw: v * Math.PI / 180 } : { az: v * Math.PI / 180 })}
                 digits={0} step={5} unit="°"
               />
             </div>
             <div className="row"><label>俯仰</label>
               <NumberField
-                value={Math.round((viewRef.current?.state.el || 0) * 180 / Math.PI)}
-                onChange={(v) => { const w = viewRef.current; if (!w) return; w.set({ el: v * Math.PI / 180 }); w.draw(); }}
+                value={Math.round(camDeg ? camDeg.el : (viewRef.current?.state.el || 0) * 180 / Math.PI)}
+                onChange={(v) => setCam(voxelActive ? { pitch: v * Math.PI / 180 } : { el: v * Math.PI / 180 })}
                 digits={0} step={5} unit="°" min={-80} max={80}
               />
             </div>
             <div className="row"><label>缩放</label>
               <NumberField
-                value={+(viewRef.current?.state.zoom || 1).toFixed(2)}
-                onChange={(v) => { const w = viewRef.current; if (!w) return; w.set({ zoom: v }); w.draw(); }}
+                value={+(camDeg ? camDeg.zoom : (viewRef.current?.state.zoom || 1)).toFixed(2)}
+                onChange={(v) => setCam({ zoom: v })}
                 digits={2} step={0.1} min={0.35} max={4}
               />
             </div>
-            <div className="hint">物品在 1×1×1 的格子里居中；平面物品朝 +Z。</div>
+            <div className="hint">{voxelActive ? '体素方块按 16³ 网格建壳，草方块顶面吃草色；?block= 可开任意方块。' : '物品在 1×1×1 的格子里居中；平面物品朝 +Z。'}</div>
           </div>
 
           <h4>模型</h4>
           <div className="panel-body">
-            <div className="row"><label>标识</label><span className="mono">{st.name}</span></div>
-            <div className="row"><label>类型</label><span className="mono">{item?.kind || '—'}</span></div>
-            <div className="row"><label>贴图</label><span className="mono">{tx} 张</span></div>
+            <div className="row"><label>标识</label><span className="mono">{blockLink || st.name}</span></div>
+            <div className="row"><label>类型</label><span className="mono">{voxelActive ? `体素 · ${voxel.kindLabel}` : item?.kind || '—'}</span></div>
+            <div className="row"><label>引擎</label><span className="mono">{voxelActive ? `16³ · ${voxel.texels} 格` : '旧四边形'}</span></div>
+            <div className="row"><label>贴图</label><span className="mono">{voxelActive ? '顶点色' : `${tx} 张`}</span></div>
             <div className="hint">资产由 scripts/items-build.mjs 从 client.jar 烘出。</div>
           </div>
         </div>

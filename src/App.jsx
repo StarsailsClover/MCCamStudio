@@ -411,6 +411,7 @@ export default function App() {
 
     { id: 'item.panel', label: '显示物品侧栏（N，仅在物品工作区）', menu: '物品', key: 'N', checked: !!ui.itemPanel, run: () => patchUi({ itemPanel: !ui.itemPanel }) },
     { id: 'item.pixel', label: '像素化采样（最近邻）', menu: '物品', checked: ui.item?.pixelated !== false, run: () => patchUi({ item: { ...ui.item, pixelated: ui.item?.pixelated === false } }) },
+    { id: 'item.voxel', label: '物品体素引擎（方块 16³）', menu: '物品', checked: ui.item?.voxel !== false, run: () => patchUi({ item: { ...ui.item, voxel: ui.item?.voxel === false } }) },
 
     { id: 'anim.play', label: '播放 / 暂停', menu: '动画', key: 'Space', run: () => setPlayingSafe(!playingRef.current) },
     { id: 'anim.key', label: '插入关键帧', menu: '动画', key: 'I', run: keyAll },
