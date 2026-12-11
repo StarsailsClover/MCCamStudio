@@ -1,91 +1,114 @@
 # Overworld completeness audit
 
-Scope: `src/world/*` (loading, meshing, lighting, sky) + `src/assets/*` (block assets) + the two
-backends' shading. Baseline: Minecraft Java 26.4 save format and look.
+Scope: `src/world/*` (loading, biomes, meshing, lighting, sky), `src/assets/*` (block assets) and the
+two backends' shading. Baseline: **Minecraft Java 26.4**, read off the decompiled client and the
+shipped data — every number below either comes from a vanilla class or from a baked asset, and each
+row names where.
 
-Short version: **we can shoot a real save, but three hard gaps remain — lighting is recomputed,
-biomes are never read, and entities are never read.**
+Verdict: **the block world is done to the reverse-engineered baseline; the two remaining fidelity
+gaps are the lightmap curve and clouds, and the missing feature families are weather, save entities
+and block-entity detail.** Nothing on the block path is a "looks about right" constant any more
+except the two called out in section 2.
 
 ---
 
-## 1. What already matches
+## 1. What is faithful
 
-| Capability | Implementation | Notes |
+| Capability | Implementation | Vanilla source of truth |
 |---|---|---|
-| Anvil loading | `region.js` + `nbt.js`: reads `r.x.z.mca`, sparse palettes, adaptive `block_states.data` bit width, single-value section fast path | Block properties are kept separately, so stair facing and door halves survive |
-| Chunk clipping | `loadWorld({ regions, radius })`, default radius 4 blocks = 9×9 chunks | Out-of-range chunks are dropped |
-| Block models | `blocks.min.json` baked from 26.4 assets, **1303 blocks**, six-face UV plus non-cube geometry (stairs, slabs, fences, doors, signs…) | Face table carries `CROSS` (cross plants) and `OPAQUE_SKIP`/`TRANSPARENT` |
-| Block states | `facing`/`half`/`open`/`waterlogged` from the palette reach the mesher | Newest link: the mesher now asks for a block state, not just a name |
-| Meshing | `mesher.js`: six-face neighbour culling, per-corner AO, face-direction shading (1.00/0.80/0.62/0.50), 11 floats per vertex | One draw call per chunk |
-| Water | Separate pass, `alpha 0.78`, top face at `0.875`, `uv=(-1,-1)` for flat tint | Does not sample the atlas |
-| Light baking | `light.js`: skylight heightmap BFS + block light BFS (18 emissive blocks), stored as two world-space Uint8 maps | **Recomputed, not read from the save** |
-| Sky | `sky.js`: 12 key times of day with horizon/zenith colours, sun direction, sky intensity, cloud lighting | Numbers only; shared by both backends |
-| Clouds | `clouds.js`: ray/plane intersection at y=192, tiled block noise | `?clouds=off` disables |
-| Fog | `scene.fog = [far*0.30, far*0.88]`, follows render distance | Two values only; no biome or underwater fog |
-| Mobs | `mobs.js` + `brain.js`: boxes, UVs, skeletons, six WorldClips, behaviour machine | Procedural, **no save entities** |
-| Contact shadow | One 0.5-radius blob under each body | Aligned with 26.4 |
+| Anvil loading | `region.js` + `nbt.js`: `r.x.z.mca`, sparse palettes, adaptive `block_states.data` width, single-value fast path | `RegionFile`, `PalettedContainer` |
+| Block models | `blocks.min.json` baked from the 26.4 assets, **1303 blocks**, six-face UV plus non-cube geometry (stairs, slabs, fences, doors, signs…) | `blockstates/` + `models/` |
+| Block states | `facing` / `half` / `open` / `waterlogged` reach the mesher | `BlockState` properties |
+| Meshing | `mesher.js`: six-face neighbour culling, per-corner AO, face shading 1.00 / 0.80 / 0.62 / 0.50, 11 floats per vertex, one draw per chunk | `FaceBakery`, `AmbientOcclusionCalculator` |
+| Biome data | `region.js#biomeOfSection` reads the section `biomes` palette (16³, `bitsPerAxis = 4`) | `PalettedContainer<Holder<Biome>>` |
+| Biome tint | `biome.js`: `ColorMapColorUtil` index `y<<8\|x`, `calculateBlockTint` 5×5 blend, swamp `SimplexNoise(LegacyRandomSource(2345L), true)`, redstone `getColorForPower` 16 steps, multi-layer `TINT_LAYERS` (`pink_petals`, `wildflowers`) | `BiomeColors`, `ColorMapColorUtil`, `RedstoneWireBlock` |
+| Light input | `light.js` reads the save's `SkyLight`/`BlockLight` DataLayers (2048 B, `i = (y·16+z)·16+x`, low nibble on even cells) behind a coverage gate: every chunk `isLightOn` **and** both arrays on every section, otherwise fall back to a heightmap BFS | `ChunkSerializer`, `DataLayer`, `LevelLightEngine` |
+| Sky / fog / cloud colour | `env.js` + `timelines.min.json` baked from 26.4: `KeyframeTrackSampler` (CubicBezier, four Newton steps then bisect), `MULTIPLY_RGB` / `MULTIPLY_ARGB` / `MULTIPLY` / `MAXIMUM`, `atmosphericFog` with `srgbLerp`, `renderDistanceFog` | `Timelines.OVERWORLD_DAY`, `AtmosphericFogEnvironment`, `FogEnvironment` |
+| Per-biome sky | `scene.js#atmosphere` samples `dimension_type/overworld.json` for base `sky_color` / `fog_color` / `cloud_color`, biome overrides on top | `EnvironmentAttributes`, `BiomeSpecialEffects` |
+| Sunrise / sunset fan | `skymesh.js#buildSunriseFan` bakes the 18-vertex fan into a 48-vertex triangle list, `100u / 120u+120side−40up`, `placeSunriseFan` rotates it to the sun's azimuth, apex alpha 1 → ring 0 | `SkyRenderer#buildSunriseFan` |
+| Stars | seed 10842, 1500 attempts → **780** stars, radius 100, JOML `lookAt` basis, OVERLAY blend so the contribution is `b²` | `SkyRenderer#buildStars`, `BlendFunction.OVERLAY` |
+| Sun / moon | sprites extracted to `world/env/sun.png` (32×32) and `moon_phases.png` (4×2), `buildCelestialQuad` + `applyCelestialBodyTransform` (corners ±1, `translate(0,100,0)`, scale 30/20); `sunAngleOf(hour) = (hour−12)/24·2π` | `SkyRenderer#buildCelestialQuad`, `Timelines.SUN_ANGLE` |
+| Water | separate pass, alpha 0.78, surface at 0.875, flat tint instead of an atlas sample | `LiquidBlockRenderer` |
+| Contact shadow | one 0.5-radius blob under each body | vanilla entity shadow |
+| Backend parity | `parity_dusk` on real hardware: mean \|d\| **0.543**, max 45, 0.001 % of the canvas above 32 — one-pixel MSAA edges on the sun's rim | — |
+
+Regression cover: `scripts/test-all.mjs --node` (25 groups), `wgsl-layout-test` (14), `sky-mesh-test`
+(41), `sky-env-test` (36), `biome-tint-test` (29).
 
 ---
 
-## 2. Gaps, ordered by visual impact
+## 2. What is still approximate on the block path
 
-### 2.1 Lighting is recomputed, not read
-`nbt.js` never reads a section's `SkyLight`/`BlockLight`; `light.js` re-runs BFS from a heightmap
-plus a table of emissive blocks.
+### 2.1 The light curve is a fit, not the lightmap
+`light.js#lightFactor` is `0.16 + 0.84·(l/15)^1.8`, and `EMIT` is a hand-written table of 20 block
+names with "vanilla-ish" levels. Vanilla does neither: `LightTexture` builds a **16×16 RGB lightmap
+texture** per frame from `skyDarken` and the block-light colour, and the terrain shader multiplies by
+that lookup; emission levels live in `Blocks.java` (`lightEmission`), one per block.
 
-- **Symptoms**: redstone lamps, sea lanterns and command-placed lights do not glow; light that
-  exists in a cave disappears; spots that are still 15 in the save but hidden by a build go dark.
-- **Cost**: medium. Reading it means parsing the two 2048-byte arrays and feeding `lightAtWorld`,
-  keeping the BFS as a fallback for missing chunks.
-- **Also**: this is a prerequisite for the Nether — skylight is always 0 there, and recomputing
-  would light the space under the bedrock ceiling.
+- **Visible as**: torch-lit rooms with slightly wrong falloff, and any block whose emission we did
+  not list (candles, copper bulbs in other states, respawn anchors…) not glowing at all.
+- **Cost**: medium. Port `LightTexture` (it is ~120 lines), bake the emission table out of the jar
+  instead of typing names, then sample `lightmap[blockLight][skyLight]` in both shaders.
+- It is the last "looks about right" constant on the terrain path, so it goes first.
 
-### 2.2 Biomes are never read
-The section `biomes` palette is not parsed; grass, leaves and water tints come from constants in
-the model.
+### 2.2 Clouds are a procedural noise, not the vanilla cloud texture
+`clouds.js` generates a 128×128 tileable lattice noise and the fragment shader intersects the view
+ray with `y = 192`. Vanilla draws a textured cloud plane from `textures/environment/clouds.png` with
+its own scroll, height from `dimension_type` and colour from the timeline.
 
-- **Symptoms**: snow biomes have green grass, deserts have green grass, swamp water is clear,
-  cherry leaves never turn pink.
-- **Cost**: small. Parse `biomes` next to `paletteOf` (same palette+data shape), sample one value
-  per (x,z) into the chunk, and let the mesher look up a biome colour table instead of a constant.
+- **Visible as**: cloud shapes that never match a real client, no scroll drift, no cloud-height
+  differences between dimensions.
+- **Cost**: small. Extract the texture, add the scroll uniform, keep the ray/plane intersection.
 
-### 2.3 Save entities are never read
-Only blocks are read; `Entities`/`entities/*.mcs` are untouched. Villagers, item drops, paintings
-and armor stands in the world never appear.
+### 2.3 The fallback bake is coarser than the light engine
+When the save's light is unusable, the fallback is a heightmap BFS with a damped pass through water,
+leaves and ice. Vanilla's `LevelLightEngine` propagates 16 levels with per-block opacity.
 
-- **Cost**: large. Needs an entity-type → model/texture registry, i.e. growing `mobs.js` into a
-  real entity registry.
-
-### 2.4 Block entities only get their baked model
-Chests are always closed, signs are blank, beds are four separate blocks, furnaces have no fire.
-The model layer has no "change geometry from NBT" path.
-
-### 2.5 Fluids: water only
-Lava is an ordinary block in `blocks.min.json`, so it draws as an **opaque static cube**: it emits
-no light (even though `EMIT` has lava=15, that only feeds block light), its surface does not sink,
-and it has no flow direction.
-
-### 2.6 Weather and time of day
-No rain or snow. `hour` is a slider/URL parameter; it does not follow `DayTime` from `level.dat`
-and time does not advance on its own.
-
-### 2.7 The structure layer is a debug tool
-`props.js` is a "put blocks into the world" debug interface (trees, torches), not a reader for
-`structure`/`feature`. Structures already in the save are in the block data, so shooting is fine;
-generating is not.
-
-### 2.8 No dimension concept
-`loadWorld`'s `base` is hard-coded to `'world'`, `DEFAULT_REGIONS` to three `r.*` names, with no
-`DIM-1`/`DIM1` selection and no per-dimension height, sky or fog.
+- **Visible as**: caves and overhangs lit a little too evenly on saves that carry no light.
+- **Cost**: medium; only matters for saves without light data (the demo save does carry it).
 
 ---
 
-## 3. Suggested order
+## 3. What is missing outright
 
-1. **Read lighting from the save** (2.1) — on its own it lifts "does it look right" a notch, and it
-   is the ticket into the Nether.
-2. **Biome tints** (2.2) — least effort, most visible payoff.
-3. **Dimension abstraction** (2.8) — paves the way for the Nether by turning sky/fog/ambient/height
-   into dimension parameters.
-4. Fluids (2.5) and block entities (2.4) — only visible in close-ups.
-5. Save entities (2.3) — once we actually want "a world with people in it".
+Ordered by how often a shot would notice it.
+
+1. **Weather** — no rain or snow, `rainBrightness` is pinned to 1, no rain fog modifiers, no
+   `WeatherAttributes`. Vanilla also darkens the sky and desaturates the lightmap while raining.
+2. **Save entities** — `Entities/*.mcs` is never read. Villagers, item frames, paintings, armor
+   stands and mobs in the save do not appear. Costs an entity-type → model/texture registry.
+3. **Block entities** — chests are always closed, signs are blank, beds are four separate blocks,
+   furnaces have no lit state; banners, skulls, shulker boxes and decorated pots are static.
+   `bookmesh.js` is the only bespoke block-entity mesh so far.
+4. **Moon phase / calendar** — `scene.moonPhase` is pinned to 0 (`full_moon`); vanilla reads
+   `EnvironmentAttributes.MOON_PHASE` from the level's day time.
+5. **Fluid levels** — every water surface is drawn at 0.875; vanilla derives height from
+   `FluidState.getOwnHeight()` (flowing water steps down 0.125 per level, corners averaged).
+6. **Chunk streaming** — radius is fixed at load time (default 4 → 9×9 chunks). No incremental
+   load/unload, so long camera moves cannot extend the world.
+7. **Underwater / lava fog** — `atmosphericFog` models the air case only; being inside water or lava
+   does not switch fog colour or distance.
+8. **Dimension abstraction** — everything is Overworld. `NETHER.md` has the acceptance criteria; the
+   blocker was that skylight is meaningless below the bedrock ceiling, which the save-light path now
+   handles for free (the Nether's `SkyLight` arrays are zero).
+
+---
+
+## 4. What the demo save cannot validate
+
+`public/world/region/r.{0.0,0.-1,-1.0,-1.-1}.mca` is 8.8 MB: 65 chunks, biomes ocean 1125 / plains 761
+/ forest 149, zero entities, no `DIM-1`, no weather or calendar in the level data. So swamp and cherry
+tint, entity rendering, the Nether and rain all need a different save before they can be signed off by
+eye.
+
+---
+
+## 5. Exit criteria for "Overworld done"
+
+1. Lightmap ported from `LightTexture`; emission table baked from the jar; no `pow(l/15, 1.8)` left.
+2. Clouds from `clouds.png` with scroll and dimension height.
+3. Weather pass (rain/snow particles, sky darkening, lightmap desaturation).
+4. Save entities for at least the static kinds (armor stand, item frame, painting, villager).
+5. Block-entity visuals for chest / sign / bed / furnace.
+6. Moon phase read from the level's day time.
+7. A save with swamp, cherry grove, a cave and rain to validate all of the above by eye.
