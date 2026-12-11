@@ -248,7 +248,19 @@
 验证：`scripts/entity-test.mjs`（47 条）逐字节读随包 `.mca`，核对数量、坐标、朝向换算、每种模型
 对原版数字的包围盒，以及羊的顶点确实落在两个不同的图集格里。六张定格在 `out/ent_*.png`。
 
-## 九、需要拍板的两件事
+## 九、光影包（只做了研究，没写代码）
+
+`docs/SHADERPACKS.zh-CN.md` 回答这一轮带过来的那个问题。简述：光影包是一整条**管线**、不是一个着色器——
+shadow → gbuffers（MRT）→ deferred → composite → final，带 `colortex0..15`、`mc_Entity` 顶点属性，
+GLSL 是照着 `#version 330 compatibility` 写的。现在的向前渲染器装不下；WebGL2 原则上能承载延迟渲染器，
+但没有 compute 阶段、也没有 `sampler2DShadow`；WebGPU 特性够，但每个程序都得翻成 WGSL。
+
+那份文档里记了建议：保留忠于 26.4 的向前路径；如果光影包变成硬需求，先把子集写成白纸黑字
+（`colortex0..7`、无 compute、无 `shadowcolor`、`RGBA16F`/`RGBA8`），再拿两张真包当验收集。
+最便宜且诚实的下一步是自己做一遍阴影 pass，并标明这是对原版的刻意偏离，而不是包装成「支持光影包」。
+这一轮没有落地任何代码。
+
+## 十、需要拍板的两件事
 
 - 这一轮四个中文提交要不要改写？它们的 hash 与另一台机器的提交交错，改写会连带改别人的 hash。
   当前做法：历史不动，从这次起用英文 conventional commit。

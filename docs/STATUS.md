@@ -309,7 +309,20 @@ Verification: `scripts/entity-test.mjs` (47 assertions) reads the shipped `.mca`
 checks counts, positions, yaw conversion, every model's bounding box against the vanilla numbers, and
 that the sheep's vertices really land in two different atlas cells. Six frames in `out/ent_*.png`.
 
-## 9. Open questions for the owner
+## 9. Shader packs (study, no code)
+
+`docs/SHADERPACKS.md` answers the question that came with this pass. The short version: a pack is a
+pipeline, not a shader — shadow → gbuffers (MRT) → deferred → composite → final, with `colortex0..15`,
+`mc_Entity` as a vertex attribute, and GLSL written against `#version 330 compatibility`. The current
+forward renderer cannot host it; WebGL2 could host a deferred renderer in principle but has no compute
+stages and no `sampler2DShadow`, WebGPU has the features but needs every program translated to WGSL.
+
+Recommendation recorded there: keep the 26.4-faithful forward path, and if packs become a must, freeze
+a written subset first (`colortex0..7`, no compute, no `shadowcolor`, `RGBA16F`/`RGBA8`) and put two
+real packs on the acceptance list. The cheapest honest step is a shadow pass of our own, labelled as a
+deliberate deviation from vanilla — not as "pack support". Nothing was implemented this pass.
+
+## 10. Open questions for the owner
 
 - Do we rewrite the four Chinese commit messages from this pass? Their hashes are interleaved with
   commits from the other machine, so rewording rewrites other people's hashes. Current decision:
