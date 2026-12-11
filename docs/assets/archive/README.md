@@ -3,6 +3,8 @@
 Old UI screenshots are kept here so the current `docs/assets/*.png` can be regenerated
 without losing earlier visual states.
 
+- `alpha.33/` — the ten main screenshots from `26.2.0-alpha.33`, kept before the
+  `26.2.0-alpha.34` villager model and mob texture-layer fix.
 - `alpha.32/` — the ten main screenshots from `26.2.0-alpha.32`, kept before the
   `26.2.0-alpha.33` timeline marquee/copy-paste and entity/cube coverage refresh.
 - `alpha.31/` — the ten main screenshots from `26.2.0-alpha.31`, kept before the
