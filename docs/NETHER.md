@@ -9,6 +9,22 @@ how to light it, how to fill the sky, and how to draw lava.
 
 ---
 
+## 0. Getting a `DIM-1` save without a client
+
+The demo save has no `DIM-1`, and nothing here can be signed off without one. The vanilla server
+that is already in `mcworld/srv` will generate it, no player needed:
+
+```
+java -jar server.jar nogui            # stdin driven, see cmd.in
+execute in minecraft:the_nether run forceload add -32 -32 32 32
+save-all flush
+stop
+```
+
+Then copy `world/DIM-1/region/*.mca` next to the overworld regions and point the loader at
+`world/DIM-1`. This is the same "generate it with vanilla, then read the file" route the overworld
+save came from, so nothing about the geometry is guessed.
+
 ## 1. Differences from the overworld, point by point
 
 ### 1.1 Data paths
@@ -74,7 +90,7 @@ portal travel), but for "same place, two dimensions" comparisons, divide by 8 by
 | `src/world/scene.js` | `dimension` parameter `{ sky, ambient, fogNear, fogFar, zenith, horizon, clouds, sun }`; `charLight` falls back to ambient |
 | `src/world/mesher.js` | `LAVA` pass (copy of `WATER`: alpha 1, emissive) |
 | `src/world/world.js` | `topSolid` search-downwards / `maxY` cap; `loadWorld({ base })` from a parameter |
-| `src/App.jsx` | `?dim=nether` → base `world/DIM-1`, its own default regions; a dimension toggle in the UI |
+| `src/WorldApp.jsx` | `?dim=nether` → base `world/DIM-1`, its own default regions (`DEFAULT_REGIONS` is at line 39, mirrored in `src/app/useEngine.js`); a dimension toggle in the UI |
 | `src/world/sky.js` | Allow a "no sun" mode returning a fixed zenith colour |
 | `src/assets/blocks.js` | Add `_portal` to `TRANSPARENT`; add the non-full-block case for soul sand if needed |
 

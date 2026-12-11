@@ -167,3 +167,27 @@ eye.
 5. Block-entity visuals for chest / sign / bed / furnace.
 6. Moon phase read from the level's day time.
 7. A save with swamp, cherry grove, a cave and rain to validate all of the above by eye.
+
+---
+
+## 6. Re-audit, 2026-12-11
+
+Checked against the code as it stands, not against the plan. Six items from §3 are still open; each
+row names the line that proves it and the source that has to be read before it is touched.
+
+| # | item | state | evidence | what "done" needs |
+|---|---|---|---|---|
+| 1 | Moon phase | pinned | `scene.js:126` `this.moonPhase = 0`; the quad already takes a phase (`buildMoonQuad(…, this.moonPhase)`) and all eight sprites are baked | read `EnvironmentAttributes.MOON_PHASE` off the day time (`(dayTime / 24000) % 8`) instead of the constant — data only, no shader change |
+| 2 | Fluid surface height | constant | `mesher.js:27` `WATER_TOP = 0.875` | heights must come from `FluidState.getOwnHeight()` / `FlowingFluid.getHeight(amount)`, decompiled and baked into a lookup — **do not derive the step from memory**, the 0.875 above is the level-0 value, not the rule |
+| 3 | Underwater / lava fog | missing | `env.js:97` — `atmosphericFog` is documented as "the air case only"; no branch on the medium | `FogRenderer.setupFog`'s `WATER` / `LAVA` branches: different colour, much shorter span, plus the lava case where `fogEnd` is a few blocks |
+| 4 | Block-light flicker | absent | `grep blockLightFlicker src/` → no hits at all (it is not "pinned to 0", the term does not exist) | `LightTexture.updateLightTexture`'s flicker term; belongs with the lightmap work, low visual priority |
+| 5 | Chunk streaming | missing | radius is fixed when the world loads; `world.js` has no incremental path | an unload/load ring around the camera; a prerequisite for any long camera move, not for stills |
+| 6 | Dimension abstraction | missing | `WorldApp.jsx:39` hard-codes the three overworld `r.*` names; no `?dim=` | the nether change list in `NETHER.md`, now updated with the file that actually holds the region list |
+
+Two things this audit **closes**: the rain column height stand-in (§2.3) is still a two-clause
+approximation but no longer the biggest visual error in a rain frame — the WebGPU alpha gap is; and
+block entities stay out of scope here (data layer only, `blockents.js`), per the line boundary.
+
+The honest ordering for "Overworld done": 1 → 2 → 3 first (they are visible in ordinary stills),
+then 5 (needed the moment a shot pans), then 4. 6 is not an overworld item at all; it is the nether
+prerequisite and is scheduled with `NETHER.md`.

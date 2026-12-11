@@ -5,11 +5,24 @@
 
 ---
 
+## 零、不要客户端也要拿到 `DIM-1` 存档
+
+演示存档里没有 `DIM-1`，而这里的东西没有它一项都签不了字。`mcworld/srv` 里那份原版服务端就能生成，不需要玩家：
+
+```
+java -jar server.jar nogui            # 走 stdin，见 cmd.in
+execute in minecraft:the_nether run forceload add -32 -32 32 32
+save-all flush
+stop
+```
+
+然后把 `world/DIM-1/region/*.mca` 跟主世界区段放一起，让 loader 指到 `world/DIM-1`。这条路线跟主世界存档同源——**用原版生成，再读文件**，几何上没有任何猜测。
+
 ## 一、和主世界的差异（逐条对着代码说）
 
 ### 1. 数据路径
 - 主世界 `world/region/r.x.z.mca`；下界 `world/DIM-1/region/r.x.z.mca`；末地 `DIM1`。
-- `loadWorld({ base })` 已经能接任意 base，`App.jsx` 里 `DEFAULT_REGIONS` 写死了三个区段——把 base 提成参数即可，**这一步几乎零成本**。
+- `loadWorld({ base })` 已经能接任意 base，`WorldApp.jsx:39`（另有 `src/app/useEngine.js` 一份副本）里 `DEFAULT_REGIONS` 写死了三个区段——把 base 提成参数即可，**这一步几乎零成本**。
 - 高度：下界地形 0..127（更高处是空），基岩在 y=0..4 与 y=123..127 两层。我们的 section 表是稀疏的，天然支持；但 `topSolid` 的「从上往下找第一个不透明」会先撞到顶板基岩 → **`snap` 贴地、角色出生点都会跳到天花板**，需要给 `topSolid` 加一个「向下找」的模式（或封顶 y）。
 
 ### 2. 光照：天光必须是 0
@@ -53,7 +66,7 @@
 | `src/world/scene.js` | `dimension` 参数：`{ sky, ambient, fogNear, fogFar, zenith, horizon, clouds, sun }`；`charLight` 用 ambient 兜底 |
 | `src/world/mesher.js` | `LAVA` 通道（照 `WATER` 抄一条，alpha 1、emissive） |
 | `src/world/world.js` | `topSolid` 增加向下搜索 / `maxY` 封顶；`loadWorld({ base })` 由参数给 |
-| `src/App.jsx` | `?dim=nether` → base `world/DIM-1`，默认区段换一套；UI 加维度开关 |
+| `src/WorldApp.jsx` | `?dim=nether` → base `world/DIM-1`，默认区段换一套；UI 加维度开关 |
 | `src/world/sky.js` | 允许「无太阳」模式，返回固定天顶色 |
 | `src/assets/blocks.js` | `TRANSPARENT` 补 `_portal`；必要时补灵魂沙的非整格判定 |
 
