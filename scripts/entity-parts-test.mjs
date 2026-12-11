@@ -1,8 +1,8 @@
 /* E0：人形骨架表必须和原版常量对得上，且每个盒子的 UV 都能展开 */
 //    GitHub@StarsailsClover
-import { HUMANOID, humanoid, SKELETON, CREEPER, VILLAGER, rigFor, mapPose, boxOf, texOf } from '../src/entity/parts.js';
+import { HUMANOID, humanoid, SKELETON, CREEPER, VILLAGER, BABY_VILLAGER, rigFor, mapPose, boxOf, texOf } from '../src/entity/parts.js';
 import { boxUV } from '../src/entity/boxUV.js';
-import { VILLAGER_NO_HAT, VILLAGER_DEFAULT, villagerOverlaySpecs } from '../src/entity/villager.js';
+import { VILLAGER_NO_HAT, BABY_VILLAGER_NO_HAT, VILLAGER_DEFAULT, villagerOverlaySpecs } from '../src/entity/villager.js';
 import { buildRig, rotateAboutPivot } from '../src/entity/rig.js';
 
 let fail = 0;
@@ -138,6 +138,25 @@ ok(Math.min(...ys) === -8 && Math.max(...ys) === 24, `模型空间 y ${Math.min(
   ok(butcher[0].noHat === true, '屠夫 partial + 沙漠 full：type 层降为 no-hat');
   const nitwit = villagerOverlaySpecs({ type: 'plains', profession: 'nitwit', level: 5 });
   ok(nitwit.length === 2 && nitwit[1].key === 'profession', '傻子不画等级层');
+}
+
+/* 幼年村民：BabyVillagerModel 是独立模型，且原版跳过 profession / level 层 */
+{
+  ok(BABY_VILLAGER.length === 6 && rigFor('villager', { baby: true }) === BABY_VILLAGER, '幼年村民 6 个部件，rigFor baby 分支');
+  ok(rigFor('villager') === VILLAGER, '不传 baby 仍走成年 VillagerModel');
+  const head = BABY_VILLAGER.find((p) => p.name === 'head');
+  const arms = BABY_VILLAGER.find((p) => p.name === 'arms');
+  const legs = BABY_VILLAGER.find((p) => p.name === 'right_leg');
+  ok(head.boxes.length === 4 && arms.boxes.length === 3 && legs.boxes[0].box[4] === 3, '幼年头 4 盒 / 臂 3 盒 / 腿高 3');
+  ok(buildRig(BABY_VILLAGER).length === 66, `幼年村民网格 ${buildRig(BABY_VILLAGER).length} 面（11 盒 × 6）`);
+  ok(BABY_VILLAGER_NO_HAT.length === 6 && BABY_VILLAGER_NO_HAT.find((p) => p.name === 'head').boxes.length === 2, '幼年 NO_HAT 去掉帽/帽檐，保留头+鼻');
+  ok(buildRig(BABY_VILLAGER_NO_HAT).length === 54, `幼年 NO_HAT ${buildRig(BABY_VILLAGER_NO_HAT).length} 面`);
+  const b0 = buildRig(BABY_VILLAGER).filter((f) => f.part === 'arms' && f.dir === 'north');
+  const b1 = buildRig(BABY_VILLAGER, { arms: [20, 0, 0] }).filter((f) => f.part === 'arms' && f.dir === 'north');
+  ok(b0.length === b1.length && b0.every((f, i) => JSON.stringify(f.uvs) === JSON.stringify(b1[i].uvs)), '幼年手臂预旋转后 UV 仍不变');
+  const baby = villagerOverlaySpecs({ type: 'snow', profession: 'librarian', level: 5, baby: true });
+  ok(baby.length === 1 && baby[0].src.endsWith('/villager_baby_snow.png') && baby[0].baby === true, '幼年只叠 baby/snow，不画职业/等级');
+  ok(villagerOverlaySpecs({ type: 'plains', profession: 'farmer', level: 3, baby: true })[0].noHat === false, '幼年 type 层仍按职业 hat 判定');
 }
 
 /* 僵尸默认双臂向前平举，片段摆动叠加在 -90° 上 */

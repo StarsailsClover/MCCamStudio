@@ -5,7 +5,7 @@
  * 这里只保存数据与叠层顺序；几何由 EntityView / EntityStudio 共用。
  */
 //    GitHub@StarsailsClover
-import { VILLAGER } from './parts.js';
+import { VILLAGER, BABY_VILLAGER } from './parts.js';
 
 export const VILLAGER_TYPES = [
   { id: 'plains', name: '平原', hat: 'none' },
@@ -44,7 +44,7 @@ export const VILLAGER_LEVELS = [
   { id: 'diamond', name: '钻石', n: 5 },
 ];
 
-export const VILLAGER_DEFAULT = { type: 'plains', profession: 'none', level: 1 };
+export const VILLAGER_DEFAULT = { type: 'plains', profession: 'none', level: 1, baby: false };
 
 const meta = (list, id) => list.find((x) => x.id === id) || list[0];
 
@@ -58,12 +58,16 @@ export function villagerOverlaySpecs(v = VILLAGER_DEFAULT) {
   const useHat = prof.hat !== 'none' && !(prof.hat === 'partial' && type.hat === 'full');
   const out = [{
     key: 'type',
-    src: `/entity/villager_type_${type.id}.png`,
+    src: v.baby ? `/entity/villager_baby_${type.id}.png` : `/entity/villager_type_${type.id}.png`,
     grow: 0.02,
     tw: 64,
     th: 64,
     noHat: !useHat,
+    baby: !!v.baby,
   }];
+  /* 26.4 VillagerProfessionLayer 对幼年直接跳过 profession / profession_level，
+   * 只剩 base + baby/<type> 两层。 */
+  if (v.baby) return out;
   if (prof.id !== 'none') {
     out.push({
       key: 'profession',
@@ -93,4 +97,11 @@ export const VILLAGER_NO_HAT = [
   { ...VILLAGER[0], boxes: VILLAGER[0].boxes.slice(0, 1) },
   ...VILLAGER.slice(1).filter((p) => p.name !== 'hat_rim'),
 ];
+
+/* 幼年无帽层：只去掉 head 里的 hat / hat_rim，保留真头和鼻子。 */
+export const BABY_VILLAGER_NO_HAT = BABY_VILLAGER.map((p) => (
+  p.name === 'head'
+    ? { ...p, boxes: p.boxes.filter((b) => b.tag !== 'hat' && b.tag !== 'hat_rim') }
+    : p
+));
 

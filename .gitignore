@@ -26,6 +26,8 @@ public/entity/*.png
 !public/entity/drowned_outer_layer.png
 !public/entity/villager_type_plains.png
 !public/entity/villager_type_*.png
+!public/entity/villager_baby.png
+!public/entity/villager_baby_*.png
 !public/entity/villager_profession_*.png
 !public/entity/villager_level_*.png
 

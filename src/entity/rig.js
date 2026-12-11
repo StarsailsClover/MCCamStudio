@@ -54,7 +54,17 @@ export function buildRig(parts, angles = {}) {
         /* UV 必须在盒子局部坐标里算，再跟着角点一起旋转。
          * 如果拿旋转后的世界包围盒重算，前臂转成水平后 u/v 会跟着世界轴走，
          * 竖直的 4×12 手臂贴图就会被横过来。 */
-        const local = FACES[dir](x, y, z, w, h, d);
+        let local = FACES[dir](x, y, z, w, h, d);
+        /* 子部件旋转：宝宝村民的手/中间臂是 arms 的子节点。盒子坐标是子节点
+         * 局部坐标，先绕子节点原点转，再平移到子枢轴；等价于 P + R·c。
+         * 不能直接绕 P 转，否则子节点的 pivot 平移会丢掉。 */
+        if (b.preRot) {
+          const pv = b.prePivot || [0, 0, 0];
+          local = local.map((c) => {
+            const r = rotateAboutPivot(c, [0, 0, 0], b.preRot);
+            return [r[0] + pv[0], r[1] + pv[1], r[2] + pv[2]];
+          });
+        }
         const rect = mirror && dir === 'west' ? uv.east : mirror && dir === 'east' ? uv.west : uv[dir];
         const uvs = faceUV(dir, local, rect, mirror);
         const corners = local.map(([cx, cy, cz]) => {

@@ -5,7 +5,7 @@
  */
 //    GitHub@StarsailsClover
 import { rigFor, HUMANOID, mapPose } from './parts.js';
-import { VILLAGER_NO_HAT, VILLAGER_DEFAULT, VILLAGER_TYPES, VILLAGER_PROFESSIONS, VILLAGER_LEVELS, villagerOverlaySpecs } from './villager.js';
+import { VILLAGER_NO_HAT, BABY_VILLAGER_NO_HAT, VILLAGER_DEFAULT, VILLAGER_TYPES, VILLAGER_PROFESSIONS, VILLAGER_LEVELS, villagerOverlaySpecs } from './villager.js';
 import { buildRig, RIG_ROOT } from './rig.js';
 import { poseAt, blendPose } from './anim.js';
 import { CLIPS } from './clips.js';
@@ -26,6 +26,7 @@ const dyeInput = document.getElementById('dye');
 const vtypeSel = document.getElementById('vtype');
 const vprofSel = document.getElementById('vprof');
 const vlevelSel = document.getElementById('vlevel');
+const vbabyBox = document.getElementById('vbaby');
 
 for (const [k, m] of Object.entries(MOBS)) {
   const o = document.createElement('option');
@@ -186,7 +187,8 @@ function packFaces(rig, tw, th) {
 }
 
 function upload(pose) {
-  const rig = buildRig(rigFor(mobSel.value), mapPose(mobSel.value, pose));
+  const baby = mobSel.value === 'villager' && villager.baby;
+  const rig = buildRig(rigFor(mobSel.value, { baby }), mapPose(mobSel.value, pose));
   const buf = packFaces(rig, texW, texH);
   gl.bindVertexArray(vao);
   gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
@@ -339,7 +341,10 @@ function draw() {
   if (!NOBASE) gl.drawArrays(gl.TRIANGLES, 0, n);
 
   for (const layer of mobLayers) {
-    const base = layer.info.noHat && mobSel.value === 'villager' ? VILLAGER_NO_HAT : rigFor(mobSel.value);
+    const baby = mobSel.value === 'villager' && villager.baby;
+    const base = layer.info.noHat && mobSel.value === 'villager'
+      ? (baby ? BABY_VILLAGER_NO_HAT : VILLAGER_NO_HAT)
+      : rigFor(mobSel.value, { baby });
     const rig = buildRig(base.map((p) => growPart(p, layer.info.grow)), mapPose(mobSel.value, pose));
     drawMesh(rig, layer.tex, layer.info.tw, layer.info.th, false);
   }
@@ -383,7 +388,9 @@ function labelSheet() {                 // 自检用：在 64x64 上把 F/E/U �
   return c;
 }
 
+let texSerial = 0;
 function loadTex(kind) {
+  const serial = ++texSerial;
   if (kind === 'label') {
     const c = labelSheet();
     texW = 64; texH = 64;
@@ -393,12 +400,14 @@ function loadTex(kind) {
   }
   const i = new Image();
   i.onload = () => {
+    if (serial !== texSerial) return;
     texW = i.naturalWidth || 64; texH = i.naturalHeight || 64;   // 骷髅是 64x32
     putImage(tex, i);
     draw();
   };
-  const file = kind === 'armor_stand' ? 'armorstand' : kind;
-  i.onerror = () => { hud.textContent = `缺 public/entity/${file}.png`; draw(); };
+  const file = kind === 'armor_stand' ? 'armorstand'
+    : kind === 'villager' && villager.baby ? 'villager_baby' : kind;
+  i.onerror = () => { if (serial === texSerial) { hud.textContent = `缺 public/entity/${file}.png`; draw(); } };
   i.src = `/entity/${file}.png`;
   loadMobLayer(kind);
 }
@@ -471,7 +480,9 @@ if (/^[0-9a-f]{6}$/i.test(q.get('dye') || '')) { gear.dye = '#' + q.get('dye'); 
 if (VILLAGER_TYPES.some((v) => v.id === q.get('vtype'))) villager.type = q.get('vtype');
 if (VILLAGER_PROFESSIONS.some((v) => v.id === q.get('vprof'))) villager.profession = q.get('vprof');
 if (VILLAGER_LEVELS.some((v) => v.n === +q.get('vlevel'))) villager.level = +q.get('vlevel');
+if (q.get('baby') === '1') villager.baby = true;
 vtypeSel.value = villager.type; vprofSel.value = villager.profession; vlevelSel.value = String(villager.level);
+vbabyBox.checked = villager.baby;
 loadTex(q.get('tex') || q.get('mob') || 'zombie');
 prepareGear();
 
@@ -491,16 +502,25 @@ const label = (extra = '') => {
   const g = gear.mat ? ` · ${gear.mat}${gear.trim ? `/${gear.pattern}/${gear.trim}` : ''}` : '';
   const armor = armorFaceCount();
   const total = baseFaces + armor;
-  hud.textContent = `${m.name} · ${total} 面${armor ? `（含盔甲 ${armor}）` : ''} · ${cur.length}s · t=${curT.toFixed(2)}${g}${extra}`;
+  const baby = mobSel.value === 'villager' && villager.baby ? ' · 幼年' : '';
+  hud.textContent = `${m.name}${baby} · ${total} 面${armor ? `（含盔甲 ${armor}）` : ''} · ${cur.length}s · t=${curT.toFixed(2)}${g}${extra}`;
 };
 
 function syncVillagerControls() {
   const on = mobSel.value === 'villager';
-  for (const el of [vtypeSel, vprofSel, vlevelSel]) el.disabled = !on;
-  vlevelSel.disabled = !on || villager.profession === 'none' || villager.profession === 'nitwit';
+  vtypeSel.disabled = !on;
+  vprofSel.disabled = !on || villager.baby;
+  vlevelSel.disabled = !on || villager.baby || villager.profession === 'none' || villager.profession === 'nitwit';
+  vbabyBox.disabled = !on;
+  vbabyBox.checked = !!villager.baby;
 }
 syncVillagerControls();
 vtypeSel.onchange = () => { villager.type = vtypeSel.value; if (mobSel.value === 'villager') loadMobLayer('villager'); };
+vbabyBox.onchange = () => {
+  villager.baby = vbabyBox.checked;
+  syncVillagerControls();
+  if (mobSel.value === 'villager') loadTex('villager');
+};
 vprofSel.onchange = () => {
   villager.profession = vprofSel.value;
   syncVillagerControls();

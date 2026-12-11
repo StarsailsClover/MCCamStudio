@@ -118,7 +118,14 @@ sampleTrack([[0,0,0,0],[0.5,-30,0,0],[1,0,0,0]], 0.25)  // → [-15, 0, 0]
 时只叠 type，`nitwit` 不叠等级。type 层的帽子按 `png.mcmeta` 的 `hat: full/partial/none`
 走 `VILLAGER_NO_HAT`（去掉 head 的 hat 盒和 hat_rim），和原版 `VillagerProfessionLayer.submit`
 的 `useHat` 判定一致。统一下拉是 `村民变体`，深链 `?mob=villager&vtype=snow&vprof=librarian&vlevel=5`；
-纹理仍是 26.4 jar 原始字节，`studio:coverage` 对 26 张图逐张做 SHA-256。
+纹理仍是 26.4 jar 原始字节，`studio:coverage` 对成年 26 张 + 幼年 8 张图逐张做 SHA-256。
+
+**幼年村民**：26.4 有独立的 `BabyVillagerModel`，不是把成年模型缩 0.5。`BABY_VILLAGER`
+6 个部件：`arms`（两只手 + 中间臂，子节点先绕 X 轴 -60° 再平移）、3 texel 高的双腿、
+8×8×7 的头（帽/帽檐/鼻挂在 head 上）、4×5×3 的内身和 4.4×6.4×3.4 的外袍；
+基贴图换成 `villager_baby.png`，type 层换成 `baby/<type>.png`。原版对 `isBaby` 直接跳过
+profession / profession_level 两层，所以幼年只有 `base + baby/type`，下拉里的职业/等级会禁用。
+深链加 `&baby=1`；NO_HAT 仍按职业的 hat 元数据选择，幼年无帽模型 54 面、有帽 66 面。
 
 ## 边界：只做 MCCS
 

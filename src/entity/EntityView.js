@@ -6,7 +6,7 @@
  */
 //    GitHub@StarsailsClover
 import { rigFor, HUMANOID, mapPose } from './parts.js';
-import { VILLAGER_NO_HAT, VILLAGER_DEFAULT, villagerOverlaySpecs } from './villager.js';
+import { VILLAGER_NO_HAT, BABY_VILLAGER_NO_HAT, VILLAGER_DEFAULT, villagerOverlaySpecs } from './villager.js';
 import { buildRig, RIG_ROOT } from './rig.js';
 import { poseAt } from './anim.js';
 import { CLIPS } from './clips.js';
@@ -100,6 +100,7 @@ export class EntityView {
     this.imgCache = new Map();
     this.overlayLayers = [];
     this._overlaySerial = 0;
+    this._texSerial = 0;
     this._gearSerial = 0;
     this._initGL();
     this._bindCamera();
@@ -153,8 +154,10 @@ export class EntityView {
 
   _loadTexture(url, fallback = true) {
     const gl = this.gl;
+    const serial = ++this._texSerial;
     const i = new Image();
     i.onload = () => {
+      if (serial !== this._texSerial) return;
       this.texW = i.naturalWidth || 64;
       this.texH = i.naturalHeight || 64;
       gl.bindTexture(gl.TEXTURE_2D, this.tex);
@@ -164,6 +167,7 @@ export class EntityView {
       this.texOk = true;
     };
     i.onerror = () => {
+      if (serial !== this._texSerial) return;
       if (fallback && url !== ENTITY_TEXTURES.player) { this._loadTexture(ENTITY_TEXTURES.player, false); return; }
       this.texOk = false;
     };
@@ -270,10 +274,19 @@ export class EntityView {
     return this.gear;
   }
 
+  _mobTexture(id) {
+    if (id === 'villager' && this.villager.baby) return '/entity/villager_baby.png';
+    return ENTITY_TEXTURES[id] || ENTITY_TEXTURES.zombie;
+  }
+
+  _isBaby() {
+    return this.state.mob === 'villager' && !!this.villager.baby;
+  }
+
   setMob(id) {
     this.state.mob = id;
     this.state.time = 0;
-    this.state.tex = ENTITY_TEXTURES[id] || ENTITY_TEXTURES.zombie;
+    this.state.tex = this._mobTexture(id);
     this._loadTexture(this.state.tex);
     this._loadOverlays(id);
     this.aiT = 0;
@@ -283,8 +296,12 @@ export class EntityView {
 
   /* 村民变体：type / profession / level 三层同时换，不走 setMob 的贴图重置。 */
   setVillager(patch = {}) {
+    const wasBaby = !!this.villager.baby;
     this.villager = { ...this.villager, ...patch };
-    if (this.state.mob === 'villager') this._loadOverlays('villager');
+    if (this.state.mob === 'villager') {
+      if (!!this.villager.baby !== wasBaby) this._loadTexture(this._mobTexture('villager'));
+      this._loadOverlays('villager');
+    }
     return this.villager;
   }
 
@@ -390,7 +407,7 @@ export class EntityView {
   }
 
   _upload(pose) {
-    const rig = buildRig(rigFor(this.state.mob), mapPose(this.state.mob, pose));
+    const rig = buildRig(rigFor(this.state.mob, { baby: this._isBaby() }), mapPose(this.state.mob, pose));
     this._bindVbo(this._packFaces(rig, this.texW, this.texH));
     this.faces = rig.length;
     return rig.length * 6;
@@ -408,7 +425,10 @@ export class EntityView {
   }
 
   _overlayFaces(pose, info) {
-    const base = info.noHat && this.state.mob === 'villager' ? VILLAGER_NO_HAT : rigFor(this.state.mob);
+    const baby = this._isBaby();
+    const base = info.noHat && this.state.mob === 'villager'
+      ? (baby ? BABY_VILLAGER_NO_HAT : VILLAGER_NO_HAT)
+      : rigFor(this.state.mob, { baby });
     const parts = base.map((p) => this._growPart(p, info.grow));
     return buildRig(parts, mapPose(this.state.mob, pose));
   }

@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { ENTITY_MOBS, ENTITY_TEXTURES, ARMOR_MOBS, AI_MOBS, ENTITY_OVERLAYS } from '../src/entity/EntityView.js';
-import { VILLAGER } from '../src/entity/parts.js';
+import { VILLAGER, BABY_VILLAGER } from '../src/entity/parts.js';
 import { buildRig } from '../src/entity/rig.js';
 
 let fail = 0;
@@ -60,6 +60,14 @@ const ENTITY_TEXTURE_SHA = {
   'wither_skeleton.png': '0be837feee8359ee76df0bc4ba6f423053e5683f9c7d6d553a255fe14f2b8e1d',
   'creeper.png': 'e5f1cbe223f6838049e4632b250cad7b70c1d30e9717ad7bfe32912731887283',
   'villager.png': 'ac6a775858c742fecd5dd18e8f99f308701650e770d30da97773daab92b6f5bd',
+  'villager_baby.png': '29cd846e8d997240f25b945ac5bfc0c02f88f9cc700663de3742886b5d89b077',
+  'villager_baby_desert.png': '3a128c0ce4e3cbb227f94e98c5b247d4040127d92e74c285565e303fa536a5e6',
+  'villager_baby_jungle.png': 'c4a66b042efba8cd4be30622edcb7ff67f14b53a6f1c2195be3189d810d3c9ae',
+  'villager_baby_plains.png': '39dbbe31a19cef1acbd196c6329cf2ddedc825311d6462df066fca354e5097e3',
+  'villager_baby_savanna.png': '3be5500e1a4c21c29b5c77570a744c1185b8568d5a1972ddad5029dbf00c87aa',
+  'villager_baby_snow.png': '51666ee5881747c0d7d9a4dbe825cfb1755a82fdcdda78482106a2a1ce7321ab',
+  'villager_baby_swamp.png': '0b1ac4fe76354ac72787fc5f3ca019d18a5cab5ae261217051585132cd15d33b',
+  'villager_baby_taiga.png': 'a8522e0c4c72c834d42eec7931e25b279175a74f44beee7b96874fc0972749e2',
   'armorstand.png': 'eb0dc8fd65f60560c8945033c589d86093487925f0e86c1fd8dd1c20ce922261',
   'stray_overlay.png': '0014fbd0fda580f5d3bf97c2bfd761f2ff3d07da50a3d52766c74b0ce8c35823',
   'drowned_outer_layer.png': '802a3e46c44ae5117b29162fecb284556c9fe244fa20e8781a27ca766dab7ab6',
@@ -96,6 +104,7 @@ const badTex = Object.entries(ENTITY_TEXTURE_SHA).filter(([f, want]) => {
 });
 ok(badTex.length === 0, `实体贴图不是 26.4 原始字节 ${badTex.length} 个${badTex.length ? '：' + badTex.map((x) => x[0]).join(',') : ''}`);
 ok(VILLAGER.length === 7 && buildRig(VILLAGER).length === 66, '村民真 VillagerModel 66 面');
+ok(BABY_VILLAGER.length === 6 && buildRig(BABY_VILLAGER).length === 66, '幼年村民 BabyVillagerModel 66 面');
 
 console.log(`\nstudio coverage: ${fail ? fail + ' fail' : '全部通过'}`);
 process.exit(fail ? 1 : 0);

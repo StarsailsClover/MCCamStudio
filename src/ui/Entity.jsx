@@ -34,8 +34,9 @@ function fromQuery() {
   const vtype = VILLAGER_TYPES.some((v) => v.id === q.get('vtype')) ? q.get('vtype') : VILLAGER_DEFAULT.type;
   const vprof = VILLAGER_PROFESSIONS.some((v) => v.id === q.get('vprof')) ? q.get('vprof') : VILLAGER_DEFAULT.profession;
   const vlevel = VILLAGER_LEVELS.some((v) => v.n === +q.get('vlevel')) ? +q.get('vlevel') : VILLAGER_DEFAULT.level;
+  const vbaby = q.get('baby') === '1';
   return { mob, clip, ai: q.get('ai') === '1', yaw: q.get('yaw') != null ? +q.get('yaw') : undefined, pitch: q.get('pitch') != null ? +q.get('pitch') : undefined, gear,
-    villager: { type: vtype, profession: vprof, level: vlevel } };
+    villager: { type: vtype, profession: vprof, level: vlevel, baby: vbaby } };
 }
 
 export default function Entity({ node, ctx }) {
@@ -192,7 +193,7 @@ export default function Entity({ node, ctx }) {
           <section className="entity-sec">
             <h4><ImageIcon size={12} /> 贴图</h4>
             <div className="entity-bone">
-              <span>{ENTITY_TEXTURES[mob]?.split('/').pop()}</span>
+              <span>{mob === 'villager' && villager.baby ? 'villager_baby.png' : ENTITY_TEXTURES[mob]?.split('/').pop()}</span>
               <span className="mono">{stats?.texOk === false ? '回退' : `${stats?.texW || 64}×${stats?.texH || 64} · NEAREST`}</span>
             </div>
             <div className="entity-hint">public/entity/&lt;kind&gt;.png · 箱式 UV</div>
@@ -237,6 +238,10 @@ export default function Entity({ node, ctx }) {
             <section className="entity-sec">
               <h4><PersonStanding size={12} /> 村民变体</h4>
               <label className="entity-field">
+                <span>幼年</span>
+                <input type="checkbox" checked={!!villager.baby} onChange={(e) => applyVillager({ baby: e.target.checked })} title="BabyVillagerModel：只保留 base + baby/type 两层" />
+              </label>
+              <label className="entity-field">
                 <span>群系</span>
                 <select className="sel" value={villager.type} onChange={(e) => applyVillager({ type: e.target.value })} title="村民群系类型">
                   {VILLAGER_TYPES.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
@@ -244,17 +249,17 @@ export default function Entity({ node, ctx }) {
               </label>
               <label className="entity-field">
                 <span>职业</span>
-                <select className="sel" value={villager.profession} onChange={(e) => applyVillager({ profession: e.target.value })} title="村民职业">
+                <select className="sel" value={villager.profession} disabled={!!villager.baby} onChange={(e) => applyVillager({ profession: e.target.value })} title="村民职业（幼年不画职业层）">
                   {VILLAGER_PROFESSIONS.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
                 </select>
               </label>
               <label className="entity-field">
                 <span>等级</span>
-                <select className="sel" value={villager.level} disabled={villager.profession === 'none' || villager.profession === 'nitwit'} onChange={(e) => applyVillager({ level: +e.target.value })} title="职业等级徽章">
+                <select className="sel" value={villager.level} disabled={!!villager.baby || villager.profession === 'none' || villager.profession === 'nitwit'} onChange={(e) => applyVillager({ level: +e.target.value })} title="职业等级徽章（幼年不画等级层）">
                   {VILLAGER_LEVELS.map((v) => <option key={v.id} value={v.n}>{v.n} · {v.name}</option>)}
                 </select>
               </label>
-              <div className="entity-hint">base → type → profession → level，四层同骨架</div>
+              <div className="entity-hint">成年：base → type → profession → level；幼年：base + baby/type，职业/等级层按原版跳过</div>
             </section>
           ) : null}
           <section className="entity-sec">

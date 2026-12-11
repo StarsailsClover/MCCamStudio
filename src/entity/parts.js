@@ -100,13 +100,35 @@ export const CREEPER = [
   { name: 'leg_br', tex: [0, 16],  box: [-2, 0, -2, 4, 6, 4],  pose: [2, 18, 4],   parent: null },
 ];
 
+/* 幼年村民：26.4 BabyVillagerModel.createBodyModel() 的独立模型，
+ * 不是把 VillagerModel 整体缩 0.5。手/中间臂是 arms 的子节点，先在子枢轴
+ * 旋 -60°，再随 arms 走；头/帽/帽檐/鼻都挂在 head 上，腿 3 texel 高。
+ * 贴图是 villager_baby.png，type 层用 baby/<type>.png。 */
+export const BABY_VILLAGER = [
+  { name: 'arms', pose: [0, 17.5, 0], boxes: [
+    { tex: [36, 15], box: [-1, -2.4925, -1.8401, 2, 4, 2], prePivot: [-3, 1.4025, -0.9599], preRot: [-60, 0, 0] },
+    { tex: [16, 15], box: [5, -2.4925, -1.8401, 2, 4, 2], prePivot: [-3, 1.4025, -0.9599], preRot: [-60, 0, 0] },
+    { tex: [24, 17], box: [-2, -0.9924, -0.9825, 4, 2, 2], prePivot: [0, 0.9024, -1.8175], preRot: [-60, 0, 0] },
+  ] },
+  { name: 'right_leg', pose: [-1, 21.5, 0], boxes: [{ tex: [8, 23], box: [-1, -0.5, -1, 2, 3, 2] }] },
+  { name: 'left_leg', pose: [1, 21.5, 0], boxes: [{ tex: [0, 23], box: [-1, -0.5, -1, 2, 3, 2] }] },
+  { name: 'head', pose: [0, 16, 0], boxes: [
+    { tex: [0, 0], box: [-4, -8, -3.5, 8, 8, 7], tag: 'head' },
+    { tex: [0, 30], box: [-4.3, -8.3, -3.8, 8.6, 8.6, 7.6], uv: { w: 8, h: 8, d: 7 }, tag: 'hat' },
+    { tex: [0, 45], box: [-7, -5, -6, 14, 1, 12], tag: 'hat_rim' },
+    { tex: [23, 0], box: [-1, -2, -4.5, 2, 2, 1], tag: 'nose' },
+  ] },
+  { name: 'body', pose: [0, 18.75, 0], boxes: [{ tex: [0, 15], box: [-2, -2.75, -1.5, 4, 5, 3] }] },
+  { name: 'bb_main', pose: [0.5, 24, 0], boxes: [{ tex: [16, 21], box: [-2.7, -8.2, -1.7, 4.4, 6.4, 3.4], uv: { w: 4, h: 6, d: 3 } }] },
+];
+
 /* 按实体取骨架：僵尸/玩家用 HUMANOID（可 slim），骷髅用 SKELETON，村民用 VILLAGER，
- * 盔甲架用 ARMOR_STAND，苦力怕用 CREEPER。 */
-export function rigFor(kind = 'zombie') {
+ * 盔甲架用 ARMOR_STAND，苦力怕用 CREEPER；baby 只影响村民。 */
+export function rigFor(kind = 'zombie', { baby = false } = {}) {
   if (kind === 'skeleton' || kind === 'stray' || kind === 'wither_skeleton') return SKELETON;
   if (kind === 'armor_stand') return ARMOR_STAND;
   if (kind === 'creeper') return CREEPER;
-  if (kind === 'villager') return VILLAGER;
+  if (kind === 'villager') return baby ? BABY_VILLAGER : VILLAGER;
   if (kind === 'player_slim') return humanoid({ slim: true });
   if (kind === 'player') return humanoid({ slim: false });
   return HUMANOID;
