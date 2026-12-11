@@ -21,7 +21,7 @@ npm run build          # static bundle in dist/
 Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x, y, z, yaw)`,
 `window.__fog(near, far)`, `window.__world()`, `window.__sec(s)`, `window.__exportB64()`.
 
-## What works today (v26.1.0-alpha.38)
+## What works today (v26.1.0-alpha.39)
 
 - **Real save → real geometry.** Region files are parsed (header table, zlib chunk, NBT), sections become a
   6-face-culled mesh with per-corner AO, one VAO per chunk. Radius 4 on the bundled save:
@@ -40,6 +40,9 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   tied to the load radius so the world edge never shows up as a cut plane. As of alpha.38 the sun direction
   and both endpoint colours come from one `skyAt(hour)` table, so `?time=18` gives a sunset and the studio
   shares the same sky shader.
+- **Clouds.** `clouds.js` bakes a 128×128 tileable block-noise texture; the backends sample it with
+  REPEAT + nearest and intersect the view ray with the y=192 plane in the fragment shader, so clouds are
+  geometry-free and never clip at the far plane. `?clouds=off` disables them.
 - **Studio mode.** View → 摄影棚（无世界） (or `?world=off`) skips the save and draws a 1-unit ring floor
   with eight fading grid lines and a centre accent, keeping the contact shadow under the feet.
 - **Frame budget on the status bar.** Clicking `帧 P50 / P95 ms` opens the last 240 raw frame intervals,
@@ -57,6 +60,8 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   writes 1152×820 / 411 KB in 0.7 s.
 - **In-page H.264.** `encodeCanvas` → WebCodecs + `mp4-muxer`. 1280×960 @ 30 fps, 10 s clip = **11.1 MB**,
   ~190 s of encode on SwiftShader (~17 fps). The encoder, not the renderer, is the bottleneck.
+
+![Clouds](docs/assets/clouds.png)
 
 ![Meadow](docs/assets/frame-meadow.png)
 

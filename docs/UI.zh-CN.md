@@ -232,10 +232,17 @@ SWIFTSHADER=1 node scripts/ui-shot.mjs out/perf-pop.png 1440 900 --workspace=动
 同一个毛病在**区域头**又犯了一次：物品选择器弹出来只剩 26px 的搜索行，网格全被裁掉。
 区域头现在也改成 `overflow: visible` 并加 `z-index: 20`，顺带盖住下面的画布。
 
+### 云层
+
+`clouds.js` 生成一张 128×128 可平铺的块状噪声，后端用 REPEAT + 最近邻采样：片元把视线和 y=192 平面求交，
+命中才取 alpha，所以不建几何、也不会在远平面被切掉。云的颜色来自 `skyAt(hour).cloud`，日落会自动变暖。
+GL2 用 `progCloud` + 单独 VAO；WebGPU 用 `pipeCloud` + `bgCloud`（UBO / texture / sampler 三个 binding）。
+调 `?clouds=off` 可做无云对照；`__scene().clouds` 是当前开关。
+
 ### 摄影棚模式
 
 `?world=off`（或视图菜单「摄影棚（无世界）」）不载存档，只留 1 单位同心方环地面、8 段渐隐网格、中轴强调色和脚下一块软阴影；
-`?time=` 从 `skyAt(hour)` 取地平线/天顶/太阳方向，默认 9.5，18 点是日落。断言看 `__scene().stats.studio === true`
+`?time=` 从 `skyAt(hour)` 取地平线/天顶/太阳方向，默认 9.5，18 点是日落；`?clouds=off` 关云层。断言看 `__scene().stats.studio === true`
 和 `__scene().debug.hour`，不要数区块。GL2 与 WebGPU 后端共用 `buildStudio()` 的 pos3+col4 缓冲；WebGPU 的 UBO
 从 320 B 扩到 352 B，新增 `horizonv` / `zenithv` 两个 vec4，偏移分别是 76 / 80 个 float。
 

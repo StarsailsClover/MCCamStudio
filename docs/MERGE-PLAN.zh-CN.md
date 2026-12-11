@@ -58,12 +58,14 @@ git -C /tmp/mccs-merge diff --name-only --diff-filter=U
   资产从 4.35 MB 降到 1.08 MB（blocks 3.9 MB → 624 KB），解码后 1,303 个方块；
   世界面数仍 180,621（水面/岩浆暂时跳过，等远端 mesher 的透明 pass 在 B 阶段接上）。
   `ui:assert` 9 区全绿、`struct-sheet` 1152×820 不变、布局截图与 alpha.36 观感一致。
-- 🟡 **B · 摄影棚 + 天空云（B1 已做，B2 待做）**：`studio.js`（方环地面 + 渐隐网格 + 中轴）与 `sky.js`
+- 🟡 **B · 摄影棚 + 天空云（B1/B2 云层已做，光照/道具待做）**：`studio.js`（方环地面 + 渐隐网格 + 中轴）与 `sky.js`
   （`sunDir(hour)` / `skyAt(hour)`，9.5 时与原 `palette.js` 常量一致）已移植；`scene.js` 加 `studio` 模式
   （`?world=off`）与 `studioShadow` 脚下软阴影，GL2 / WebGPU 都补了 studio 管线与天空 `uHor/uZen` uniform；
   视图菜单可切换，`?time=18` 可看日落。桌面 `studio` / `studio-sunset` 截图与全量 `check` 全绿。
-  **B2 未做**：`clouds.js` 云层、`light.js` 光照烘焙、`props.js` 道具，以及 mesher 的 water/lava 透明 pass
-  （都依赖远端场景/后端的更多改动，放到 C/D 一起接）。
+  **B2 云层已做**：`clouds.js`（128×128 可平铺噪声）+ GL2/WebGPU 云管线（视线与 y=192 平面求交、REPEAT 采样、
+  `?clouds=off`），世界与摄影棚截图都出现云带。
+  **仍未做**：`light.js` 光照烘焙、`props.js` 道具，以及 mesher 的 water/lava 透明 pass
+  （依赖远端 11 浮点顶点布局与多 pass 后端，放到 C/D 一起接）。
 - ⏳ C · EntityStudio 第六工作区
 - ⏳ D · 物品引擎升级
 - ⏳ E · 收口合并
@@ -79,7 +81,8 @@ git -C /tmp/mccs-merge diff --name-only --diff-filter=U
 - ✅ B1：`src/lib/studio.js`、`world/sky.js`、`scene.js` 的 studio 模式与接地阴影；GL2 / WebGPU studio 管线；
   `useEngine` 读 `?world=off`；视图菜单「摄影棚（无世界）」；`ui-shot --studio [--time=18]`
 - ✅ 验收：`out/studio.png`、`out/studio-sunset.png`，`npm run check` 全绿（9 区 / 居中 2.6px / RMSE 11.2）
-- ⏳ B2：`clouds.js` 云层、`light.js` 光照烘焙、`props.js` 道具、mesher 透明 pass
+- ✅ B2 云层：`clouds.js` + 双后端云管线，`?clouds=off`；`out/clouds-world2.png`、`clouds-studio2.png`
+- ⏳ B2 剩余：`light.js` 光照烘焙、`props.js` 道具、mesher 透明 pass
 
 **C. EntityStudio 作为第六个工作区（1–2 天）**
 - 远端 `EntityStudio.js` 是绑死 `#cv` / `#clip` 的单页脚本，不是 React 组件；要先抽成 `new EntityStudio(canvas, opts)`

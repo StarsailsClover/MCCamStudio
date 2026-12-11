@@ -20,12 +20,12 @@ npm run build          # 静态产物在 dist/
 无头取图用的调试钩子：`window.__cam(az, el, dist)`、`window.__char(x, y, z, yaw)`、`window.__fog(near, far)`、
 `window.__world()`、`window.__sec(s)`、`window.__exportB64()`。
 
-## 目前能跑通的部分（v26.1.0-alpha.38）
+## 目前能跑通的部分（v26.1.0-alpha.39）
 
-> 这个中文 README 的正文停在 alpha.14，后面十几版没有再逐节重写；alpha.15 → alpha.38 的增量列在
-> 下面的「alpha.15 → alpha.38 补了什么」。英文 README 是逐版更新的。
+> 这个中文 README 的正文停在 alpha.14，后面十几版没有再逐节重写；alpha.15 → alpha.39 的增量列在
+> 下面的「alpha.15 → alpha.39 补了什么」。英文 README 是逐版更新的。
 
-### alpha.15 → alpha.38 补了什么
+### alpha.15 → alpha.39 补了什么
 
 - **渲染工作区**：3D 视口 + 属性面板两栏，相机遮幅、安全框、三分线、中心点、方位球都能单独开关。
 - **曲线编辑器**：四通道 F 曲线、多选/框选、贝塞尔把手、自动切线、幽灵线（预览值虚线）、F / Home 取景。
@@ -36,6 +36,7 @@ npm run build          # 静态产物在 dist/
 - **物品**：选择器按 最近 / 方块 / 工具 / 食物 / 材料 / 杂项 分组，↑↓ + Enter，47 个物品。
 - **结构**：样本轨换 76px 真渲染缩略图，建筑 / 遗迹 / 构件分组 + 过滤；`npm run struct:sheet` 出 1152×820 拼图；物品侧 `npm run item:sheet` 出 47 个 128px 图标的 1024×996 拼图。
 - **摄影棚 + 时间天空**：视图菜单勾「摄影棚（无世界）」（或 `?world=off`）跳过存档，只画 1 单位同心方环地面 + 8 段渐隐网格 + 中轴强调色，脚下保留软阴影；`?time=18` 把全天色温钉在 18 点，地平线 / 天顶 / 太阳方向都从同一张 `skyAt(hour)` 表算，默认 9.5 与旧观感一致。
+- **云层**：`clouds.js` 生成 128×128 可平铺块状噪声，后端按 REPEAT 最近邻采样；片元里直接和 y=192 平面求交，不建几何，所以云永远切不到远平面。`?clouds=off` 可关。
 - **工程**：引擎画布单例（切工作区 ~0.1s）、就绪竞态修复、`ui:assert` 9 个区域、`npm run check` 一条命令全过。
 
 
@@ -56,6 +57,8 @@ npm run build          # 静态产物在 dist/
 ![草地](docs/assets/frame-meadow.png)
 
 摄影棚模式（`?world=off`）与 18 点的时间天空（`?time=18`）：
+
+![云层](docs/assets/clouds.png)
 
 ![摄影棚](docs/assets/studio.png)
 ![日落](docs/assets/studio-sunset.png)

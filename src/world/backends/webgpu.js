@@ -21,6 +21,7 @@ struct U {
   sunv: vec4f,
   horizonv: vec4f,
   zenithv: vec4f,
+  cloudcolv: vec4f,
 };
 @group(0) @binding(0) var<uniform> u: U;
 `;
@@ -107,6 +108,38 @@ struct VOut {
   let a = mix(1.0, c.a, i.overlay);
   let fog = smoothstep(u.fogp.x, u.fogp.y, length(i.w - u.eye.xyz));
   return vec4f(mix(c.rgb * i.shade, ${wgslVec3(SKY)}, fog * 0.9), a);
+}
+`;
+
+const WGSL_CLOUD = `
+${U_STRUCT}
+struct VOut {
+  @builtin(position) clip: vec4f,
+  @location(0) ndc: vec2f,
+};
+@group(0) @binding(1) var cloudTex: texture_2d<f32>;
+@group(0) @binding(2) var cloudSmp: sampler;
+
+@vertex fn vs(@builtin(vertex_index) i: u32) -> VOut {
+  var pts = array<vec2f, 3>(vec2f(-1.0, -1.0), vec2f(3.0, -1.0), vec2f(-1.0, 3.0));
+  var o: VOut;
+  o.clip = vec4f(pts[i], 0.9999, 1.0);
+  o.ndc = pts[i];
+  return o;
+}
+
+@fragment fn fs(i: VOut) -> @location(0) vec4f {
+  let d = normalize(u.rightv.xyz * (i.ndc.x * u.cam.x * u.cam.y) + u.upv.xyz * (i.ndc.y * u.cam.x) + u.fwdv.xyz);
+  if (d.y < 0.02) { discard; }
+  let t = (192.0 - u.eye.y) / d.y;
+  if (t <= 0.0) { discard; }
+  let wxz = u.eye.xz + d.xz * t;
+  let c = textureSample(cloudTex, cloudSmp, wxz / 1536.0 + vec2f(u.cam.z * 0.0016, 0.0));
+  if (c.a < 0.5) { discard; }
+  let dist = length(d.xz) * t;
+  let fade = 1.0 - smoothstep(620.0, 1500.0, dist);
+  if (fade <= 0.004) { discard; }
+  return vec4f(u.cloudcolv.xyz, fade * 0.9);
 }
 `;
 
@@ -257,6 +290,7 @@ export class WebGpuBackend {
     }, { depth: true, blend: true });
 
     this.pipeSky = await this.pipeline(WGSL_SKY, null, { depth: true, blend: false, sky: true });
+    this.pipeCloud = await this.pipeline(WGSL_CLOUD, null, { depth: true, blend: true, sky: true });
     this.pipeStudio = await this.pipeline(WGSL_STUDIO, {
       buffers: [{
         arrayStride: 28,
@@ -422,6 +456,31 @@ export class WebGpuBackend {
     this.charCount = data.length / 8;
   }
 
+  /* 云贴图：单独一张 REPEAT 纹理，跟图集分开，免得重复采样被 clamp 到边 */
+  setClouds({ data, size }) {
+    const device = this.device;
+    const tex = device.createTexture({
+      size: [size, size],
+      format: 'rgba8unorm',
+      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+    });
+    device.queue.writeTexture({ texture: tex }, data, { bytesPerRow: size * 4, rowsPerImage: size }, [size, size]);
+    const smp = device.createSampler({
+      magFilter: 'nearest', minFilter: 'nearest',
+      addressModeU: 'repeat', addressModeV: 'repeat',
+    });
+    this.cloudTex?.destroy();
+    this.cloudTex = tex;
+    this.bgCloud = device.createBindGroup({
+      layout: this.pipeCloud.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: { buffer: this.ubo } },
+        { binding: 1, resource: tex.createView() },
+        { binding: 2, resource: smp },
+      ],
+    });
+  }
+
   /* 把这些字节写进 UBO —— 偏移必须与 WGSL 结构对齐一致 */
   writeUniform(s) {
     const u = this.uboData;
@@ -440,6 +499,8 @@ export class WebGpuBackend {
     u[72] = sun[0]; u[73] = sun[1]; u[74] = sun[2]; u[75] = 0;
     u[76] = hor[0]; u[77] = hor[1]; u[78] = hor[2]; u[79] = 0;
     u[80] = zen[0]; u[81] = zen[1]; u[82] = zen[2]; u[83] = 0;
+    const cl = s.atm ? s.atm.cloud : [1, 1, 1];
+    u[84] = cl[0]; u[85] = cl[1]; u[86] = cl[2]; u[87] = 0;
     this.device.queue.writeBuffer(this.ubo, 0, u);
   }
 
@@ -468,6 +529,12 @@ export class WebGpuBackend {
     pass.setBindGroup(0, this.bgSky);
     pass.setPipeline(this.pipeSky);
     pass.draw(3);
+
+    if (this.bgCloud && s.clouds !== false) {
+      pass.setPipeline(this.pipeCloud);
+      pass.setBindGroup(0, this.bgCloud);
+      pass.draw(3);
+    }
 
     if (this.bgTerrain && s.chunks.length) {
       pass.setPipeline(this.pipeTerrain);
@@ -514,6 +581,7 @@ export class WebGpuBackend {
   }
 
   dispose() {
+    try { this.cloudTex?.destroy(); } catch { /* already gone */ }
     try { this.device?.destroy(); } catch { /* already gone */ }
     this.ok = false;
   }

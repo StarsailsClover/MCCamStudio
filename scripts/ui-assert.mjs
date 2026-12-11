@@ -80,7 +80,8 @@ for (const c of CASES) {
   const t0 = Date.now();
   await page.waitForFunction(c.ready, { timeout: 180000, polling: 500 }).catch(() => {});
   console.log(`  · ${c.ws} 就绪 ${((Date.now() - t0) / 1000).toFixed(1)}s`);
-  await new Promise((r) => setTimeout(r, 700));
+  /* 云层/着色器首次编译会拖慢切区后的第一帧；给足一帧时间，别把「还没画」当成「画不出来」 */
+  await new Promise((r) => setTimeout(r, 1200));
 
   const res = await page.evaluate(async (need) => {
     const one = (s) => document.querySelector(s);

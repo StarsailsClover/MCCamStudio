@@ -8,6 +8,7 @@ import { meshChunk } from './mesher.js';
 import { buildCharGeometry } from '../lib/charGeom.js';
 import { buildStudio } from '../lib/studio.js';
 import { skyAt } from './sky.js';
+import { makeCloudTexture } from './clouds.js';
 import { createBackend } from './backends/index.js';
 
 /* ── 矩阵 ── */
@@ -69,6 +70,8 @@ export class WorldScene {
     const h = raw == null ? NaN : Number(raw);
     this.hour = Number.isFinite(h) ? Math.max(0, Math.min(24, h)) : 9.5;
     this.atm = skyAt(this.hour);
+    this.clouds = q.get('clouds') !== 'off';
+    this.cloudTex = null;
     this.lastShadow = new Float32Array(30);
   }
 
@@ -98,6 +101,10 @@ export class WorldScene {
       this.world = null;
     }
     this.assets = assets;
+    if (this.clouds) {
+      this.cloudTex = this.cloudTex || makeCloudTexture();
+      this.backend.setClouds?.(this.cloudTex);
+    }
     const loadMs = performance.now() - t0;
 
     const t1 = performance.now();
@@ -180,7 +187,7 @@ export class WorldScene {
     this.backend.render({
       W, H, vp, eye, fog: this.fog,
       sky: { right, up, fwd: f, tan: Math.tan(fov / 2), aspect },
-      atm,
+      atm, clouds: this.clouds,
       chunks: visible, shadow, studio, model, head, t,
     });
     this.time = t;
