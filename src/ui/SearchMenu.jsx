@@ -6,9 +6,19 @@
  */
 //    GitHub@StarsailsClover
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Search } from 'lucide-react';
+import {
+  Search, Check, Command, FileText, Pencil, Eye, MousePointer2, Plus,
+  Clapperboard, Film, Package, CircleHelp, History, ArrowUp, ArrowDown,
+  CornerDownLeft, SearchX,
+} from 'lucide-react';
 
 const MENUS = ['文件', '编辑', '视图', '选择', '添加', '渲染', '动画', '物品', '帮助'];
+
+/* 每个菜单给一个 Lucide 图标：行的类别一眼能扫出来，和 Blender 的操作搜索一致 */
+const MENU_ICON = {
+  文件: FileText, 编辑: Pencil, 视图: Eye, 选择: MousePointer2, 添加: Plus,
+  渲染: Clapperboard, 动画: Film, 物品: Package, 帮助: CircleHelp, 最近: History,
+};
 const RECENT_KEY = 'mccs.recentOps';
 const MAX_RECENT = 5;
 
@@ -104,6 +114,7 @@ export default function SearchMenu({ open, onClose, ops, run }) {
             ref={inputRef}
             value={q}
             placeholder="搜索操作…（例如 相机、遮幅、关键帧）"
+            aria-label="搜索操作"
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Escape') onClose();
@@ -112,33 +123,49 @@ export default function SearchMenu({ open, onClose, ops, run }) {
               if (e.key === 'Enter') { e.preventDefault(); exec(flat[idx]); }
             }}
           />
-          <span className="mono" style={{ color: 'var(--tx-3)' }}>{flat.length} 项 · Esc</span>
+          <span className="count mono">{flat.length} 项</span>
         </div>
-        <div className="search-list">
-          {groups.map((g) => (
-            <React.Fragment key={g.title}>
-              {g.title ? <div className="sg">{g.title}</div> : null}
-              {g.items.map((o) => {
-                n += 1;
-                const at = n;
-                return (
-                  <div
-                    key={o.id}
-                    ref={(el) => { rowRefs.current[at] = el; }}
-                    className={`sr ${at === idx ? 'on' : ''}`}
-                    onMouseEnter={() => setIdx(at)}
-                    onClick={() => exec(o)}
-                  >
-                    <span><Highlight text={o.label} q={q} /></span>
-                    {o.checked ? <span className="tick">✓</span> : null}
-                    {q.trim() ? <span className="cat">{o.menu}</span> : null}
-                    {o.key ? <span className="sc">{o.key}</span> : null}
-                  </div>
-                );
-              })}
-            </React.Fragment>
-          ))}
-          {!flat.length ? <div className="search-empty">没有匹配的操作</div> : null}
+        <div className="search-list" role="listbox" aria-label="操作搜索结果">
+          {groups.map((g) => {
+            const GIcon = MENU_ICON[g.title] || Command;
+            return (
+              <React.Fragment key={g.title || 'results'}>
+                {g.title ? (
+                  <div className="sg"><GIcon size={11} strokeWidth={1.8} /><span>{g.title}</span></div>
+                ) : null}
+                {g.items.map((o) => {
+                  n += 1;
+                  const at = n;
+                  const OIcon = MENU_ICON[o.menu] || Command;
+                  return (
+                    <div
+                      key={o.id}
+                      ref={(el) => { rowRefs.current[at] = el; }}
+                      className={`sr ${at === idx ? 'on' : ''}`}
+                      role="option"
+                      aria-selected={at === idx}
+                      onMouseEnter={() => setIdx(at)}
+                      onClick={() => exec(o)}
+                    >
+                      <span className="ico"><OIcon size={13} strokeWidth={1.7} /></span>
+                      <span className="label"><Highlight text={o.label} q={q} /></span>
+                      <span className="tick">{o.checked ? <Check size={11} strokeWidth={2.4} /> : null}</span>
+                      {q.trim() ? <span className="cat">{o.menu}</span> : null}
+                      {o.key ? <span className="sc">{o.key}</span> : null}
+                    </div>
+                  );
+                })}
+              </React.Fragment>
+            );
+          })}
+          {!flat.length ? (
+            <div className="search-empty"><SearchX size={16} /><span>没有匹配的操作</span></div>
+          ) : null}
+        </div>
+        <div className="search-foot">
+          <span><ArrowUp size={10} /><ArrowDown size={10} /> 选择</span>
+          <span><CornerDownLeft size={10} /> 执行</span>
+          <span><kbd>Esc</kbd> 关闭</span>
         </div>
       </div>
     </div>

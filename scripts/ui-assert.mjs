@@ -331,6 +331,28 @@ await new Promise((r) => setTimeout(r, 200));
 const fBack = await frameCount();
 if (!(fBefore === 1 && fOff === 0 && fBack === 1)) opFails.push(`遮幅开关 ${fBefore}/${fOff}/${fBack}≠1/0/1`);
 
+/* 大纲漏斗：相机/物体过滤要真的移除行，而不是把行调暗 */
+const olFails = [];
+const olNames = () => page.evaluate(() => [...document.querySelectorAll('.ol-row .nm')].map((x) => x.textContent));
+const olBefore = await olNames();
+await page.evaluate(() => document.querySelector('button[title="只显示相机"]')?.click());
+await new Promise((r) => setTimeout(r, 250));
+const olCam = await olNames();
+if (!olCam.includes('相机')) olFails.push('大纲相机过滤后没有相机行');
+if (olCam.includes('角色') || olCam.includes('太阳')) olFails.push(`大纲相机过滤后仍露其他物体（${olCam.join('/')}）`);
+await page.evaluate(() => document.querySelector('button[title="只显示相机"]')?.click());
+await new Promise((r) => setTimeout(r, 250));
+const olObjOn = await page.evaluate(() => { const b = document.querySelector('button[title="只显示物体"]'); b?.click(); return !!b; });
+await new Promise((r) => setTimeout(r, 250));
+const olObj = await olNames();
+if (olObj.some((n) => /^r\./.test(n))) olFails.push(`大纲物体过滤后仍露区块（${olObj.join('/')}）`);
+await page.evaluate(() => document.querySelector('button[title="只显示物体"]')?.click());
+await new Promise((r) => setTimeout(r, 250));
+const olBack = await olNames();
+if (olBack.length !== olBefore.length) olFails.push(`大纲过滤复位 ${olBack.length}≠${olBefore.length}`);
+if (!olObjOn) olFails.push('大纲物体过滤按钮没找到');
+rows.push({ ws: '大纲过滤', fails: olFails });
+
 /* F3：搜「遮幅」应唯一命中并被高亮，回车执行；再打开时「最近」里排第一 */
 await page.keyboard.press('F3');
 await new Promise((r) => setTimeout(r, 300));
@@ -338,11 +360,19 @@ await page.keyboard.type('遮幅', { delay: 40 });
 await new Promise((r) => setTimeout(r, 300));
 const hit = await page.evaluate(() => {
   const rows = [...document.querySelectorAll('.sr')];
-  return { n: rows.length, text: rows[0]?.innerText.replace(/\s+/g, ' ').trim() || '', mark: rows[0]?.querySelector('mark')?.textContent || '' };
+  return {
+    n: rows.length,
+    text: rows[0]?.innerText.replace(/\s+/g, ' ').trim() || '',
+    mark: rows[0]?.querySelector('mark')?.textContent || '',
+    icon: !!rows[0]?.querySelector('.ico svg'),
+    foot: !!document.querySelector('.search-foot'),
+  };
 });
 if (hit.n !== 1) opFails.push(`搜「遮幅」命中 ${hit.n} 项≠1`);
 if (!hit.text.includes('相机遮幅')) opFails.push(`首项不是相机遮幅（${hit.text}）`);
 if (hit.mark !== '遮幅') opFails.push(`高亮「${hit.mark}」≠遮幅`);
+if (!hit.icon) opFails.push('F3 结果行没有 Lucide 类别图标');
+if (!hit.foot) opFails.push('F3 搜索框没有键盘提示栏');
 await page.keyboard.press('Enter');
 await new Promise((r) => setTimeout(r, 300));
 const fSearchOff = await frameCount();
@@ -665,7 +695,7 @@ try {
   if (!hang.status.includes('oak_hanging_sign')) embedFails.push(`悬挂告示牌没打开（${hang.status}）`);
   if (hang.textareas < 2) embedFails.push(`悬挂告示牌没有正/背文字框（${hang.textareas}）`);
   if (!hang.labels.includes('背面颜色')) embedFails.push('悬挂告示牌背面颜色控件没出现');
-  /* 悬挂牌 16 档旋转姿态：上游只画 pose 0，UI 必须换成说明，不能留一个改了没反应的输入框 */
+  /* 悬挂牌 16 档旋转姿态：上游 c02aac5 已让文字跟板面转，UI 不能再把文字框藏起来 */
   const rotSet = await page.evaluate(() => {
     const label = [...document.querySelectorAll('.mccs-studio .is-right label')].find((x) => x.textContent.includes('方块状态'));
     const sel = label?.nextElementSibling?.querySelector('select');
@@ -678,9 +708,11 @@ try {
     const rot = await page.evaluate(() => ({
       textareas: document.querySelectorAll('.mccs-studio .is-right textarea').length,
       note: [...document.querySelectorAll('.mccs-studio .is-right .dim')].map((x) => x.textContent).join(' '),
+      glint: [...document.querySelectorAll('.mccs-studio .is-right label')].some((x) => x.textContent.includes('附魔光效')),
     }));
-    if (rot.textareas) embedFails.push(`悬挂牌旋转姿态仍露文字框（${rot.textareas}）`);
-    if (!rot.note.includes('旋转姿态暂不画文字')) embedFails.push(`悬挂牌旋转姿态缺说明（${rot.note}）`);
+    if (rot.textareas < 2) embedFails.push(`悬挂牌旋转姿态没有正/背文字框（${rot.textareas}）`);
+    if (rot.note.includes('暂不画文字')) embedFails.push(`悬挂牌旋转姿态还留着旧说明（${rot.note}）`);
+    if (!rot.glint) embedFails.push('物品编辑器没有附魔光效开关');
   }
 
   await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent.includes('返回预览'))?.click());

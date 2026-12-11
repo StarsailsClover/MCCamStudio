@@ -1,5 +1,6 @@
 /* UI 截图：起静态服务 → 载入世界 → 按视口尺寸截一张整页图
  *   node scripts/ui-shot.mjs out/ui.png [宽] [高] [--workspace=动画] [--world] [--click=.status-perf] [--key=F3] [--type=遮幅] [--pause=900]
+ *   摆设内嵌编辑器：--workspace=物品 --item=oak_hanging_sign --variant='attached=false,rotation=4' --text='你好 ROT'
  * 只给开发时看版式用，不进产品包。
  */
 import http from 'node:http';
@@ -24,6 +25,15 @@ const PAUSE = Number(kv('pause') || 900);
 const KEY = kv('key');
 const TYPE = kv('type');
 const QUERY = kv('query');          // 额外查询串，例：mob=skeleton&clip=wave
+const ITEM = kv('item');            // 打开某个方块/物品（自动进内嵌完整编辑器）
+const VARIANT = kv('variant');      // 方块状态，例：attached=false,rotation=4
+const TEXT = kv('text');            // 告示牌文字，例：你好 ROT
+const DRAG = Number(kv('drag') || 0);  // 在内嵌编辑器画布上横向拖多少像素
+const DRAGY = Number(kv('drag-y') || 0);
+const SIGN_COLOR = kv('sign-color');  // 告示牌文字颜色，例：white
+const GLINT = argv.includes('--glint'); // 打开附魔光效
+const CUBE = argv.includes('--cube');   // 用方块编辑（CubeStudio）而不是 ItemStudio
+const EVAL = kv('eval');              // 截图前执行一段页面脚本，用于设置调试钩子
 /* 默认拍统一外壳；--world 回到旧世界页（动画/皮肤线自己的验收仍用那个入口） */
 const WORLD = argv.includes('--world') || argv.includes('--entry=world');
 
@@ -73,6 +83,70 @@ if (WS && !WORLD) {
 }
 await new Promise((r) => setTimeout(r, 1200));
 /* 想拍弹出层就点一下；选择器不存在时直接报错，免得拍出一张「看着正常其实没打开」的图 */
+if (ITEM) {
+  if (WS !== '物品') {
+    await page.evaluate((w) => window.__ws(w), '物品');
+    await new Promise((r) => setTimeout(r, 900));
+  }
+  await page.waitForSelector('.item-panel', { timeout: 60000 });
+  const btn = await page.$(CUBE ? 'button[title^="打开 CubeStudio"]' : 'button[title^="打开其他线的完整 ItemStudio"]');
+  if (btn) await btn.click();
+  await page.waitForSelector('.mccs-studio .row', { timeout: 60000 });
+  /* 目录是虚拟列表，先按名字过滤，别在一屏里硬找 */
+  await page.evaluate((id) => {
+    const i = document.querySelector('.mccs-studio .search');
+    if (!i) return;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    setter.call(i, id); i.dispatchEvent(new Event('input', { bubbles: true }));
+  }, ITEM);
+  await new Promise((r) => setTimeout(r, 450));
+  const hit = await page.evaluate((id) => {
+    const row = [...document.querySelectorAll('.mccs-studio .row')].find((r) => r.querySelector('.nm')?.textContent === id);
+    row?.click();
+    return !!row;
+  }, ITEM);
+  if (!hit) throw new Error(`目录里没有 ${ITEM}`);
+  await new Promise((r) => setTimeout(r, 1000));
+  if (TEXT) {
+    await page.evaluate((t) => window.__signText?.(t), TEXT);
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  if (SIGN_COLOR) {
+    await page.evaluate((c) => window.__signColor?.(c), SIGN_COLOR);
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  if (GLINT) {
+    await page.evaluate(() => window.__itemGlint?.(true));
+    await new Promise((r) => setTimeout(r, 600));
+  }
+  if (EVAL) {
+    await page.evaluate((code) => window.eval(code), EVAL);
+    await new Promise((r) => setTimeout(r, 700));
+  }
+  if (VARIANT) {
+    const set = await page.evaluate((v) => {
+      const label = [...document.querySelectorAll('.mccs-studio .is-right label')].find((x) => x.textContent.includes('方块状态'));
+      const sel = label?.nextElementSibling?.querySelector('select');
+      if (!sel || ![...sel.options].some((o) => o.value === v)) return false;
+      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
+      setter.call(sel, v); sel.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    }, VARIANT);
+    if (!set) throw new Error(`方块状态里没有 ${VARIANT}`);
+    await new Promise((r) => setTimeout(r, 900));
+  }
+  if (DRAG || DRAGY) {
+    const cv = await page.$('.mccs-studio .is-view canvas');
+    if (!cv) throw new Error('内嵌编辑器没有画布');
+    const box = await cv.boundingBox();
+    await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.5 + DRAG, box.y + box.height * 0.5 + DRAGY, { steps: 20 });
+    await page.mouse.up();
+    await new Promise((r) => setTimeout(r, 700));
+  }
+  await new Promise((r) => setTimeout(r, 600));
+}
 if (KEY) {
   await page.keyboard.press(KEY);
   await new Promise((r) => setTimeout(r, 250));
