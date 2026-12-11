@@ -14,24 +14,32 @@ void main(){ vUV=aUV; vShade=aShade; vAlpha=aAlpha; vW=aPos; vTint=aTint; vLight
 const FS_TERRAIN = `#version 300 es
 precision highp float;
 in vec2 vUV; in float vShade; in float vAlpha; in vec3 vW; in vec3 vTint; in float vLight;
-uniform sampler2D uTex; uniform vec3 uEye; uniform vec2 uFog; uniform vec3 uFogCol; uniform float uSkyK;
-uniform vec3 uSunDir; uniform float uSunShade;
+uniform sampler2D uTex; uniform vec3 uEye; uniform vec2 uFog; uniform vec3 uFogCol;
+/* 光照贴图四个 uniform，语义见 docs/LIGHTMAP.md（26.4 lightmap.fsh） */
+uniform vec3 uLmAmb, uLmSky, uLmBlk; uniform vec3 uLmF;
 out vec4 o;
 /* 天光 / 方块光解包：p = sky*16 + blk，各自走同一条亮度曲线，方块光额外带暖色 */
-vec3 lightMix(float p) {
-  /* L5 自发光：p >= 1000 是「满亮」标记，不参与天光/方块光混合 */
+float lmB(float l) { return l / (4.0 - 3.0 * l); }
+vec3 lmNotGamma(vec3 c) {
+  float m = max(max(c.x, c.y), c.z);
+  if (m <= 1e-5) return vec3(0.0);
+  float s = 1.0 - pow(1.0 - m, 4.0);
+  return c * (s / m);
+}
+/* 26.4 lightmap.fsh 直译。p = sky*16 + blk，与原版 16×16 贴图的 (block, sky) 一一对应。
+ * L5 自发光仍然走 p >= 1000 的满亮标记：它本来就不吃光照贴图 */
+vec3 lightColour(float p) {
   if (p >= 1000.0) return vec3(1.0);
-  float s15 = floor(p / 16.0);
-  float b15 = p - s15 * 16.0;
-  /* sky 那一路乘 uSkyK：夜里天光弱，火把（block）不受影响，反差自己就出来了 */
-  float s = (0.16 + 0.84 * pow(s15 / 15.0, 1.8)) * uSkyK;
-  float b = 0.16 + 0.84 * pow(b15 / 15.0, 1.8);
-  float w = clamp((b - s) / 0.6, 0.0, 1.0) * 0.85;
-  /* 灯光色：方块光偏暖；天光在夜里偏冷（月光），两者都按占比混 */
-  vec3 warm = mix(vec3(1.0), vec3(1.0, 0.86, 0.67), w);
-  float night = 1.0 - clamp((uSkyK - 0.22) / 0.78, 0.0, 1.0);
-  vec3 cool = mix(vec3(1.0), vec3(0.74, 0.84, 1.15), night * (1.0 - w) * 0.85);
-  return max(s, b) * warm * cool;
+  float skyL = floor(p / 16.0);
+  float blkL = p - skyL * 16.0;
+  float b = clamp(blkL / 15.0, 0.0, 1.0);
+  float s = clamp(skyL / 15.0, 0.0, 1.0);
+  float bb = lmB(b) * uLmF.y;
+  float sb = lmB(s) * uLmF.x;
+  float k = 0.9 * (2.0 * b - 1.0) * (2.0 * b - 1.0);
+  vec3 tint = mix(uLmBlk, vec3(1.0), k);
+  vec3 c = clamp(uLmAmb + uLmSky * sb + tint * bb, 0.0, 1.0);
+  return mix(c, lmNotGamma(c), uLmF.z);
 }
 void main(){
   /* uv.x < 0：流体面，纯色 + tint，不采样图集 */
@@ -39,15 +47,8 @@ void main(){
   if (vUV.x >= 0.0) { c = texture(uTex, vUV); if (c.a < 0.35) discard; }
   float d = length(vW - uEye);
   float fog = smoothstep(uFog.x, uFog.y, d) * (vUV.x < 0.0 ? 0.55 : 0.9);
-  vec3 col = c.rgb * vTint * vShade * lightMix(vLight);
-  /* 太阳方向：面朝太阳的一面提亮、背光面压低。法线由世界坐标的屏幕导数求，
-     再按「朝眼睛」定向——地形只画正面，这样不用往顶点里塞法线。 */
-  vec3 n = normalize(cross(dFdx(vW), dFdy(vW)));
-  if (dot(n, uEye - vW) < 0.0) n = -n;
-  /* 只取水平分量：太阳偏东时东墙亮西墙暗，正午太阳在头顶则两侧打平（顶面完全不动，
-     曝光不会因为换时刻整体漂移）。太阳落下由 uSunShade 平滑归零。 */
-  float side = n.x * uSunDir.x + n.z * uSunDir.z;
-  col *= mix(1.0, 1.0 + 0.30 * side, uSunShade);
+  /* 原版地形只有 纹理 × 群系色 × 面朝向明暗 × AO × 光照贴图，没有方向性的太阳项 */
+  vec3 col = c.rgb * vTint * vShade * lightColour(vLight);
   col = mix(col, uFogCol, fog);
   o = vec4(col, c.a * vAlpha);
 }`;
@@ -789,9 +790,13 @@ export class Gl2Backend {
       gl.uniform3fv(this.u(p, 'uEye'), eye);
       gl.uniform2fv(this.u(p, 'uFog'), fog);
       gl.uniform3fv(this.u(p, 'uFogCol'), fogCol);
-      gl.uniform1f(this.u(p, 'uSkyK'), skyK);
-      gl.uniform3fv(this.u(p, 'uSunDir'), atm.sun);
-      gl.uniform1f(this.u(p, 'uSunShade'), s.sunShade || 0);
+      const lm = s.lightmap;
+      if (lm) {
+        gl.uniform3fv(this.u(p, 'uLmAmb'), lm.ambient);
+        gl.uniform3fv(this.u(p, 'uLmSky'), lm.skyColor);
+        gl.uniform3fv(this.u(p, 'uLmBlk'), lm.blockTint);
+        gl.uniform3fv(this.u(p, 'uLmF'), [lm.skyFactor, lm.blockFactor, lm.brightness]);
+      }
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, this.tex);
       gl.uniform1i(this.u(p, 'uTex'), 0);
@@ -810,9 +815,13 @@ export class Gl2Backend {
       gl.uniform3fv(this.u(p, 'uEye'), eye);
       gl.uniform2fv(this.u(p, 'uFog'), fog);
       gl.uniform3fv(this.u(p, 'uFogCol'), fogCol);
-      gl.uniform1f(this.u(p, 'uSkyK'), skyK);
-      gl.uniform3fv(this.u(p, 'uSunDir'), atm.sun);
-      gl.uniform1f(this.u(p, 'uSunShade'), s.sunShade || 0);
+      const lm = s.lightmap;
+      if (lm) {
+        gl.uniform3fv(this.u(p, 'uLmAmb'), lm.ambient);
+        gl.uniform3fv(this.u(p, 'uLmSky'), lm.skyColor);
+        gl.uniform3fv(this.u(p, 'uLmBlk'), lm.blockTint);
+        gl.uniform3fv(this.u(p, 'uLmF'), [lm.skyFactor, lm.blockFactor, lm.brightness]);
+      }
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, this.tex);
       gl.uniform1i(this.u(p, 'uTex'), 0);

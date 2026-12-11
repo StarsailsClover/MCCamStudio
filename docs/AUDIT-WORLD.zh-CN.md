@@ -16,7 +16,7 @@
 | Anvil 读档 | `region.js` + `nbt.js`：读 `r.x.z.mca`、稀疏 palette、`block_states.data` 位宽自适应、单值 section 快路径 | `RegionFile`、`PalettedContainer` |
 | 方块模型 | `blocks.min.json` 由 26.4 资源烘出，**1303 个方块**，六面 UV 加非立方几何（楼梯、台阶、栅栏、门、告示牌…） | `blockstates/` + `models/` |
 | 方块状态 | `facing` / `half` / `open` / `waterlogged` 一路传到网格化 | `BlockState` 属性 |
-| 网格化 | `mesher.js`：六面邻接剔除、每角 AO、面朝向明暗 1.00 / 0.80 / 0.62 / 0.50，每顶点 11 float，每区块一个 draw | `FaceBakery`、`AmbientOcclusionCalculator` |
+| 网格化 | `mesher.js`：六面邻接剔除、每角 AO、面朝向明暗 1.00 / 0.80 / 0.60 / 0.50，每顶点 11 float，每区块一个 draw | `FaceBakery`、`AmbientOcclusionCalculator` |
 | 群系数据 | `region.js#biomeOfSection` 读 section 的 `biomes` palette（16³，`bitsPerAxis = 4`） | `PalettedContainer<Holder<Biome>>` |
 | 群系着色 | `biome.js`：`ColorMapColorUtil` 索引 `y<<8\|x`、`calculateBlockTint` 5×5 混合、沼泽 `SimplexNoise(LegacyRandomSource(2345L), true)`、红石 `getColorForPower` 16 档、多层 `TINT_LAYERS`（`pink_petals`、`wildflowers`） | `BiomeColors`、`ColorMapColorUtil`、`RedstoneWireBlock` |
 | 光照输入 | `light.js` 读存档里的 `SkyLight`/`BlockLight` DataLayer（2048 B，`i = (y·16+z)·16+x`，偶格低半字节），带覆盖率闸门：每个区块 `isLightOn` **且**每个 section 两种光都有数组，否则退回高度图 BFS | `ChunkSerializer`、`DataLayer`、`LevelLightEngine` |

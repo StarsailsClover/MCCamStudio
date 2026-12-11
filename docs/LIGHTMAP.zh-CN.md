@@ -58,14 +58,28 @@ color  = mix(color, notGamma(color), BrightnessFactor);
 所以烘出来的数据还缺三个：`block_light_tint`、`ambient_light_color`，以及伽马默认值。前两个是
 按维度静态的属性，烘的时候从 jar 的 `dimension_type/*.json` 直接抄。
 
-## 计划
+## 状态
 
-1. `src/world/lightmap.js`：`lightmapParams(atm, { gamma })` 与 `lightColor(blockLight, skyLight,
-   params)`，照着着色器直译，纯函数，不起 GPU 就能测。
-2. 把 `block_light_tint` / `ambient_light_color` 和现有曲线一起烘出来；`sky_light_factor`、
-   `sky_light_color` 留着。
-3. 这四个颜色加系数走 UBO 尾部的空位，两个后端把 `lightMix(p)` 换成 `lightColour(p)`。顶点属性
-   仍是 `sky*16 + block` 打包。
-4. `scripts/lightmap-test.mjs`：验端点 (0,0) → 环境光、(15,15) → 环境光加两色再 clamp、两个轴
-   各自单调、`get_brightness` 的关键值可反推。然后重拍黄昏/正午定格，再跑一遍 `parity_dusk`。
-5. 顺手把地形路径最后一个手挑常数去掉：`mesher.js` 的 ±X 面用 0.62，`FaceBakery` 是 0.60。
+已完成：
+
+1. `src/world/lightmap.js`：`getBrightness`、`notGamma`、`lightmapParams`、`lightColour`，纯函数。
+2. 两个静态颜色跟着 `env.at()` → `scene.atmosphere()` → `lightmapParams()` 走；两条时间曲线本来
+   就已经烘好，不用改。
+3. 两个后端都吃这四个颜色加三个系数：WebGPU 加四个尾部 vec4（`lma lms lmb lmf`，
+   `UBO_TAIL_VEC4` 15 → 19），GL2 是 `uLmAmb/uLmSky/uLmBlk/uLmF`。地形改成乘
+   `lightColour(packed)`，旧的拟合曲线、冷暖相乘和 `0.30·side` 太阳方向项全部删掉。顶点属性仍是
+   `sky*16 + block`，`p >= 1000` 的满亮标记仍然直接返回白。
+4. `scripts/lightmap-test.mjs`：30 条断言——端点、凸性、`notGamma` 保色相、四个手算的
+   `lightColour` 值、两轴单调，再加文本守卫确认两个后端真的乘了新函数、且没有残留方向光项。
+5. `mesher.js` 的 ±X 面从 0.62 改成 `FaceBakery` 的 0.60。
+
+不靠肉眼的验证：00:30 一块露天面的读数正好是 12:00 的 0.278 / 0.278 / 0.505，等于手算的
+`mix(c, notGamma(c), 0.5)`，其中 `c = 0.0392 + [0.48, 0.48, 1]·0.24`。另外把 uniform 从链接好的
+GL program 里 `getUniform` 读回来比对过，排除位置为空、静默不生效的情况。
+
+仍未做：
+
+- `blockLightFlicker` 固定 0（原版每 tick 随机游走）。
+- 夜视 / 黑暗 / Boss 压暗固定 0。
+- `EMIT` 还是名字表，没接到 `Blocks.java` 的 `lightEmission`。
+- 角色和生物仍是旧的 `lightMix` 加 `1 + 0.18·side`，这轮只把地形搬到了光照贴图。

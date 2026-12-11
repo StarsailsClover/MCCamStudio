@@ -19,7 +19,7 @@ except the two called out in section 2.
 | Anvil loading | `region.js` + `nbt.js`: `r.x.z.mca`, sparse palettes, adaptive `block_states.data` width, single-value fast path | `RegionFile`, `PalettedContainer` |
 | Block models | `blocks.min.json` baked from the 26.4 assets, **1303 blocks**, six-face UV plus non-cube geometry (stairs, slabs, fences, doors, signs…) | `blockstates/` + `models/` |
 | Block states | `facing` / `half` / `open` / `waterlogged` reach the mesher | `BlockState` properties |
-| Meshing | `mesher.js`: six-face neighbour culling, per-corner AO, face shading 1.00 / 0.80 / 0.62 / 0.50, 11 floats per vertex, one draw per chunk | `FaceBakery`, `AmbientOcclusionCalculator` |
+| Meshing | `mesher.js`: six-face neighbour culling, per-corner AO, face shading 1.00 / 0.80 / 0.60 / 0.50, 11 floats per vertex, one draw per chunk | `FaceBakery`, `AmbientOcclusionCalculator` |
 | Biome data | `region.js#biomeOfSection` reads the section `biomes` palette (16³, `bitsPerAxis = 4`) | `PalettedContainer<Holder<Biome>>` |
 | Biome tint | `biome.js`: `ColorMapColorUtil` index `y<<8\|x`, `calculateBlockTint` 5×5 blend, swamp `SimplexNoise(LegacyRandomSource(2345L), true)`, redstone `getColorForPower` 16 steps, multi-layer `TINT_LAYERS` (`pink_petals`, `wildflowers`) | `BiomeColors`, `ColorMapColorUtil`, `RedstoneWireBlock` |
 | Light input | `light.js` reads the save's `SkyLight`/`BlockLight` DataLayers (2048 B, `i = (y·16+z)·16+x`, low nibble on even cells) behind a coverage gate: every chunk `isLightOn` **and** both arrays on every section, otherwise fall back to a heightmap BFS | `ChunkSerializer`, `DataLayer`, `LevelLightEngine` |
@@ -39,17 +39,28 @@ Regression cover: `scripts/test-all.mjs --node` (25 groups), `wgsl-layout-test` 
 
 ## 2. What is still approximate on the block path
 
-### 2.1 The light curve is a fit, not the lightmap
-`light.js#lightFactor` is `0.16 + 0.84·(l/15)^1.8`, and `EMIT` is a hand-written table of 20 block
-names with "vanilla-ish" levels. Vanilla does neither: `LightTexture` builds a **16×16 RGB lightmap
-texture** per frame from `skyDarken` and the block-light colour, and the terrain shader multiplies by
-that lookup; emission levels live in `Blocks.java` (`lightEmission`), one per block.
+### 2.1 The lightmap is ported; two knobs are still ours
+`src/world/lightmap.js` is now the `lightmap.fsh` port (`get_brightness`, `notGamma`, the additive
+ambient + sky + block-tinted mix), fed by `LightmapRenderStateExtractor`'s uniform set:
+`blockLightTint` / `ambient_light_color` from `EnvironmentAttributes`, `sky_light_color` and
+`sky_light_factor` from the baked timeline, `BlockFactor = blockLightFlicker + 1.4`, and
+`BrightnessFactor = options.gamma()`. Both backends multiply terrain by it; the old
+`0.16 + 0.84·(l/15)^1.8` fit and the `max(sky, block)` warm/cool product are gone, and so is the
+`0.30·side` sun-direction term (vanilla has no directional light on blocks — only the per-face
+`FaceBakery` constants).
 
-- **Visible as**: torch-lit rooms with slightly wrong falloff, and any block whose emission we did
-  not list (candles, copper bulbs in other states, respawn anchors…) not glowing at all.
-- **Cost**: medium. Port `LightTexture` (it is ~120 lines), bake the emission table out of the jar
-  instead of typing names, then sample `lightmap[blockLight][skyLight]` in both shaders.
-- It is the last "looks about right" constant on the terrain path, so it goes first.
+What is deliberately *not* the full engine yet:
+
+- `blockLightFlicker` is fixed at 0. In vanilla it is a per-tick random walk; keeping it at 0 means
+  torch light does not shimmer, and it makes stills reproducible.
+- Night vision / darkness / boss-overlay are hard 0 (no effects in this build).
+- `EMIT` is still a hand-written table of ~20 block names: emission levels are right for those, and
+  a block we did not list does not glow.
+- Gamma defaults to 0.5 (`options.gamma()`); `?gamma=0` renders linear, `?gamma=1` brightest.
+
+Verified end-to-end, not by eye: at 00:30 the sky-lit ground comes out at 0.278 / 0.278 / 0.505 of
+the noon value, which is the hand-computed `mix(c, notGamma(c), 0.5)` of
+`0.0392 + [0.48, 0.48, 1]·0.24`.
 
 ### 2.2 Clouds are a procedural noise, not the vanilla cloud texture
 `clouds.js` generates a 128×128 tileable lattice noise and the fragment shader intersects the view

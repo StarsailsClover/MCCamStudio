@@ -79,13 +79,22 @@ ok('struct 每个字段都被 WGSL 用到', unused.length === 0, JSON.stringify(
 const bv = fields.find((f) => f.name === 'bendv');
 const by = fields.find((f) => f.name === 'bendy');
 ok('bendv / bendy 都是 vec4f', bv && by && bv.size === 16 && by.size === 16);
-/* 尾部四个 vec4 是固定序列：bendv → bendy → ghost（洋葱皮染色）→ ovl（原版 overlay 混合）。
+/* 尾部是固定序列：bendv → bendy → ghost（洋葱皮染色）→ ovl（原版 overlay 混合）
+ * → lma → lms → lmb → lmf（光照贴图的环境光/天光色/方块光色/三个系数）。
  * 这段顺序被两个后端和 writeUniform 的下标硬编码，错一位就是错色/错折角/该闪白的不闪 */
 const gh = fields.find((f) => f.name === 'ghost');
 const ov = fields.find((f) => f.name === 'ovl');
 ok('bendv 紧跟在衣服之后、bendy 紧跟 bendv', bv && by && bv.off + 16 === by.off);
 ok('ghost 紧跟 bendy', gh && by.off + 16 === gh.off);
-ok('ovl 紧跟 ghost 并收在 UBO 末尾', ov && gh.off + 16 === ov.off && total === ov.off + 16);
+ok('ovl 紧跟 ghost', ov && gh.off + 16 === ov.off);
+/* 光照贴图这四格：顺序错了就是拿环境光当天光色用，画面会整体偏色 */
+const lma = fields.find((f) => f.name === 'lma');
+const lms = fields.find((f) => f.name === 'lms');
+const lmb = fields.find((f) => f.name === 'lmb');
+const lmf = fields.find((f) => f.name === 'lmf');
+ok('lma→lms→lmb→lmf 依次紧跟 ovl 并收在 UBO 末尾',
+  lma && lms && lmb && lmf && ov.off + 16 === lma.off && lma.off + 16 === lms.off
+  && lms.off + 16 === lmb.off && lmb.off + 16 === lmf.off && total === lmf.off + 16);
 
 /* 同一个 render pass 里，一块 buffer 的同一段只能写一次。
  * queue.writeBuffer 是「立即入队」，pass 里的每个 draw 看到的都是提交前最后一次写入的内容——

@@ -56,21 +56,44 @@ Two things follow, and both differ from what `light.js` does today:
 | `BossOverlayWorldDarkeningFactor` | 0 |
 | `BrightnessFactor` | the gamma option, `options.gamma()` (vanilla default 0.5) |
 
-So three attributes are still missing from the baked data: `block_light_tint`, `ambient_light_color`
-and the gamma default. The first two are static per dimension, so they can be lifted straight out of
-the jar's `dimension_type/*.json` at bake time.
+None of these are missing anymore: `block_light_tint` and `ambient_light_color` live in
+`scene.js`'s `base` (they are static per dimension, so they are not baked into the timeline), and
+gamma is a scene option with `options.gamma()`'s default.
 
-## Plan
+## Colour space
 
-1. `src/world/lightmap.js`: `lightmapParams(atm, { gamma })` and `lightColor(blockLight, skyLight,
-   params)` — a direct port of the shader, pure functions, unit-testable without a GPU.
-2. Bake `block_light_tint` / `ambient_light_color` next to the existing curves; keep
-   `sky_light_factor` and `sky_light_color`.
-3. Feed the four colours + factors through the UBO tail (there are spare vec4 slots) and swap
-   `lightMix(p)` for `lightColour(p)` in both backends. The packed vertex attribute stays
-   `sky*16 + block`.
-4. `scripts/lightmap-test.mjs`: check the endpoints (0,0) → ambient, (15,15) → ambient + both
-   colours clamped, monotonicity in each axis, and that `get_brightness` inverts to the documented
-   values. Then re-shoot the dusk/noon stills and re-run `parity_dusk`.
-5. Face shading: while in there, drop the last hand-picked constant — `mesher.js` uses 0.62 for the
-   ±X faces where `FaceBakery` uses 0.60.
+One thing worth checking rather than assuming: does vanilla shade in linear light? It does not.
+`MainTarget` creates its colour attachment with `GpuFormat.RGBA8_UNORM` and `TextureAtlas` uses
+`RGBA8_UNORM` for the block atlas, so neither the sampled texture nor the render target is sRGB —
+the block pass multiplies encoded values and writes encoded values, exactly like a plain WebGL2
+canvas. Sampling the lightmap in encoded space is therefore correct.
+
+## Status
+
+Done:
+
+1. `src/world/lightmap.js` — `getBrightness`, `notGamma`, `lightmapParams`, `lightColour`; pure
+   functions, no GPU needed.
+2. The two static colours ride on `env.at()` → `scene.atmosphere()` → `lightmapParams()`, the two
+   timeline curves were already baked.
+3. Both backends take the four colours + three factors: WebGPU in four extra `vec4f` tail slots
+   (`lma lms lmb lmf`, `UBO_TAIL_VEC4` 15 → 19), GL2 as `uLmAmb/uLmSky/uLmBlk/uLmF`. Terrain in
+   both multiplies by `lightColour(packed)`; the old fit, the warm/cool product and the
+   `0.30·side` sun-direction term are deleted. The packed attribute is still `sky*16 + block`, and
+   the `p >= 1000` full-bright marker still short-circuits to white.
+4. `scripts/lightmap-test.mjs` — 30 assertions: endpoints, convexity, `notGamma` hue preservation,
+   four hand-computed `lightColour` values, monotonicity on both axes, and text guards that both
+   backends really multiply by the new function and have no sun-direction term left.
+
+Verification that does not rely on eyeballing: at 00:30 a sky-lit surface face reads 0.278 / 0.278 /
+0.505 of its 12:00 value — the hand-computed `mix(c, notGamma(c), 0.5)` for
+`c = 0.0392 + [0.48, 0.48, 1]·0.24`. The uniforms were also dumped back out of the linked GL
+program (`getUniform`) to rule out a silently-null location.
+
+Still open:
+
+- `blockLightFlicker` is pinned to 0 (vanilla random-walks it every tick).
+- Night vision / darkness / boss overlay are hard 0.
+- `EMIT` is still a name table instead of `Blocks.java`'s `lightEmission`.
+- Character and mob shading still use the old `lightMix` + a `1 + 0.18·side` term; only terrain was
+  moved to the lightmap.

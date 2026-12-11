@@ -13,7 +13,8 @@ Nothing is listed as done on the strength of it compiling.
 |---|---|---|
 | Anvil loading (region + NBT, sparse palettes, block states) | done | Loads a real 26.4 save and renders it |
 | Block models (1303 blocks, six-face UV, non-cube geometry) | done | Rendered side by side with vanilla screenshots |
-| Meshing (culling, per-corner AO, directional shading, one draw call per chunk) | done | Visual + frame time |
+| Meshing (culling, per-corner AO, `FaceBakery` shading, one draw call per chunk) | done | Visual + frame time |
+| Terrain lighting (26.4 `lightmap.fsh` port, `?gamma=`) | done | Unit test + end-to-end ratio against hand computation |
 | Water pass, sky, clouds, two-level fog | done | Visual |
 | Character rig (boxes, UVs, pose, clips, timeline) | done | Rendered against `HumanoidModel`/`PlayerModel` values |
 | Mob rigs (zombie, skeleton, creeper) | done | Rendered against `HumanoidRenderer` etc. |
@@ -157,7 +158,33 @@ Ordered by "what unblocks the most".
      `visual/sky_light_factor` (`atm.skyK`). Same frame, same save: WebGPU terrain came out about
      +7/+6/+4 levels per channel brighter. Both backends now read `atm.skyK`.
 
-## 5. Open questions for the owner
+## 5. Lightmap port (this pass)
+
+`docs/LIGHTMAP.md` has the shader text; what changed here:
+
+- `src/world/lightmap.js` is the port (`get_brightness`, `notGamma`, additive ambient + sky +
+  block-tinted mix, gamma mix). Both backends multiply terrain by `lightColour(packed)`; the old
+  `0.16 + 0.84·(l/15)^1.8` fit, the `max(sky, block)` warm/cool product and the `0.30·side`
+  sun-direction term are gone, and `mesher.js` dropped its last hand-picked constant (0.62 → 0.60).
+- Uniforms come from `LightmapRenderStateExtractor`: `blockLightTint` / `ambient_light_color` are
+  static per dimension (now in `scene.js`'s `base`), `sky_light_color` / `sky_light_factor` were
+  already in `timelines.min.json`, `BlockFactor = 1.4`, `BrightnessFactor = options.gamma()`
+  (default 0.5, overridable with `?gamma=`).
+- **Colour space, checked instead of assumed.** `MainTarget` allocates `GpuFormat.RGBA8_UNORM`
+  (not `SRGB8_ALPHA8`) and `TextureAtlas` allocates `RGBA8_UNORM` too, so vanilla 26.4 neither
+  decodes block textures to linear nor encodes the output — the whole block pass runs in the same
+  encoded space as our WebGL2 canvas. Sampling the lightmap in that space is therefore correct, and
+  no gamma conversion is missing.
+- Verified: `scripts/lightmap-test.mjs` (30 assertions) plus an end-to-end measurement — a sky-lit
+  face at 00:30 reads 0.278 / 0.278 / 0.505 of its 12:00 value, which is the hand-computed
+  `mix(c, notGamma(c), 0.5)` for `c = 0.0392 + [0.48, 0.48, 1]·0.24`. Uniforms were dumped back out
+  of the linked program to rule out a null location silently reading 0.
+
+Open on this axis: `blockLightFlicker` pinned to 0, night vision / darkness / boss overlay pinned
+to 0, `EMIT` still a name table instead of `Blocks.lightEmission`, and characters/mobs still on the
+old `lightMix` + `1 + 0.18·side`.
+
+## 6. Open questions for the owner
 
 - Do we rewrite the four Chinese commit messages from this pass? Their hashes are interleaved with
   commits from the other machine, so rewording rewrites other people's hashes. Current decision:

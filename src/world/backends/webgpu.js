@@ -13,8 +13,9 @@ const SAMPLES = 4;
  * 这里不用改，只要 charGeom 的 BONES 多一条。
  */
 /* 尾部 vec4 的个数：eye/fogp/cam/rightv/upv/fwdv/sunv/charl/skyh/skyz/skyc/bendv/bendy/ghost/ovl
- * 不写死总字节数：以后加骨头（BONE_COUNT 变 7）只要这个数对，UBO 和 struct 一起长 */
-const UBO_TAIL_VEC4 = 15;
+ * 不写死总字节数：以后加骨头（BONE_COUNT 变 7）只要这个数对，UBO 和 struct 一起长
+ * 本轮 +4：光照贴图的环境光/天光色/方块光色/三系数（lma lms lmb lmf） */
+const UBO_TAIL_VEC4 = 19;
 const UBO_BYTES = 128 + BONE_COUNT * 64 + UBO_TAIL_VEC4 * 16;
 /* 天体一个 quad 的顶点字节数：6 顶点 × (vec3 位置 + vec2 uv) */
 const CEL_STRIDE = 6 * 20;
@@ -39,8 +40,38 @@ struct U {
   bendy: vec4f,
   ghost: vec4f,
   ovl: vec4f,
+  lma: vec4f,
+  lms: vec4f,
+  lmb: vec4f,
+  lmf: vec4f,
 };
 @group(0) @binding(0) var<uniform> u: U;
+`;
+
+/* 26.4 lightmap.fsh 的直译：get_brightness + notGamma + 三项相加。
+ * 地形用它；角色那条路还是老的 lightMix（工具链的观感是另一套，等主世界收尾再统一） */
+const LIGHTMAP_FN = `
+fn lmB(l: f32) -> f32 { return l / (4.0 - 3.0 * l); }
+fn lmNotGamma(c: vec3f) -> vec3f {
+  let m = max(max(c.x, c.y), c.z);
+  if (m <= 1e-5) { return vec3f(0.0); }
+  let s = 1.0 - pow(1.0 - m, 4.0);
+  return c * (s / m);
+}
+fn lightColour(packed: f32) -> vec3f {
+  if (packed >= 1000.0) { return vec3f(1.0); }
+  let skyL = floor(packed / 16.0);
+  let blkL = packed - skyL * 16.0;
+  let b = clamp(blkL / 15.0, 0.0, 1.0);
+  let s = clamp(skyL / 15.0, 0.0, 1.0);
+  let bb = lmB(b) * u.lmf.y;
+  let sb = lmB(s) * u.lmf.x;
+  let k = 0.9 * (2.0 * b - 1.0) * (2.0 * b - 1.0);
+  let tint = mix(u.lmb.xyz, vec3f(1.0), vec3f(k));
+  var c = u.lma.xyz + u.lms.xyz * vec3f(sb) + tint * vec3f(bb);
+  c = clamp(c, vec3f(0.0), vec3f(1.0));
+  return mix(c, lmNotGamma(c), vec3f(u.lmf.z));
+}
 `;
 
 const LIGHT_FN = `
@@ -65,7 +96,7 @@ fn lightMix(p: f32) -> vec3f {
 
 const WGSL_TERRAIN = `
 ${U_STRUCT}
-${LIGHT_FN}
+${LIGHTMAP_FN}
 @group(0) @binding(1) var tex: texture_2d<f32>;
 @group(0) @binding(2) var samp: sampler;
 
@@ -107,15 +138,8 @@ struct VOut {
   if (c.a < 0.35) { discard; }
   let d = length(i.w - u.eye.xyz);
   let fog = smoothstep(u.fogp.x, u.fogp.y, d) * select(0.9, 0.55, i.uv.x < 0.0);
-  var col = c.rgb * i.tint * i.shade * lightMix(i.light);
-  /* 太阳方向：面朝太阳的一面提亮、背光面压低。法线由世界坐标的屏幕导数求，
-     再按「朝眼睛」定向——地形只画正面，这样不用往顶点里塞法线。 */
-  var n = normalize(cross(dpdx(i.w), dpdy(i.w)));
-  if (dot(n, u.eye.xyz - i.w) < 0.0) { n = -n; }
-  /* 只取水平分量：太阳偏东时东墙亮西墙暗，正午太阳在头顶则两侧打平（顶面完全不动，
-     曝光不会因为换时刻整体漂移）。太阳落下由 u.skyc.w 平滑归零。 */
-  let side = n.x * u.sunv.x + n.z * u.sunv.z;
-  col *= mix(1.0, 1.0 + 0.30 * side, u.skyc.w);
+  /* 原版地形只有 纹理 × 群系色 × 面朝向明暗 × AO × 光照贴图，没有方向性的太阳项 */
+  var col = c.rgb * i.tint * i.shade * lightColour(i.light);
   col = mix(col, u.skyh.xyz, fog);
   return vec4f(col, c.a * i.alpha);
 }
@@ -390,6 +414,11 @@ struct VOut { @builtin(position) clip: vec4f, @location(0) col: vec4f };
 `;
 
 const IDENT4 = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+/* 场景没给光照贴图参数时的兜底：等价于「白天、无伽马」，不至于整屏全黑 */
+const DEFAULT_LM = {
+  ambient: [0, 0, 0], skyColor: [1, 1, 1], blockTint: [1, 1, 1],
+  skyFactor: 1, blockFactor: 1.4, brightness: 0,
+};
 
 /* 星点是 OVERLAY：叠加，不压暗背后的天空 */
 const BLEND_ADD = {
@@ -992,6 +1021,12 @@ export class WebGpuBackend {
     u[t + 48] = BEND_POINT.arm; u[t + 49] = BEND_POINT.leg; u[t + 50] = 0; u[t + 51] = 0;
     u[t + 52] = 0; u[t + 53] = 0; u[t + 54] = 0; u[t + 55] = 1;
     u[t + 56] = 1; u[t + 57] = 1; u[t + 58] = 1; u[t + 59] = 1;
+    /* 光照贴图：环境光 / 天光色 / 方块光色 / (天光系数, 方块光系数, 伽马, 保留) */
+    const lm = s.lightmap || DEFAULT_LM;
+    u[t + 60] = lm.ambient[0]; u[t + 61] = lm.ambient[1]; u[t + 62] = lm.ambient[2]; u[t + 63] = 0;
+    u[t + 64] = lm.skyColor[0]; u[t + 65] = lm.skyColor[1]; u[t + 66] = lm.skyColor[2]; u[t + 67] = 0;
+    u[t + 68] = lm.blockTint[0]; u[t + 69] = lm.blockTint[1]; u[t + 70] = lm.blockTint[2]; u[t + 71] = 0;
+    u[t + 72] = lm.skyFactor; u[t + 73] = lm.blockFactor; u[t + 74] = lm.brightness; u[t + 75] = 0;
     this.device.queue.writeBuffer(this.ubo, 0, u);
   }
 

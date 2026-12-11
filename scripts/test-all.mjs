@@ -48,6 +48,7 @@ const TESTS = [
   { name: 'speak-test', kind: 'node', file: 'scripts/speak-test.mjs' },
   { name: 'voice-test', kind: 'node', file: 'scripts/voice-test.mjs' },
   { name: 'world-light', kind: 'node', file: 'scripts/world-light-test.mjs' },
+  { name: 'lightmap', kind: 'node', file: 'scripts/lightmap-test.mjs' },
   { name: 'biome-tint', kind: 'node', file: 'scripts/biome-tint-test.mjs' },
   { name: 'sky-env', kind: 'node', file: 'scripts/sky-env-test.mjs' },
   { name: 'sky-mesh', kind: 'node', file: 'scripts/sky-mesh-test.mjs' },

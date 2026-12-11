@@ -10,8 +10,9 @@ const DIRS = [
   { n: [0, -1, 0], shade: 0.50 },
   { n: [0, 0, -1], shade: 0.80 },
   { n: [0, 0, 1], shade: 0.80 },
-  { n: [-1, 0, 0], shade: 0.62 },
-  { n: [1, 0, 0], shade: 0.62 },
+  /* FaceBakery 的四个朝向系数：上 1.0 / 下 0.5 / 南北 0.8 / 东西 0.6（原来 ±X 手挑成 0.62） */
+  { n: [-1, 0, 0], shade: 0.60 },
+  { n: [1, 0, 0], shade: 0.60 },
 ];
 const NEI = ['up', 'down', 'north', 'south', 'west', 'east'];
 

@@ -12,6 +12,7 @@ import { buildCharGeometry, BONE_COUNT, BONE_INDEX, BONES } from '../lib/charGeo
 import { makeCloudTexture } from './clouds.js';
 import { applyProps, placeAnimDemo } from './props.js';
 import { loadTimelines, tickFromHour, atmosphericFog, renderDistanceFog, rgbOf } from './env.js';
+import { lightmapParams } from './lightmap.js';
 import { sunDir } from './sky.js';
 import { buildStars, buildSunriseFan, placeSunriseFan, starRotation, buildSunQuad, buildMoonQuad, sunAngleOf } from './skymesh.js';
 import { buildMobGeometry, mobBones, mobAnimPose, MOBS_SAMPLE, mobClipPose, clipLength, WORLD_CLIPS } from './mobs.js';
@@ -41,6 +42,9 @@ export class WorldScene {
     this.backendName = backend.name;
     this.clouds = new URLSearchParams(location.search).get('clouds') !== 'off';
     this.props = new URLSearchParams(location.search).get('props') !== 'off';
+    /* options.gamma()：原版亮度滑杆，默认 0.5。?gamma=0 完全线性，?gamma=1 最亮 */
+    const g = new URLSearchParams(location.search).get('gamma');
+    this.gamma = g == null ? 0.5 : Math.max(0, Math.min(1, parseFloat(g) || 0));
     this.chunks = [];
     this.water = [];
     this.quads = 0;
@@ -289,6 +293,10 @@ export class WorldScene {
       sky: rgbOf(bt ? bt.skyColor(id) : 0xff78a7ff),        // dimension_type visual/sky_color
       fog: rgbOf(bt ? bt.fogColor(id) : 0xffc0d8ff),        // dimension_type visual/fog_color
       cloud: [1, 1, 1, 0xcc / 255],                          // dimension_type visual/cloud_color #ccffffff
+      /* visual/block_light_tint 默认 #ffd88c；主世界不覆写。
+       * visual/ambient_light_color 默认 #000000，主世界覆写成 #0a0a0a。 */
+      blockLightTint: rgbOf(0xffd88c),
+      ambientLightColor: rgbOf(0x0a0a0a),
     };
     const env = this.env
       ? this.env.at(tick, base)
@@ -303,6 +311,10 @@ export class WorldScene {
       cloud: env.cloud.slice(0, 3),
       skyK: env.skyLightFactor,                              // visual/sky_light_factor：1 → 0.24
       dayL: Math.max(0, Math.min(1, env.skyLightLevel / 15)), // gameplay/sky_light_level：15 → 4
+      /* 光照贴图的另外三项：都是 EnvironmentAttributes 的属性，不走时间曲线 */
+      skyLightColor: env.skyLightColor,                      // visual/sky_light_color
+      blockTint: env.blockLightTint,                          // visual/block_light_tint（默认 #ffd88c）
+      ambient: env.ambientLightColor,                         // visual/ambient_light_color（主世界 #0a0a0a）
       stars: env.starBrightness,
       sunrise: env.sunriseSunset,
       /* 太阳落到地平线以下就别再给方块打方向光了 */
@@ -545,6 +557,8 @@ export class WorldScene {
     this.lastGhostParts = ghostList ? ghostList.map((g) => (g.parts ? g.parts.slice() : null)) : null;
     this.backend.render({
       W, H, vp, eye, fog: this.fog, atm,
+      /* 原版光照贴图参数：ambient / skyLightColor / blockLightTint + 三个系数 */
+      lightmap: lightmapParams(atm, { gamma: this.gamma }),
       sky: { right, up, fwd: f, tan: Math.tan(fov / 2), aspect },
       chunks: this.animHandle ? [...visible, this.animHandle] : visible, water, shadow, studio, model, bones, bend, charLight, t, clouds: this.clouds, eyes,
       ghosts: ghostList,

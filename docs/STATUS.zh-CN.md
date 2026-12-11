@@ -13,7 +13,8 @@
 |---|---|---|
 | Anvil 读档（region + NBT、稀疏 palette、方块态） | 完成 | 读真实 26.4 存档并渲染 |
 | 方块模型（1303 个、六面 UV、非立方体几何） | 完成 | 与原版截图并排比对 |
-| 网格（剔除、逐角 AO、面朝向明暗、一区块一 draw call） | 完成 | 目视 + 帧时间 |
+| 网格（剔除、逐角 AO、`FaceBakery` 面朝向明暗、一区块一 draw call） | 完成 | 目视 + 帧时间 |
+| 地形光照（26.4 `lightmap.fsh` 直译，`?gamma=`） | 完成 | 单测 + 端到端比值对手算 |
 | 水通道、天空、云、两档雾 | 完成 | 目视 |
 | 角色骨骼（盒子、UV、姿态、片段、时间轴） | 完成 | 按 `HumanoidModel`/`PlayerModel` 数值渲染比对 |
 | 怪物骨骼（僵尸、骷髅、苦力怕） | 完成 | 按 `HumanoidRenderer` 等数值渲染比对 |
@@ -126,7 +127,31 @@
      而 GL2 用的是 `visual/sky_light_factor`（`atm.skyK`）。同一帧同一存档，WebGPU 的地形三个通道
      整体偏亮约 +7/+6/+4。现在两个后端都读 `atm.skyK`。
 
-## 五、需要拍板的两件事
+## 五、光照贴图移植（这一轮）
+
+着色器原文见 `docs/LIGHTMAP.md`，这里只说改了什么：
+
+- `src/world/lightmap.js` 是直译（`get_brightness`、`notGamma`、环境光+天光+方块光染色相加、最后按
+  gamma 混一次）。两个后端的地形都改成乘 `lightColour(packed)`；旧的
+  `0.16 + 0.84·(l/15)^1.8` 拟合、`max(sky, block)` 冷暖相乘、`0.30·side` 太阳方向项全部删除，
+  `mesher.js` 也交出了最后一个手挑常数（0.62 → 0.60）。
+- 参数来自 `LightmapRenderStateExtractor`：`blockLightTint` / `ambient_light_color` 是按维度静态的
+  （现在写在 `scene.js` 的 `base`），`sky_light_color` / `sky_light_factor` 本来就在
+  `timelines.min.json` 里，`BlockFactor = 1.4`，`BrightnessFactor = options.gamma()`（默认 0.5，
+  `?gamma=` 可覆盖）。
+- **色彩空间是查出来的，不是猜的。** `MainTarget` 的颜色附件是 `GpuFormat.RGBA8_UNORM`（不是
+  `SRGB8_ALPHA8`），`TextureAtlas` 也是 `RGBA8_UNORM`——原版 26.4 既不解码方块贴图到线性，也不在
+  输出时编码，整个方块管线就和普通 WebGL2 画布一样在编码空间里算。所以在这种空间里采光照贴图
+  是对的，没有漏掉的 gamma 变换。
+- 验证：`scripts/lightmap-test.mjs`（30 条断言）加端到端实测——00:30 一块露天面的读数是 12:00 的
+  0.278 / 0.278 / 0.505，等于手算的 `mix(c, notGamma(c), 0.5)`，其中
+  `c = 0.0392 + [0.48, 0.48, 1]·0.24`。另外把 uniform 从链接好的 program 读回来比对，排除位置为空、
+  静默读 0。
+
+这条线上还没做：`blockLightFlicker` 固定 0、夜视/黑暗/Boss 压暗固定 0、`EMIT` 仍是名字表而不是
+`Blocks.lightEmission`、角色和生物还在旧的 `lightMix` 加 `1 + 0.18·side`。
+
+## 六、需要拍板的两件事
 
 - 这一轮四个中文提交要不要改写？它们的 hash 与另一台机器的提交交错，改写会连带改别人的 hash。
   当前做法：历史不动，从这次起用英文 conventional commit。

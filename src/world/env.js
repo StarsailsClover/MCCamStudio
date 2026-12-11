@@ -71,6 +71,9 @@ export class SkyEnv {
       starBrightness: r.star_brightness,
       skyLightColor: m('sky_light_color', [1, 1, 1, 1]).slice(0, 3),
       skyLightFactor: m('sky_light_factor', 1),
+      /* 这两个不是时间曲线，是按维度/群系的静态属性，原样带出即可 */
+      blockLightTint: base.blockLightTint ?? [1, 1, 1],
+      ambientLightColor: base.ambientLightColor ?? [0, 0, 0],
       skyLightLevel: m('sky_light_level', 15),
       sunAngle: r.sun_angle,
       moonAngle: r.moon_angle,
