@@ -39,15 +39,57 @@ export default function Timeline({ node, ctx }) {
     setFrame(Math.round(start + t * span));
   };
 
-  const onLaneDown = (e) => {
+  /* 帧尺上拖 = 擦洗播放头 */
+  const onRulerDown = (e) => {
     if (e.button !== 0) return;
     scrub(e);
     trackRef.current.dataset.drag = '1';
   };
-  const onLaneMove = (e) => {
+  const onRulerMove = (e) => {
     if (trackRef.current?.dataset.drag === '1') scrub(e);
   };
-  const onLaneUp = () => { if (trackRef.current) trackRef.current.dataset.drag = '0'; };
+  const onRulerUp = () => { if (trackRef.current) trackRef.current.dataset.drag = '0'; };
+
+  /* 轨道空白里拖 = 框选关键帧；点一下空白 = 清空选择 */
+  const lanesRef = useRef(null);
+  const laneDrag = useRef(null);
+  const [marq, setMarq] = useState(null);
+  const lanesRect = () => lanesRef.current?.getBoundingClientRect() || null;
+  const localPt = (x, y) => { const r = lanesRect(); return r ? { x: x - r.left, y: y - r.top } : { x: 0, y: 0 }; };
+  const onLanesDown = (e) => {
+    if (e.button !== 0) return;
+    const p0 = localPt(e.clientX, e.clientY);
+    laneDrag.current = { sx: e.clientX, sy: e.clientY, cx: e.clientX, cy: e.clientY, shift: e.shiftKey, moved: false };
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    setMarq({ x0: p0.x, y0: p0.y, x1: p0.x, y1: p0.y });
+    scrub(e);
+  };
+  const onLanesMove = (e) => {
+    const d = laneDrag.current;
+    if (!d) return;
+    if (!d.moved && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) > 3) d.moved = true;
+    d.cx = e.clientX; d.cy = e.clientY;
+    const p0 = localPt(d.sx, d.sy), p1 = localPt(e.clientX, e.clientY);
+    setMarq({ x0: p0.x, y0: p0.y, x1: p1.x, y1: p1.y });
+  };
+  const onLanesUp = () => {
+    const d = laneDrag.current;
+    if (!d) return;
+    laneDrag.current = null;
+    setMarq(null);
+    if (!d.moved) { ctx.animPickKeys?.([], false); return; }
+    const x0 = Math.min(d.sx, d.cx), x1 = Math.max(d.sx, d.cx);
+    const y0 = Math.min(d.sy, d.cy), y1 = Math.max(d.sy, d.cy);
+    const ids = [...document.querySelectorAll('.tl-lanes [data-i]')]
+      .filter((el) => {
+        const r = el.getBoundingClientRect();
+        const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+        return cx >= x0 && cx <= x1 && cy >= y0 && cy <= y1;
+      })
+      .map((el) => Number(el.dataset.i))
+      .filter((i) => Number.isInteger(i));
+    ctx.animPickKeys?.([...new Set(ids)], d.shift);
+  };
 
   /* 组行：把该组所有通道的关键帧并成一排，重帧只画一次 */
   const groupKeys = (g) => {
@@ -143,20 +185,26 @@ export default function Timeline({ node, ctx }) {
           </div>
 
           {/* 右：帧尺 + 轨道 */}
-          <div
-            className="tl-track"
-            ref={trackRef}
-            onPointerDown={onLaneDown}
-            onPointerMove={onLaneMove}
-            onPointerUp={onLaneUp}
-            onPointerLeave={onLaneUp}
-          >
-            <div className="tl-ruler" style={{ height: RULER_H }}>
+          <div className="tl-track" ref={trackRef}>
+            <div
+              className="tl-ruler"
+              style={{ height: RULER_H }}
+              onPointerDown={onRulerDown}
+              onPointerMove={onRulerMove}
+              onPointerUp={onRulerUp}
+              onPointerLeave={onRulerUp}
+            >
               {ticks.map((f) => <span key={f} style={{ left: `clamp(16px, ${pct(f)}%, calc(100% - 16px))` }}>{f}</span>)}
               {majors.map((f) => <i key={f} style={{ left: `${pct(f)}%` }} />)}
             </div>
 
-            <div className="tl-lanes">
+            <div
+              className="tl-lanes"
+              ref={lanesRef}
+              onPointerDown={onLanesDown}
+              onPointerMove={onLanesMove}
+              onPointerUp={onLanesUp}
+            >
               {seams.length > 0 && (
                 <div className="tl-lane grp seam-lane" style={{ height: ROW_H }}>
                   {seams.map((s0, i) => {
@@ -296,6 +344,15 @@ export default function Timeline({ node, ctx }) {
                   ))}
                 </React.Fragment>
               ))}
+              {marq && (
+                <div
+                  className="tl-marq"
+                  style={{
+                    left: Math.min(marq.x0, marq.x1), top: Math.min(marq.y0, marq.y1),
+                    width: Math.abs(marq.x1 - marq.x0), height: Math.abs(marq.y1 - marq.y0),
+                  }}
+                />
+              )}
             </div>
 
             <div className="playhead" style={{ left: at(frame) }} />

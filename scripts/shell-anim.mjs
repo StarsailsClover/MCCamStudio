@@ -580,6 +580,31 @@ ok('换一帧手臂角度不一样', Math.abs(f30.pose.rarm.rz - wave.pose.rarm.
   const restored = await page.evaluate(() => window.__anim().track.keys.length);
   ok('批量删也能一步撤销', restored === beforeDel, `${restored} vs ${beforeDel}`);
 
+  /* ── 时间轴框选关键帧 ── */
+  const rowBox = await page.evaluate(() => {
+    const el = document.querySelector('.tl-lane[data-ch="rarm.rz"]');
+    if (!el) return null;
+    el.scrollIntoView({ block: 'center' });
+    const r = el.getBoundingClientRect();
+    return { x: r.x, y: r.y, w: r.width, h: r.height };
+  });
+  if (rowBox) {
+    await new Promise((r) => setTimeout(r, 250));
+    await page.mouse.move(rowBox.x + 2, rowBox.y + 2);
+    await page.mouse.down();
+    await page.mouse.move(rowBox.x + rowBox.w * 0.8, rowBox.y + rowBox.h - 2, { steps: 5 });
+    const tlShot = await page.screenshot();
+    fs.writeFileSync(path.join(out, 'shell-tl-marq.png'), tlShot);
+    await page.mouse.up();
+    await new Promise((r) => setTimeout(r, 250));
+    const tlSel = await page.evaluate(() => window.__anim());
+    ok('时间轴空白拖框选到一组帧', (tlSel.multi?.length || 0) >= 3, String(tlSel.multi?.length));
+    await page.mouse.click(rowBox.x + 2, rowBox.y + 2);
+    await new Promise((r) => setTimeout(r, 200));
+    const tlCleared = await page.evaluate(() => window.__anim().multi?.length || 0);
+    ok('时间轴点空白清空多选', tlCleared === 0, String(tlCleared));
+  }
+
   /* ── 复制 / 粘贴整组关键帧 ── */
   /* 先精确选两帧：点一帧清空，再 Shift 加一帧 */
   await page.evaluate(() => document.querySelector('.tl-name.anim-row[data-ch="rarm.rz"]')?.click());
