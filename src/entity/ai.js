@@ -5,6 +5,8 @@
 
 export const MOBS = {
   zombie: { name: '僵尸', speed: 1.1, sight: 16, clips: { idle: 'idle', walk: 'walk', run: 'run', attack: 'wave' } },
+  husk: { name: '尸壳', speed: 1.1, sight: 16, clips: { idle: 'idle', walk: 'walk', run: 'run', attack: 'wave' } },
+  drowned: { name: '溺尸', speed: 1.1, sight: 16, clips: { idle: 'idle', walk: 'walk', run: 'run', attack: 'wave' } },
   skeleton: { name: '骷髅', speed: 1.2, sight: 16, clips: { idle: 'idle', walk: 'walk', run: 'run', attack: 'shoot' } },
   stray: { name: '流浪者', speed: 1.2, sight: 16, clips: { idle: 'idle', walk: 'walk', run: 'run', attack: 'shoot' } },
   wither_skeleton: { name: '凋灵骷髅', speed: 1.2, sight: 16, clips: { idle: 'idle', walk: 'walk', run: 'run', attack: 'shoot' } },

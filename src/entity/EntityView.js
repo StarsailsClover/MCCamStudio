@@ -5,7 +5,7 @@
  * 骨架、UV、片段、AI 仍然是真的，方便先把第六工作区接起来。
  */
 //    GitHub@StarsailsClover
-import { rigFor, HUMANOID } from './parts.js';
+import { rigFor, HUMANOID, mapPose } from './parts.js';
 import { buildRig, RIG_ROOT } from './rig.js';
 import { poseAt } from './anim.js';
 import { CLIPS } from './clips.js';
@@ -25,21 +25,37 @@ const norm = (a) => { const l = Math.hypot(...a) || 1; return [a[0] / l, a[1] / 
 
 export const ENTITY_TEXTURES = {
   zombie: '/entity/zombie.png',
+  husk: '/entity/husk.png',
+  drowned: '/entity/drowned.png',
   skeleton: '/entity/skeleton.png',
+  stray: '/entity/stray.png',
+  wither_skeleton: '/entity/wither_skeleton.png',
+  creeper: '/entity/creeper.png',
   villager: '/entity/villager.png',
   player: '/skins/character.png',
+  player_slim: '/skins/character.png',
+  armor_stand: '/entity/armorstand.png',
 };
 
 export const ENTITY_MOBS = [
   { id: 'zombie', name: '僵尸' },
+  { id: 'husk', name: '尸壳' },
+  { id: 'drowned', name: '溺尸' },
   { id: 'skeleton', name: '骷髅' },
+  { id: 'stray', name: '流浪者' },
+  { id: 'wither_skeleton', name: '凋灵骷髅' },
+  { id: 'creeper', name: '苦力怕' },
   { id: 'villager', name: '村民' },
-  { id: 'player', name: '玩家' },
+  { id: 'player', name: '玩家（粗臂）' },
+  { id: 'player_slim', name: '玩家（细臂）' },
+  { id: 'armor_stand', name: '盔甲架' },
 ];
 
-/* 26.4 equipment/humanoid 的材质；盔甲架等非人形模型不在 ENTITY_MOBS 里。 */
+/* 26.4 equipment/humanoid 的材质；盔甲架也挂 HumanoidArmorLayer，只是骨架不同。 */
 export const ARMOR_MATS = ['leather', 'chainmail', 'copper', 'diamond', 'gold', 'iron', 'netherite', 'turtle_scute'];
-export const ARMOR_MOBS = new Set(['zombie', 'husk', 'drowned', 'skeleton', 'stray', 'wither_skeleton', 'player']);
+export const ARMOR_MOBS = new Set(['zombie', 'husk', 'drowned', 'skeleton', 'stray', 'wither_skeleton', 'player', 'player_slim', 'armor_stand']);
+/* 有行为机数据的实体；盔甲架/玩家不走 AI 演示。 */
+export const AI_MOBS = new Set(['zombie', 'husk', 'drowned', 'skeleton', 'stray', 'wither_skeleton', 'creeper', 'villager']);
 const ARMOR_PIECES = [
   { key: 'helmet', parts: ['head', 'hat'], grow: 1, leggings: false },
   { key: 'chest', parts: ['body', 'right_arm', 'left_arm'], grow: 1, leggings: false },
@@ -231,6 +247,7 @@ export class EntityView {
     this.state.tex = ENTITY_TEXTURES[id] || ENTITY_TEXTURES.zombie;
     this._loadTexture(this.state.tex);
     this.aiT = 0;
+    if (!AI_MOBS.has(id)) { this.state.ai = false; this.aiState = ''; this.aiDist = null; }
     this.clipDef = CLIPS[this.state.clip] || CLIPS.idle;
   }
 
@@ -245,12 +262,16 @@ export class EntityView {
     this.state.time = Math.max(0, Math.min(this.clipDef.length, t));
   }
 
-  setAi(on) { this.state.ai = !!on; this.aiT = 0; }
+  setAi(on) {
+    this.state.ai = !!on && AI_MOBS.has(this.state.mob);
+    this.aiT = 0;
+    if (!this.state.ai) { this.aiState = ''; this.aiDist = null; }
+  }
 
   stats() {
     return {
       mob: this.state.mob, clip: this.state.clip, time: +this.state.time.toFixed(2),
-      length: this.clipDef.length, faces: this.faces, texOk: !!this.texOk,
+      length: this.clipDef.length, faces: this.faces, texOk: !!this.texOk, texW: this.texW, texH: this.texH,
       ai: this.state.ai, aiState: this.aiState || '', aiDist: this.aiDist ?? null,
       angles: this._angles || {},
       gear: { ...this.gear }, canArmor: ARMOR_MOBS.has(this.state.mob),
@@ -319,21 +340,25 @@ export class EntityView {
   }
 
   _upload(pose) {
-    const rig = buildRig(rigFor(this.state.mob), pose);
+    const rig = buildRig(rigFor(this.state.mob), mapPose(this.state.mob, pose));
     this._bindVbo(this._packFaces(rig, this.texW, this.texH));
     this.faces = rig.length;
     return rig.length * 6;
   }
 
-  /* 盔甲：只放大几何，UV 仍按原 8×12×4 的展开盒取图；纹饰再外扩 0.2 texel 防共面。 */
+  /* 盔甲：只放大几何，UV 仍按原 8×12×4 的展开盒取图；纹饰再外扩 0.2 texel 防共面。
+   * 盔甲架用的是 HumanoidArmorModel 的盒子，但头枢轴 y=1、腿枢轴 y=11。 */
   _armorFaces(piece, pose, extra = 0) {
     const stand = this.state.mob === 'armor_stand';
-    const src = stand ? [] : HUMANOID;
-    const parts = src.filter((p) => piece.parts.includes(p.name)).map((p) => {
+    const parts = HUMANOID.filter((p) => piece.parts.includes(p.name)).map((p) => {
       const g = piece.grow + (p.name === 'hat' ? 0.5 : 0) + extra;
       const [x, y, z, w, h, d] = p.box;
+      let pose2 = p.pose;
+      if (stand && (p.name === 'head' || p.name === 'hat')) pose2 = [0, 1, 0];
+      if (stand && (p.name === 'right_leg' || p.name === 'left_leg')) pose2 = [p.name === 'left_leg' ? 1.9 : -1.9, 11, 0];
       return {
         ...p,
+        pose: pose2,
         box: [x - g, y - g, z - g, w + g * 2, h + g * 2, d + g * 2],
         uvBox: { x, y, z, w, h, d },
       };
@@ -393,7 +418,7 @@ export class EntityView {
   _loop(now) {
     const dt = Math.min(0.05, (now - this.last) / 1000);
     this.last = now;
-    if (this.state.ai) {
+    if (this.state.ai && AI_MOBS.has(this.state.mob)) {
       this.aiT += dt;
       const base = MOBS[this.state.mob] || MOBS.zombie;
       const r = simulate(base, this.aiT % 24);

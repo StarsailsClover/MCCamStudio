@@ -55,7 +55,17 @@ const r = await pg.evaluate(async (id) => {
   window.__item.thin();
   const d2 = window.__item.grid().d;
   window.__item.undo();
-  out.layers = `${d0} -> ${d1} -> ${d2}`;
+  window.__item.redo();
+  const d3 = window.__item.grid().d;
+  out.layers = `${d0} -> ${d1} -> ${d2} -> redo ${d3}`;
+  out.redoRestoresThin = d3 === d2;
+  out.undoAgainWorks = (() => { window.__item.undo(); return window.__item.grid().d === d1; })();
+
+  /* 以当前网格为底新建：id 变成 mccs:，网格内容保留 */
+  const n0 = window.__item.grid().count();
+  const dupId = window.__item.duplicate();
+  out.duplicateId = typeof dupId === 'string' && dupId.startsWith('mccs:');
+  out.duplicateKeepsGrid = window.__item.grid().count() === n0;
 
   /* 镜像两次 = 原样 */
   const snap = Array.from(window.__item.grid().color);

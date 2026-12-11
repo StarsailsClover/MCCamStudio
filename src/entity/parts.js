@@ -61,10 +61,41 @@ export const ARMOR_STAND = [
   { name: 'base_plate',       tex: [0, 32],  box: [-6, 11, -6, 12, 1, 12], pose: [0, 12, 0] },
 ];
 
+/* 苦力怕：头 8³、身 8×12×4、四条 4×6×4 的腿，贴图 64×32。
+ * 常量来自 26.4 CreeperModel.createMesh（世界端 mobs.js 原先也抄了一份）。 */
+export const CREEPER = [
+  { name: 'head',   tex: [0, 0],   box: [-4, -8, -4, 8, 8, 8], pose: [0, 6, 0],   parent: null },
+  { name: 'body',   tex: [16, 16], box: [-4, 0, -2, 8, 12, 4], pose: [0, 6, 0],   parent: null },
+  { name: 'leg_fl', tex: [0, 16],  box: [-2, 0, -2, 4, 6, 4],  pose: [-2, 18, -4], parent: null },
+  { name: 'leg_fr', tex: [0, 16],  box: [-2, 0, -2, 4, 6, 4],  pose: [2, 18, -4],  parent: null },
+  { name: 'leg_bl', tex: [0, 16],  box: [-2, 0, -2, 4, 6, 4],  pose: [-2, 18, 4],  parent: null },
+  { name: 'leg_br', tex: [0, 16],  box: [-2, 0, -2, 4, 6, 4],  pose: [2, 18, 4],   parent: null },
+];
+
 /* 按实体取骨架：僵尸/玩家用 HUMANOID（可 slim），骷髅用 SKELETON，盔甲架用 ARMOR_STAND */
 export function rigFor(kind = 'zombie') {
   if (kind === 'skeleton' || kind === 'stray' || kind === 'wither_skeleton') return SKELETON;
   if (kind === 'armor_stand') return ARMOR_STAND;
+  if (kind === 'creeper') return CREEPER;
   if (kind === 'player_slim') return humanoid({ slim: true });
   return HUMANOID;
+}
+
+/* 片段通道名 → 骨架 part 名。苦力怕没有手臂：把四条腿按原版对角相位
+ * （前左/后右一组、前右/后左一组）接到 rleg/lleg/rarm/larm 四个通道上。 */
+export function mapPose(kind, pose = {}) {
+  if (kind !== 'creeper') return pose;
+  const rArm = pose.rarm || pose.right_arm;
+  const lArm = pose.larm || pose.left_arm;
+  const out = {
+    head: pose.head,
+    body: pose.body,
+    leg_fl: pose.rleg || pose.right_leg || [0, 0, 0],
+    leg_br: lArm,
+    leg_fr: pose.lleg || pose.left_leg || [0, 0, 0],
+    leg_bl: rArm,
+  };
+  if (!out.leg_br) out.leg_br = out.leg_fl;
+  if (!out.leg_bl) out.leg_bl = out.leg_fr;
+  return out;
 }

@@ -8,7 +8,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { AreaHeader } from './AreaTree.jsx';
 import { IconButton } from './widgets.jsx';
 import { Bone, Image as ImageIcon, PersonStanding, Play, Pause, RotateCw, Palette, Shapes, Layers } from './icons.jsx';
-import { EntityView, ENTITY_MOBS, ENTITY_TEXTURES, ARMOR_MATS, ARMOR_MOBS } from '../entity/EntityView.js';
+import { EntityView, ENTITY_MOBS, ENTITY_TEXTURES, ARMOR_MATS, ARMOR_MOBS, AI_MOBS } from '../entity/EntityView.js';
 import { CLIPS } from '../entity/clips.js';
 import { TRIM_HEX, TRIM_PATTERNS } from '../shared/trim.js';
 
@@ -82,6 +82,7 @@ export default function Entity({ node, ctx }) {
   const chooseMob = (id) => {
     setMob(id);
     viewRef.current?.setMob(id);
+    if (!AI_MOBS.has(id)) { setAi(false); viewRef.current?.setAi(false); }
     setTime(0);
   };
   const chooseClip = (name) => {
@@ -94,6 +95,7 @@ export default function Entity({ node, ctx }) {
     viewRef.current?.setTime(t);
   };
   const toggleAi = () => {
+    if (!AI_MOBS.has(mob)) return;
     const next = !ai;
     setAi(next);
     viewRef.current?.setAi(next);
@@ -108,7 +110,7 @@ export default function Entity({ node, ctx }) {
   const armorLabel = gear.mat ? ` · ${ARMOR_NAMES[gear.mat] || gear.mat}${gear.trim ? `/${TRIM_NAMES[gear.pattern] || gear.pattern}/${gear.trim}` : ''}` : '';
 
   const angles = Object.entries(stats?.angles || {});
-  const warn = stats && stats.texOk === false ? '贴图缺失 · 用角色皮肤' : '';
+  const warn = stats && stats.texOk === false ? '贴图缺失 · 回退角色皮肤' : '';
 
   return (
     <div className="entity-panel">
@@ -132,7 +134,7 @@ export default function Entity({ node, ctx }) {
         <select className="sel" value={clip} onChange={(e) => chooseClip(e.target.value)} title="动画片段">
           {Object.keys(CLIPS).map((k) => <option key={k} value={k}>{CLIP_NAMES[k] || k}</option>)}
         </select>
-        <button type="button" className={`ch-chip ${ai ? 'on' : ''}`} onClick={toggleAi} title="AI 演示：行为机推片段">
+        <button type="button" className={`ch-chip ${ai ? 'on' : ''}`} onClick={toggleAi} disabled={!AI_MOBS.has(mob)} title={AI_MOBS.has(mob) ? 'AI 演示：行为机推片段' : '该实体没有行为机'}>
           <RotateCw size={12} strokeWidth={1.8} /> AI
         </button>
       </AreaHeader>
@@ -177,7 +179,7 @@ export default function Entity({ node, ctx }) {
             <h4><ImageIcon size={12} /> 贴图</h4>
             <div className="entity-bone">
               <span>{ENTITY_TEXTURES[mob]?.split('/').pop()}</span>
-              <span className="mono">{stats?.texOk === false ? '回退' : '64×64 · NEAREST'}</span>
+              <span className="mono">{stats?.texOk === false ? '回退' : `${stats?.texW || 64}×${stats?.texH || 64} · NEAREST`}</span>
             </div>
             <div className="entity-hint">public/entity/&lt;kind&gt;.png · 箱式 UV</div>
           </section>

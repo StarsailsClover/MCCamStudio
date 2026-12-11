@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | 统一外壳 / 布局 / 操作表 | 100% | 七工作区、区域拆分、F3、尺寸规范全绿 |
 | 世界引擎（A + B） | 100% | 压缩资产、摄影棚、天空、云、光照、道具、水面 |
-| 实体工作区（C） | 96% | 真骨架 / 片段 / AI / 四张皮肤 + 8 材质盔甲 / 18 图案纹饰 / 皮革染色已原生；盔甲架贴图缺失 |
+| 实体工作区（C） | 97% | 11 种实体卡 / 真骨架 / 片段 / AI / 8 材质盔甲 / 18 图案纹饰 / 皮革染色已原生；盔甲架、苦力怕、细臂玩家已补 |
 | 物品工作区 | 98% | 预览 / 图标 / 资源包 + 完整 ItemStudio / CubeStudio 宿主；待原版实机验收 |
 | 结构工作区 | 95% | 6 样本、缩略图、分组、批量图；无编辑能力（按设计） |
 | 动画工作区 | 90% | 曲线 / 时间线 / 小地图 / 导出闭环 |
@@ -31,7 +31,7 @@
 - **动作预览 / 动作轨道**：`4d12cc2` 给统一外壳加“动作预览”，`7384625` 让内置动作可复制成可编辑轨道。UI 用 `BoneTree` 取代浏览器原生 `<details>/<input type=range>`：6 组骨骼、每轴 20px、`NumberField` 拖动改选中帧；`ui:assert` 新增“动作轨道”，验证复制 `wave` 后 9 帧、6 组、曲线视图和状态行；时间线撤销/重做按钮按历史栈置灰；角色拖动按 gid 合并成一步；Shift 多选整组同 Δ 平移、多选计数、Delete 批量删帧与撤销恢复都进断言；曲线视图覆盖滚轮缩放/Shift 平移/全览和多选框选。截图 `docs/assets/anim-track.png`。
 - **面部通道树**：`ccb7cac` 把闭眼、视线、嘴形、眉毛等 8 个面部通道并入可编辑轨道，UI 以 `FaceTree` 接在骨骼树下方，字段沿用 `NumberField`；`ui:assert` 动作轨道区检查 `.anim-face` 与 8 行；截图 `docs/assets/face-channels.png`。
 - **曲线通道列表**：`Graph.jsx` 左侧新增 112px 通道区，4 行通道带颜色条、关键帧计数和 Eye/EyeOff 显隐；点行切换当前通道，隐藏当前通道会自动切到下一条可见通道。`ui:assert` 动画区新增列表宽度/行数/显隐按钮检查，截图 `docs/assets/anim.png`。
-- **实体装备进统一外壳**：`EntityView` 移植 `ARMOR_PIECES` / `armorFaces` / `tintMask` / 皮革 overlay / `setGear`，新增 `uTint`；右栏装备区接 8 材质、18 图案、皮革染色，支持 `?armor=diamond&trim=gold&pattern=coast` 深链。僵尸/骷髅/玩家可穿，村民隐藏；盔甲架仍因 `public/entity/armorstand.png` 缺失不列。
+- **实体装备进统一外壳**：`EntityView` 移植 `ARMOR_PIECES` / `armorFaces` / `tintMask` / 皮革 overlay / `setGear`，新增 `uTint`；右栏装备区接 8 材质、18 图案、皮革染色，支持 `?armor=diamond&trim=gold&pattern=coast` 深链。僵尸/骷髅/玩家/尸壳/溺尸/流浪者/凋灵骷髅/盔甲架可穿，村民隐藏；盔甲架贴图已入库并进统一下拉。
 - **世界原生化**：`WorldNative.jsx` 直接挂 `WorldScene`，舞台支持指针轨道、滚轮缩放、后端选择、半径载入、时刻/日夜、XYZ 传送、皮肤应用/上传、当前帧 PNG、结构粘贴和 MP4 导出；WebGPU 设备丢失自动回退 WebGL2。`WorldHost` 不再有 iframe，完整 WorldApp 只留右上角入口。`ui:assert` 世界区改为检查原生 scene、252px 右栏、舞台宽度和 5 个工具区。
 - **上游时间线 / 拼接跟进**：`c449b60` 的角色通道（角色动作 + 相机分组、点击行动态切曲线通道）和 `ba6dc20` 的“接 / 过渡 / 拼到末尾”与 `5f5e002` 的“取段 / 预览接缝”已随 rebase 进入外壳；`anim.png`、`anim-track.png`、`face-channels.png` 已重拍 alpha.24。
 - **曲线视图**：`b0d613c` 给动作预览下方加按通道曲线，`28ea677` 支持双击空白插帧、选中后 Delete 删帧。UI 把 canvas 的硬编码蓝灰换成 `--c-*/--line/--sel-hi/--warn` token，`curve-wrap/curve-head` 采用 20px 行高；`ui:assert` 同时检查 `.curve` 与 `window.__curve().keys`。
@@ -86,8 +86,8 @@
 
 ### P1 · 影响完成度与可信度
 
-3. ✅ **实体盔甲/纹饰/染皮已进统一外壳（P1）**：`EntityView` 已移植 `setGear` / `armorFaces` / `tintMask` / 皮革 overlay；右栏 8 材质、18 图案、染皮可用。仅剩盔甲架贴图缺失。
-4. **盔甲架贴图缺失（P1）**：`cad2aa4` 期望 `public/entity/armorstand.png`，当前仓库没有；统一实体下拉暂不列“盔甲架”，避免回退玩家皮肤。
+3. ✅ **实体盔甲/纹饰/染皮已进统一外壳（P1）**：`EntityView` 已移植 `setGear` / `armorFaces` / `tintMask` / 皮革 overlay；右栏 8 材质、18 图案、染皮可用。盔甲架贴图已补，统一下拉已列。
+4. ✅ **盔甲架贴图已补（P1）**：`80632c7` 真正入库 `public/entity/armorstand.png`；统一实体下拉已列“盔甲架”，可穿盔甲。
 5. **实体贴图不是 jar 原图**：三张皮肤是按 64×64 皮肤布局手绘的近似图；骷髅原版是 64×32，苦力怕没有对应 `rigFor`，当前不列。
 6. **实体 AI 成本**：`simulate(mob, t)` 每帧从 0 重算到 `aiT`（最长 24s × 30Hz），属于演示级实现；应换 `advance()` 增量推进。
 7. **实体状态同步**：右栏 180ms 轮询 `setState`；AI 切片段已同步，但没有逐帧性能钩子 / URL 状态回写。

@@ -188,6 +188,8 @@ export class ItemRenderer {
   setQuads(layers) {
     const gl = this.gl;
     const list = Array.isArray(layers) ? layers : [];
+    /* 纸片模式取代体素网格：不清 count 会把上一个方块的 mesh 叠在卡片后面 */
+    this.count = 0;
     if (!list.length) { this.qsets = []; this.count = 0; return; }
     if (!this.qsets) this.qsets = [];
     list.forEach((L, i) => {

@@ -91,6 +91,17 @@ const BANNER_DYE = {
   brown: 0x724728, green: 0x546d1b, red: 0xa12722, black: 0x141519,
 };
 
+/* CubeStudio 的目录必须覆盖 blocks 表里的全部 1303 个方块：
+ * 墙挂告示牌、十字花、没有对应物品形态的方块都只在 blocks 里。
+ * 有物品记录的沿用物品名/分类，其余补一条 block 记录。 */
+function cubeRows(catalog) {
+  const rows = new Map(Object.entries(catalog.items));
+  for (const [id, def] of Object.entries(catalog.blocks || {})) {
+    if (!rows.has(id)) rows.set(id, { k: 'block', b: id, t: [], n: id.split(':').pop(), def });
+  }
+  return [...rows.entries()];
+}
+
 export default function ItemStudio({ mode = 'item' } = {}) {
   const isCube = mode === 'cube';
   const canvasRef = useRef(null);
@@ -99,6 +110,7 @@ export default function ItemStudio({ mode = 'item' } = {}) {
   const camRef = useRef({ yaw: 0.6, pitch: 0.35, dist: 46, ortho: false, flat: false });
   const dragRef = useRef(null);
   const undoRef = useRef([]);
+  const redoRef = useRef([]);
   const [catalog, setCatalog] = useState(null);
   const [itemId, setItemId] = useState(null);
   const [tool, setTool] = useState('orbit');
@@ -169,19 +181,22 @@ export default function ItemStudio({ mode = 'item' } = {}) {
   const list = useMemo(() => {
     if (!catalog) return [];
     const ql = q.trim().toLowerCase();
-    return Object.entries(catalog.items)
+    const rows = isCube ? cubeRows(catalog) : Object.entries(catalog.items);
+    return rows
       .filter(([id, r]) => {
-        if (isCube && !(r.k === 'block' || catalog.blocks[id]?.faces)) return false;   // CubeStudio 只看方块
-        if (kind === 'editable' && !EDITABLE.has(r.k)) return false;
+        /* CubeStudio 看 blocks 表，不看物品类别：十字花、墙挂牌、床尾这些没有
+         * 物品形态或 k=composite/special 的方块也要能搜到。 */
+        if (isCube && !catalog.blocks[id]) return false;
+        if (!isCube && kind === 'editable' && !EDITABLE.has(r.k)) return false;
         /* 陶罐/箱子这类是 special，但有 blocks 面，仍算方块；否则花纹 UI 搜不到入口 */
-        if (kind === 'block' && r.k !== 'block' && !catalog.blocks[id]?.faces) return false;
-        if (kind === 'flat' && r.k !== 'generated' && r.k !== 'handheld') return false;
-        if (kind === 'other' && EDITABLE.has(r.k)) return false;
+        if (!isCube && kind === 'block' && r.k !== 'block' && !catalog.blocks[id]?.faces) return false;
+        if (!isCube && kind === 'flat' && r.k !== 'generated' && r.k !== 'handheld') return false;
+        if (!isCube && kind === 'other' && EDITABLE.has(r.k)) return false;
         if (ql && !id.toLowerCase().includes(ql)) return false;
         return true;
       })
       .sort((a, b) => a[0].localeCompare(b[0]));
-  }, [catalog, q, kind]);
+  }, [catalog, q, kind, isCube]);
 
   /* ── 渲染器 ── */
   useEffect(() => {
@@ -291,9 +306,13 @@ export default function ItemStudio({ mode = 'item' } = {}) {
     if (!rec) { setStatus('没有这个道具：' + id); return null; }
     let g = null;
     let note = '';
-    /* 告示牌/旗帜既是道具也是方块：有烘好的几何就优先按方块画，别退化成图标 */
+    /* 告示牌/旗帜既是道具也是方块：有烘好的几何就优先按方块画，别退化成图标。
+     * CubeStudio 同理：蜘蛛网/树苗/花在 items 表里是 generated 平板，但 blocks 表里
+     * 有真正的十字/方块几何，必须优先走 blocks。 */
+    const blockSrc = c.blocks[rec.b || id] || c.blocks[id];
+    const cubeBlock = isCube && blockSrc && (blockSrc.faces || blockSrc.shapes || blockSrc.cross);
     const forcedBlock = /(_wall_sign|_sign|_wall_banner|_banner)$/.test(id) && c.blocks[id] && c.blocks[id].faces;
-    if ((rec.k === 'generated' || rec.k === 'handheld') && !forcedBlock) {
+    if ((rec.k === 'generated' || rec.k === 'handheld') && !forcedBlock && !cubeBlock) {
       /* 盔甲纹饰：底图 + 对应部位的通用灰阶蒙版 × 材料色 */
       let rc = rec;
       if (TRIM_ARMOR.test(id) && trimMatRef.current) {
@@ -312,11 +331,39 @@ export default function ItemStudio({ mode = 'item' } = {}) {
         }
       }
       g = voxelizeItem(rc, c.sampler);
-    } else if (rec.k === 'block' || (c.blocks[id] && c.blocks[id].faces)) {
+    } else if (cubeBlock || rec.k === 'block' || (c.blocks[id] && (c.blocks[id].faces || c.blocks[id].cross))) {
       /* 方块实体的头颅/陶罐现在有烘好的 faces，按方块走 */
-      const src = c.blocks[id] || (rec.b ? c.blocks[rec.b] : { faces: rec.f });
+      const src = blockSrc || c.blocks[id] || (rec.b ? c.blocks[rec.b] : { faces: rec.f });
       if (src && src.cross) {
-        /* 十字模型：摊平成一块板，能看不能编 */
+        /* 十字植被/蜘蛛网：不要体素化成一块厚板，直接做两片对角的全分辨率面。
+         * 贴图透明像素保留，才是原版交叉平面；只读，不参与 TC 编辑。 */
+        const st = c.sampler.get(src.tex);
+        if (st) {
+          const a = 0.8, b = 15.2;
+          const tw = st.uv[4] || 16, th = st.uv[5] || 16;
+          const faces = [
+            { dir: 'south', tex: src.tex, uv: [0, 0, tw, th], corners: [[a, 0, a], [a, 16, a], [b, 16, b], [b, 0, b]] },
+            { dir: 'south', tex: src.tex, uv: [0, 0, tw, th], corners: [[a, 0, b], [a, 16, b], [b, 16, a], [b, 0, a]] },
+          ];
+          const q = quadsFromFaces(faces, c.sampler);
+          const layers = q.layers.map((L) => ({ data: L.data, tex: c.sampler.crop(L.tex) }));
+          quadsRef.current = q;
+          gridRef.current = null;
+          /* 十字面在 ±45°；默认转到 45°，让其中一片正对镜头，蜘蛛网/花不再看成炸开的星 */
+          camRef.current = { ...camRef.current, yaw: Math.PI / 4, pitch: 0.18, dist: 46, ortho: true, flat: true };
+          rendererRef.current?.setQuads(layers, c.sampler.b);
+          undoRef.current = [];
+          redoRef.current = [];
+          itemIdRef.current = id;
+          setItemId(id);
+          setStats({ texels: 0, quads: q.data.length / 36, ms: 0, size: '全分辨率' });
+          setTool('orbit');
+          setStatus(`${id} · 十字模型 · 全分辨率（只读，体素工具已停用）`);
+          setVer((v) => v + 1);
+          drawRef.current?.();
+          return null;
+        }
+        /* 贴图找不到时退回旧的体素板，至少不空视口 */
         g = voxelizeItem({ ...rec, t: [src.tex] }, c.sampler);
         note = ' · 十字模型（只读）';
       } else if (src && src.faces) {
@@ -421,9 +468,10 @@ export default function ItemStudio({ mode = 'item' } = {}) {
           quadsRef.current = q;
           rendererRef.current?.setQuads(layers, c.sampler.b);
           undoRef.current = [];
+          redoRef.current = [];
           itemIdRef.current = id;
           setItemId(id);
-          setStats({ texels: 0, quads: q.data.length / 6, ms: 0, size: '全分辨率' });
+          setStats({ texels: 0, quads: q.data.length / 36, ms: 0, size: '全分辨率' });
           setTool('orbit');
           setStatus(`${id} · 纸片资产 · 全分辨率（体素编辑不可用）${note}`);
           setVer((v) => v + 1);
@@ -447,6 +495,7 @@ export default function ItemStudio({ mode = 'item' } = {}) {
       return null;
     }
     undoRef.current = [];
+    redoRef.current = [];
     itemIdRef.current = id;
     setItemId(id);
     setLayer(g.d - 1);
@@ -533,6 +582,7 @@ export default function ItemStudio({ mode = 'item' } = {}) {
     if (!g) return;
     undoRef.current.push(g.clone());
     if (undoRef.current.length > 60) undoRef.current.shift();
+    redoRef.current = [];
   };
 
   const act = (hit, kindOfAction) => {
@@ -629,8 +679,20 @@ export default function ItemStudio({ mode = 'item' } = {}) {
   const undo = () => {
     const prev = undoRef.current.pop();
     if (!prev) return;
+    const cur = gridRef.current;
+    if (cur) redoRef.current.push(cur.clone());
     setLayer(Math.min(prev.d - 1, layer));
     rebuild(prev);
+    setStatus(`撤销 · 可重做 ${redoRef.current.length} 步`);
+  };
+  const redo = () => {
+    const next = redoRef.current.pop();
+    if (!next) return;
+    const cur = gridRef.current;
+    if (cur) undoRef.current.push(cur.clone());
+    setLayer(Math.min(next.d - 1, layer));
+    rebuild(next);
+    setStatus(`重做 · 还可撤销 ${undoRef.current.length} 步`);
   };
   const mirror = (axis) => {
     const g = gridRef.current;
@@ -740,10 +802,11 @@ export default function ItemStudio({ mode = 'item' } = {}) {
     if (!g) return null;
     const id = itemIdRef.current || 'mccs:item';
     const rec = catalog.items[id] || {};
+    const isBlock = !!catalog.blocks[id];
     const doc = {
       format: 'mccs-item/1',
       id: id.replace('minecraft:', 'mccs:'),
-      base: { kind: rec.b ? 'vanilla_block' : 'vanilla_item', id },
+      base: { kind: isBlock ? 'vanilla_block' : 'vanilla_item', id },
       grid: { w: g.w, h: g.h, d: g.d },
       ...g.toJSON(),
       display: catalog.displays[rec.d] || {},
@@ -762,6 +825,7 @@ export default function ItemStudio({ mode = 'item' } = {}) {
   const createBlank = (w = 16, h = 16, d = 1) => {
     const g = new Grid(w, h, d);
     undoRef.current = [];
+    redoRef.current = [];
     itemIdRef.current = 'mccs:new_item';
     setItemId('mccs:new_item');
     setLayer(0);
@@ -770,12 +834,32 @@ export default function ItemStudio({ mode = 'item' } = {}) {
     return g;
   };
 
+  /* 以当前网格为底新建 MCCS 物品：原版道具只是起点，不覆盖它 */
+  const duplicateAsNew = () => {
+    const g = gridRef.current;
+    if (!g) return null;
+    const src = itemIdRef.current || 'item';
+    const nm = safeName(`${nameRef.current || src.split(':').pop() || 'item'}_copy`);
+    const id = `mccs:${nm}`;
+    itemIdRef.current = id;
+    nameRef.current = nm;
+    setItemId(id);
+    setName(nm);
+    setLayer(g.d - 1);
+    undoRef.current = [];
+    redoRef.current = [];
+    rebuild(g.clone());
+    setStatus(`已复制 ${src} → ${id} · ${g.w}×${g.h}×${g.d}`);
+    return id;
+  };
+
   const importItem = async (file) => {
     const text = await file.text();
     const doc = JSON.parse(text);
     if (doc.format !== 'mccs-item/1') throw new Error('不是 .mccsitem 文件');
     const g = Grid.fromJSON(doc);
     undoRef.current = [];
+    redoRef.current = [];
     itemIdRef.current = doc.base?.id || 'mccs:imported';
     setItemId(itemIdRef.current);
     setName((doc.id || 'imported').replace(/^mccs:/, ''));
@@ -835,6 +919,7 @@ export default function ItemStudio({ mode = 'item' } = {}) {
     try {
       const g = Grid.fromJSON(rec.doc);
       undoRef.current = [];
+      redoRef.current = [];
       itemIdRef.current = rec.base?.startsWith?.('minecraft:') ? rec.base : 'mccs:' + rec.name;
       nameRef.current = rec.name;
       setItemId(itemIdRef.current);
@@ -886,7 +971,7 @@ export default function ItemStudio({ mode = 'item' } = {}) {
       grid: () => gridRef.current,
       color: (hex) => { colorRef.current = hex; setColor(hex); },
       paint: (x, y, z) => { const g = gridRef.current; if (g) { g.set(x, y, z, hex2rgb(colorRef.current)); rebuild(g); } },
-      thicken, thin, undo, mirror,
+      thicken, thin, undo, redo, duplicate: duplicateAsNew, mirror,
       copyLayer, pasteLayer, clearLayer,
       face: (x, y, z, f) => {
         const g = gridRef.current;
@@ -936,7 +1021,7 @@ export default function ItemStudio({ mode = 'item' } = {}) {
 
   const cam = camRef.current;
   const rec = catalog && itemId ? catalog.items[itemId] : null;
-  const readOnly = rec && rec.k === 'block' && catalog?.blocks?.[rec.b]?.cross;
+  const readOnly = !!catalog?.blocks?.[itemId]?.cross || !!catalog?.blocks?.[rec?.b]?.cross;
 
   const cardMode = stats?.size === '全分辨率';
   return (
@@ -944,7 +1029,7 @@ export default function ItemStudio({ mode = 'item' } = {}) {
       <aside className="is-left">
         <header>
           <h1>{isCube ? 'CubeStudio' : 'ItemStudio'}</h1>
-          <p className="sub">{catalog ? `${isCube ? list.length + ' 个方块' : Object.keys(catalog.items).length + ' 个道具'} · MC ${catalog.version}` : '载入中…'}</p>
+          <p className="sub">{catalog ? `${isCube ? Object.keys(catalog.blocks).length + ' 个方块' : Object.keys(catalog.items).length + ' 个道具'} · MC ${catalog.version}` : '载入中…'}</p>
         </header>
         <input className="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={isCube ? '搜索方块 id…' : '搜索道具 id…'} />
         {!isCube && (
@@ -968,7 +1053,7 @@ export default function ItemStudio({ mode = 'item' } = {}) {
                   title={id}
                 >
                   <span className="nm">{id.replace('minecraft:', '')}</span>
-                  <span className={'tag ' + r.k}>{KIND_LABEL[r.k] || r.k}</span>
+                  <span className={'tag ' + r.k}>{isCube ? (catalog.blocks[id]?.cross ? '十字' : '方块') : (KIND_LABEL[r.k] || r.k)}</span>
                 </div>
               );
             })}
@@ -1144,7 +1229,8 @@ export default function ItemStudio({ mode = 'item' } = {}) {
             <button onClick={() => mirror('x')} disabled={cardMode}>镜像 X</button>
             <button onClick={() => mirror('y')} disabled={cardMode}>镜像 Y</button>
             <button onClick={() => mirror('z')} disabled={cardMode}>镜像 Z</button>
-            <button onClick={undo} disabled={cardMode}>撤销</button>
+            <button onClick={undo} disabled={cardMode || !undoRef.current.length}>撤销</button>
+            <button onClick={redo} disabled={cardMode || !redoRef.current.length}>重做</button>
           </div>
         </section>
 
@@ -1154,6 +1240,9 @@ export default function ItemStudio({ mode = 'item' } = {}) {
             <button onClick={() => createBlank(16, 16, 1)}>空白 16×16</button>
             <button onClick={() => createBlank(16, 16, 16)}>空白 16³</button>
           </div>
+          <div className="row2">
+            <button onClick={duplicateAsNew} disabled={!stats || cardMode}>以此为基础新建</button>
+          </div>
           <label className="dim">物品名（mccs:…）</label>
           <input className="name" value={name} onChange={(e) => setName(e.target.value)} spellCheck={false} />
         </section>
@@ -1161,11 +1250,11 @@ export default function ItemStudio({ mode = 'item' } = {}) {
         <section>
           <h2>导出</h2>
           <div className="row2">
-            <button onClick={() => exportPng(256)} disabled={!stats}>图标 PNG</button>
-            <button onClick={exportJson} disabled={!stats}>.mccsitem</button>
+            <button onClick={() => exportPng(256)} disabled={!stats || cardMode}>图标 PNG</button>
+            <button onClick={exportJson} disabled={!stats || cardMode}>.mccsitem</button>
           </div>
           <div className="row2">
-            <button className="primary" onClick={() => exportPack()} disabled={!stats}>资源包 .zip</button>
+            <button className="primary" onClick={() => exportPack()} disabled={!stats || cardMode}>资源包 .zip</button>
             <label className={'filebtn' + (stats ? '' : ' off')}>
               导入
               <input
@@ -1185,7 +1274,7 @@ export default function ItemStudio({ mode = 'item' } = {}) {
         <section>
           <h2>作品库</h2>
           <div className="row2">
-            <button onClick={saveToLibrary} disabled={!stats}>存入库</button>
+            <button onClick={saveToLibrary} disabled={!stats || cardMode}>存入库</button>
             <button onClick={() => exportAll()} disabled={!library.length}>整包 .zip</button>
           </div>
           <div className="lib">
