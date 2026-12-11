@@ -463,6 +463,30 @@ struct VOut { @builtin(position) clip: vec4f, @location(0) uv: vec2f, @location(
 }
 `;
 
+/* 破坏裂纹：方块模型上的一层 alpha 贴图（原版 RenderType.destroyStage） */
+const WGSL_BREAK = `
+${U_STRUCT}
+@group(0) @binding(0) var<uniform> u: U;
+@group(0) @binding(1) var tex: texture_2d<f32>;
+@group(0) @binding(2) var samp: sampler;
+
+struct VIn { @location(0) pos: vec3f, @location(1) uv: vec2f };
+struct VOut { @builtin(position) clip: vec4f, @location(0) uv: vec2f };
+
+@vertex fn vs(v: VIn) -> VOut {
+  var o: VOut;
+  o.clip = u.vp * vec4f(v.pos, 1.0);
+  o.uv = v.uv;
+  return o;
+}
+
+@fragment fn fs(i: VOut) -> @location(0) vec4f {
+  let c = textureSample(tex, samp, i.uv);
+  if (c.a < 0.02) { discard; }
+  return vec4f(0.0, 0.0, 0.0, c.a);
+}
+`;
+
 const WGSL_STUDIO = `
 ${U_STRUCT}
 struct VIn { @location(0) pos: vec3f, @location(1) col: vec4f };
@@ -650,6 +674,16 @@ export class WebGpuBackend {
       }],
     }, { depth: true, blend: true, bias: true });
 
+    this.pipeBreak = await this.pipeline(WGSL_BREAK, {
+      buffers: [{
+        arrayStride: 20,
+        attributes: [
+          { shaderLocation: 0, offset: 0, format: 'float32x3' },
+          { shaderLocation: 1, offset: 12, format: 'float32x2' },
+        ],
+      }],
+    }, { depth: true, blend: true });
+
     this.pipeStudio = await this.pipeline(WGSL_STUDIO, {
       buffers: [{
         arrayStride: 28,
@@ -695,6 +729,8 @@ export class WebGpuBackend {
       layout: this.pipeShadow.getBindGroupLayout(0),
       entries: [{ binding: 0, resource: { buffer: this.ubo } }],
     });
+    this.brkCap = 6 * 6 * 20;
+    this.brkBuf = device.createBuffer({ size: this.brkCap, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
     this.lineCap = 24 * 28;
     this.lineBuf = device.createBuffer({ size: this.lineCap, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
     this.shadowCap = 6 * 24;
@@ -862,6 +898,33 @@ export class WebGpuBackend {
     this.bgMoon = mk(this.moonTex, this.celU[1]);
     /* 顶点也是一样：一个缓冲两格，靠 setVertexBuffer 的 offset 区分 */
     this.celBuf = this.device.createBuffer({ size: 2 * CEL_STRIDE, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+  }
+
+  /* 破坏裂纹贴图：第一次挖方块时拉一次，10 级各建一份 bind group */
+  loadBreakStages(base = 'world/break/') {
+    if (this.brkReady || this.brkLoading) return;
+    this.brkLoading = true;
+    const one = (n) => new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => {
+        const tex = this.textureFromImage(img);
+        const bg = this.device.createBindGroup({
+          layout: this.pipeBreak.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: { buffer: this.ubo } },
+            { binding: 1, resource: tex.createView() },
+            { binding: 2, resource: this.sampler },
+          ],
+        });
+        resolve({ tex, bg });
+      };
+      img.onerror = () => reject(new Error('break stage ' + n));
+      img.src = base + `stage_${n}.png`;
+    });
+    Promise.all([...Array(10)].map((_, i) => one(i)))
+      .then((list) => { this.brkStages = list; this.brkReady = true; })
+      .catch(() => { this.brkReady = false; })
+      .finally(() => { this.brkLoading = false; });
   }
 
   setAtlas(img) {
@@ -1358,6 +1421,24 @@ export class WebGpuBackend {
       for (const c of s.water) {
         pass.setVertexBuffer(0, c.buf);
         pass.draw(c.n);
+      }
+    }
+
+    /* 破坏裂纹：方块之上、水之前 */
+    if (s.breakOverlay && this.brkReady && this.brkStages) {
+      const need = s.breakOverlay.verts.byteLength;
+      if (need > this.brkCap) {
+        this.brkCap = need;
+        this.brkBuf.destroy();
+        this.brkBuf = this.device.createBuffer({ size: need, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+      }
+      this.device.queue.writeBuffer(this.brkBuf, 0, s.breakOverlay.verts);
+      const st = this.brkStages[Math.max(0, Math.min(9, s.breakOverlay.stage))];
+      if (st) {
+        pass.setPipeline(this.pipeBreak);
+        pass.setBindGroup(0, st.bg);
+        pass.setVertexBuffer(0, this.brkBuf);
+        pass.draw(s.breakOverlay.verts.length / 5);
       }
     }
 
