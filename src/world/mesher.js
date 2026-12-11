@@ -120,9 +120,9 @@ export function meshChunk(chunk, world) {
             const face = mat.faces.find((x) => x.dir === NEI[f]);
             if (!face) continue;
 
-            const [u0, v0, u1, v1] = world.palette.uv(face.tex);
+            const [u0, v0, u1, v1, tw = 16, th = 16] = world.palette.uv(face.tex);
             const uvs = face.uv;
-            const cuv = (u, v) => [u0 + (u / 16) * (u1 - u0), v0 + (v / 16) * (v1 - v0)];
+            const cuv = (u, v) => [u0 + (u / tw) * (u1 - u0), v0 + (v / th) * (v1 - v0)];
             const cs = face.corners.map((q) => [wx + q[0] / 16, wy + q[1] / 16, wz + q[2] / 16]);
             const tuv = [cuv(uvs[0], uvs[3]), cuv(uvs[0], uvs[1]), cuv(uvs[2], uvs[1]), cuv(uvs[2], uvs[3])];
 

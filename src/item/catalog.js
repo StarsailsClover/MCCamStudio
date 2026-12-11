@@ -84,8 +84,9 @@ export class Sampler {
   /* 贴图空间 (0..16) 上的一点 → RGBA；u/v 是 0..16 的连续坐标 */
   at(s, u, v) {
     const [u0, v0, u1, v1] = s.uv;
-    const x = Math.min(s.W - 1, Math.max(0, Math.floor((u0 + (u / 16) * (u1 - u0)) * s.W)));
-    const y = Math.min(s.H - 1, Math.max(0, Math.floor((v0 + (v / 16) * (v1 - v0)) * s.H)));
+    const tw = s.uv[4] || 16, th = s.uv[5] || 16;
+    const x = Math.min(s.W - 1, Math.max(0, Math.floor((u0 + (u / tw) * (u1 - u0)) * s.W)));
+    const y = Math.min(s.H - 1, Math.max(0, Math.floor((v0 + (v / th) * (v1 - v0)) * s.H)));
     const i = (y * s.W + x) * 4;
     return [s.data[i], s.data[i + 1], s.data[i + 2], s.data[i + 3]];
   }

@@ -430,25 +430,56 @@ console.log('blocks baked', Object.keys(blocks).length, 'textures used', used.si
 
 /* ---- 打包图集 ---- */
 const TILE = 16, COLS = 32;
+const ATLAS_W = COLS * TILE;
 const texList = [...used].sort();
-const rows = Math.ceil(texList.length / COLS);
-const atlas = new PNG({ width: COLS * TILE, height: Math.max(1, rows) * TILE });
-atlas.data.fill(0);
-const tileIndex = {};
-texList.forEach((t, i) => { tileIndex[t] = i; });
 
-for (let i = 0; i < texList.length; i++) {
-  const t = texList[i];
+/* 读每张图的真实尺寸：旗帜是 64x64、陶罐 32x32，硬按 16 裁会把它们切碎 */
+const info = new Map();
+for (const t of texList) {
   const p = `${A}/textures/${t}.png`;
   if (!exists(p)) continue;
-  let img;
-  try { img = PNG.sync.read(fs.readFileSync(p)); } catch { continue; }
-  const tx = (i % COLS) * TILE, ty = Math.floor(i / COLS) * TILE;
-  // 只取左上 16×16（动画贴图取首帧）
-  for (let y = 0; y < Math.min(TILE, img.height); y++) {
-    for (let x = 0; x < Math.min(TILE, img.width); x++) {
+  try {
+    const img = PNG.sync.read(fs.readFileSync(p));
+    info.set(t, { img, w: img.width, h: img.height });
+  } catch { /* 跳过坏图 */ }
+}
+/* 资源里没解出来的贴图（实体皮肤等）：给一块空図，保证 uv 表里有名字，
+ * 渲染是空的，但面表仍然合法——与旧行为一致。 */
+const blank16 = new PNG({ width: 16, height: 16 });
+blank16.data.fill(0);
+for (const t of texList) if (!info.has(t)) info.set(t, { img: blank16, w: 16, h: 16 });
+
+const groups = new Map();
+for (const [t, v] of info) {
+  /* 只有「正方形且不超过 64」的才是真正的展开图；水的 16x512 是动画条，
+   * 仍按 16x16 取首帧，否则图集会瞬间涨到几千像素高。 */
+  const s = (v.w === v.h && v.w <= 64) ? v.w : 16;
+  if (!groups.has(s)) groups.set(s, []);
+  groups.get(s).push(t);
+}
+/* 货架式：16 的按 32 列排，其余尺寸各自成行，互不混排 */
+const placed = new Map();
+let cursorY = 0;
+const placeGroup = (list, size) => {
+  if (!list.length) return;
+  const cols = Math.max(1, Math.floor(ATLAS_W / size));
+  const rows = Math.ceil(list.length / cols);
+  list.forEach((t, i) => {
+    placed.set(t, { x: (i % cols) * size, y: cursorY + Math.floor(i / cols) * size, s: size });
+  });
+  cursorY += rows * size;
+};
+placeGroup(groups.get(16) || [], 16);
+for (const size of [...groups.keys()].filter((x) => x !== 16).sort((a, b) => a - b)) placeGroup(groups.get(size), size);
+
+const atlas = new PNG({ width: ATLAS_W, height: Math.max(1, cursorY) });
+atlas.data.fill(0);
+for (const [t, spot] of placed) {
+  const { img } = info.get(t);
+  for (let y = 0; y < Math.min(spot.s, img.height); y++) {
+    for (let x = 0; x < Math.min(spot.s, img.width); x++) {
       const s = (y * img.width + x) * 4;
-      const d = ((ty + y) * atlas.width + (tx + x)) * 4;
+      const d = ((spot.y + y) * atlas.width + (spot.x + x)) * 4;
       atlas.data[d] = img.data[s]; atlas.data[d + 1] = img.data[s + 1];
       atlas.data[d + 2] = img.data[s + 2]; atlas.data[d + 3] = img.data[s + 3];
     }
@@ -457,12 +488,16 @@ for (let i = 0; i < texList.length; i++) {
 fs.mkdirSync(OUT, { recursive: true });
 fs.writeFileSync(`${OUT}/atlas.png`, PNG.sync.write(atlas));
 
-/* 贴图名 → 图集内 UV（半像素内缩，防止采样串色） */
-const inset = 0.5 / (COLS * TILE);
+/* 贴图名 → [u0,v0,u1,v1,宽,高]（半像素内缩防串色；宽高是贴图原始边长，
+ * 网格归一化时要用它，不能再假设 16） */
 const atlasUV = {};
-for (const [t, i] of Object.entries(tileIndex)) {
-  const u0 = ((i % COLS) * TILE) / atlas.width, v0 = Math.floor(i / COLS) * TILE / atlas.height;
-  atlasUV[t] = [u0 + inset, v0 + inset, u0 + TILE / atlas.width - inset, v0 + TILE / atlas.height - inset];
+for (const [t, spot] of placed) {
+  const ix = 0.5 / atlas.width, iy = 0.5 / atlas.height;
+  atlasUV[t] = [
+    spot.x / atlas.width + ix, spot.y / atlas.height + iy,
+    (spot.x + spot.s) / atlas.width - ix, (spot.y + spot.s) / atlas.height - iy,
+    spot.s, spot.s,
+  ];
 }
 /* 花盆里的植物：原版是「陶盆模型 + 十字植被」两层，我们的面表只能表达一层，
  * 所以把十字摊成两片真实的面，和盆体合并成一个纯面表方块——读端不用改。
