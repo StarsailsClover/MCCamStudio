@@ -201,7 +201,9 @@ export default function ItemStudio({ mode = 'item' } = {}) {
     if (!rec) { setStatus('没有这个道具：' + id); return null; }
     let g = null;
     let note = '';
-    if (rec.k === 'generated' || rec.k === 'handheld') {
+    /* 告示牌/旗帜既是道具也是方块：有烘好的几何就优先按方块画，别退化成图标 */
+    const forcedBlock = /(_wall_sign|_sign|_wall_banner|_banner)$/.test(id) && c.blocks[id] && c.blocks[id].faces;
+    if ((rec.k === 'generated' || rec.k === 'handheld') && !forcedBlock) {
       g = voxelizeItem(rec, c.sampler);
     } else if (rec.k === 'block' || (c.blocks[id] && c.blocks[id].faces)) {
       /* 方块实体的头颅/陶罐现在有烘好的 faces，按方块走 */
@@ -251,7 +253,7 @@ export default function ItemStudio({ mode = 'item' } = {}) {
         }
         /* 纸片资产（旗帜、告示牌、画）：走全分辨率纹理，不体素化，图案才不被 16³ 磨平 */
         /* 目前只放旗帜：告示牌/画在 ItemStudio 里走「平板」分支，几何不同，另开一轮 */
-        if (CARD_QUADS && /(_wall_banner|_banner)$/.test(rec.b || id)) {
+        if (CARD_QUADS && /(_wall_banner|_banner|_wall_sign|_sign)$/.test(rec.b || id)) {
           /* 纸片模式走图集直采，所以图案不能再用 compose 的虚拟贴图（它不在图集里）：
            * 布面一层、图案一层，两层共用同一张图集纹理，后画的关深度写入盖上去。 */
           const strip = (t) => (t && t.startsWith('banner__') ? t.split('__').pop() : t);

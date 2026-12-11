@@ -275,6 +275,21 @@ function skullFaces(tex, texH) {
 
 const CHEST_TEX = (n) => (/copper/.test(n) ? 'block/oxidized_copper' : /ender/.test(n) ? 'block/obsidian' : 'block/oak_planks');
 function synthBlock(name) {
+  /* 告示牌：几何在 template_sign_rot_0 / template_wall_sign 里（立柱 + 板面，板面顶到 17.33）。
+   * 之前 blockstate 没映射到模型，退化成了十字/平板图标。 */
+  if (/(^|:)\w+_sign$/.test(name) || /(^|:)\w+_wall_sign$/.test(name)) {
+    if (!/_hanging_sign$/.test(name)) {
+      const isWall = /_wall_sign$/.test(name);
+      const wood = name.replace(/^.*:/, '').replace(/_wall_sign$/, '').replace(/_sign$/, '');
+      try {
+        const tpl = isWall ? 'template_wall_sign' : 'template_sign_rot_0';
+        const model = JSON.parse(fs.readFileSync(`${A}/models/block/${tpl}.json`, 'utf8'));
+        model.textures = { all: `minecraft:block/${wood}_sign`, particle: `minecraft:block/${wood}_planks` };
+        const r = modelFaces(model, 0, false, used);
+        if (r) return { faces: r.faces, synth: 1 };
+      } catch { /* 掉回通用流程 */ }
+    }
+  }
   /* 流体：blockstate 里没有 elements，原版靠流体渲染器；全方块近似 */
   if (/:(skeleton|wither_skeleton|zombie|creeper|dragon|player|piglin)_(wall_)?skull$|:(skeleton|wither_skeleton|zombie|creeper|dragon|player|piglin)_(wall_)?head$/.test(name)) {
     const [t, h] = SKULL_TEX(name);

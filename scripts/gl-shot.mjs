@@ -17,7 +17,8 @@ const b = await puppeteer.launch({ executablePath: '/usr/local/bin/chromium', he
 const pg = await b.newPage();
 await pg.setViewport({ width: 900, height: 620, deviceScaleFactor: 1 });
 const errs = []; pg.on('pageerror', (e) => errs.push(String(e)));
-await pg.goto('http://127.0.0.1:4183/world.html' + page, { waitUntil: 'networkidle0' });
+const url = page.includes('.html') ? page : 'world.html' + page;
+await pg.goto('http://127.0.0.1:4183/' + url, { waitUntil: 'networkidle0' });
 await new Promise((r) => setTimeout(r, +wait));
 const stats = await pg.evaluate(() => (window.__stats ? window.__stats() : null));
 const dbg = await pg.evaluate(() => (window.__dbg ? window.__dbg() : null));
