@@ -1190,6 +1190,38 @@ try {
   await new Promise((r) => setTimeout(r, 900));
   const trimAfter = await page.evaluate(() => [...document.querySelectorAll('.mccs-studio .is-right label')].find((x) => x.textContent.includes('盔甲纹饰'))?.textContent || '');
   if (!trimAfter.includes('gold')) embedFails.push(`盔甲纹饰材料没更新（${trimAfter}）`);
+
+  /* 头颅状态：地面 16 档旋转 / 墙挂四朝向；最近上游刚加的控件，宿主不能漏 */
+  await page.evaluate(() => [...document.querySelectorAll('.mccs-studio .chips button')].find((b) => b.textContent.trim() === '方块')?.click());
+  await new Promise((r) => setTimeout(r, 350));
+  await page.click('.mccs-studio .search');
+  await page.keyboard.down('Control'); await page.keyboard.press('KeyA'); await page.keyboard.up('Control');
+  await page.keyboard.type('wither_skeleton_skull', { delay: 20 });
+  await new Promise((r) => setTimeout(r, 450));
+  const skullClicked = await page.evaluate(() => {
+    const row = [...document.querySelectorAll('.mccs-studio .row')]
+      .find((r) => r.querySelector('.nm')?.textContent === 'wither_skeleton_skull');
+    row?.click(); return !!row;
+  });
+  await new Promise((r) => setTimeout(r, 1100));
+  const skull = await page.evaluate(() => ({
+    status: document.querySelector('.mccs-studio .statusline')?.textContent || '',
+    labels: [...document.querySelectorAll('.mccs-studio .is-right label')].map((x) => x.textContent).join(' '),
+    opts: [...document.querySelectorAll('.mccs-studio .is-right select option')].map((o) => o.value),
+    values: [...document.querySelectorAll('.mccs-studio .is-right select')].map((s) => s.value),
+  }));
+  if (!skullClicked) embedFails.push('目录里没有 wither_skeleton_skull');
+  if (!skull.status.includes('wither_skeleton_skull')) embedFails.push(`头颅没打开（${skull.status}）`);
+  if (!skull.labels.includes('头颅状态')) embedFails.push('头颅状态控件没出现');
+  if (!skull.opts.includes('floor') || !skull.opts.includes('wall')) embedFails.push(`头颅状态选项缺地面/墙挂（${skull.opts.length}）`);
+  await page.evaluate(() => window.__skullState?.(true, 0, 'east'));
+  await new Promise((r) => setTimeout(r, 900));
+  const skullWall = await page.evaluate(() => ({
+    labels: [...document.querySelectorAll('.mccs-studio .is-right label')].map((x) => x.textContent).join(' '),
+    values: [...document.querySelectorAll('.mccs-studio .is-right select')].map((s) => s.value),
+  }));
+  if (!skullWall.labels.includes('墙挂')) embedFails.push(`头颅墙挂状态没更新（${skullWall.labels}）`);
+  if (!skullWall.values.includes('east')) embedFails.push('头颅墙挂朝向没更新');
   await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent.includes('返回预览'))?.click());
   await new Promise((r) => setTimeout(r, 400));
 } catch (e) {

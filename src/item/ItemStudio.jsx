@@ -348,7 +348,8 @@ export default function ItemStudio({ mode = 'item' } = {}) {
         const layers = q.layers.map((L) => ({ data: L.data, tex: c.sampler.crop(L.tex) }));
         quadsRef.current = q;
         gridRef.current = null;
-        camRef.current = { ...camRef.current, yaw: Math.PI / 4, pitch: 0.24, dist: 38, ortho: true, flat: false };
+        /* 8³ 方块头颅在正交下只剩正面一张贴图；透视才能看见六面轮廓和地面/墙挂姿态。 */
+        camRef.current = { ...camRef.current, yaw: Math.PI / 4, pitch: 0.24, dist: 38, ortho: false, flat: false };
         rendererRef.current?.setQuads(layers, c.sampler.b);
         undoRef.current = [];
         redoRef.current = [];
