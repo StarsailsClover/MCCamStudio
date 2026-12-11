@@ -4,7 +4,7 @@
 import React, { useRef } from 'react';
 import { AreaHeader } from './AreaTree.jsx';
 import { Panel, NumberField, Slider, Toggle, Popover, MenuItem, IconButton } from './widgets.jsx';
-import { Aperture, FileVideo, Layers, Sun, Box, Camera, Download, Upload, RefreshCw, Info, Cpu, Film, Lock, Play } from './icons.jsx';
+import { Aperture, FileVideo, Layers, Sun, Box, Camera, Download, Upload, RefreshCw, Info, Cpu, Film, Lock, Play, ChevronRight, Bone } from './icons.jsx';
 import { ACTION_OPTIONS, actionDuration } from '../lib/preview.js';
 import { EDIT_BONES, EDIT_AXES, BEND_BONES } from '../lib/editor.js';
 import Curve from './Curve.jsx';
@@ -212,8 +212,59 @@ function WorldTab({ ctx }) {
   );
 }
 
+/* 骨骼轨道：Blender 的折叠树 + 数字字段，而不是浏览器原生 details/range。
+ * 每个轴一行 20px 高；拖动数字就能改选中帧，和属性列其他控件同一手感。 */
+function BoneTree({ anim, onSet }) {
+  return (
+    <details className="anim-bones">
+      <summary className="anim-bone-hd">
+        <ChevronRight className="tw" size={11} strokeWidth={2} />
+        <Bone size={12} strokeWidth={1.7} />
+        <span>骨骼</span>
+        <span className="meta">{EDIT_BONES.length} 组</span>
+      </summary>
+      <div className="anim-bone-body">
+        {EDIT_BONES.map((b) => {
+          const axes = [...EDIT_AXES, ...(BEND_BONES.includes(b) ? ['bend'] : [])];
+          return (
+            <details className="bone-group" key={b}>
+              <summary>
+                <ChevronRight className="tw" size={10} strokeWidth={2} />
+                <span className="bone-name">{b}</span>
+                <span className="meta">{axes.length} 通道</span>
+              </summary>
+              <div className="bone-axes">
+                {axes.map((ax) => {
+                  const lim = ax === 'bend' ? 2.0 : 2.8;
+                  return (
+                    <div className="row" key={ax}>
+                      <label>{ax}</label>
+                      <NumberField
+                        value={animBoneSafe(anim, b, ax)}
+                        onChange={(v) => onSet(b, ax, v)}
+                        min={-lim} max={lim} step={0.01} digits={2}
+                        unit={ax === 'bend' ? '×' : 'rad'}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            </details>
+          );
+        })}
+      </div>
+    </details>
+  );
+}
+
+/* 只在有轨道时挂载；这里再兜一层，避免动画帧切换的瞬间读到空轨道 */
+const animBoneSafe = (anim, b, ax) => {
+  const k = anim?.track?.keys?.[anim.sel];
+  return (k?.pose?.[b]?.[ax]) || 0;
+};
+
 function ObjectTab({ ctx, fileRef }) {
-  const { engine, ui, patchUi, shot, setShot, frame, setKeyAt, anim, animCopy, animKey, animDrop, animSetBone, animBone } = ctx;
+  const { engine, ui, patchUi, shot, setShot, frame, setKeyAt, anim, animCopy, animKey, animDrop, animSetBone } = ctx;
   return (
     <>
       <Panel title="角色" icon={Box}>
@@ -269,27 +320,7 @@ function ObjectTab({ ctx, fileRef }) {
             onDelete={ctx.animDeleteKey}
           />
         )}
-        {anim.track && (
-          <details className="anim-bones">
-            <summary>骨骼</summary>
-            {EDIT_BONES.map((b) => (
-              <details key={b}>
-                <summary>{b}</summary>
-                {[...EDIT_AXES, ...(BEND_BONES.includes(b) ? ['bend'] : [])].map((ax) => {
-                  const v = animBone(b, ax);
-                  const lim = ax === 'bend' ? 2.0 : 2.8;
-                  return (
-                    <label key={ax} className="num">{ax} {v.toFixed(2)}
-                      <input type="range" min={-lim} max={lim} step="0.01" value={v}
-                        data-bone={`${b}.${ax}`}
-                        onChange={(e) => animSetBone(b, ax, +e.target.value)} />
-                    </label>
-                  );
-                })}
-              </details>
-            ))}
-          </details>
-        )}
+        {anim.track && <BoneTree anim={anim} onSet={animSetBone} />}
       </Panel>
       <Panel title="头部动作" icon={Box}>
         <div className="row">

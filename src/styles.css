@@ -286,6 +286,29 @@ input[type="range"]:hover::-webkit-slider-thumb { background: #e6e6e6; }
 .playhead { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--sel-hi); pointer-events: none; z-index: 3; }
 .playhead::before { content: ""; position: absolute; top: 0; left: -4px; width: 9px; height: 7px; background: var(--sel-hi); clip-path: polygon(0 0, 100% 0, 50% 100%); }
 
+
+/* 骨骼轨道树：Blender 的折叠树，20px 行高，数字字段可拖 */
+.anim-bones { margin: 5px 0 2px; border: 1px solid var(--line-2); border-radius: var(--r); overflow: hidden; background: var(--c-2); }
+.anim-bones > summary,
+.bone-group > summary { list-style: none; display: flex; align-items: center; gap: 5px; height: 21px; padding: 0 6px; cursor: pointer; color: var(--tx-2); background: var(--c-1); user-select: none; }
+.anim-bones > summary::-webkit-details-marker,
+.bone-group > summary::-webkit-details-marker { display: none; }
+.anim-bones > summary:hover,
+.bone-group > summary:hover { background: var(--c-3); color: var(--tx); }
+.anim-bones .tw,
+.bone-group .tw { flex: 0 0 auto; color: var(--tx-3); transition: transform .12s; }
+.anim-bones[open] > summary .tw,
+.bone-group[open] > summary .tw { transform: rotate(90deg); }
+.bone-group { border-top: 1px solid var(--line); }
+.bone-group > summary { height: 20px; padding-left: 16px; background: transparent; }
+.bone-name { color: var(--tx); font: 10.5px ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+.anim-bones .meta,
+.bone-group .meta { margin-left: auto; color: var(--tx-3); font-size: 9.5px; }
+.bone-axes { padding: 3px 6px 5px 22px; }
+.bone-axes .row { min-height: 22px; gap: 5px; }
+.bone-axes .row > label { min-width: 25px; color: var(--tx-3); font: 10px ui-monospace, monospace; }
+.bone-axes .nf { flex: 1 1 auto; }
+
 /* ---------- 状态栏 ---------- */
 .chip-btn { background: none; cursor: pointer; }
 .chip-btn:hover { background: #2f2f2f; color: var(--tx); }

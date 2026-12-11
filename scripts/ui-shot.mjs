@@ -34,6 +34,7 @@ const SIGN_COLOR = kv('sign-color');  // 告示牌文字颜色，例：white
 const GLINT = argv.includes('--glint'); // 打开附魔光效
 const CUBE = argv.includes('--cube');   // 用方块编辑（CubeStudio）而不是 ItemStudio
 const EVAL = kv('eval');              // 截图前执行一段页面脚本，用于设置调试钩子
+const ANIM_TRACK = argv.includes('--anim-track'); // 打开动作轨道并展开骨骼树
 /* 默认拍统一外壳；--world 回到旧世界页（动画/皮肤线自己的验收仍用那个入口） */
 const WORLD = argv.includes('--world') || argv.includes('--entry=world');
 
@@ -120,8 +121,9 @@ if (ITEM) {
     await new Promise((r) => setTimeout(r, 600));
   }
   if (EVAL) {
-    await page.evaluate((code) => window.eval(code), EVAL);
-    await new Promise((r) => setTimeout(r, 700));
+    const ret = await page.evaluate((code) => window.eval(code), EVAL);
+    console.log('eval', ret);
+    await new Promise((r) => setTimeout(r, 900));
   }
   if (VARIANT) {
     const set = await page.evaluate((v) => {
@@ -169,6 +171,29 @@ if (TYPE) {
   await new Promise((r) => setTimeout(r, 250));
 }
 
+  if (ANIM_TRACK) {
+    const picked = await page.evaluate(() => {
+      const sel = [...document.querySelectorAll('.props select')].find((s) => [...s.options].some((o) => o.value === 'wave'));
+      if (!sel) return 'no-select';
+      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
+      setter.call(sel, 'wave'); sel.dispatchEvent(new Event('change', { bubbles: true }));
+      return 'wave';
+    });
+    await new Promise((r) => setTimeout(r, 700));
+    const copied = await page.evaluate(() => {
+      const btn = [...document.querySelectorAll('button')].find((b) => b.textContent.includes('复制为可编辑'));
+      if (!btn || btn.disabled) return 'no-copy';
+      btn.click(); return 'ok';
+    });
+    await new Promise((r) => setTimeout(r, 700));
+    await page.evaluate(() => document.querySelector('.anim-bones > summary')?.click());
+    await new Promise((r) => setTimeout(r, 300));
+    await page.evaluate(() => {
+      document.querySelector('.bone-group > summary')?.click();
+    });
+    await new Promise((r) => setTimeout(r, 400));
+    console.log('anim-track', picked, copied);
+  }
 fs.mkdirSync(path.dirname(OUT), { recursive: true });
 await page.screenshot({ path: OUT });
 console.log('saved', OUT, WIDTH + 'x' + HEIGHT);

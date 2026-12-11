@@ -36,6 +36,32 @@ const browser = await puppeteer.launch({
   args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
 });
 const page = await browser.newPage();
+/* 3D 视口截图计数：动画工作区的引擎画布 toDataURL/createImageBitmap 会拿到空白（合成器里其实有画面），
+ * 以用户实际看到的截图为准确认「视口真的画了东西」。只数中心 80% 的亮像素，避开 HUD。 */
+async function shotPixels(sel) {
+  const box = await page.evaluate((q) => {
+    const el = document.querySelector(q);
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { x: r.x, y: r.y, w: r.width, h: r.height };
+  }, sel);
+  if (!box || box.w < 8 || box.h < 8) return -1;
+  const clip = { x: Math.round(box.x + box.w * 0.1), y: Math.round(box.y + box.h * 0.1), width: Math.round(box.w * 0.8), height: Math.round(box.h * 0.8) };
+  const b64 = await page.screenshot({ clip, encoding: 'base64' });
+  return await page.evaluate(async (data) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${data}`;
+    await img.decode();
+    const c = document.createElement('canvas');
+    c.width = img.width; c.height = img.height;
+    const g = c.getContext('2d');
+    g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, c.width, c.height).data;
+    let n = 0;
+    for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] > 150) n++;
+    return n;
+  }, b64);
+}
 const pageErrs = [];
 page.on('pageerror', (e) => pageErrs.push(e.message));
 /* 旧世界页会请求一个不入库的可选 entity/atlas.png；这是资源 404，不是脚本错误 */
@@ -203,6 +229,7 @@ for (const c of CASES) {
   if (res.missing.length) fails.push(`缺元素 ${res.missing.join(', ')}`);
   if (res.hd.length && res.hd.some((x) => x !== 26)) fails.push(`区域头高 ${res.hd.join('/')}≠26`);
   const gl3d = ['布局', '动画', '渲染'].includes(c.ws);
+  if (gl3d && res.glPixels <= 0) res.glPixels = await shotPixels('.vp');
   if (gl3d && res.glPixels <= 0) fails.push(`3D 视口无像素 (${res.glPixels})`);
 
   if (c.ws === '布局') {
@@ -393,6 +420,40 @@ await page.evaluate(() => window.__op('view.o.frame'));
 await new Promise((r) => setTimeout(r, 200));
 if ((await frameCount()) !== 1) opFails.push('遮幅没恢复');
 rows.push({ ws: '操作表', fails: opFails });
+
+/* 动作轨道：外壳里的“动作预览”面板能复制内置动作、长出可编辑的骨骼树 */
+const animFails = [];
+await page.evaluate(() => window.__ws('动画'));
+await new Promise((r) => setTimeout(r, 1200));
+await page.click('button[title="物体"]');
+await new Promise((r) => setTimeout(r, 500));
+const animPicked = await page.evaluate(() => {
+  const sel = [...document.querySelectorAll('.props select')].find((s) => [...s.options].some((o) => o.value === 'wave'));
+  if (!sel) return false;
+  const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
+  setter.call(sel, 'wave'); sel.dispatchEvent(new Event('change', { bubbles: true }));
+  return true;
+});
+await new Promise((r) => setTimeout(r, 700));
+const animCopied = await page.evaluate(() => {
+  const btn = [...document.querySelectorAll('button')].find((b) => b.textContent.includes('复制为可编辑'));
+  if (!btn || btn.disabled) return false;
+  btn.click(); return true;
+});
+await new Promise((r) => setTimeout(r, 800));
+const animUi = await page.evaluate(() => ({
+  bones: !!document.querySelector('.anim-bones'),
+  groups: document.querySelectorAll('.bone-group').length,
+  text: document.querySelector('.props')?.innerText || '',
+  keys: window.__animKeyCount?.(),
+}));
+if (!animPicked) animFails.push('动作预览里没有“挥手”');
+if (!animCopied) animFails.push('复制为可编辑按钮没启用');
+if (!animUi.bones) animFails.push('动作轨道没有骨骼树');
+if (animUi.groups !== 6) animFails.push(`骨骼树 ${animUi.groups} 组≠6`);
+if (!(animUi.keys > 0)) animFails.push(`复制后轨道没有关键帧（${animUi.keys}）`);
+if (!animUi.text.includes('正在编辑第')) animFails.push('动作轨道状态行没有“正在编辑第”');
+rows.push({ ws: '动作轨道', fails: animFails });
 
 /* 物品选择器：分组、搜索、回车、最近 */
 await page.evaluate(() => window.__ws('物品'));
