@@ -22,6 +22,10 @@ const PARTS = [
     ov: { top: [4, 48, 4, 4], bottom: [8, 48, 4, 4], right: [0, 52, 4, 12], front: [4, 52, 4, 12], left: [8, 52, 4, 12], back: [12, 52, 4, 12] } },
 ];
 
+/* 第一层（皮肤本体）在贴图上占的所有矩形。skin.js 用它把「漏画成透明」的格子
+ * 从邻近格子补上颜色——原版皮肤第一层没有半透明，漏画就是洞。 */
+export const BASE_RECTS = PARTS.flatMap((p) => Object.values(p.faces));
+
 /* 骨名表：索引即顶点第 7 个分量里的骨号；pose.js 的骨架按同一顺序定义 */
 export const BONES = PARTS.map((p) => p.n);
 export const BONE_COUNT = BONES.length;
