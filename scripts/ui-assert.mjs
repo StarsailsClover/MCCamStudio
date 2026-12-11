@@ -445,6 +445,8 @@ const animUi = await page.evaluate(() => ({
   bones: !!document.querySelector('.anim-bones'),
   groups: document.querySelectorAll('.bone-group').length,
   curve: !!document.querySelector('.curve'),
+  curveHead: !!document.querySelector('.curve-head .curve-ico'),
+  curveHint: !!document.querySelector('.curve-hint'),
   curveKeys: window.__curve?.()?.keys?.length ?? -1,
   text: document.querySelector('.props')?.innerText || '',
   keys: window.__animKeyCount?.(),
@@ -453,6 +455,8 @@ if (!animPicked) animFails.push('动作预览里没有“挥手”');
 if (!animCopied) animFails.push('复制为可编辑按钮没启用');
 if (!animUi.bones) animFails.push('动作轨道没有骨骼树');
 if (!animUi.curve) animFails.push('动作轨道没有曲线视图');
+if (!animUi.curveHead) animFails.push('曲线视图没有 Lucide 通道图标');
+if (!animUi.curveHint) animFails.push('曲线视图没有操作提示');
 if (!(animUi.curveKeys > 0)) animFails.push(`曲线视图没有关键帧（${animUi.curveKeys}）`);
 if (animUi.groups !== 6) animFails.push(`骨骼树 ${animUi.groups} 组≠6`);
 if (!(animUi.keys > 0)) animFails.push(`复制后轨道没有关键帧（${animUi.keys}）`);

@@ -9,5 +9,5 @@ export {
   Sun, Terminal, Timer, Trash2, TriangleAlert, Upload, Video, Wand2, X, Zap, RefreshCw, Minus,
   FileVideo, AudioLines, CameraOff, Lock, Rows3, ZoomIn, SplitSquareHorizontal, SplitSquareVertical,
   Activity, Repeat, TimerReset, TreePine, Boxes as BoxesIcon, Bone, PersonStanding, Globe,
-  Pencil, History, ArrowUp, ArrowDown, CornerDownLeft, SearchX, FileText,
+  Pencil, History, ArrowUp, ArrowDown, CornerDownLeft, SearchX, FileText, Spline,
 } from 'lucide-react';

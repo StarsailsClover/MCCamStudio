@@ -25,6 +25,11 @@
   --mark-bg: #e0b25f42;
   --mark-ink: #ffe2ae;
   --warn: #e6a23c;
+  --graph-grid: #ffffff10;
+  --graph-grid-2: #ffffff0c;
+  --graph-zero: #ffffff1f;
+  --graph-key-ghost: #1a1a1a;
+  --graph-playhead: #e8e8e8;
   --ok: #74b36a;
   --red: #d6665f;
   --h-top: 30px;
@@ -312,7 +317,12 @@ input[type="range"]:hover::-webkit-slider-thumb { background: #e6e6e6; }
 /* 曲线视图：和骨骼树同一套 20px 行高 / token 边框，canvas 自己画通道 */
 .curve-wrap { margin: 6px 0 4px; border: 1px solid var(--line-2); border-radius: var(--r); background: var(--c-1); overflow: hidden; }
 .curve-head { padding: 4px 5px; border-bottom: 1px solid var(--line); min-height: 0; }
+.curve-head .curve-ico { color: var(--tx-3); flex: 0 0 auto; }
 .curve-head .sel { height: 20px; font-size: 10.5px; }
+.curve-count { color: var(--tx-3); flex: 0 0 auto; font-size: 9.5px; }
+.curve-hint { display: flex; align-items: center; gap: 3px; padding: 2px 6px 4px; color: var(--tx-3); font-size: 9.5px; line-height: 1.3; }
+.curve-hint svg { color: var(--tx-3); }
+.curve-hint svg:nth-of-type(n+2) { margin-left: 4px; }
 .curve { cursor: crosshair; outline: none; touch-action: none; }
 .curve:focus-visible { box-shadow: inset 0 0 0 1px var(--sel-hi); }
 

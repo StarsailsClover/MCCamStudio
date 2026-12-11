@@ -7,6 +7,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { channelsOf } from '../lib/curve.js';
 import { layoutChannel, hitTest, dragKeyValue, dragTangent, xToT } from '../lib/curveView.js';
+import { Spline, MousePointer2, Plus, Trash2 } from './icons.jsx';
 
 const H = 110;
 
@@ -162,6 +163,7 @@ export default function Curve({ track, sel, onValue, onTangent, onPick, onInsert
   return (
     <div className="curve-wrap">
       <div className="row tight curve-head">
+        <Spline className="curve-ico" size={12} strokeWidth={1.7} />
         <select
           className="sel fill"
           value={ch ? ch.id : ''}
@@ -171,6 +173,13 @@ export default function Curve({ track, sel, onValue, onTangent, onPick, onInsert
           {!channels.length && <option value="">这个动作没有可看的通道</option>}
           {channels.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
         </select>
+        <span className="mono curve-count">{channels.length}</span>
+      </div>
+      <div className="curve-hint">
+        <MousePointer2 size={9} /> 拖值
+        <Spline size={9} /> 切线
+        <Plus size={9} /> 双击插帧
+        <Trash2 size={9} /> Del
       </div>
       <canvas
         ref={cvRef}

@@ -14,7 +14,7 @@
 | 附魔光效 | `29da302` 的 `glint` / `uGlint` / `uTime` 时间脉冲 | 内嵌完整编辑器右栏 | ✅ 开关“附魔光效”，透视/正交都生效；截图 `docs/assets/glint-editor.png` |
 | 盔甲纹饰（物品图标） | `ce1cf76` / `b485651` 的 `TRIM_ARMOR` / `shared/trim.js` / `Sampler.overlay` | 内嵌完整 ItemStudio 右栏 | ✅ 胸甲等盔甲出现“盔甲纹饰”材质+图案两个下拉；同材质用 darker 色板；截图 `docs/assets/armor-trim.png` |
 | 动作预览 / 动作轨道 | `4d12cc2` 的 `preview.js`、`7384625` 的 `anim.js` | 动画工作区 → 属性 → 物体 | ✅ “动作预览”可选内置动作；“复制为可编辑”后长 9 帧轨道，`BoneTree` 6 组骨骼/数字字段可拖；截图 `docs/assets/anim-track.png` |
-| 曲线视图 / 帧操作 | `b0d613c` 的 `curveView.js` + `Curve.jsx`、`28ea677` 的插帧/删帧 | 动画工作区 → 属性 → 动作预览下方 | ✅ 按通道画曲线、拖方块改值、拖两端小圆改切线；双击空白插帧、选中后 Delete 删帧；canvas 颜色走 `--c-*/--line/--sel-hi/--warn` token，外壳不再硬编码蓝灰 |
+| 曲线视图 / 帧操作 | `b0d613c` 的 `curveView.js` + `Curve.jsx`、`28ea677` 的插帧/删帧 | 动画工作区 → 属性 → 动作预览下方 | ✅ 按通道画曲线、拖方块改值、拖两端小圆改切线；双击空白插帧、选中后 Delete 删帧；`Spline` 通道图标 + 通道数 + 图标化操作提示；canvas 颜色走 `--c-*/--line/--sel-hi/--warn` token |
 | 旗帜图案 / 图案颜色 / 20×40 布面 | `bf61e05` / `bc52582` / `456eca0` 的 `bannerPattern` / `bannerTint` / 全分辨率 quad | 随完整编辑器接入 | ✅ 全分辨率；20×40 布面不再被 16³ 裁切；全分辨率图案按染料色乘 RGB 上屏，状态行标记「全分辨率（体素编辑不可用）」 |
 | 画笔 / 层片 / 取色 / 撤销 / 作品库 | `ItemStudio` 的 `tool / layer / library` | 随完整编辑器接入 | ✅ |
 | 物品目录（1,686 条） | `src/item/catalog.js` + `catalog.json` | 完整编辑器左栏 | ✅ |
@@ -23,6 +23,7 @@
 | 资源包导出 | `src/item/pack.js` | 完整编辑器右栏 + 原预览顶栏 | ✅ |
 | 物品编辑器主题 token | `src/item/item-embed.css` | `.mccs-studio` 的 `--bg/--panel/--line/--ink/--dim/--accent` 已映射外壳 `--c-*/--line-2/--tx*` | ✅ 深色控件/选中态/文本域已换灰阶，独立页不受影响 |
 | F3 操作搜索 | `src/ui/SearchMenu.jsx` | 全局 F3 / 顶栏“搜索” | ✅ Blender 式分组、类别 Lucide 图标、↑↓/Enter/Esc、最近操作；选中行/高亮色走 token |
+| 动画曲线 / 时间线 token | `Graph.jsx` / `Timeline.jsx` | 动画工作区 | ✅ 网格、零线、播放头、框选、自动关键帧红点改走 `--graph-*` / `--red` / `--tx-3`，不在 UI 里散落十六进制 |
 | 大纲漏斗与搜索 | `src/ui/Outliner.jsx` | 大纲区域头 | ✅ 相机/物体漏斗真过滤（不再只调暗）、行内清除搜索、空态图标 |
 | StructStudio 独立页 | `src/struct/StructStudio.jsx`（209 行） | 结构工作区 `src/ui/Struct.jsx`（365 行） | ✅ 外壳为超集：样本轨、分组、批量图、生成器 |
 | EntityStudio 独立页（盔甲/纹饰/染皮） | `src/entity/EntityStudio.js`（496 行，非 React） | 实体工作区 `src/ui/Entity.jsx` + 时间线 | ◐ 模型/片段/骨骼/贴图/AI 已原生；盔甲、纹饰、皮革染色、盔甲架仍只在独立页，`EntityView` 没有 `setGear` |

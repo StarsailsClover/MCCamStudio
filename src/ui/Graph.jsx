@@ -334,20 +334,20 @@ export default function Graph({ node, ctx }) {
           {/* 横向：量程刻度（当前通道） */}
           {vTicks.map((v, i) => (
             <g key={i}>
-              <line x1={PAD.l} x2={PAD.l + plotW} y1={Y(v)} y2={Y(v)} stroke="#ffffff10" pointerEvents="none" />
+              <line x1={PAD.l} x2={PAD.l + plotW} y1={Y(v)} y2={Y(v)} stroke="var(--graph-grid)" pointerEvents="none" />
               <text x={PAD.l - 6} y={Y(v) + 3} textAnchor="end" className="g-tick">{fmt(v)}</text>
             </g>
           ))}
           {/* 纵向：帧刻度 */}
           {fTicks.map((f) => (
             <g key={f}>
-              <line x1={X(f)} x2={X(f)} y1={PAD.t} y2={PAD.t + plotH} stroke="#ffffff0c" pointerEvents="none" />
+              <line x1={X(f)} x2={X(f)} y1={PAD.t} y2={PAD.t + plotH} stroke="var(--graph-grid-2)" pointerEvents="none" />
               <text x={X(f)} y={box.h - 6} textAnchor="middle" className="g-tick">{f}</text>
             </g>
           ))}
           {/* 零线（当前通道跨 0 时才有意义） */}
           {meta.min < 0 && meta.max > 0 ? (
-            <line x1={PAD.l} x2={PAD.l + plotW} y1={Y(0)} y2={Y(0)} stroke="#ffffff1f" strokeDasharray="3 3" pointerEvents="none" />
+            <line x1={PAD.l} x2={PAD.l + plotW} y1={Y(0)} y2={Y(0)} stroke="var(--graph-zero)" strokeDasharray="3 3" pointerEvents="none" />
           ) : null}
 
           {/* 其余通道：压暗当参照；预览中的那条也补一根淡虚线 */}
@@ -388,8 +388,8 @@ export default function Graph({ node, ctx }) {
                   cx={X(k.f)}
                   cy={y}
                   r={on ? 4.6 : (isAct ? 3.4 : 2.2)}
-                  fill={isAct ? color(active) : '#1a1a1a'}
-                  stroke={on ? '#f2f2f2' : c.color}
+                  fill={isAct ? color(active) : 'var(--graph-key-ghost)'}
+                  stroke={on ? 'var(--tx)' : c.color}
                   strokeWidth={on ? '2' : '1.2'}
                   style={{ cursor: isAct ? 'grab' : 'default' }}
                   onPointerDown={(e) => {
@@ -462,9 +462,9 @@ export default function Graph({ node, ctx }) {
                   return (
                     <g key={`${side}-${k.f}`}>
                       <line x1={X(k.f)} y1={Y(clampTo(meta, k.v))} x2={px} y2={py}
-                        stroke="#f2f2f2" strokeOpacity="0.62" strokeWidth="1" pointerEvents="none" />
+                        stroke="var(--tx)" strokeOpacity="0.62" strokeWidth="1" pointerEvents="none" />
                       <circle
-                        cx={px} cy={py} r="3.4" fill="#1a1a1a" stroke="#f2f2f2" strokeWidth="1.4"
+                        cx={px} cy={py} r="3.4" fill="var(--graph-key-ghost)" stroke="var(--tx)" strokeWidth="1.4"
                         style={{ cursor: 'move' }}
                         onPointerDown={(e) => {
                           if (e.button !== 0) return;
@@ -495,17 +495,17 @@ export default function Graph({ node, ctx }) {
               y={Math.min(band.y1, band.y2)}
               width={Math.abs(band.x2 - band.x1)}
               height={Math.abs(band.y2 - band.y1)}
-              fill="#4772b3"
+              fill="var(--sel)"
               fillOpacity="0.12"
-              stroke="#7fa8e8"
+              stroke="var(--sel-hi)"
               strokeDasharray="3 3"
               pointerEvents="none"
             />
           ) : null}
 
           {/* 播放头 */}
-          <line x1={X(frame)} x2={X(frame)} y1={PAD.t - 4} y2={PAD.t + plotH} stroke="#e8e8e8" strokeOpacity="0.75" pointerEvents="none" />
-          <circle cx={X(frame)} cy={PAD.t - 4} r="2.4" fill="#e8e8e8" pointerEvents="none" />
+          <line x1={X(frame)} x2={X(frame)} y1={PAD.t - 4} y2={PAD.t + plotH} stroke="var(--graph-playhead)" strokeOpacity="0.75" pointerEvents="none" />
+          <circle cx={X(frame)} cy={PAD.t - 4} r="2.4" fill="var(--graph-playhead)" pointerEvents="none" />
         </svg>
         <div className="g-hint">双击补键 · 拖点改帧与值 · Shift 框选 · F 聚焦 · 贝塞尔拖白点 · Ctrl+C/V</div>
       </div>
