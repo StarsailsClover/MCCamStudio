@@ -597,3 +597,15 @@
 - 真机 WebGPU（本地 Edge / Intel gen-12lp，2026-12-12）：`navigator.gpu` 可用，`faceDecalCount=12`，默认脸、镜像脸、闭眼三张截图均正常；控制台仅一个 404（无关资源）。
   截图：`D:/Workspace/01-Active/_mccam-eyecheck/out-webgpu-face.png`、`out-webgpu-mirror.png`、`out-webgpu-blink.png`，结果 `out-webgpu.json`。
 - 仍需：WebGPU 面板预览滚动截图（当前视口只截到面板顶部）；右臂材质损坏要在同一组真机截图里复核。
+
+## 2026-12-12 第二十五批：眼皮层级/默认虹膜/面板返工
+
+- 用户反馈三条：默认镜像会让两眼方向看起来相反；睁眼时眼皮压在刘海/眉毛上；面板没有照 TNPmeme 排，不好用。
+- 根因：`home = mode === 'merged' ? eyeY : lashY`，brow 模式从 `lashY=12` 起算，睁眼也生成 12→14 的 1 texel 眼皮，正好盖住眼窝上方；皮肤图里看起来就是一块米色方块压住刘海。
+- 修复：`home = eyeY`，睁眼 `vEnd-vTop=0`，`lidQuad` 直接不生成；闭眼从 13 压到 14，只在眼窝内，不再动眉毛行。decals 仍在 4.530–4.532，虹膜保持 TNPmeme 的可读性层级。
+- 默认改回 `irisMode:'skin'`、`irisDark:0`；镜像仍保留为手动选项，但右眼 UV 改成 `u11→u10` 水平翻转，避免镜像后高光反向。新增两条回归：左右眼同向、镜像不改变眼动方向。
+- 面板从 `<details>` 改成 TNPmeme 式 section：① 视线、② 闭眼、③ 睫毛/眼皮、④ 虹膜；分段按钮替代 select，滑杆带 output；预览 168×168，仍用真实皮肤 sprite 合成。
+- 测试：`eye-rig-test` 28 pass / 0 fail；`test-all --node` 33/33。
+- 真机 WebGPU（本地 Edge / Intel gen-12lp，`a50137f`）：`backendName=webgpu`；强制睁眼 `faceDecalCount=12`（2 个虹膜 quad）；自动眨眼时 24；默认、镜像+0.8、闭眼三张截图正常，控制台仅一个无关 404。
+  截图：`D:/Workspace/01-Active/_mccam-eyecheck/out-webgpu-default.png`、`out-webgpu-panel.png`、`out-webgpu-mirror.png`、`out-webgpu-blink.png`。
+- 仍需：严格物理层级（虹膜也压到刘海下）会牺牲可读性，暂不做；右臂材质损坏另案。
