@@ -101,6 +101,19 @@ export class WorldModel {
   /* 实心整块（挡光挡面）；花草/栅栏/楼梯都不算 */
   occludes(nm) { return nm ? occludes(this.palette, nm) : false; }
 
+  /* 遮挡要看得见状态：双半砖是整块，单半砖不是。
+   * 烘焙时 occ 按基础模型算（半砖=false），所以这里只补「状态把它变回整块」的情形。
+   */
+  occludesAt(wx, wy, wz) {
+    const nm = this.blockNameAtWorld(wx, wy, wz);
+    if (!nm) return false;
+    if (/slab$/.test(nm)) {
+      const pr = this.propsAtWorld(wx, wy, wz);
+      if (pr && pr.type === 'double') return true;
+    }
+    return this.occludes(nm);
+  }
+
   solid(nm) { return this.occludes(nm) ? 1 : 0; }
 
   /* 某一列最高的实体方块（脚下地面），找不到返回 null（带缓存，热路径） */

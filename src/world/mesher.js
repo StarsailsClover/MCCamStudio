@@ -56,7 +56,7 @@ export function meshChunk(chunk, world) {
               if (f.n[1] && hasWaterAbove) continue;         // 顶上还有水就不用画
               const nb = world.blockNameAtWorld(wx + f.n[0], wy + f.n[1], wz + f.n[2]);
               if (nb === WATER) continue;                     // 水体内部
-              if (nb && world.occludes(nb)) continue;         // 被实心方块挡住
+              if (nb && (world.occludesAt ? world.occludesAt(wx + f.n[0], wy + f.n[1], wz + f.n[2]) : world.occludes(nb))) continue;         // 被实心方块挡住
               const y1 = wy + (hasWaterAbove ? 1 : WATER_TOP);
               const x0 = wx, x1 = wx + 1, z0 = wz, z1 = wz + 1, y0 = wy;
               let q;
@@ -106,7 +106,7 @@ export function meshChunk(chunk, world) {
             const d = DIRS[f];
             const nb = world.blockNameAtWorld(wx + d.n[0], wy + d.n[1], wz + d.n[2]);
             /* 只有实心整块才挡邻面：花草、栅栏、楼梯都不是 */
-            if (nb && world.occludes(nb)) continue;
+            if (nb && (world.occludesAt ? world.occludesAt(wx + d.n[0], wy + d.n[1], wz + d.n[2]) : world.occludes(nb))) continue;
             if (nb === nm) continue;
             const face = mat.faces.find((x) => x.dir === NEI[f]);
             if (!face) continue;

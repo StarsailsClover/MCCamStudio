@@ -51,5 +51,37 @@ ok(JSON.stringify(n.mats[ni].faces) !== JSON.stringify(n.mats[n.of('minecraft:oa
 ok(e.mats[ei].occ === false, '楼梯不当作整块（不会被邻面剔除当成遮挡）');
 ok(e.ofState('minecraft:oak_stairs', { facing: 'east', half: 'bottom', shape: 'straight' }) === ei, '同一状态命中缓存');
 
+/* ── 双半砖应当挡住邻面，单半砖不该 ── */
+function slabWorld(type) {
+  const sec = {
+    Y: 0,
+    pal: ['minecraft:air', 'minecraft:stone', 'minecraft:oak_slab'],
+    props: [null, null, { type }],
+    ids: new Uint16Array(4096).fill(0),
+  };
+  sec.ids[(0 * 16 + 0) * 16 + 0] = 1;   // 石头 (0,0,0)
+  sec.ids[(0 * 16 + 0) * 16 + 1] = 2;   // 半砖 (1,0,0)
+  const chunk = { cx: 0, cz: 0, secs: new Map([[0, sec]]) };
+  const world = {
+    palette: makePalette(defs),
+    blockNameAt(p, lx, wy, lz) { const i = p.ids[((wy & 15) * 16 + lz) * 16 + lx]; const n = p.pal[i]; return n === 'minecraft:air' ? null : n; },
+    blockNameAtWorld(wx, wy, wz) { return (wy === 0 && wz === 0 && (wx === 0 || wx === 1)) ? (wx === 0 ? 'minecraft:stone' : 'minecraft:oak_slab') : null; },
+    propsAtWorld(wx, wy, wz) { return (wx === 1 && wy === 0 && wz === 0) ? sec.props[2] : null; },
+    occludes(nm) { return nm === 'minecraft:stone'; },
+    occludesAt(wx, wy, wz) {
+      const nm = this.blockNameAtWorld(wx, wy, wz);
+      if (!nm) return false;
+      if (/slab$/.test(nm)) return !!this.propsAtWorld(wx, wy, wz)?.type && this.propsAtWorld(wx, wy, wz).type === 'double';
+      return this.occludes(nm);
+    },
+    solid() { return 0; },
+    lightPacked() { return 0; },
+    lightAt() { return 15; },
+  };
+  return { chunk, world, m: meshChunk(chunk, world) };
+}
+const dbl = slabWorld('double'), sgl = slabWorld('bottom');
+ok(dbl.m.quads < sgl.m.quads, `double slab culls the neighbour face (${dbl.m.quads} < ${sgl.m.quads})`);
+
 console.log(fail ? `\n${fail} 项失败` : '\n全部通过');
 process.exit(fail ? 1 : 0);
