@@ -7,8 +7,8 @@
 - 项目：MCCamStudio（浏览器 Minecraft 世界/动画工作室）
 - 仓库：`StarsailsClover/MCCamStudio`
 - 主分支：`v26.1`
-- 面部修复提交：`9172ffa fix(face): clamp iris inside each 2-texel eye socket`
-- 本锚点提交：`25e347d docs: add MCCS context anchor for cross-project work`（基于 `9172ffa`；远程之后可能继续前进）
+- 面部修复提交：`856b923 fix(face): cover old brow in the panel preview too`（眼层主线；前序 `db673f7`、`a50137f`、`2d5ee86`）
+- 本锚点提交：以 `856b923` 为基线，后续可能继续前进
 - 云端工作目录：`/home/user/Doubao/chats/38459753449163522/MCCamStudio`
 - 本地验证工作树：`D:\Workspace\01-Active\_mccam-eyecheck`（detached 于 `9172ffa`，独立 `node_modules`）
 - 本地原始工作副本：`D:\Workspace\01-Active\MCCamStudio`（旧提交 `6893f29`，带用户未提交的 docs 改动，**不要动**）

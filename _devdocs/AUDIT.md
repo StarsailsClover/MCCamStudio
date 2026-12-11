@@ -602,10 +602,20 @@
 
 - 用户反馈三条：默认镜像会让两眼方向看起来相反；睁眼时眼皮压在刘海/眉毛上；面板没有照 TNPmeme 排，不好用。
 - 根因：`home = mode === 'merged' ? eyeY : lashY`，brow 模式从 `lashY=12` 起算，睁眼也生成 12→14 的 1 texel 眼皮，正好盖住眼窝上方；皮肤图里看起来就是一块米色方块压住刘海。
-- 修复：`home = eyeY`，睁眼 `vEnd-vTop=0`，`lidQuad` 直接不生成；闭眼从 13 压到 14，只在眼窝内，不再动眉毛行。decals 仍在 4.530–4.532，虹膜保持 TNPmeme 的可读性层级。
+- 第一次修复把 `home` 改成 `eyeY=13`，解决了睁眼米色块，但破坏了 TNPmeme 的“眉毛下滑”：滑动时原睫毛行 12 没被盖住，出现双眉。
+- 最终按 TNPmeme `lidQuads` 恢复 `home = mode === 'brow' ? lashY : eyeY`；`coverTop=home`，眼皮条从 `home` 实心压到 `lashTop`，正好盖掉让出的原睫毛/眉毛行。`merged` 模式才从眼窝顶起算，原眉不动。
 - 默认改回 `irisMode:'skin'`、`irisDark:0`；镜像仍保留为手动选项，但右眼 UV 改成 `u11→u10` 水平翻转，避免镜像后高光反向。新增两条回归：左右眼同向、镜像不改变眼动方向。
 - 面板从 `<details>` 改成 TNPmeme 式 section：① 视线、② 闭眼、③ 睫毛/眼皮、④ 虹膜；分段按钮替代 select，滑杆带 output；预览 168×168，仍用真实皮肤 sprite 合成。
 - 测试：`eye-rig-test` 28 pass / 0 fail；`test-all --node` 33/33。
 - 真机 WebGPU（本地 Edge / Intel gen-12lp，`a50137f`）：`backendName=webgpu`；强制睁眼 `faceDecalCount=12`（2 个虹膜 quad）；自动眨眼时 24；默认、镜像+0.8、闭眼三张截图正常，控制台仅一个无关 404。
   截图：`D:/Workspace/01-Active/_mccam-eyecheck/out-webgpu-default.png`、`out-webgpu-panel.png`、`out-webgpu-mirror.png`、`out-webgpu-blink.png`。
 - 仍需：严格物理层级（虹膜也压到刘海下）会牺牲可读性，暂不做；右臂材质损坏另案。
+
+
+## 2026-12-12 第二十六批：旧眉覆盖与面板预览同步
+
+- 用户指出“眉毛下滑了，为什么还会有眉毛”。根因是重启 `brow` 起点后，半闭眼皮用半透明填充，旧睫毛行会透出来；且面板预览只画眼皮、不画下滑后的睫毛，预览与 3D 不一致。
+- 修复：`faceLayers.js` 已按 `home=lashY` 生成实心眼皮条；`WorldApp.jsx` 面板预览同步改为实心眼皮从原睫毛行盖到 `lashTop`，再把原皮肤睫毛 sprite 画到 `lashTop`。
+- 回归：`eye-rig-test` 29 pass；`test-all --node` 34/34。真机 WebGPU 半闭截图 `out-webgpu-half.png` 确认旧眉被浅色眼皮条盖住，深色睫毛下移，不再双眉。
+- 提交：`db673f7 fix(face): cover the old brow row when lash slides`、`856b923 fix(face): cover old brow in the panel preview too`。
+- 仍需：严格物理层级（虹膜也压到刘海下）会牺牲可读性，暂不做；面板 AtlasPicker（64×64 可拖拽选区/虹膜间距锁定）未做；右臂材质损坏另案。
