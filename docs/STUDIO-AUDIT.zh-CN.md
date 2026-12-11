@@ -1,4 +1,4 @@
-# Studio 完成度审计 · `26.2.0-alpha.43`
+# Studio 完成度审计 · `26.2.0-alpha.45`
 
 审计时间：2026-12-11 · 分支 `v26.1` · 审计对象：**ItemStudio / CubeStudio / EntityStudio**
 
@@ -96,8 +96,10 @@
   墙挂抬升和逐角点 UV；
   `studio:coverage` 同时校验两张贴图的 26.4 SHA-256。
 
-世界端 mesher 仍没有方块实体通道；世界里的头颅目前还是 `synth` 盒子，下一步再接
-真实方块实体几何与状态。
+世界端 mesher 已接头颅分支：`SKULL_RE` 命中后不再走 `synth` 盒子，而是用
+`skullFor()` 生成真实 `SkullModel` / `DragonHeadModel` 几何，按方块状态的
+`rotation`（地面 0..15）或 `facing`（墙挂四向）套 `T·R`，并把实体皮肤从
+`public/entity` 补进世界图集（bake 的 `ENTITY_FALLBACK`）。
 
 ## 复现
 

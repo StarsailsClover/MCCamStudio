@@ -45,16 +45,16 @@ const DRAGON_HEAD = [{
 }];
 
 const MODELS = {
-  skeleton_skull: { model: SKULL_HEAD, tex: 'entity/skull/skeleton', file: 'skull_skeleton.png', fit: false },
-  skeleton_wall_skull: { model: SKULL_HEAD, tex: 'entity/skull/skeleton', file: 'skull_skeleton.png', fit: false, wall: true },
-  wither_skeleton_skull: { model: SKULL_HEAD, tex: 'entity/skull/wither_skeleton', file: 'wither_skeleton.png', fit: false },
-  wither_skeleton_wall_skull: { model: SKULL_HEAD, tex: 'entity/skull/wither_skeleton', file: 'wither_skeleton.png', fit: false, wall: true },
-  zombie_head: { model: SKULL_HEAD, tex: 'entity/skull/zombie', file: 'zombie.png', fit: false },
-  zombie_wall_head: { model: SKULL_HEAD, tex: 'entity/skull/zombie', file: 'zombie.png', fit: false, wall: true },
-  creeper_head: { model: SKULL_HEAD, tex: 'entity/skull/creeper', file: 'creeper.png', fit: false },
-  creeper_wall_head: { model: SKULL_HEAD, tex: 'entity/skull/creeper', file: 'creeper.png', fit: false, wall: true },
-  dragon_head: { model: DRAGON_HEAD, tex: 'entity/skull/dragon', file: 'skull_dragon.png', fit: true },
-  dragon_wall_head: { model: DRAGON_HEAD, tex: 'entity/skull/dragon', file: 'skull_dragon.png', fit: true, wall: true },
+  skeleton_skull: { model: SKULL_HEAD, tex: 'entity/skeleton/skeleton', file: 'skull_skeleton.png', fit: false },
+  skeleton_wall_skull: { model: SKULL_HEAD, tex: 'entity/skeleton/skeleton', file: 'skull_skeleton.png', fit: false, wall: true },
+  wither_skeleton_skull: { model: SKULL_HEAD, tex: 'entity/skeleton/wither_skeleton', file: 'wither_skeleton.png', fit: false },
+  wither_skeleton_wall_skull: { model: SKULL_HEAD, tex: 'entity/skeleton/wither_skeleton', file: 'wither_skeleton.png', fit: false, wall: true },
+  zombie_head: { model: SKULL_HEAD, tex: 'entity/zombie/zombie', file: 'zombie.png', fit: false },
+  zombie_wall_head: { model: SKULL_HEAD, tex: 'entity/zombie/zombie', file: 'zombie.png', fit: false, wall: true },
+  creeper_head: { model: SKULL_HEAD, tex: 'entity/creeper/creeper', file: 'creeper.png', fit: false },
+  creeper_wall_head: { model: SKULL_HEAD, tex: 'entity/creeper/creeper', file: 'creeper.png', fit: false, wall: true },
+  dragon_head: { model: DRAGON_HEAD, tex: 'entity/enderdragon/dragon', file: 'skull_dragon.png', fit: true },
+  dragon_wall_head: { model: DRAGON_HEAD, tex: 'entity/enderdragon/dragon', file: 'skull_dragon.png', fit: true, wall: true },
 };
 
 const translate = (faces, [x, y, z]) => faces.map((f) => ({

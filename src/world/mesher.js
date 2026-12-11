@@ -5,6 +5,7 @@ import { OPAQUE_SKIP, CROSS } from '../assets/blocks.js';
 import { resolveTint } from './biome.js';
 import { isEmissive } from './emissive.js';
 import { amountOfLevel, fluidHeight, neighbourHeight, cornerHeights } from './fluid.js';
+import { skullFor } from '../item/skulls.js';
 
 const DIRS = [
   { n: [0, 1, 0], shade: 1.00 },
@@ -16,6 +17,8 @@ const DIRS = [
   { n: [1, 0, 0], shade: 0.60 },
 ];
 const NEI = ['up', 'down', 'north', 'south', 'west', 'east'];
+const DIR_BY_NAME = { up: [0, 1, 0], down: [0, -1, 0], north: [0, 0, -1], south: [0, 0, 1], west: [-1, 0, 0], east: [1, 0, 0] };
+const SKULL_RE = /^minecraft:(skeleton|wither_skeleton|zombie|creeper|dragon)_(wall_)?(skull|head)$/;
 
 /* 调试开关：?hide=cross 不画十字植被，用来定位场景里可疑的几何体 */
 const HIDE = new Set((new URLSearchParams(location.search).get('hide') || '').split(',').filter(Boolean));
@@ -120,6 +123,39 @@ export function meshChunk(chunk, world) {
           const mi = world.palette.ofState(nm, pr);
           if (mi < 0) continue;
           const mat = world.palette.mats[mi];
+
+          /* 方块实体头颅：原版不是 16³ 立方体，而是 SkullModel/DragonHeadModel 的真实几何，
+           * 外加地面 rotation(0..15) 或墙挂 facing 的 T·R 变换。世界端以前拿 synth 盒子顶替，
+           * 这里直接用 ItemStudio 同一份模型数据，避免两个 Studio 的世界观不一致。 */
+          const skull = SKULL_RE.test(nm)
+            ? skullFor(nm, {
+              wall: /_wall_(skull|head)$/.test(nm),
+              rotation: pr && pr.rotation != null ? pr.rotation : 0,
+              facing: pr && pr.facing ? pr.facing : 'north',
+            })
+            : null;
+          if (skull) {
+            const lit = em ? 1000 : world.lightPacked(wx, wy, wz);
+            for (const face of skull.faces) {
+              const n = DIR_BY_NAME[face.dir] || [0, 0, 0];
+              const nb = world.blockNameAtWorld(wx + n[0], wy + n[1], wz + n[2]);
+              if (nb && nb !== nm && (world.occludesAt ? world.occludesAt(wx + n[0], wy + n[1], wz + n[2]) : world.occludes(nb))) continue;
+              const [u0, v0, u1, v1, tw = 16, th = 16] = world.palette.uv(skull.tex);
+              const cuv = (u, v) => [u0 + (u / tw) * (u1 - u0), v0 + (v / th) * (v1 - v0)];
+              const cs = face.corners.map((q) => [wx + q[0] / 16, wy + q[1] / 16, wz + q[2] / 16]);
+              const tuv = face.uvs
+                ? face.uvs.map(([u, v]) => cuv(u, v))
+                : [cuv(face.uv[0], face.uv[3]), cuv(face.uv[0], face.uv[1]), cuv(face.uv[2], face.uv[1]), cuv(face.uv[2], face.uv[3])];
+              const rr = face.rot | 0;
+              if (rr) for (let i = 0; i < 4; i++) tuv[i] = tuv[(i + rr) % 4];
+              const shade = n[1] > 0 ? 1 : n[1] < 0 ? 0.5 : n[2] ? 0.8 : 0.6;
+              for (const k of [0, 1, 2, 0, 2, 3]) {
+                out.push(cs[k][0], cs[k][1], cs[k][2], tuv[k][0], tuv[k][1], em ? 1 : shade, 1, 1, 1, 1, lit);
+              }
+              quads++;
+            }
+            continue;
+          }
 
           /* 十字植被：两张对角面，双面可见（没有开面剔除） */
           if (mat.cross) {

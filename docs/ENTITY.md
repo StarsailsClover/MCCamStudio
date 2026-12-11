@@ -114,10 +114,9 @@ classes, and the animation chain (keyframes, blend, clips, behaviour machine) is
 
 Still open:
 
-1. The **world-side** block-entity channel for `skeleton_skull` / `dragon_head`
-   is not wired yet: the world mesher still emits a `synth` box. ItemStudio /
-   CubeStudio already use `src/item/skulls.js` for the static models and implement
-   floor 0..15 rotation plus four wall facings from `WallAndGroundTransformations`.
+1. The **world-side** skull channel is now wired in `src/world/mesher.js`: skulls use
+   the real `SkullModel` / `DragonHeadModel` from `src/item/skulls.js`, plus floor
+   0..15 rotation and four wall facings. Other block entities still use `synth` boxes.
 2. The world mesher has no block properties, so stairs in a world are always `straight`
    and doors always `bottom`. The structure viewer does not have this limit.
 3. Player cape and elytra are handled as separate equipment assets (cape/elytra model

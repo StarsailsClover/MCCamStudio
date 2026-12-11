@@ -235,6 +235,12 @@ export class WorldScene {
     /* 贴进来的火把、灯笼要发光：光照是全局量，重新烘一遍最简单也最不容易漏。
      * 这里必须强制烘——存档里的光是贴之前的样子，照抄会让新结构没有自己的光。 */
     buildLight(this.world, { src: 'bake' });
+    await this.rebuild();
+    return { touched: touched.length, size, yaw: k, blocks: st.blocks.length };
+  }
+
+  /* 方块被直接改过（调试钩子/放置）后整批重建网格。低频操作，和 paste 共用一条路径。 */
+  async rebuild() {
     for (const h of this.chunks) this.backend.freeChunk?.(h);
     for (const h of this.water) this.backend.freeChunk?.(h);
     this.chunks = [];
@@ -250,7 +256,7 @@ export class WorldScene {
     }
     this.quads = q;
     this.stats = { ...this.stats, quads: q, waterQuads: wq, chunks: this.chunks.length };
-    return { touched: touched.length, size, yaw: k, blocks: st.blocks.length };
+    return { quads: q, waterQuads: wq, chunks: this.chunks.length };
   }
 
   uploadChunk(data, isWater = false) {

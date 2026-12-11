@@ -2,6 +2,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 //    GitHub@StarsailsClover
 import { mobBones } from './world/mobs.js';
+import { setBlock } from './world/props.js';
 import { WorldScene } from './world/scene.js';
 import { probe, wantedBackend, rememberBackend } from './world/backends/index.js';
 import { decodeSkin, holeCount } from './lib/skin.js';
@@ -1506,6 +1507,9 @@ export default function App() {
     window.__char = (x, y, z, yaw) => { pinRef.current.char = true; charRef.current.pos = [x, y, z]; charRef.current.yaw = yaw; };
     window.__charState = () => ({ ...charRef.current, cam: { ...camRef.current } });
     window.__world = () => ({ stats, scene: sceneRef.current });
+    /* 调试：直接改一格方块 + 重建网格（无头取片摆头颅/方块实体样例用） */
+    window.__block = (x, y, z, name, props = null) => sceneRef.current ? setBlock(sceneRef.current.world, x, y, z, name, props) : false;
+    window.__rebuild = () => sceneRef.current?.rebuild();
     window.__lib = () => libRef.current;
     /* 生物调参：__mob('zombie', x, y, z, yaw, pose?) 往世界里放一只，返回当前数量 */
     window.__mob = (kind, x, y, z, yaw = 0, pose = {}, anim = null) => sceneRef.current?.addMob({ kind, x, y, z, yaw, pose, anim }) ?? 0;

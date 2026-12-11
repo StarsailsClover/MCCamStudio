@@ -602,10 +602,20 @@ const texList = [...used].sort();
 
 /* 读每张图的真实尺寸：旗帜是 64x64、陶罐 32x32，硬按 16 裁会把它们切碎 */
 const info = new Map();
+/* 解包资源里没有 entity 皮肤（只抽了方块/物品贴图）；头颅/实体用 public/entity 下的原版字节补上，
+ * 否则世界图集给它们留的是透明 16×16 占位，方块实体会渲染成空壳。 */
+const ENTITY_FALLBACK = {
+  'entity/skeleton/skeleton': 'public/entity/skull_skeleton.png',
+  'entity/skeleton/wither_skeleton': 'public/entity/wither_skeleton.png',
+  'entity/zombie/zombie': 'public/entity/zombie.png',
+  'entity/creeper/creeper': 'public/entity/creeper.png',
+  'entity/enderdragon/dragon': 'public/entity/skull_dragon.png',
+};
 for (const t of texList) {
   const gen = GEN.get(t);
   if (gen) { info.set(t, { img: gen, w: gen.width, h: gen.height }); continue; }
-  const p = `${A}/textures/${t}.png`;
+  let p = `${A}/textures/${t}.png`;
+  if (!exists(p) && ENTITY_FALLBACK[t] && exists(ENTITY_FALLBACK[t])) p = ENTITY_FALLBACK[t];
   if (!exists(p)) continue;
   try {
     const img = PNG.sync.read(fs.readFileSync(p));
