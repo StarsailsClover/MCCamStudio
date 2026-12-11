@@ -1,6 +1,7 @@
 # /* //    GitHub@StarsailsClover */
-# 从 26.4 的位图字体 ascii.png + default.json 生成 TTF。
-# 做法：每个不透明像素按行合并成矩形，矩形即轮廓；UPM 放大 16 倍，保持像素边界锐利。
+# 26.4 位图字体 → TTF：ascii / accented / nonlatin_european 三个 provider 合并。
+# 关键：字符按「格位」取图；字宽按墨迹最右列 +1（空格 4），和原版 getGlyphWidth 一致，
+# 否则等宽 8 会让字距明显偏大。
 import json, sys
 from PIL import Image
 from fontTools.fontBuilder import FontBuilder
@@ -8,57 +9,69 @@ from fontTools.pens.ttGlyphPen import TTGlyphPen
 
 SRC = sys.argv[1] if len(sys.argv) > 1 else 'out/font'
 OUT = sys.argv[2] if len(sys.argv) > 2 else 'public/font/mc-ascii.ttf'
-S = 16                      # 每个字体单位 = 16 个像素单位（UPM 128）
-img = Image.open(f'{SRC}/ascii.png').convert('RGBA')
-prov = [p for p in json.load(open(f'{SRC}/default.json'))['providers'] if p['file'].endswith('ascii.png')][0]
-rows = prov['chars']
-ascent = prov.get('ascent', 7)          # 基线在格子里第 7 行
-cell = img.height // 16                 # 8
-upm = cell * S
+S = 16
+provs = json.load(open(f'{SRC}/default.json'))['providers']
+figs, order, flat_all, meta = [], [], [], {}
 
-flat = [c for r in rows for c in r]
+for pid, p in enumerate(provs):
+    name = p['file'].split('/')[-1]
+    img = Image.open(f'{SRC}/{name}').convert('RGBA')
+    rows = p['chars']
+    cols = len(rows[0])
+    cw, chh = img.width // cols, img.height // len(rows)
+    ascent = p.get('ascent', 7)
+    for i, c in enumerate(ch for r in rows for ch in r):
+        if c in ('\x00', ' ') or c in meta: continue
+        gi = f'u{ord(c):04X}'
+        meta[gi] = (img, (i % cols) * cw, (i // cols) * chh, cw, chh, ascent)
 
-def glyph_for(idx):
+def ink_width(gi):
+    img, x0, y0, cw, ch, _ = meta[gi]
+    w = 0
+    for x in range(cw):
+        for y in range(ch):
+            if img.getpixel((x0 + x, y0 + y))[3] > 0:
+                w = x + 1
+                break
+    return w or 1
+
+def glyph(gi):
     pen = TTGlyphPen(None)
-    ch = flat[idx] if idx < len(flat) else ' '
-    if ch not in (' ', '\x00'):
-        col = (idx % 16) * cell
-        row = (idx // 16) * cell
-        for y in range(cell):
-            x = 0
-            while x < cell:
-                if img.getpixel((col + x, row + y))[3] > 0:
-                    x0 = x
-                    while x < cell and img.getpixel((col + x, row + y))[3] > 0:
-                        x += 1
-                    y0 = (ascent - y) * S
-                    y1 = y0 - S
-                    pen.moveTo((x0 * S, y0)); pen.lineTo((x0 * S, y1))
-                    pen.lineTo((x * S, y1)); pen.lineTo((x * S, y0)); pen.closePath()
-                else:
+    img, x0, y0, cw, ch, ascent = meta[gi]
+    for y in range(ch):
+        x = 0
+        while x < cw:
+            if img.getpixel((x0 + x, y0 + y))[3] > 0:
+                s = x
+                while x < cw and img.getpixel((x0 + x, y0 + y))[3] > 0:
                     x += 1
+                top = (ascent - y) * S
+                bot = top - S
+                pen.moveTo((s * S, top)); pen.lineTo((s * S, bot))
+                pen.lineTo((x * S, bot)); pen.lineTo((x * S, top)); pen.closePath()
+            else:
+                x += 1
     return pen.glyph()
 
-chars = []
-seen = set()
-for i, ch in enumerate(flat):
-    if ch in ('\x00', ' ') or ch in seen: continue
-    seen.add(ch); chars.append((ch, i))
-
-fb = FontBuilder(upm, isTTF=True)
-fb.setupGlyphOrder(['.notdef'] + [f'u{ord(c):04X}' for c, _ in chars])
-fb.setupCharacterMap({ord(c): f'u{ord(c):04X}' for c, _ in chars})
-glyphs = {'.notdef': glyph_for(0)}
-for c, i in chars:
-    glyphs[f'u{ord(c):04X}'] = glyph_for(i)
+UPM = 16 * S           # 16 行高：最高 ascent 10 + 下沉 6
+asc, desc = 10 * S, 6 * S
+fb = FontBuilder(UPM, isTTF=True)
+names = ['.notdef', 'space'] + list(meta)
+fb.setupGlyphOrder(names)
+cmap = {int(g[1:], 16): g for g in meta}
+cmap[0x20] = 'space'
+fb.setupCharacterMap(cmap)
+pen = TTGlyphPen(None)
+glyphs = {'.notdef': pen.glyph(), 'space': pen.glyph()}
+metrics = {'.notdef': (4 * S, 0), 'space': (4 * S, 0)}
+for g in meta:
+    glyphs[g] = glyph(g)
+    metrics[g] = ((ink_width(g) + 1) * S, 0)
 fb.setupGlyf(glyphs)
-metrics = {'.notdef': (cell * S, 0)}
-for c, _ in chars:
-    metrics[f'u{ord(c):04X}'] = (cell * S, 0)      # 等宽
 fb.setupHorizontalMetrics(metrics)
-fb.setupHorizontalHeader(ascent=ascent * S, descent=-(cell - ascent) * S)
-fb.setupNameTable({'familyName': 'Minecraft 26.4 ASCII', 'styleName': 'Regular'})
-fb.setupOS2(sTypoAscender=ascent * S, sTypoDescender=-(cell - ascent) * S, usWinAscent=cell * S, usWinDescent=0)
+fb.setupHorizontalHeader(ascent=asc, descent=-desc)
+fb.setupNameTable({'familyName': 'Minecraft 26.4 Bitmap', 'styleName': 'Regular'})
+fb.setupOS2(sTypoAscender=asc, sTypoDescender=-desc, usWinAscent=asc, usWinDescent=desc)
 fb.setupPost()
 fb.save(OUT)
-print('glyphs', len(chars), 'upm', upm, '->', OUT)
+print('glyphs', len(meta), 'upm', UPM, '->', OUT)
