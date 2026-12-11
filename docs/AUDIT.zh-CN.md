@@ -4,7 +4,7 @@
 
 ## 结论
 
-统一外壳的 **七个工作区已经能一起跑**：布局 / 动画 / 渲染 / 物品 / 结构 / 实体 / 世界。世界页已经换成原生 `WorldNative` 舞台，直接持有 `WorldScene`；完整 WorldApp 仍保留 `/world.html` 作为视频追踪和语音驱动的入口；结构粘贴与 MP4 导出已在原生右栏。
+统一外壳的 **七个工作区已经能一起跑**：布局 / 动画 / 渲染 / 物品 / 结构 / 实体 / 世界。世界页已经换成原生 `WorldNative` 舞台，直接持有 `WorldScene`；完整 WorldApp 仍保留 `/world.html` 作为曲线/轨道编辑和 60fps 导出的入口；视频追踪、语音驱动、结构粘贴与 MP4 导出已在原生右栏。
 按 `docs/MERGE-PLAN.zh-CN.md` 的 A→E 主线，**A–E 已全部完成**；新外壳已并入 `v26.1`，
 当前整体完成度约 **96%**，剩余工作是主线新能力逐步搬进外壳与真机验收。
 
@@ -32,7 +32,7 @@
 - **面部通道树**：`ccb7cac` 把闭眼、视线、嘴形、眉毛等 8 个面部通道并入可编辑轨道，UI 以 `FaceTree` 接在骨骼树下方，字段沿用 `NumberField`；`ui:assert` 动作轨道区检查 `.anim-face` 与 8 行；截图 `docs/assets/face-channels.png`。
 - **曲线通道列表**：`Graph.jsx` 左侧新增 112px 通道区，4 行通道带颜色条、关键帧计数和 Eye/EyeOff 显隐；点行切换当前通道，隐藏当前通道会自动切到下一条可见通道。`ui:assert` 动画区新增列表宽度/行数/显隐按钮检查，截图 `docs/assets/anim.png`。
 - **实体装备进统一外壳**：`EntityView` 移植 `ARMOR_PIECES` / `armorFaces` / `tintMask` / 皮革 overlay / `setGear`，新增 `uTint`；右栏装备区接 8 材质、18 图案、皮革染色，支持 `?armor=diamond&trim=gold&pattern=coast` 深链。僵尸/骷髅/玩家可穿，村民隐藏；盔甲架仍因 `public/entity/armorstand.png` 缺失不列。
-- **世界原生化**：`WorldNative.jsx` 直接挂 `WorldScene`，舞台支持指针轨道、滚轮缩放、后端选择、半径载入、时刻/日夜、XYZ 传送、皮肤应用/上传、当前帧 PNG、结构粘贴和 MP4 导出；WebGPU 设备丢失自动回退 WebGL2。`WorldHost` 不再有 iframe，完整 WorldApp 只留右上角入口。`ui:assert` 世界区改为检查原生 scene、252px 右栏、舞台宽度和 5 个工具区。
+- **世界原生化**：`WorldNative.jsx` 直接挂 `WorldScene`，舞台支持指针轨道、滚轮缩放、后端选择、半径载入、时刻/日夜、XYZ 传送、皮肤应用/上传、当前帧 PNG、结构粘贴、MP4 导出，以及视频追踪/语音驱动/说话点头；WebGPU 设备丢失自动回退 WebGL2。`WorldHost` 不再有 iframe，完整 WorldApp 只留右上角入口。`ui:assert` 世界区改为检查原生 scene、252px 右栏、舞台宽度、视频/语音入口和 8 个工具区；语音测试用合成 WAV 真解码出 5 个音节。
 - **上游时间线 / 拼接跟进**：`c449b60` 的角色通道（角色动作 + 相机分组、点击行动态切曲线通道）和 `ba6dc20` 的“接 / 过渡 / 拼到末尾”与 `5f5e002` 的“取段 / 预览接缝”已随 rebase 进入外壳；`anim.png`、`anim-track.png`、`face-channels.png` 已重拍 alpha.24。
 - **曲线视图**：`b0d613c` 给动作预览下方加按通道曲线，`28ea677` 支持双击空白插帧、选中后 Delete 删帧。UI 把 canvas 的硬编码蓝灰换成 `--c-*/--line/--sel-hi/--warn` token，`curve-wrap/curve-head` 采用 20px 行高；`ui:assert` 同时检查 `.curve` 与 `window.__curve().keys`。
 - **上游 L4/L5 跟进**：`b64f8fe` 加入贴图帧动画与自发光，目前是渲染层能力、没有新增面板/控件；UI 侧只把版本对齐到 `alpha.22`，并把世界嵌入态变量显式对齐外壳 token，避免 iframe 里出现另一套灰阶。`ui-shot` 新增 `--load-world`，世界工作区截图会先在 iframe 里点「载入/重载」再拍真实场景。
@@ -105,7 +105,7 @@
 
 ## 合并后的遗留与规划
 
-1. **主线能力回迁外壳**（P0）：`/world.html` 目前保留视频动作追踪、语音驱动等主线能力；世界工作区已原生化到舞台/传送/时刻/皮肤/相机/PNG/结构粘贴/MP4 导出。
+1. **主线能力回迁外壳**（P0）：`/world.html` 目前保留曲线/轨道编辑、BVH、60fps 导出等完整能力；世界工作区已原生化到舞台/传送/时刻/皮肤/相机/PNG/结构粘贴/MP4 导出，并接入视频追踪/语音驱动/说话点头。视频追踪的重模型推理仍需本地真机验证。
 2. **两套 ItemStudio 收口**（P0，界面已通）：`src/item/ItemStudio.jsx` 的完整编辑器已通过“物品编辑 / 方块编辑”接进外壳，状态选择、花纹、画笔、层片、作品库都可直接用；剩下的是组件层去重（保留预览版还是让独立页只做宿主），不是 UI 缺口。
 3. **真机 WebGPU 复验**（P1）：云端只有 SwiftShader；在本地 Windows（ZC / STRIKE6）跑 WebGPU 首帧、光照、水面、云层与 60fps 导出。
 4. **提交信息语言**（P1）：`.githooks/commit-msg` 已拒中文主题；历史 `ui/workbench` 线仍有非英文提交，重写需要 force-push，未执行。新提交一律英文，合并提交已按此执行；`npm run commit:lint` 最近 60 条仍有 29 条中文，均来自已推送的 UI 历史线，未改写。

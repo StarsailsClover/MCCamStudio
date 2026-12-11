@@ -14,6 +14,25 @@ import path from 'node:path';
 import puppeteer from 'puppeteer-core';
 
 const root = path.resolve('dist');
+
+/* 测试用 WAV：五个短脉冲，足够让 findOnsets 切出音节，不依赖外部素材 */
+function writeTestWav(file) {
+  const sr = 44100, secs = 2, n = sr * secs;
+  const data = Buffer.alloc(n * 2);
+  for (const at of [0.2, 0.55, 0.9, 1.3, 1.7]) {
+    const i = Math.floor(at * sr);
+    for (let j = 0; j < 2200 && i + j < n; j++) {
+      const v = Math.sin(2 * Math.PI * 440 * j / sr) * Math.exp(-j / 700) * 0.8;
+      data.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(v * 32767))), (i + j) * 2);
+    }
+  }
+  const h = Buffer.alloc(44);
+  h.write('RIFF', 0); h.writeUInt32LE(36 + data.length, 4); h.write('WAVE', 8);
+  h.write('fmt ', 12); h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(1, 22);
+  h.writeUInt32LE(sr, 24); h.writeUInt32LE(sr * 2, 28); h.writeUInt16LE(2, 32); h.writeUInt16LE(16, 34);
+  h.write('data', 36); h.writeUInt32LE(data.length, 40);
+  fs.writeFileSync(file, Buffer.concat([h, data]));
+}
 const MIME = {
   '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json',
   '.mca': 'application/octet-stream', '.nbt': 'application/octet-stream', '.woff2': 'font/woff2',
@@ -215,6 +234,9 @@ for (const c of CASES) {
       worldBackend: window.__worldNative?.().backend || '',
       worldSections: document.querySelectorAll('.wn-sec').length,
       worldLegacy: !!document.querySelector('.world-legacy'),
+      worldVideoInput: !!document.querySelector('.wn-file input[accept="video/*"]'),
+      worldVoiceInput: !!document.querySelector('.wn-file input[accept="audio/*"]'),
+      worldActionSection: [...document.querySelectorAll('.wn-sec h4')].some((x) => x.textContent.includes('动作')),
       frameCount: document.querySelectorAll('.vp-frame').length,
       glPixels: await glPixels(),
     };
@@ -286,9 +308,26 @@ for (const c of CASES) {
     if (res.worldRailW !== 252) fails.push(`世界右栏 ${res.worldRailW}≠252`);
     if (res.worldViewW < 600) fails.push(`世界舞台宽 ${res.worldViewW}<600`);
     if (!(res.worldViewW + res.worldRailW >= res.worldHostW * 0.95)) fails.push(`世界视口 ${res.worldViewW}+${res.worldRailW}/${res.worldHostW} 没铺满`);
-    if (res.worldSections < 5) fails.push(`世界工具区 ${res.worldSections}<5`);
+    if (res.worldSections !== 8) fails.push(`世界工具区 ${res.worldSections}≠8`);
     if (res.worldBackend !== 'webgl2' && res.worldBackend !== 'webgpu') fails.push(`世界后端 ${res.worldBackend} 未就绪`);
     if (!res.worldLegacy) fails.push('世界页没有完整 WorldApp 入口');
+    if (!res.worldVideoInput || !res.worldVoiceInput) fails.push('世界动作区缺视频/语音入口');
+    if (!res.worldActionSection) fails.push('世界动作区没挂上');
+    writeTestWav('out/test-voice.wav');
+    const voiceInput = await page.$('.wn-file input[accept="audio/*"]');
+    if (voiceInput) {
+      await voiceInput.uploadFile(path.resolve('out/test-voice.wav'));
+      await new Promise((r) => setTimeout(r, 700));
+      const voiceState = await page.evaluate(() => window.__worldNative?.().voice || null);
+      if (!voiceState || voiceState.n < 3) fails.push(`语音解码音节 ${voiceState?.n ?? 0}<3`);
+      const speakOn = await page.evaluate(() => {
+        const sec = [...document.querySelectorAll('.wn-sec')].find((s) => s.querySelector('h4')?.textContent.includes('动作'));
+        const box = sec?.querySelector('.wn-check input');
+        box?.click();
+        return !!box?.checked;
+      });
+      if (!speakOn) fails.push('语音驱动开关点不亮');
+    }
   }
 
   rows.push({ ws: c.ws, fails });

@@ -30,7 +30,7 @@
 | 大纲漏斗与搜索 | `src/ui/Outliner.jsx` | 大纲区域头 | ✅ 相机/物体漏斗真过滤（不再只调暗）、行内清除搜索、空态图标 |
 | StructStudio 独立页 | `src/struct/StructStudio.jsx`（209 行） | 结构工作区 `src/ui/Struct.jsx`（365 行） | ✅ 外壳为超集：样本轨、分组、批量图、生成器 |
 | EntityStudio 独立页（盔甲/纹饰/染皮） | `src/entity/EntityStudio.js`（496 行，非 React） | 实体工作区 `src/ui/Entity.jsx` + 时间线 | ✅ 模型/片段/骨骼/贴图/AI 已原生；`EntityView` 已移植 `setGear` / `armorFaces` / `tintMask` / 皮革 overlay，右栏 8 材质、18 图案、染皮；盔甲架仍因贴图缺失不列 |
-| WorldApp 旧世界页 | `src/WorldApp.jsx`（2,153 行） | 第七工作区“世界”原生 `WorldNative` | ✅ 原生舞台直挂 `WorldScene`：后端、载入、时刻、传送、皮肤、相机、当前帧 PNG、结构粘贴、MP4 导出；视频追踪/语音保留完整页入口 |
+| WorldApp 旧世界页 | `src/WorldApp.jsx`（2,153 行） | 第七工作区“世界”原生 `WorldNative` | ✅ 原生舞台直挂 `WorldScene`：后端、载入、时刻、传送、皮肤、相机、当前帧 PNG、结构粘贴、MP4 导出；视频追踪、语音驱动和说话点头已进原生右栏，60fps/曲线编辑保留完整页入口 |
 | gltest | `gltest.html` | 不进入产品外壳 | — 开发页 |
 
 ## 这轮做了什么
@@ -44,7 +44,7 @@
 7. **旧世界页入口**：`帮助 → 打开旧世界页`，保留其他线的世界工具，不把功能线的工作丢掉。
 8. **告示牌 / 旗帜全分辨率**：`e739fb1` 让告示牌优先走烘好的方块几何，`456eca0` 的全分辨率 quad 现在覆盖 `_sign` / `_wall_sign`；`c528bb9` 又加了 4 行文字、16 色文字色和发光文字层。嵌入版按实际几何选 `oak_sign`，断言会写入 `Hello MC / 你好，方块` 并确认文字框与全分辨率状态。
 9. **旗帜图案 / 图案颜色**：`bf61e05` 增加“旗帜图案”下拉，`bc52582` 补了 16 色染料“图案颜色”，`456eca0` 把旗帜切到全分辨率 quad 通路；嵌入后两个下拉都由 `item-embed.css` 统一成深色 select，断言切到 `red + creeper` 并检查状态行「全分辨率」；全分辨率时体素工具置灰并显示「体素工具已停用」。
-10. **世界工作区（原生化）**：`WorldNative` 不再用 iframe，直接在第七工作区创建 `WorldScene`；舞台、相机轨道、后端选择、半径载入、时刻/日夜、传送、皮肤、当前帧 PNG、结构粘贴和 MP4 导出都是外壳原生控件。WebGPU 设备丢失会自动换 canvas 回退 WebGL2；旧 `world.html` 保留为完整工具入口。`ui:assert` 的世界区改为检查 `window.__worldNative().scene`、252px 右栏、舞台宽度和 5 个工具区；`ui-shot --load-world` 支持原生舞台点“载入世界”后截真实场景。
+10. **世界工作区（原生化）**：`WorldNative` 不再用 iframe，直接在第七工作区创建 `WorldScene`；舞台、相机轨道、后端选择、半径载入、时刻/日夜、传送、皮肤、当前帧 PNG、结构粘贴和 MP4 导出都是外壳原生控件。WebGPU 设备丢失会自动换 canvas 回退 WebGL2；旧 `world.html` 保留为完整工具入口。`ui:assert` 的世界区改为检查 `window.__worldNative().scene`、252px 右栏、舞台宽度、视频/语音入口和 8 个工具区；`ui-shot --load-world` 支持原生舞台点“载入世界”后截真实场景。
 11. **附魔光效**：`29da302` 给完整编辑器加“附魔光效”开关，紫色脉冲按时间和位置滚动；UI 把它纳入右栏“体素 AO / 正交”同一行，断言检查开关存在。
 12. **动作轨道**：`BoneTree` 取代浏览器原生 `<details><input type=range>`，6 组骨骼、每轴 20px 行高、`NumberField` 拖动改选中帧；`ui:assert` 新增“动作轨道”区域，验证复制 `wave` 后 9 帧、6 组骨骼、曲线视图、状态行“正在编辑第”。
 13. **盔甲纹饰**：`ce1cf76` 的纹饰控件随完整 ItemStudio 自动进入外壳；`b485651` 把 8 段材料色收到 `shared/trim.js`，同材质走 darker 色板。断言选 `diamond_chestplate`，确认“盔甲纹饰”两个下拉和 `gold/coast` 选项。

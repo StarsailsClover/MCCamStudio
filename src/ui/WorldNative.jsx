@@ -1,7 +1,7 @@
 /* 世界工作区 · 原生舞台
  *
  * 不再用 iframe 装旧 WorldApp：舞台直接持有 WorldScene，相机/时刻/传送/皮肤都在外壳里。
- * 视频追踪、语音、60fps 导出这类重型工具仍从右上角进入完整 WorldApp，等它们逐块搬完。
+ * 视频追踪、语音驱动已搬进右栏；60fps 与曲线/轨道编辑仍从右上角进入完整 WorldApp。
  */
 //    GitHub@StarsailsClover
 import React, { useEffect, useRef, useState } from 'react';
@@ -9,8 +9,12 @@ import { AreaHeader } from './AreaTree.jsx';
 import { WorldScene } from '../world/scene.js';
 import { decodeSkin } from '../lib/skin.js';
 import { idlePose } from '../lib/pose.js';
+import { applyTrack } from '../lib/timeline.js';
+import { trackVideo } from '../lib/videoTrack.js';
+import { TRACK_TIERS } from '../lib/trackTiers.js';
+import { findOnsets, speakFromOnsets } from '../lib/voice.js';
 import { encodeCanvas } from '../lib/encode.js';
-import { Globe, Sun, Crosshair, Camera, Image as ImageIcon, RefreshCw, RotateCw, Gauge, Layers, Package } from './icons.jsx';
+import { Globe, Sun, Crosshair, Camera, Image as ImageIcon, RefreshCw, RotateCw, Gauge, Layers, Package, PersonStanding, Upload, AudioLines } from './icons.jsx';
 
 const W = 1280, H = 960;
 const REGIONS = ['r.0.0', 'r.0.-1', 'r.-1.0'];
@@ -54,6 +58,10 @@ export default function WorldNative({ node, ctx }) {
   const dragRef = useRef(null);
   const exportAbortRef = useRef(null);
   const exportingRef = useRef(false);
+  const trackRef = useRef(null);
+  const voiceRef = useRef(null);
+  const vidAbortRef = useRef(null);
+  const speakingRef = useRef(false);
 
   const [prefer, setPrefer] = useState('auto');
   const [mount, setMount] = useState(0);
@@ -77,9 +85,35 @@ export default function WorldNative({ node, ctx }) {
   const [expFps, setExpFps] = useState(30);
   const [exporting, setExporting] = useState(false);
   const [expProgress, setExpProgress] = useState(0);
+  const [track, setTrack] = useState(null);
+  const [trackTier, setTrackTier] = useState('lite');
+  const [trackBusy, setTrackBusy] = useState(null);
+  const [trackErr, setTrackErr] = useState('');
+  const [voice, setVoice] = useState(null);
+  const [speaking, setSpeaking] = useState(false);
 
   useEffect(() => { radiusRef.current = radius; }, [radius]);
   useEffect(() => { hourRef.current = hour; }, [hour]);
+  useEffect(() => { speakingRef.current = speaking; }, [speaking]);
+
+  /* 原生舞台的姿势：有自建轨道就按循环取帧，否则待机呼吸。
+   * 语音不烘轨，直接叠加头部点头，换轨道/换视频都不会丢。 */
+  const poseAt = (t) => {
+    const tr = trackRef.current;
+    const tt = tr && tr.duration > 0 ? t % tr.duration : t;
+    let pose = idlePose(t);
+    let face = null;
+    if (tr) {
+      const r = applyTrack(pose, tr, tt);
+      pose = r.pose;
+      face = r.face;
+    }
+    const v = voiceRef.current;
+    if (speakingRef.current && v?.onsets?.length && pose.head) {
+      pose.head.rx += speakFromOnsets(tt, v.onsets, { amount: 0.35 });
+    }
+    return { pose, face };
+  };
 
   /* 舞台生命周期：换后端就换一张 canvas 重建，避免 WebGPU 初始化失败把旧 canvas 绑死 */
   useEffect(() => {
@@ -152,7 +186,10 @@ export default function WorldNative({ node, ctx }) {
           const look = [pos[0], pos[1] + 0.72, pos[2]];
           const eye = [look[0] + Math.sin(az) * Math.cos(el) * dist, look[1] + Math.sin(el) * dist, look[2] + Math.cos(az) * Math.cos(el) * dist];
           try {
-            if (!exportingRef.current) scene.render({ eye, target: look, charPos: pos, charYaw: yaw, pose: idlePose(t), t });
+            if (!exportingRef.current) {
+              const { pose, face } = poseAt(t);
+              scene.render({ eye, target: look, charPos: pos, charYaw: yaw, pose, face, t });
+            }
           } catch (e) {
             console.error('[world]', e);
             /* WebGPU 在部分机器/远程桌面会被系统回收；换 WebGL2 重开一张 canvas */
@@ -267,6 +304,79 @@ export default function WorldNative({ node, ctx }) {
     try { sceneRef.current.setSkin(decodeSkin(await blobToImage(f))); setStatus('已载入本地皮肤'); }
     catch (e) { setStatus('皮肤失败：' + e.message); }
   };
+  /* 视频 → 33 点 → 角色轨道。模型按需加载，首次会拉几秒。 */
+  const uploadVideo = async (e) => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (!f) return;
+    const ac = new AbortController();
+    vidAbortRef.current = ac;
+    setTrackErr('');
+    setTrackBusy('准备追踪…');
+    try {
+      const { track: tr, report } = await trackVideo(f, {
+        maxSeconds: 20,
+        tier: trackTier,
+        signal: ac.signal,
+        onStatus: (m) => setTrackBusy(m),
+        onProgress: (p) => setTrackBusy(`推理 ${Math.round(p * 100)}%`),
+      });
+      if (!tr) throw new Error(report?.error || '没生成轨道');
+      trackRef.current = tr;
+      setTrack({ name: f.name, frames: tr.keys.length, duration: tr.duration });
+      setTrackBusy(`完成 · ${tr.keys.length} 帧 / ${tr.duration.toFixed(2)}s`);
+      setStatus(`动作：${f.name} · ${tr.keys.length} 帧`);
+      setTimeout(() => setTrackBusy(null), 2600);
+    } catch (err) {
+      setTrackBusy(null);
+      setTrackErr(err?.name === 'AbortError' ? '追踪已取消' : String(err?.message || err).slice(0, 96));
+    } finally {
+      if (vidAbortRef.current === ac) vidAbortRef.current = null;
+    }
+  };
+
+  const cancelTrack = () => {
+    vidAbortRef.current?.abort();
+    setTrackBusy('取消中…');
+  };
+
+  const loadVoice = async (e) => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (!f) return;
+    try {
+      const raw = await f.arrayBuffer();
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) { setTrackErr('这个浏览器没有 WebAudio，读不了音频'); return; }
+      const ac = new AC();
+      const ab = await ac.decodeAudioData(raw);
+      try { await ac.close(); } catch { /* 有些实现关不掉 */ }
+      const mono = new Float32Array(ab.length);
+      for (let c = 0; c < ab.numberOfChannels; c++) {
+        const d = ab.getChannelData(c);
+        for (let i = 0; i < ab.length; i++) mono[i] += d[i] / ab.numberOfChannels;
+      }
+      const onsets = findOnsets(mono, ab.sampleRate);
+      voiceRef.current = { name: f.name, onsets, dur: ab.duration };
+      setVoice({ name: f.name, n: onsets.length, dur: ab.duration });
+      setStatus(`语音：${f.name} · ${onsets.length} 个音节`);
+    } catch (err) {
+      voiceRef.current = null; setVoice(null);
+      setTrackErr('这段音频解不开：' + (err?.message || err).slice(0, 80));
+    }
+  };
+
+  const clearTrack = () => {
+    trackRef.current = null;
+    setTrack(null); setTrackBusy(null); setTrackErr('');
+    setStatus('动作已清除，回到待机');
+  };
+  const clearVoice = () => {
+    voiceRef.current = null;
+    setVoice(null); setSpeaking(false);
+    setStatus('语音已清除');
+  };
+
   const snapshot = () => {
     const scene = sceneRef.current;
     if (!scene) return;
@@ -301,7 +411,8 @@ export default function WorldNative({ node, ctx }) {
             look[1] + Math.sin(camAt.el) * camAt.dist,
             look[2] + Math.cos(camAt.az) * Math.cos(camAt.el) * camAt.dist,
           ];
-          scene.render({ eye, target: look, charPos: pos, charYaw: yaw, pose: idlePose(t), t });
+          const { pose, face } = poseAt(t);
+          scene.render({ eye, target: look, charPos: pos, charYaw: yaw, pose, face, t });
         },
       });
       const url = URL.createObjectURL(blob);
@@ -325,9 +436,11 @@ export default function WorldNative({ node, ctx }) {
 
   /* 无头钩子：断言/截图只读这里，不靠翻 DOM 猜状态 */
   useEffect(() => {
-    window.__worldNative = () => ({ ready, backend, stats, scene: sceneRef.current, paste: pasteStructure });
+    window.__worldNative = () => ({ ready, backend, stats, scene: sceneRef.current, paste: pasteStructure,
+      track: track && { name: track.name, frames: track.frames, duration: track.duration },
+      voice: voice && { name: voice.name, n: voice.n, dur: voice.dur }, speaking });
     return () => { delete window.__worldNative; };
-  }, [ready, backend, stats]);
+  }, [ready, backend, stats, track, voice, speaking]);
   return (
     <div className="world-panel">
       <AreaHeader
@@ -337,7 +450,7 @@ export default function WorldNative({ node, ctx }) {
         right={(
           <>
             <span className="mono" style={{ color: 'var(--tx-3)' }}>{backendLabel} · {fps ? `${fps.toFixed(0)} fps` : '—'}</span>
-            <a className="tb-btn world-legacy" href="./world.html" target="_blank" rel="noreferrer" title="视频追踪 / 语音 / 60fps 导出等完整工具">
+            <a className="tb-btn world-legacy" href="./world.html" target="_blank" rel="noreferrer" title="曲线/轨道编辑、60fps 导出等完整工具">
               完整 WorldApp
             </a>
           </>
@@ -345,7 +458,7 @@ export default function WorldNative({ node, ctx }) {
       >
         <span className="ttl">世界</span>
         <span className="divider" />
-        <span className="mono" style={{ color: 'var(--tx-3)' }}>原生舞台 · 存档 / 相机 / 时刻 / 传送</span>
+        <span className="mono" style={{ color: 'var(--tx-3)' }}>原生舞台 · 存档 / 相机 / 时刻 / 动作</span>
       </AreaHeader>
 
       <div className="area-body world-native">
@@ -389,6 +502,45 @@ export default function WorldNative({ node, ctx }) {
                 VRAM {fmt(stats.mb, 1)}MB
               </p>
             ) : <p className="wn-mono dim">未载入 · 天空与角色可先预览</p>}
+          </section>
+
+          <section className="wn-sec">
+            <h4><PersonStanding size={12} /> 动作</h4>
+            <label className="wn-field"><span>追踪精度</span>
+              <select className="sel" value={trackTier} onChange={(e) => setTrackTier(e.target.value)} disabled={!!trackBusy}>
+                {TRACK_TIERS.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+              </select>
+            </label>
+            <div className="wn-row">
+              <label className="wn-file"><Upload size={11} /> 视频
+                <input type="file" accept="video/*" onChange={uploadVideo} disabled={!!trackBusy} />
+              </label>
+              <label className="wn-file"><AudioLines size={11} /> 语音
+                <input type="file" accept="audio/*" onChange={loadVoice} />
+              </label>
+            </div>
+            {trackBusy ? (
+              <p className="wn-status">{trackBusy}
+                {vidAbortRef.current ? <button className="wn-link" type="button" onClick={cancelTrack} style={{ marginLeft: 6 }}>取消</button> : null}
+              </p>
+            ) : null}
+            {trackErr ? <p className="wn-status" style={{ color: 'var(--warn)' }}>{trackErr}</p> : null}
+            {track ? (
+              <div className="wn-mono">
+                {track.name.slice(0, 18)} · {track.frames} 帧 / {track.duration.toFixed(1)}s
+                <button className="wn-link" type="button" onClick={clearTrack} style={{ marginLeft: 6 }}>清除</button>
+              </div>
+            ) : <p className="wn-hint">20s 内视频 → 33 点动作轨道，循环驱动舞台与 MP4</p>}
+            {voice ? (
+              <div className="wn-mono">
+                {voice.name.slice(0, 16)} · {voice.n} 音节 / {voice.dur.toFixed(1)}s
+                <button className="wn-link" type="button" onClick={clearVoice} style={{ marginLeft: 6 }}>清除</button>
+              </div>
+            ) : null}
+            <label className="wn-check">
+              <input type="checkbox" checked={speaking} disabled={!voice?.n} onChange={(e) => setSpeaking(e.target.checked)} />
+              说话（语音驱动头部）
+            </label>
           </section>
 
           <section className="wn-sec">
@@ -474,7 +626,7 @@ export default function WorldNative({ node, ctx }) {
                 <button className="wn-link" type="button" onClick={cancelExport}>取消</button>
               </div>
             ) : null}
-            <p className="wn-hint">MP4 用当前机位固定拍摄；视频动作追踪、语音驱动 → 完整 WorldApp</p>
+            <p className="wn-hint">MP4 用当前机位固定拍摄，动作轨道和语音点头一并写入</p>
           </section>
         </aside>
       </div>
