@@ -296,7 +296,14 @@ function synthBlock(name) {
     const T = 'entity/decorated_pot/decorated_pot_base';
     const uv = boxUV({ u: -14, v: 13, w: 14, h: 16, d: 14, texW: 32, texH: 32 });
     const clamp = (r) => [Math.max(0, r[0]), Math.max(0, r[1]), Math.min(32, r[2]), Math.min(32, r[3])];
-    return { faces: boxFaces([1, 0, 1], [15, 16, 15], T).map((f) => ({ ...f, uv: clamp(uv[f.dir]) })), synth: 1 };
+    /* 罐口：原版 neck 是 addBox(4,17,4, 8,3,8)，模型坐标比方块高出几格；
+     * 这里压回 14..16 让它落在方块内。 */
+    const nu = boxUV({ u: 0, v: 0, w: 8, h: 3, d: 8, texW: 32, texH: 32 });
+    return {
+      faces: [...boxFaces([1, 0, 1], [15, 16, 15], T).map((f) => ({ ...f, uv: clamp(uv[f.dir]) })),
+        ...boxFaces([4, 14, 4], [12, 16, 12], T).map((f) => ({ ...f, uv: clamp(nu[f.dir]) }))],
+      synth: 1,
+    };
   }
   if (/:conduit$/.test(name)) {
     /* 潮涌核心：3x3x3 的壳 + 中间的眼睛，这里按 8 夫的立方近似 */
