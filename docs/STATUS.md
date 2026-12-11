@@ -23,7 +23,7 @@ Nothing is listed as done on the strength of it compiling.
 | Behaviour machine (`brain.js`) | done | Two-frame behaviour stills |
 | Walk-along-polyline (`__walk`) | done | Rendered sequence |
 | GL2 backend | done | Every still in this repo |
-| WebGPU backend | **verified on hardware** | Clear/night frames match GL2 (mean 0.63 / 0.57); the new weather pass still diverges (mean 8.8) |
+| WebGPU backend | **verified on hardware** | Clear/night frames match GL2 (mean 0.63 / 0.57); weather is down from 8.76 to 8.45 after the canvas-alpha fix, and the `solid` probe from 4.93 to 1.955 |
 | MP4 export at 60 fps | done | End-to-end regression |
 | 26.4 calibration (scale, shadow, gait, death, hurt flash) | done | Values read from decompiled source, then rendered |
 | Two test skins (`?skin=a`, `?skin=b`) | done | Rendered, and used to settle the mirror question |
@@ -217,6 +217,38 @@ Ordered by "what unblocks the most".
    puppeteer scripts were never affected because `page.goto` does it for you.
 
    Frame rates on the Iris Xe at this pose: GL2 52–54 fps, WebGPU 137 fps.
+
+   **Round 2 — one root cause found, one probe withdrawn.**
+
+   - **Root cause (fixed): the WebGL2 canvas was not opaque.** `gl2.js` called
+     `getContext('webgl2', {antialias:true, preserveDrawingBuffer:true})`, so `alpha` defaulted to
+     `true` and the browser composited the drawing buffer over the page background a second time
+     using its alpha channel — exactly where the rain pass had left pixels semi-transparent. The
+     WebGPU swapchain is `alphaMode:'opaque'` and skips that step, so the two backends were being
+     asked different questions. `alpha:false` is now passed explicitly.
+     Effect on `?raindbg=solid` (white quads at a constant 0.5 — geometry and blend only):
+     mean **4.93 → 1.955**, max 165, >8 8.55 %, and the white-pixel share matches to a tenth of a
+     point (GL2 48.74 % / WebGPU 48.64 %).
+   - **What is left.** The normal rain frame moved only 8.762 → **8.45** (24.4 % >8, 16.8 % >32), so
+     the canvas accounted for about a tenth of the gap. Two new probes bracket the remainder:
+
+     | probe | what the rain fragment returns | mean | >8 |
+     | --- | --- | --- | --- |
+     | `?raindbg=lit` | opaque, `lightColour + fog` only | 0.219 | 0.74 % |
+     | `?raindbg=alpha` | white, alpha `= texA·vA` | 8.463 | 24.46 % |
+
+     Colour, lightmap and fog are clean; the residual is entirely in the alpha that reaches the
+     blender, or in how many such fragments survive depth.
+   - **A probe that had to be withdrawn.** `?raindbg=vtxa|texa|aprod|afine` (values 9–12 on the same
+     `rainFlat` slot) return an opaque grey so that vertex alpha and texture alpha can be compared
+     separately. On this machine all four draw the world **black** — sky, terrain and clouds gone,
+     only rain streaks and the character left — identically on both backends, so every number they
+     produced (0.49–0.52) compares two black frames and is not evidence. They were deleted from
+     both shaders. Caveat for next time: `rainFlat` rides in `lmf.w`, and that slot is evidently not
+     free — further splitting needs a dedicated debug uniform, not a bigger magic number.
+   - **Next instrument (not built yet).** Render the rain pass into an offscreen `rgba16float`
+     target on both backends and read it back with `readPixels` / `copyTextureToBuffer`. That gives
+     the real per-pixel alpha and fragment count instead of a blended 8-bit inference.
 
 ## 5. Lightmap port (this pass)
 

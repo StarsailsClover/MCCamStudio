@@ -271,6 +271,13 @@ vec3 lightColour(float p) {
 }
 void main(){
   vec4 c = texture(uTex, vUV) * vec4(1.0, 1.0, 1.0, vA);
+  if (uRainFlat > 7.5) {
+    /* 只看光照+雾：不透明的「亮色」片，两边颜色应该一致 */
+    float fogL = smoothstep(uFog.x, uFog.y, length(vW - uEye)) * 0.9;
+    o = vec4(mix(lightColour(vLight), uFogCol, fogL), 1.0); return;
+  }
+  if (uRainFlat > 6.5) { o = vec4(1.0, 1.0, 1.0, c.a); return; }
+  if (uRainFlat > 5.5) { o = vec4(0.0, 0.0, 0.0, 0.03125); return; }
   if (uRainFlat > 3.5) {
     vec2 q = floor(vW.xz);
     float h = fract(dot(q, vec2(0.6180339, 0.3770339)));
@@ -308,6 +315,9 @@ export class Gl2Backend {
     const gl = canvas.getContext('webgl2', {
       antialias: true,
       preserveDrawingBuffer: true,
+      /* 不透明画布：alpha:true 时半透明像素会被浏览器跟页面底色再合成一次，
+       * WebGPU 那边 canvas 是 opaque，不吃这一步，两边条件就不对等了 */
+      alpha: false,
       powerPreference: 'high-performance',
     });
     if (!gl) throw new Error('WebGL2 unavailable');
@@ -329,7 +339,7 @@ export class Gl2Backend {
     /* 调试：?raindbg=flat 把雨柱涂成不透明黑，用来把「几何/覆盖」和「着色」分开 */
     /* flat=不透明黑（只看覆盖）/ solid=半透明白（只看混合）/ texonly=只取贴图（只看采样） */
     const rd = new URLSearchParams(location.search).get('raindbg');
-    this.rainFlat = rd === 'flat' ? 1 : rd === 'solid' ? 2 : rd === 'texonly' ? 3 : rd === 'index' ? 4 : 0;
+    this.rainFlat = rd === 'flat' ? 1 : rd === 'solid' ? 2 : rd === 'texonly' ? 3 : rd === 'index' ? 4 : rd === 'layers' ? 6 : rd === 'alpha' ? 7 : rd === 'lit' ? 8 : 0;
     this.loc = new WeakMap();
 
     /* 雨 / 雪：两张 64×256 的竖直条带纹理，T 方向必须能重复（v = y*0.25 + offset） */

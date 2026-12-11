@@ -5,7 +5,12 @@
 import { BONE_COUNT, BONE_INDEX, BEND_POINT } from '../../lib/charGeom.js';
 import { ONION_ALPHA } from '../../lib/onion.js';
 
-const SAMPLES = 4;
+/* 采样数：默认 4× MSAA 解析到交换链；`?samples=1` 强制单采样（排查混合差异用） */
+const SAMPLES = (() => {
+  const q = new URLSearchParams(location.search).get('samples');
+  const n = q ? Number(q) : 4;
+  return [1, 2, 4].includes(n) ? n : 4;
+})();
 /* 布局：vp 0 · model 64 · bones 128（BONE_COUNT×64，6 根 = 384）·
  * 尾部 15 个 vec4（eye/fogp/cam/rightv/upv/fwdv/sunv/charl/skyh/skyz/skyc/
  * bendv/bendy/ghost/ovl）从 128 + BONE_COUNT×64 开始，到 752 结束。
@@ -387,6 +392,14 @@ struct VOut {
 }
 
 @fragment fn fs(i: VOut) -> @location(0) vec4f {
+  var c0 = textureSample(tex, samp, i.uv);
+  c0 = vec4f(c0.rgb, c0.a * i.a);
+  if (u.lmf.w > 7.5) {
+    let fog0 = smoothstep(u.fogp.x, u.fogp.y, length(i.w - u.eye.xyz)) * 0.9;
+    return vec4f(mix(lightColour(i.l), u.skyh.xyz, fog0), 1.0);
+  }
+  if (u.lmf.w > 6.5) { return vec4f(1.0, 1.0, 1.0, c0.a); }
+  if (u.lmf.w > 5.5) { return vec4f(0.0, 0.0, 0.0, 0.03125); }
   if (u.lmf.w > 3.5) {
     /* 按列上色：同一根柱子同一个色，缺片/少层一眼看出来 */
     let q = floor(i.w.xz);
@@ -496,7 +509,7 @@ export class WebGpuBackend {
     /* 调试：?raindbg=flat 把雨柱涂成不透明黑，用来把「几何/覆盖」和「着色」分开 */
     /* flat=不透明黑（只看覆盖）/ solid=半透明白（只看混合）/ texonly=只取贴图（只看采样） */
     const rd = new URLSearchParams(location.search).get('raindbg');
-    this.rainFlat = rd === 'flat' ? 1 : rd === 'solid' ? 2 : rd === 'texonly' ? 3 : rd === 'index' ? 4 : 0;
+    this.rainFlat = rd === 'flat' ? 1 : rd === 'solid' ? 2 : rd === 'texonly' ? 3 : rd === 'index' ? 4 : rd === 'layers' ? 6 : rd === 'alpha' ? 7 : rd === 'lit' ? 8 : 0;
     this.chunks = [];
     this.uboData = new Float32Array(UBO_BYTES / 4);
     this.size = [0, 0];
@@ -703,7 +716,7 @@ export class WebGpuBackend {
       if (err.length) throw new Error('WGSL: ' + err.map((m) => `${m.lineNum}:${m.message}`).join('; '));
     }
     return device.createRenderPipeline({
-      layout: 'auto',
+      layout: opts.layout || 'auto',
       vertex: { module, entryPoint: 'vs', buffers: vertex?.buffers || [] },
       fragment: { module, entryPoint: 'fs', targets: [{ format: this.format, blend: opts.additive ? BLEND_ADD : opts.blend ? BLEND : undefined }] },
       primitive: { topology: 'triangle-list', cullMode: 'none' },
@@ -1225,7 +1238,13 @@ export class WebGpuBackend {
 
     const enc = this.device.createCommandEncoder();
     const pass = enc.beginRenderPass({
-      colorAttachments: [{
+      colorAttachments: [SAMPLES === 1 ? {
+        /* 单采样：直接画进交换链，没有 resolve 这一步 */
+        view: this.ctx.getCurrentTexture().createView(),
+        clearValue: { r: s.atm.horizon[0], g: s.atm.horizon[1], b: s.atm.horizon[2], a: 1 },
+        loadOp: 'clear',
+        storeOp: 'store',
+      } : {
         view: this.msaaView,
         resolveTarget: this.ctx.getCurrentTexture().createView(),
         clearValue: { r: s.atm.horizon[0], g: s.atm.horizon[1], b: s.atm.horizon[2], a: 1 },
