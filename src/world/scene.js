@@ -16,7 +16,7 @@ import {
 } from './weather.js';
 import { BIOME_INFO_NOISE } from './noise.js';
 import { applyProps, placeAnimDemo } from './props.js';
-import { loadTimelines, tickFromHour, moonPhaseOf, atmosphericFog, renderDistanceFog, rgbOf } from './env.js';
+import { loadTimelines, tickFromHour, moonPhaseOf, atmosphericFog, renderDistanceFog, rgbOf, MEDIUM_FOG, mediumFogRange } from './env.js';
 import { lightmapParams } from './lightmap.js';
 import { sunDir } from './sky.js';
 import { buildStars, buildSunriseFan, placeSunriseFan, starRotation, buildSunQuad, buildMoonQuad, sunAngleOf } from './skymesh.js';
@@ -72,6 +72,14 @@ export class WorldScene {
      * 时间用相机同一根时钟推进，导出的成片和预览走的是同一条曲线。 */
     this.dayRate = Number(q.get('day') || 0) || 0;
     this.hourBase = this.hour;
+    /* `?moon=0..7` 钉住月相拍定格；不给就按世界天数取样（见 render）。
+     * Number(null) === 0，所以先判 null；非数字一律当没给，别把 NaN 送进贴图格子 */
+    const mq = q.get('moon');
+    const mv = mq == null ? NaN : Number(mq);
+    this.moonOverride = Number.isFinite(mv) ? ((Math.round(mv) % 8) + 8) % 8 : null;
+    /* `?medium=water|lava` 强制介质雾，拍定格用；不给就按眼睛所在方块判 */
+    const mo = q.get('medium');
+    this.mediumOverride = mo === 'water' || mo === 'lava' || mo === 'air' ? mo : null;
     /* 太阳方向的明暗：正对太阳的面亮、背光面暗。?sunshade=off 关掉做 A/B */
     this.sunShade = q.get('sunshade') === 'off' ? 0 : 1;
     this.fog = [60, 150];
@@ -122,12 +130,8 @@ export class WorldScene {
     this.skyStars = buildStars();
     this.skyFan = buildSunriseFan();
     /* 天体：原版 textures/environment/celestial/sun.png 与 8 张月相图（bake-celestial 拼成 4×2）。
-     * 月相按 timeline/moon.json 取样，取样点见 render() 里的 totalTicks。演示存档没有 level.dat，
-     * 日历从 day 0 起算；`?moon=0..7` 可以钉住某一相拍定格。 */
-    const mq = q.get('moon');
-    /* Number(null) === 0，所以先判 null；非数字一律当没给，别把 NaN 送进贴图格子 */
-    const mv = mq == null ? NaN : Number(mq);
-    this.moonOverride = Number.isFinite(mv) ? ((Math.round(mv) % 8) + 8) % 8 : null;
+     * 月相按 timeline/moon.json 取样，取样点见 render() 里的 totalTicks。
+     * 演示存档没有 level.dat，日历从 day 0 起算（覆盖值在构造函数里从 URL 读）。 */
     this.moonPhase = this.moonOverride ?? 0;
     this.backend.setCelestial({ sun: sunImg, moon: moonImg });
     /* 雨/雪贴图：原版 textures/environment/rain.png / snow.png（64×256） */
@@ -343,6 +347,19 @@ export class WorldScene {
    * 基色缺省取 dimension_type/overworld.json 的值，没有任何手挑常数。
    * 原版的 attribute probe 在相机处做空间插值，这里按相机所在群系单点取样。
    */
+  /* 相机所在的介质：FogRenderer 用 camera.getFluidInCamera() 判 WATER / LAVA，
+   * 这里按眼睛所在方块的名字判，判不出来就是空气 */
+  mediumAt(eye) {
+    /* ?medium=water|lava 是拍定格用的调试开关，和 ?raindbg 一个路数，平时按方块判 */
+    if (this.mediumOverride) return this.mediumOverride === 'air' ? null : this.mediumOverride;
+    if (!this.world || !this.world.blockNameAtWorld) return null;
+    const x = Math.floor(eye[0]), y = Math.floor(eye[1]), z = Math.floor(eye[2]);
+    const name = this.world.blockNameAtWorld(x, y, z);
+    if (name === 'minecraft:water') return 'water';
+    if (name === 'minecraft:lava') return 'lava';
+    return null;
+  }
+
   atmosphere(hour, eye, wx = { rain: 0, thunder: 0 }) {
     const tick = tickFromHour(hour);
     const bt = this.world?.biomes;
@@ -399,6 +416,15 @@ export class WorldScene {
     atm.horizon = atmosphericFog({ fog: atm.fog, sky: atm.sky, renderDistanceChunks: this.radius || 8 });
     /* AtmosphericFogEnvironment.setupFog 的雨项：start -= 160*m，end -= 256*m（有下限 96） */
     atm.fogRange = rainFogRange(this.fog || renderDistanceFog(this.radius || 8), this.rainFogMul);
+    /* 眼睛泡在水/岩浆里时按介质雾覆盖：距离与颜色都来自 WaterFogEnvironment /
+     * LavaFogEnvironment（这两个环境的 skyEnd、cloudEnd 就是 environmentalEnd，
+     * 所以雾色同时当地平线色用，天空整块被压成这个颜色） */
+    const med = this.mediumAt(eye);
+    if (med) {
+      atm.fogRange = mediumFogRange(med, { renderDistance: (this.radius || 8) * 16 });
+      atm.fog = MEDIUM_FOG[med].color;
+      atm.horizon = MEDIUM_FOG[med].color;
+    }
     /* SkyRenderer.rainBrightness = 1 - rainLevel：日月贴图的 alpha 跟着雨量掉 */
     atm.rainBrightness = 1 - Math.max(0, Math.min(1, wx.rain || 0));
     return atm;
