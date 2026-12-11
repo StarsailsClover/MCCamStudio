@@ -6,9 +6,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AreaHeader } from './AreaTree.jsx';
 import { Popover, MenuItem, MenuCat, IconButton, NumberField, Segmented } from './widgets.jsx';
-import { Package, Download, ChevronDown, RotateCw, Sun, Grid3x3, Square, Check, Search } from './icons.jsx';
+import { Package, Box, Download, ChevronDown, RotateCw, Sun, Grid3x3, Square, Check, Search } from './icons.jsx';
 import { createItemView } from '../item/render.js';
 import { VoxelItemView } from '../item/voxelView.js';
+import { buildPack } from '../item/pack.js';
 
 const BASE = '/items';
 const SIZES = [16, 32, 64, 128, 256];
@@ -350,6 +351,7 @@ export default function ItemStudio({ node, ctx }) {
       sheet: (cell) => buildSheet(cell),
       voxel: () => voxelRef.current?.stats,
       block: (id) => setBlockLink(id.includes(':') ? id : `minecraft:${id}`),
+      pack: async () => { const r = await buildCurrentPack(); if (!r) return null; let s = ''; for (let i = 0; i < r.zip.length; i++) s += String.fromCharCode(r.zip[i]); return { name: r.name, size: r.zip.length, b64: btoa(s) }; },
     };
   }, [data, patchUi, ui.item, st.size, buildSheet]);
 
@@ -359,6 +361,27 @@ export default function ItemStudio({ node, ctx }) {
   const shortBlock = blockLink ? blockLink.replace(/^minecraft:/, '').replace(/_/g, ' ') : '';
   const label = item?.label || shortBlock || '载入中…';
   const camDeg = cam ? { az: cam.az * 180 / Math.PI, el: cam.el * 180 / Math.PI, zoom: cam.zoom } : null;
+  const buildCurrentPack = async () => {
+    const v = voxelRef.current;
+    if (!voxelActiveRef.current || !v?.grid) return null;
+    const id = (blockLink || `minecraft:${st.name}`).replace(/^minecraft:/, '');
+    return buildPack([{ grid: v.grid, meta: { id, base: label, version: '26.4', packFormat: 104 } }]);
+  };
+  const exportPack = async () => {
+    setSheetMsg('打包资源包…');
+    try {
+      const r = await buildCurrentPack();
+      if (!r) { setSheetMsg('资源包：先切到体素方块'); return; }
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([r.zip], { type: 'application/zip' }));
+      a.download = `${r.name}-mccs.zip`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      setSheetMsg(`${r.name} · ${(r.zip.length / 1024).toFixed(0)}KB`);
+    } catch (e) {
+      setSheetMsg('资源包失败：' + e.message);
+    }
+  };
   const setCam = (patch) => {
     if (voxelActive && voxelRef.current) {
       voxelRef.current.setCamera(patch);
@@ -382,6 +405,7 @@ export default function ItemStudio({ node, ctx }) {
             <span className="mono" style={{ color: 'var(--tx-3)' }}>{sheetMsg || `${st.size}px`}</span>
             <IconButton icon={Grid3x3} title="批量图标：47 个物品拼一张 PNG（8 列）" onClick={exportSheet} size={14} />
             <IconButton icon={Download} title="导出图标（PNG，透明底）" onClick={exportPng} size={14} />
+            <IconButton icon={Box} title="导出资源包（.zip，原版 item_model）" onClick={exportPack} size={14} />
             <IconButton icon={Square} title="侧栏（N）" on={ui.itemPanel} onClick={() => patchUi({ itemPanel: !ui.itemPanel })} size={14} />
           </>
         }

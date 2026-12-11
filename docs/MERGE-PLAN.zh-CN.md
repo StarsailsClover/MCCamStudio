@@ -70,8 +70,9 @@ git -C /tmp/mccs-merge diff --name-only --diff-filter=U
 - ✅ **C · EntityStudio 第六工作区（alpha.42）**：`src/entity/*` 已移植，`EntityView` 从远端 `#cv` 单页脚本抽成可挂载类；
   实体区域接进布局 / `AREA_KINDS` / 顶栏，右栏模型 / 片段 / 时间 / 贴图 / 骨骼；四张 64×64 皮肤进 `public/entity/`；
   `ui:assert` 增加实体区（面数 42、贴图就绪、画布像素），`ui:audit` 增加 `.entity-row` 20px。
-- ✅ **D · 物品引擎升级（alpha.43）**：移植 `catalog / grid / voxelize / mesh / pick / render`，新增 `VoxelItemView`；
-  方块走 16³ 体素壳，平板物品保留旧四边形；`?block=` 深链与特殊物品按方块打开；`npm run item:voxel` 对照验收。
+- ✅ **D · 物品引擎升级（alpha.43/44）**：移植 `catalog / grid / voxelize / mesh / pick / render`，新增 `VoxelItemView`；
+  方块走 16³ 体素壳，平板物品保留旧四边形；`?block=` 深链与特殊物品按方块打开；`item:voxel` 对照验收；
+  `pack.js` 导出原版 `item_model` 资源包，`item:pack` 校验 zip / CRC。
 - ⏳ E · 收口合并（仅剩 README / package / lock 三处）
 
 ## 推荐路线：以本分支为壳，分四批移植

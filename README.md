@@ -21,7 +21,7 @@ npm run build          # static bundle in dist/
 Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x, y, z, yaw)`,
 `window.__fog(near, far)`, `window.__world()`, `window.__sec(s)`, `window.__exportB64()`.
 
-## What works today (v26.1.0-alpha.43)
+## What works today (v26.1.0-alpha.44)
 
 - **Real save → real geometry.** Region files are parsed (header table, zlib chunk, NBT), sections become a
   6-face-culled mesh with per-corner AO, one VAO per chunk. Radius 4 on the bundled save:
@@ -51,6 +51,9 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   geometry-free and never clip at the far plane. `?clouds=off` disables them; View → Overlay → Clouds toggles them live.
 - **Studio mode.** View → 摄影棚（无世界） (or `?world=off`) skips the save and draws a 1-unit ring floor
   with eight fading grid lines and a centre accent, keeping the contact shadow under the feet.
+- **Item resource pack.** A voxel block exports as a `.zip` with `pack.mcmeta`, an `item_model` entry,
+  per-face baked textures and a model, ready for `resourcepacks/`; `npm run item:pack` checks the zip
+  structure and CRC.
 - **Voxel item engine.** Blocks now render as 16³ vertex-coloured voxel shells (`catalog` / `voxelize` /
   `mesh` / `pick`), while the 47 curated sprites keep the quad renderer. `?block=minecraft:stone`
   opens any block; hovering reports voxel coordinates.
@@ -333,6 +336,7 @@ See [`docs/DEV.md`](docs/DEV.md) for the full workflow, the mdl command surface 
 - `npm run perf:check` — 播放 4 秒，比对时间轴推进率与渲染帧时间分位
 - `npm run struct:sheet` — 六个结构样本 → `out/struct-sheet.png`（1152×820）
 - `npm run item:sheet` — 47 个物品 → `out/item-sheet.png`（1024×996，8 列带名字）
+- `npm run item:pack` — 草方块 → `out/item-pack.zip`（原版 `item_model` 资源包，校验 zip / CRC）
 
 ## Notes
 

@@ -56,6 +56,21 @@ v.pickAt(x, y);                         // 屏幕 → 射线 → 体素坐标
 npm run item:voxel    # 12 个方块各出体素/旧图两张 128px 图标，拼对照图 + RMSE
 ```
 
+## 资源包导出（alpha.44）
+
+顶栏的盒子图标把当前体素方块烘成原版能直接吃的 zip：
+
+```bash
+npm run item:pack     # 默认草方块 → out/item-pack.zip，检查结构 + CRC
+```
+
+- `pack.js` 按六个朝向把露面烘成小图，再做 2D 贪心矩形合并——一个同色矩形 = 一个
+  0.01 厚的单面 element，所以不会给每个 texel 都塞一个 cube。
+- zip 里是 `pack.mcmeta` + `assets/mccs/items/<name>.json`（`minecraft:item_model`）+
+  `models/item/<name>.json` + 逐面烘焙贴图 + `README.txt`（含 `/give` 示例）。
+- 草方块这种 16³ 满壳约 1,158 个 element / 249 KB；透明或单色方块会小很多。
+- `npm run item:pack` 会读中央目录、断言 `pack.mcmeta` / item / model / 贴图存在，并跑 `unzip -t` 校验 CRC。
+
 ## 资产管线
 
 ```bash
@@ -133,7 +148,7 @@ WebGL 里 `v=0` 是图片首行，所以最后除以 16 直接用，不再翻一
 
 ## 下一步
 
-1. **资源包烘焙**：把体素网格按面合并成 `assets/mccs` + `pack.mcmeta`（`pack.js` 尚未接进 UI）。
+1. **原版实机验收**：把导出的 zip 放进 26.4 的 `resourcepacks/`，确认 `item_model` 在物品栏 / 手上 / 掉落物三种上下文都对。
 2. **自定义模型**：读 Blockbench 的 `.bbmodel` 和资源包里的 `models/item/*.json`（现在只读 jar）。
 3. **材质覆盖**：给 `tintindex` 换群系色、给皮革/药水加染色层。
 4. **批量导出**：拼图已做（`npm run item:sheet`，**界面里物品区头的网格按钮**同一条路径，
