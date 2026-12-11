@@ -70,3 +70,11 @@ wired yet.
 
 Steps 1–2 belong to the world line; 3–6 need the entity and UI lines (models, item rendering, menu layout), which is
 why this file only fixes the contract and the constants.
+
+### Step 3 status (partial)
+
+`src/world/raycast.js` implements `Entity.pick` as the vanilla voxel walk (three-axis `tMax`/`tDelta`, nearest
+boundary first) against the collision shape, with reach 4.5 / 5.0. `scene.pickFrom(origin, dir, reach)` exposes it and
+`window.__pickLook()` runs it along the current camera direction. Destroy progress and block edits still need the
+hardness table, which lives in `Blocks.java` registrations rather than in a data file, so it has to be extracted from
+the decompiled class before `Block.getDestroyProgress` can be honoured.

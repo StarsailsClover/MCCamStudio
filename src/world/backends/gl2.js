@@ -188,16 +188,16 @@ void main(){
 }`;
 
 const VS_SHADOW = `#version 300 es
-in vec3 aPos; in vec2 aUv; uniform mat4 uVP;
-out vec2 vUv;
-void main(){ vUv=aUv; gl_Position=uVP*vec4(aPos,1.0); }`;
+in vec3 aPos; in vec2 aUv; in float aA; uniform mat4 uVP;
+out vec2 vUv; out float vA;
+void main(){ vUv=aUv; vA=aA; gl_Position=uVP*vec4(aPos,1.0); }`;
 
 const FS_SHADOW = `#version 300 es
 precision highp float;
-in vec2 vUv; out vec4 o;
+in vec2 vUv; in float vA; out vec4 o;
 void main(){
   float r = length(vUv);
-  float a = (1.0 - smoothstep(0.28, 1.0, r)) * 0.66;
+  float a = (1.0 - smoothstep(0.28, 1.0, r)) * vA;
   if (a < 0.004) discard;
   o = vec4(0.03, 0.04, 0.06, a);
 }`;
@@ -394,15 +394,18 @@ export class Gl2Backend {
     gl.bindVertexArray(this.shVao);
     this.shBuf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, this.shBuf);
-    this.shCap = 6 * 5;
+    this.shCap = 6 * 6;
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(this.shCap), gl.DYNAMIC_DRAW);
     {
       const lp = gl.getAttribLocation(this.progSh, 'aPos');
       const lu = gl.getAttribLocation(this.progSh, 'aUv');
+      const la = gl.getAttribLocation(this.progSh, 'aA');
       gl.enableVertexAttribArray(lp);
-      gl.vertexAttribPointer(lp, 3, gl.FLOAT, false, 20, 0);
+      gl.vertexAttribPointer(lp, 3, gl.FLOAT, false, 24, 0);
       gl.enableVertexAttribArray(lu);
-      gl.vertexAttribPointer(lu, 2, gl.FLOAT, false, 20, 12);
+      gl.vertexAttribPointer(lu, 2, gl.FLOAT, false, 24, 12);
+      gl.enableVertexAttribArray(la);
+      gl.vertexAttribPointer(la, 1, gl.FLOAT, false, 24, 20);
     }
     gl.bindVertexArray(null);
 
@@ -1090,7 +1093,7 @@ export class Gl2Backend {
       gl.polygonOffset(-2, -4);
       gl.depthMask(false);
       gl.bindVertexArray(this.shVao);
-      gl.drawArrays(gl.TRIANGLES, 0, s.shadow.length / 5);
+      gl.drawArrays(gl.TRIANGLES, 0, s.shadow.length / 6);
       gl.bindVertexArray(null);
       gl.depthMask(true);
       gl.disable(gl.POLYGON_OFFSET_FILL);

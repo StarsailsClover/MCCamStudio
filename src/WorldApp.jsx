@@ -1524,6 +1524,17 @@ export default function App() {
       window.__pad = padRef.current;
     }
     window.__charState = () => ({ ...charRef.current, cam: { ...camRef.current } });
+    window.__pickLook = (reach = 4.5) => {
+      const s = sceneRef.current;
+      if (!s) return null;
+      const { az, el, dist } = camRef.current;
+      const c = charRef.current.pos;
+      const look = [c[0], c[1] + 1.6, c[2]];
+      const eye = [look[0] + Math.sin(az) * Math.cos(el) * dist, look[1] + Math.sin(el) * dist, look[2] + Math.cos(az) * Math.cos(el) * dist];
+      const d = [look[0] - eye[0], look[1] - eye[1], look[2] - eye[2]];
+      const n = Math.hypot(...d) || 1;
+      return s.pickFrom(eye, d.map((v) => v / n), Math.max(reach, n + 1));
+    };
     window.__world = () => ({ stats, scene: sceneRef.current });
     /* 调试：直接改一格方块 + 重建网格（无头取片摆头颅/方块实体样例用） */
     window.__block = (x, y, z, name, props = null) => sceneRef.current ? setBlock(sceneRef.current.world, x, y, z, name, props) : false;

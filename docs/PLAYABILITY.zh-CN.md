@@ -62,3 +62,10 @@
 6. **界面** —— 箱子 / 熔炉 / 合成台 / 村民交易面板。
 
 第 1–2 步归世界线；3–6 需要实体线与 UI 线的模型、物品渲染与界面排版，所以这份文件只定契约和常数。
+
+### 第 3 步现状（部分）
+
+`src/world/raycast.js` 按原版 `Entity.pick` 的体素走法（三轴 `tMax`/`tDelta`，先到边界者优先）对碰撞形状做拾取，
+reach 4.5 / 5.0；`scene.pickFrom(origin, dir, reach)` 暴露出来，`window.__pickLook()` 沿当前相机方向跑一次。
+破坏进度与方块编辑还缺硬度表——硬度写在 `Blocks.java` 的注册里，不在数据文件里，得先把反编译出来的类解析成表，
+`Block.getDestroyProgress` 才谈得上照搬。

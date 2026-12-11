@@ -18,6 +18,15 @@ const EMIT = {
 /* 会挡住光但本身半透明的：水/树叶，多衰减一点，免得水下全亮 */
 const DAMP = /water|leaves|ice/;
 
+/* Lightmap.getBrightness(level)：v/(4-3v) 的曲线，再按维度 ambient_light 提亮。
+ * 与 lightFactor 不是一回事：lightFactor 是网格化时乘到顶点上的明暗，
+ * 这一条只给实体阴影算 alpha 用（原版就只在这条路径用它）。 */
+export function lightBrightness(level, ambient = 0) {
+  const v = Math.max(0, Math.min(15, level)) / 15;
+  const curved = v / (4 - 3 * v);
+  return curved + ambient * (1 - curved);
+}
+
 /* 0..15 → 亮度系数。原版 15 级接近线性，这里压一点暗部对比 */
 export function lightFactor(l) {
   return 0.16 + 0.84 * Math.pow(l / 15, 1.8);

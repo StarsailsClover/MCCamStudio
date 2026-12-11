@@ -7,7 +7,8 @@ import { loadWorld, makeChunk, RegionSource } from './world.js';
 import { loadBiomes } from './biome.js';
 import { parseStructure } from '../struct/nbtStruct.js';
 import { meshChunk } from './mesher.js';
-import { buildLight, lightFactor } from './light.js';
+import { buildLight, lightFactor, lightBrightness } from './light.js';
+import { pick } from './raycast.js';
 import { buildCharGeometry, BONE_COUNT, BONE_INDEX, BONES } from '../lib/charGeom.js';
 import { loadCloudCells, cloudScroll, cloudOrigin, buildCloudMesh, cameraCloudPos } from './clouds.js';
 import {
@@ -581,7 +582,7 @@ export class WorldScene {
     }
     /* 炸掉的/消失的生物不画也不投影 */
     this.mobFrame = this.mobFrame.filter((m) => m && !m.gone);
-    const shadow = this.shadowData(charPos);
+    const shadow = this.shadowData(charPos, eye);
     /* 没有世界时给一块摄影棚地面，角色才有个可以站的地方 */
     const studio = this.world ? null : this.studioFor(charPos);
     /* 角色也吃环境光：站在洞口/洞里会跟着暗，别变成自发光 */
@@ -882,38 +883,55 @@ export class WorldScene {
     return this.studioData;
   }
 
-  /* 每帧重建的接地阴影：角色一块大圆斑，每只生物一块小的。
-   * 一个四边形 6 顶点 × 5 float，四角各自贴地；台阶落差超过半格就压平，免得阴影顺着悬崖垂下去。 */
-  shadowData(charPos) {
-    const count = 1 + this.mobs.length;
-    const need = count * 30;
-    if (!this.lastShadow || this.lastShadow.length < need) this.lastShadow = new Float32Array(need * 2);
-    const data = this.lastShadow;
-    /* 26.4 里玩家、僵尸、骷髅、苦力怕的影子半径全是 0.5 */
-    this.writeShadow(data, 0, charPos[0], charPos[1], charPos[2], 0.5);
-    (this.mobFrame || this.mobs).forEach((m, i) => {
-      this.writeShadow(data, (i + 1) * 30, m.x, m.y, m.z, 0.5);
-    });
-    return data.subarray(0, need);
+  /* 视线拾取（Entity.pick）：origin 是眼睛，dir 需归一化，reach 见 raycast.js */
+  pickFrom(origin, dir, reach) {
+    return this.world ? pick(this.world, origin, dir, reach) : null;
   }
 
-  writeShadow(data, off, cx, cy, cz, R) {
-    const base = cy + 0.02;
-    const gy = (x, z) => {
-      const y = this.world ? this.world.topSolid(Math.floor(x), Math.floor(z)) : null;
-      if (y == null) return base;
-      const h = y + 1 + 0.02;
-      return Math.abs(h - base) > 0.55 ? base : h;
-    };
-    const corners = [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]];
-    for (let i = 0; i < 6; i++) {
-      const [u, v] = corners[i];
-      const x = cx + u * R, z = cz + v * R;
-      data[off + i * 5] = x;
-      data[off + i * 5 + 1] = gy(x, z);
-      data[off + i * 5 + 2] = z;
-      data[off + i * 5 + 3] = u;
-      data[off + i * 5 + 4] = v;
+  /* 每帧重建的接地阴影，照 26.4 的 EntityRenderer.extractShadow 重写：
+   *   pow   = (1 - distSq/256) * shadowStrength(1.0)
+   *   depth = min(pow/0.5 - 1, radius)     —— 只往下找这么多格
+   *   每个 (x,z) 列里，从 floor(y-depth) 到 floor(y) 逐格看脚下那格是不是满方块；
+   *   亮度 = getMaxLocalRawBrightness(该格)（<=3 不投影），
+   *   alpha = clamp((pow - (y - 实体y) * 0.5) * 0.5 * getBrightness(亮度), 0, 1)。
+   * 所以影子跟着方块顶面走、随高度衰减、夜里/洞里自然消失——不是一块固定黑斑。 */
+  shadowData(charPos, cam) {
+    const out = [];
+    this.writeShadow(out, charPos, cam, 0.5);
+    (this.mobFrame || this.mobs).forEach((m) => { this.writeShadow(out, [m.x, m.y, m.z], cam, 0.5); });
+    const data = new Float32Array(out.length * 6);
+    for (let i = 0; i < out.length; i++) {
+      data[i * 6] = out[i][0]; data[i * 6 + 1] = out[i][1]; data[i * 6 + 2] = out[i][2];
+      data[i * 6 + 3] = out[i][3]; data[i * 6 + 4] = out[i][4]; data[i * 6 + 5] = out[i][5];
+    }
+    return data;
+  }
+
+  writeShadow(out, p, cam, R) {
+    const [cx, cy, cz] = p;
+    const dx = cx - cam[0], dy = cy - cam[1], dz = cz - cam[2];
+    const pow = 1 - (dx * dx + dy * dy + dz * dz) / 256;
+    if (pow <= 0) return;
+    /* 原版：pow/0.5 - 1 是「影子往下能伸多远」，最远 radius */
+    const depth = Math.min(pow / 0.5 - 1, R);
+    const x0 = Math.floor(cx - R), x1 = Math.floor(cx + R);
+    const z0 = Math.floor(cz - R), z1 = Math.floor(cz + R);
+    const y0 = Math.floor(cy - depth), y1 = Math.floor(cy);
+    const world = this.world;
+    for (let z = z0; z <= z1; z++) {
+      for (let x = x0; x <= x1; x++) {
+        for (let y = y0; y <= y1; y++) {
+          if (world && !world.occludesAt(x, y - 1, z)) continue;   /* 脚下不是满方块就没有投影面 */
+          const light = world ? world.lightAt(x, y, z) : 15;
+          if (light <= 3) continue;
+          const bright = lightBrightness(light);
+          const alpha = Math.max(0, Math.min(1, (pow - (y - cy) * 0.5) * 0.5 * bright));
+          if (alpha < 0.004) continue;
+          /* 影子贴在这格方块的顶面（y 平面），四角各自算 uv，纹理仍以实体为中心 */
+          const q = [[x, z], [x, z + 1], [x + 1, z + 1], [x, z], [x + 1, z + 1], [x + 1, z]];
+          for (const [vx, vz] of q) out.push([vx, y, vz, (vx - cx) / R, (vz - cz) / R, alpha]);
+        }
+      }
     }
   }
 
