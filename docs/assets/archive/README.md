@@ -3,6 +3,8 @@
 Old UI screenshots are kept here so the current `docs/assets/*.png` can be regenerated
 without losing earlier visual states.
 
+- `alpha.24/` — the screenshots generated for `26.2.0-alpha.24` (entity armor + native world).
+  Kept before the `alpha.25` world-mesher refresh.
 - `alpha.23/` — the screenshots generated for `26.2.0-alpha.23` (face channels and the
   graph channel list). Kept before the `alpha.24` entity-gear / native-world refresh.
 - `alpha.22/` — the screenshots generated for `26.2.0-alpha.22` (graph channel list,
