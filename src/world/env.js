@@ -94,6 +94,13 @@ export function tickFromHour(hour) {
   return ((t % 24000) + 24000) % 24000;
 }
 
+/* 月相：原版 data/minecraft/timeline/moon.json（clock overworld，period 192000，每 24000 tick 一个
+ * 键，键 0 = full_moon，键值就是 MoonPhase 的名字）。取样点 = 世界总 tick，与 Level.getMoonPhase()
+ * 同义：`(int)(dayTime / 24000) % 8`。字符串轨道是阶跃取样，所以只要整除取整即可。 */
+export function moonPhaseOf(totalTicks) {
+  return ((Math.floor(totalTicks / 24000) % 8) + 8) % 8;
+}
+
 /* AtmosphericFogEnvironment.getBaseColor, minus the rain/sun-glare terms we do not model. */
 export function atmosphericFog({ fog, sky, renderDistanceChunks, skyFogEnd = 512 }) {
   const skyFogEndChunks = Math.min(skyFogEnd / 16, renderDistanceChunks);

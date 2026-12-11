@@ -165,7 +165,7 @@ eye.
 4. ~~Save entities for at least the static kinds (armor stand, item frame, painting, villager).~~
    Armor stand and the four farm animals are in; item frame / painting / villager are not.
 5. Block-entity visuals for chest / sign / bed / furnace.
-6. Moon phase read from the level's day time.
+6. ~~Moon phase read from the level's day time.~~ Sampled from `timeline/moon.json`; day 0 until a `level.dat` supplies `DayTime`.
 7. A save with swamp, cherry grove, a cave and rain to validate all of the above by eye.
 
 ---
@@ -177,7 +177,7 @@ row names the line that proves it and the source that has to be read before it i
 
 | # | item | state | evidence | what "done" needs |
 |---|---|---|---|---|
-| 1 | Moon phase | pinned | `scene.js:126` `this.moonPhase = 0`; the quad already takes a phase (`buildMoonQuad(…, this.moonPhase)`) and all eight sprites are baked | read `EnvironmentAttributes.MOON_PHASE` off the day time (`(dayTime / 24000) % 8`) instead of the constant — data only, no shader change |
+| 1 | ~~Moon phase~~ **done** | was pinned to 0 | sampled from the shipped `data/minecraft/timeline/moon.json` (period 192000, one key per 24000 ticks, key 0 = `full_moon`, values are the `MoonPhase` names in atlas order): `moonPhaseOf(totalTicks)` in `env.js`, `?moon=0..7` pins a phase for stills, `scripts/moon-phase-test.mjs` 42 assertions. The demo save has no `level.dat`, so the calendar starts at day 0; pointing `totalTicks` at the level's `DayTime` is the same expression |
 | 2 | Fluid surface height | constant | `mesher.js:27` `WATER_TOP = 0.875` | heights must come from `FluidState.getOwnHeight()` / `FlowingFluid.getHeight(amount)`, decompiled and baked into a lookup — **do not derive the step from memory**, the 0.875 above is the level-0 value, not the rule |
 | 3 | Underwater / lava fog | missing | `env.js:97` — `atmosphericFog` is documented as "the air case only"; no branch on the medium | `FogRenderer.setupFog`'s `WATER` / `LAVA` branches: different colour, much shorter span, plus the lava case where `fogEnd` is a few blocks |
 | 4 | Block-light flicker | absent | `grep blockLightFlicker src/` → no hits at all (it is not "pinned to 0", the term does not exist) | `LightTexture.updateLightTexture`'s flicker term; belongs with the lightmap work, low visual priority |

@@ -131,7 +131,7 @@ forest 149，零实体，没有 `DIM-1`，level 数据里没有天气和日历�
 3. ~~天气（雨雪粒子、天空压暗、光照贴图去饱和）。~~
 4. ~~存档实体至少覆盖静态那几种（盔甲架、物品展示框、画、村民）。~~ 盔甲架和四种农场动物已接；展示框/画/村民还没接。
 5. 方块实体覆盖箱子 / 告示牌 / 床 / 熔炉。
-6. 月相从世界天数读。
+6. ~~月相从世界天数读。~~ 改从 `timeline/moon.json` 取样；在有 `level.dat` 之前日历从 day 0 起。
 7. 一份带沼泽、樱花林、洞穴、下雨的存档，用来眼验上面全部。
 
 ---
@@ -142,7 +142,7 @@ forest 149，零实体，没有 `DIM-1`，level 数据里没有天气和日历�
 
 | # | 项目 | 状态 | 证据 | 「做完」需要什么 |
 |---|---|---|---|---|
-| 1 | 月相 | 钉死 | `scene.js:126` `this.moonPhase = 0`；月球四边形已经接相位（`buildMoonQuad(…, this.moonPhase)`），八张贴图早就烘好了 | 从世界天数读 `EnvironmentAttributes.MOON_PHASE`（`(dayTime / 24000) % 8`）替掉常量——纯数据，不动着色器 |
+| 1 | ~~月相~~ **已完成** | 原来是常量 0 | 从 jar 里的 `data/minecraft/timeline/moon.json` 取样（周期 192000，每 24000 tick 一个键，键 0 = `full_moon`，键值就是图集顺序的 `MoonPhase` 名）：`env.js:moonPhaseOf(totalTicks)`，`?moon=0..7` 可钉相拍定格，`scripts/moon-phase-test.mjs` 42 条断言。演示存档没有 `level.dat`，日历从 day 0 起算；接上 `DayTime` 是同一个式子 |
 | 2 | 流体液面高度 | 恒定 | `mesher.js:27` `WATER_TOP = 0.875` | 高度必须来自 `FluidState.getOwnHeight()` / `FlowingFluid.getHeight(amount)`，反编译后烘成查表——**0.875 只是 level 0 的值，不是规律，别按记忆推** |
 | 3 | 水下 / 岩浆雾 | 缺 | `env.js:97` 注释即写明 `atmosphericFog` 只做「空气」那一种；没有按介质分支 | `FogRenderer.setupFog` 的 `WATER` / `LAVA` 两支：颜色不同、距离更短，岩浆那一支 `fogEnd` 只有几格 |
 | 4 | 方块光闪烁 | 完全没有 | `grep blockLightFlicker src/` 零命中——不是「钉 0」，是这一项不存在 | `LightTexture.updateLightTexture` 的抖动项；归在光照贴图那条线，视觉优先级低 |

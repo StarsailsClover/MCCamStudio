@@ -16,7 +16,7 @@ import {
 } from './weather.js';
 import { BIOME_INFO_NOISE } from './noise.js';
 import { applyProps, placeAnimDemo } from './props.js';
-import { loadTimelines, tickFromHour, atmosphericFog, renderDistanceFog, rgbOf } from './env.js';
+import { loadTimelines, tickFromHour, moonPhaseOf, atmosphericFog, renderDistanceFog, rgbOf } from './env.js';
 import { lightmapParams } from './lightmap.js';
 import { sunDir } from './sky.js';
 import { buildStars, buildSunriseFan, placeSunriseFan, starRotation, buildSunQuad, buildMoonQuad, sunAngleOf } from './skymesh.js';
@@ -122,8 +122,13 @@ export class WorldScene {
     this.skyStars = buildStars();
     this.skyFan = buildSunriseFan();
     /* 天体：原版 textures/environment/celestial/sun.png 与 8 张月相图（bake-celestial 拼成 4×2）。
-     * 演示存档没有日历，月相取 0（full_moon）—— 新世界的 day 0 也是这个。 */
-    this.moonPhase = 0;
+     * 月相按 timeline/moon.json 取样，取样点见 render() 里的 totalTicks。演示存档没有 level.dat，
+     * 日历从 day 0 起算；`?moon=0..7` 可以钉住某一相拍定格。 */
+    const mq = q.get('moon');
+    /* Number(null) === 0，所以先判 null；非数字一律当没给，别把 NaN 送进贴图格子 */
+    const mv = mq == null ? NaN : Number(mq);
+    this.moonOverride = Number.isFinite(mv) ? ((Math.round(mv) % 8) + 8) % 8 : null;
+    this.moonPhase = this.moonOverride ?? 0;
     this.backend.setCelestial({ sun: sunImg, moon: moonImg });
     /* 雨/雪贴图：原版 textures/environment/rain.png / snow.png（64×256） */
     const [rainImg, snowImg] = await Promise.all([
@@ -409,6 +414,10 @@ export class WorldScene {
     /* 时刻必须由这一帧的 t 算出，不能写回 this.hour：预览循环和导出循环是两根时钟，
      * 共用一个字段会互相覆盖，成片就会卡在某一时刻（踩过一次）。 */
     const hour = this.dayRate ? (this.hourBase + t * this.dayRate) % 24 : this.hour;
+    /* 月相取样：总 tick = 已经过去的天数 * 24000 + 当日 tick。没有 level.dat 时天数从 0 起算，
+     * 一旦读上 level.dat 的 DayTime，这里换成 DayTime + 当日 tick 即可（同一个式子）。 */
+    const elapsedDays = this.dayRate ? Math.floor((this.hourBase + t * this.dayRate) / 24) : 0;
+    this.moonPhase = this.moonOverride ?? moonPhaseOf(elapsedDays * 24000 + tickFromHour(hour));
     const aspect = W / H;
     const proj = mat.perspective(fov, aspect, 0.08, 600);
     const view = mat.lookAt(eye, target, [0, 1, 0]);
