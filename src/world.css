@@ -181,3 +181,27 @@ main { display: flex; align-items: center; justify-content: center; padding: 16p
 
 /* 嵌进统一外壳时，旧页自己的标题和跨页链接交给外壳，不再重复一套 */
 .app.embedded .panel header { display: none; }
+
+/* 嵌进统一外壳：宽度、圆角、控件密度向 Blender 皮肤靠，但保留旧页自己的布局 */
+.app.embedded {
+  --bg: #191919; --panel: #202020; --line: #3a3a3a;
+  --ink: #e2e2e2; --dim: #8b8b8b; --accent: #5c8ad4;
+  grid-template-columns: 300px 1fr;
+  font: 12px/1.45 Inter, system-ui, sans-serif;
+}
+.app.embedded .panel { padding: 10px 10px 14px; border-right: 1px solid #101010; }
+.app.embedded .panel section { border-top-color: #333; padding: 10px 0; }
+.app.embedded .panel h2 { font-size: 10px; letter-spacing: .1em; }
+.app.embedded button,
+.app.embedded select,
+.app.embedded input:not([type=range]):not([type=file]) { border-radius: 3px; }
+.app.embedded button { background: #383838; border-color: #4a4a4a; padding: 5px 8px; }
+.app.embedded button:hover { border-color: var(--accent); }
+.app.embedded select,
+.app.embedded input:not([type=range]):not([type=file]) { background: #2b2b2b; border-color: #454545; padding: 4px 6px; }
+.app.embedded .status { font-size: 11px; }
+.app.embedded main { padding: 0; background: #0f0f10; overflow: hidden; }
+.app.embedded .view {
+  width: 100%; height: 100%; max-width: none; max-height: none;
+  border-radius: 0; box-shadow: none; aspect-ratio: auto; object-fit: contain;
+}
