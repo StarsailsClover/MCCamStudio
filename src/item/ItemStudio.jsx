@@ -21,6 +21,22 @@ const rgb2hex = (c) => '#' + c.slice(0, 3).map((v) => v.toString(16).padStart(2,
 /* 纸片资产的全分辨率通路：渲染器和取图已经就位，但图集裁剪的 uv 还没对准，先关掉 */
 const CARD_QUADS = true;
 
+/* 告示牌文字：原版是文本节点（字号 0.4），这里画成一张 16:8 的贴图，
+ * 放大 8 倍绘制、放进纸片图层，4 行、染料色、发光都按原版语义。 */
+function signTextPixels(text, hex, glow) {
+  const W = 128, H = 64;
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const x = cv.getContext('2d');
+  x.clearRect(0, 0, W, H);
+  x.font = '16px "MC Bitmap", "MC Unifont", monospace';
+  x.textBaseline = 'top';
+  x.fillStyle = '#' + hex.toString(16).padStart(6, '0');
+  if (glow) { x.shadowColor = x.fillStyle; x.shadowBlur = 8; }
+  x.imageSmoothingEnabled = false;
+  text.split('\n').slice(0, 4).forEach((ln, i) => x.fillText(ln, 2, 1 + i * 16));
+  return { W, H, data: x.getImageData(0, 0, W, H).data };
+}
+
 /* 16 种染料色：旗帜图案在原版里是白色蒙版 × 染料色 */
 const BANNER_DYE = {
   white: 0xf9fffe, orange: 0xf07613, magenta: 0xbd44b3, light_blue: 0x3aafd9,
@@ -60,6 +76,12 @@ export default function ItemStudio({ mode = 'item' } = {}) {
   const bannerPatternRef = useRef('');
   const [bannerTint, setBannerTint] = useState('white');
   const bannerTintRef = useRef('white');
+  const [signText, setSignText] = useState('');
+  const signTextRef = useRef('');
+  const [signColor, setSignColor] = useState('black');
+  const signColorRef = useRef('black');
+  const [signGlow, setSignGlow] = useState(false);
+  const signGlowRef = useRef(false);
   const variantRef = useRef('');
   const facingRef = useRef(0);
   const [ver, setVer] = useState(0);          // 网格变了就 +1，触发 React 重绘 2D 层片
@@ -267,6 +289,17 @@ export default function ItemStudio({ mode = 'item' } = {}) {
             const q1 = quadsFromFaces(pf, c.sampler);
             for (const L of q1.layers) layers.push({ data: L.data, tex: c.sampler.crop(L.tex) });
           }
+          if (/_sign$/.test(id) && signTextRef.current.trim()) {
+            const hex = BANNER_DYE[signColorRef.current] || BANNER_DYE.black;
+            const px = signTextPixels(signTextRef.current, hex, signGlowRef.current);
+            c.sampler.raw['sign__text'] = { ...px, uv: [0, 0, 1, 1, px.W, px.H] };
+            const fake = [{
+              dir: 'south', tex: 'sign__text', uv: [0, 0, px.W, px.H],
+              corners: [[0.2, 9.4, 8.674], [0.2, 17.27, 8.674], [15.8, 17.27, 8.674], [15.8, 9.4, 8.674]],
+            }];
+            const qt = quadsFromFaces(fake, c.sampler);
+            for (const L of qt.layers) layers.push({ data: L.data, tex: c.sampler.crop(L.tex) });
+          }
           const q = q0;
           quadsRef.current = q;
           rendererRef.current?.setQuads(layers, c.sampler.b);
@@ -317,6 +350,9 @@ export default function ItemStudio({ mode = 'item' } = {}) {
   useEffect(() => { window.__itemLoad = load; }, [load]);
   useEffect(() => {
     window.__itemPattern = (p) => { patternRef.current = p; setPattern(p); return load(itemIdRef.current); };
+    window.__signText = (t) => { signTextRef.current = t; setSignText(t); return load(itemIdRef.current); };
+    window.__signColor = (n) => { signColorRef.current = n; setSignColor(n); return load(itemIdRef.current); };
+    window.__signGlow = (b) => { signGlowRef.current = !!b; setSignGlow(!!b); return load(itemIdRef.current); };
     window.__itemBannerTint = (t) => { bannerTintRef.current = t; setBannerTint(t); return load(itemIdRef.current); };
     window.__itemBannerPattern = (p) => { bannerPatternRef.current = p; setBannerPattern(p); return load(itemIdRef.current); };
     window.__itemState = (vk, k = 0) => {
@@ -884,6 +920,23 @@ export default function ItemStudio({ mode = 'item' } = {}) {
                     .map((n) => <option key={n} value={n}>{n}</option>)}
                 </select>
               </div>
+            </>
+          )}
+          {catalog && itemId && /_sign$/.test(itemId) && (
+            <>
+              <label className="dim">文字（最多 4 行）</label>
+              <textarea value={signText} rows={4} style={{ width: '100%' }}
+                onChange={(e) => { signTextRef.current = e.target.value; setSignText(e.target.value); load(itemId); }} />
+              <label className="dim">文字颜色 · {signColor}</label>
+              <div className="row2">
+                <select value={signColor} onChange={(e) => {
+                  signColorRef.current = e.target.value; setSignColor(e.target.value); load(itemId);
+                }}>
+                  {Object.keys(BANNER_DYE).map((n) => <option key={n} value={n}>{n}</option>)}
+                </select>
+              </div>
+              <label className="dim"><input type="checkbox" checked={signGlow}
+                onChange={(e) => { signGlowRef.current = e.target.checked; setSignGlow(e.target.checked); load(itemId); }} /> 发光文字</label>
             </>
           )}
           {catalog && itemId && catalog.blocks[itemId]?.shapes && (

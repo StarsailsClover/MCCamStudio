@@ -1986,9 +1986,14 @@ export default function App() {
                       <summary>面部</summary>
                       <div className="row expr">
                         {EXPR_PRESETS.map((p) => (
-                          <button key={p.id} title={`嘴形 ${p.mouth} · 张嘴 ${p.open}`}
+                          <button key={p.id} title={`嘴形 ${p.mouth} · 张嘴 ${p.open} · 眉毛 ${p.brow || 0} · 抬眉 ${p.browH || 0}`}
                             onClick={() => {
-                              const next = setFace(setFace(customRef.current, selKey, 'mouth', p.mouth), selKey, 'open', p.open);
+                              /* 预设里有的通道全部写进去（没写的归零）：从「大笑」切到「自然」，
+                               * 张嘴和抬眉都得收回来，否则脸会停在半笑 */
+                              let next = customRef.current;
+                              for (const id of ['mouth', 'open', 'brow', 'browH']) {
+                                next = setFace(next, selKey, id, p[id] || 0);
+                              }
                               /* 一次点击 = 一步撤销：不结掉上一步的话，连着点三个表情
                                * 会合并成一步，撤销一下直接回到「什么都没改」 */
                               endGesture(histRef.current);
