@@ -11,6 +11,7 @@ import { Bone, Image as ImageIcon, PersonStanding, Play, Pause, RotateCw, Palett
 import { EntityView, ENTITY_MOBS, ENTITY_TEXTURES, ARMOR_MATS, ARMOR_MOBS, AI_MOBS } from '../entity/EntityView.js';
 import { CLIPS } from '../entity/clips.js';
 import { TRIM_HEX, TRIM_PATTERNS } from '../shared/trim.js';
+import { VILLAGER_TYPES, VILLAGER_PROFESSIONS, VILLAGER_LEVELS, VILLAGER_DEFAULT } from '../entity/villager.js';
 
 const fmt = (n, d = 0) => Number(n).toFixed(d);
 const CLIP_NAMES = { idle: '待机', walk: '行走', run: '奔跑', wave: '挥手', shoot: '射击', ignite: '点燃', look: '张望' };
@@ -30,7 +31,11 @@ function fromQuery() {
     pattern: TRIM_PATTERNS.includes(q.get('pattern')) ? q.get('pattern') : '',
     dye: /^[0-9a-f]{6}$/i.test(dy) ? `#${dy}` : '#a06540',
   };
-  return { mob, clip, ai: q.get('ai') === '1', yaw: q.get('yaw') != null ? +q.get('yaw') : undefined, pitch: q.get('pitch') != null ? +q.get('pitch') : undefined, gear };
+  const vtype = VILLAGER_TYPES.some((v) => v.id === q.get('vtype')) ? q.get('vtype') : VILLAGER_DEFAULT.type;
+  const vprof = VILLAGER_PROFESSIONS.some((v) => v.id === q.get('vprof')) ? q.get('vprof') : VILLAGER_DEFAULT.profession;
+  const vlevel = VILLAGER_LEVELS.some((v) => v.n === +q.get('vlevel')) ? +q.get('vlevel') : VILLAGER_DEFAULT.level;
+  return { mob, clip, ai: q.get('ai') === '1', yaw: q.get('yaw') != null ? +q.get('yaw') : undefined, pitch: q.get('pitch') != null ? +q.get('pitch') : undefined, gear,
+    villager: { type: vtype, profession: vprof, level: vlevel } };
 }
 
 export default function Entity({ node, ctx }) {
@@ -41,6 +46,7 @@ export default function Entity({ node, ctx }) {
   const [clip, setClip] = useState(init.current.clip);
   const [ai, setAi] = useState(init.current.ai);
   const [time, setTime] = useState(0);
+  const [villager, setVillager] = useState(init.current.villager);
   const [stats, setStats] = useState(null);
   const [status, setStatus] = useState('准备中…');
   const [gear, setGear] = useState(init.current.gear);
@@ -53,6 +59,7 @@ export default function Entity({ node, ctx }) {
       v = new EntityView(cv, { mob, clip, ai, yaw: init.current.yaw, pitch: init.current.pitch });
       viewRef.current = v;
       setStatus('');
+      v.setVillager(init.current.villager);
       if (init.current.gear.mat) v.setGear(init.current.gear);
       /* 调试钩子：断言与截图脚本只读这里 */
       window.__entity = () => ({ ...v.stats(), view: v });
@@ -62,6 +69,7 @@ export default function Entity({ node, ctx }) {
         if (o.time != null) { setTime(o.time); v.setTime(o.time); }
         if (o.ai != null) { setAi(o.ai); v.setAi(o.ai); }
         if (o.gear) { setGear((g) => ({ ...g, ...o.gear })); v.setGear(o.gear); }
+        if (o.villager) { setVillager((x) => ({ ...x, ...o.villager })); v.setVillager(o.villager); }
       };
     } catch (e) {
       setStatus('WebGL2 不可用：' + e.message);
@@ -99,6 +107,12 @@ export default function Entity({ node, ctx }) {
     const next = !ai;
     setAi(next);
     viewRef.current?.setAi(next);
+  };
+
+  const applyVillager = (patch) => {
+    const next = { ...villager, ...patch };
+    setVillager(next);
+    viewRef.current?.setVillager(next);
   };
 
   const applyGear = (patch) => {
@@ -217,6 +231,30 @@ export default function Entity({ node, ctx }) {
                 </label>
               ) : null}
               <div className="entity-hint">装备本体 → 皮革缝线 → 纹饰蒙版，三层共面外扩 0.2 texel</div>
+            </section>
+          ) : null}
+          {mob === 'villager' ? (
+            <section className="entity-sec">
+              <h4><PersonStanding size={12} /> 村民变体</h4>
+              <label className="entity-field">
+                <span>群系</span>
+                <select className="sel" value={villager.type} onChange={(e) => applyVillager({ type: e.target.value })} title="村民群系类型">
+                  {VILLAGER_TYPES.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+                </select>
+              </label>
+              <label className="entity-field">
+                <span>职业</span>
+                <select className="sel" value={villager.profession} onChange={(e) => applyVillager({ profession: e.target.value })} title="村民职业">
+                  {VILLAGER_PROFESSIONS.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+                </select>
+              </label>
+              <label className="entity-field">
+                <span>等级</span>
+                <select className="sel" value={villager.level} disabled={villager.profession === 'none' || villager.profession === 'nitwit'} onChange={(e) => applyVillager({ level: +e.target.value })} title="职业等级徽章">
+                  {VILLAGER_LEVELS.map((v) => <option key={v.id} value={v.n}>{v.n} · {v.name}</option>)}
+                </select>
+              </label>
+              <div className="entity-hint">base → type → profession → level，四层同骨架</div>
             </section>
           ) : null}
           <section className="entity-sec">

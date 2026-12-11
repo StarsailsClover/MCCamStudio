@@ -5,6 +5,7 @@
  */
 //    GitHub@StarsailsClover
 import { rigFor, HUMANOID, mapPose } from './parts.js';
+import { VILLAGER_NO_HAT, VILLAGER_DEFAULT, VILLAGER_TYPES, VILLAGER_PROFESSIONS, VILLAGER_LEVELS, villagerOverlaySpecs } from './villager.js';
 import { buildRig, RIG_ROOT } from './rig.js';
 import { poseAt, blendPose } from './anim.js';
 import { CLIPS } from './clips.js';
@@ -22,6 +23,9 @@ const armorSel = document.getElementById('armor');
 const trimMatSel = document.getElementById('trim');
 const trimPatSel = document.getElementById('trimpat');
 const dyeInput = document.getElementById('dye');
+const vtypeSel = document.getElementById('vtype');
+const vprofSel = document.getElementById('vprof');
+const vlevelSel = document.getElementById('vlevel');
 
 for (const [k, m] of Object.entries(MOBS)) {
   const o = document.createElement('option');
@@ -50,6 +54,9 @@ for (const k of ARMOR_MATS) {
   o.value = k; o.textContent = k;
   armorSel.appendChild(o);
 }
+for (const v of VILLAGER_TYPES) vtypeSel.appendChild(new Option(v.name, v.id));
+for (const v of VILLAGER_PROFESSIONS) vprofSel.appendChild(new Option(v.name, v.id));
+for (const v of VILLAGER_LEVELS) vlevelSel.appendChild(new Option(`${v.n} · ${v.name}`, v.n));
 for (const k of Object.keys(TRIM_HEX)) {
   const o = document.createElement('option');
   o.value = k; o.textContent = k;
@@ -250,6 +257,7 @@ function tintMask(img, material, armorMat) {
 }
 
 const gear = { mat: '', trim: '', pattern: '', dye: '#a06540' };
+const villager = { ...VILLAGER_DEFAULT };
 async function prepareGear() {
   const jobs = [];
   if (gear.mat) {
@@ -330,9 +338,10 @@ function draw() {
   gl.uniform4f(uTint, 1, 1, 1, 1);
   if (!NOBASE) gl.drawArrays(gl.TRIANGLES, 0, n);
 
-  if (mobLayerTex && mobLayerInfo) {
-    const rig = buildRig(rigFor(mobSel.value).map((p) => growPart(p, mobLayerInfo.grow)), mapPose(mobSel.value, pose));
-    drawMesh(rig, mobLayerTex, mobLayerInfo.tw, mobLayerInfo.th, false);
+  for (const layer of mobLayers) {
+    const base = layer.info.noHat && mobSel.value === 'villager' ? VILLAGER_NO_HAT : rigFor(mobSel.value);
+    const rig = buildRig(base.map((p) => growPart(p, layer.info.grow)), mapPose(mobSel.value, pose));
+    drawMesh(rig, layer.tex, layer.info.tw, layer.info.th, false);
   }
 
   /* 盔甲：先装备本体，再叠纹饰；纹饰比本体再外扩 0.2 texel，避免共面 z-fighting。
@@ -401,14 +410,42 @@ const MOB_LAYERS = {
   drowned: { src: '/entity/drowned_outer_layer.png', grow: 0.25, tw: 64, th: 64 },
   villager: { src: '/entity/villager_type_plains.png', grow: 0.02, tw: 64, th: 64 },
 };
-let mobLayerTex = null, mobLayerInfo = null;
-function loadMobLayer(kind) {
-  mobLayerInfo = MOB_LAYERS[kind] || null;
-  mobLayerTex = null;
-  if (!mobLayerInfo) return;
+let mobLayers = [];
+let layerSerial = 0;
+const loadLayerImage = (src) => new Promise((res) => {
   const img = new Image();
-  img.onload = () => { mobLayerTex = newTex(); putImage(mobLayerTex, img); draw(); };
-  img.src = mobLayerInfo.src;
+  img.onload = () => res(img);
+  img.onerror = () => res(null);
+  img.src = src;
+});
+
+function clearMobLayers() {
+  for (const layer of mobLayers) gl.deleteTexture(layer.tex);
+  mobLayers = [];
+}
+
+function loadMobLayer(kind) {
+  const serial = ++layerSerial;
+  clearMobLayers();
+  if (kind === 'villager') {
+    const infos = villagerOverlaySpecs(villager);
+    Promise.all(infos.map((info) => loadLayerImage(info.src))).then((imgs) => {
+      if (serial !== layerSerial) return;
+      mobLayers = infos.map((info, i) => (imgs[i] ? { info, tex: newTex() } : null)).filter(Boolean);
+      for (const l of mobLayers) putImage(l.tex, imgs[infos.indexOf(l.info)]);
+      draw();
+    });
+    return;
+  }
+  const info = MOB_LAYERS[kind];
+  if (!info) return;
+  loadLayerImage(info.src).then((img) => {
+    if (serial !== layerSerial || !img) return;
+    const t = newTex();
+    putImage(t, img);
+    mobLayers = [{ info, tex: t }];
+    draw();
+  });
 }
 
 function growPart(p, grow) {
@@ -431,6 +468,10 @@ if (ARMOR_MATS.includes(q.get('armor'))) { gear.mat = q.get('armor'); armorSel.v
 if (TRIM_HEX[q.get('trim')]) { gear.trim = q.get('trim'); trimMatSel.value = gear.trim; }
 if (TRIM_PATTERNS.includes(q.get('pattern'))) { gear.pattern = q.get('pattern'); trimPatSel.value = gear.pattern; }
 if (/^[0-9a-f]{6}$/i.test(q.get('dye') || '')) { gear.dye = '#' + q.get('dye'); dyeInput.value = gear.dye; }
+if (VILLAGER_TYPES.some((v) => v.id === q.get('vtype'))) villager.type = q.get('vtype');
+if (VILLAGER_PROFESSIONS.some((v) => v.id === q.get('vprof'))) villager.profession = q.get('vprof');
+if (VILLAGER_LEVELS.some((v) => v.n === +q.get('vlevel'))) villager.level = +q.get('vlevel');
+vtypeSel.value = villager.type; vprofSel.value = villager.profession; vlevelSel.value = String(villager.level);
 loadTex(q.get('tex') || q.get('mob') || 'zombie');
 prepareGear();
 
@@ -453,7 +494,22 @@ const label = (extra = '') => {
   hud.textContent = `${m.name} · ${total} 面${armor ? `（含盔甲 ${armor}）` : ''} · ${cur.length}s · t=${curT.toFixed(2)}${g}${extra}`;
 };
 
-mobSel.onchange = () => { loadTex(mobSel.value); };
+function syncVillagerControls() {
+  const on = mobSel.value === 'villager';
+  for (const el of [vtypeSel, vprofSel, vlevelSel]) el.disabled = !on;
+  vlevelSel.disabled = !on || villager.profession === 'none' || villager.profession === 'nitwit';
+}
+syncVillagerControls();
+vtypeSel.onchange = () => { villager.type = vtypeSel.value; if (mobSel.value === 'villager') loadMobLayer('villager'); };
+vprofSel.onchange = () => {
+  villager.profession = vprofSel.value;
+  syncVillagerControls();
+  if (mobSel.value === 'villager') loadMobLayer('villager');
+};
+vlevelSel.onchange = () => { villager.level = +vlevelSel.value; if (mobSel.value === 'villager') loadMobLayer('villager'); };
+window.__villager = () => ({ ...villager });
+
+mobSel.onchange = () => { loadTex(mobSel.value); syncVillagerControls(); };
 sel.onchange = () => { setClip(CLIPS[sel.value]); slider.max = cur.length; slider.value = 0; curT = 0; };
 slider.oninput = () => { curT = +slider.value; };
 

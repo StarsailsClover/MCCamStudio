@@ -2,6 +2,7 @@
 //    GitHub@StarsailsClover
 import { HUMANOID, humanoid, SKELETON, CREEPER, VILLAGER, rigFor, mapPose, boxOf, texOf } from '../src/entity/parts.js';
 import { boxUV } from '../src/entity/boxUV.js';
+import { VILLAGER_NO_HAT, VILLAGER_DEFAULT, villagerOverlaySpecs } from '../src/entity/villager.js';
 import { buildRig, rotateAboutPivot } from '../src/entity/rig.js';
 
 let fail = 0;
@@ -121,6 +122,22 @@ ok(Math.min(...ys) === -8 && Math.max(...ys) === 24, `模型空间 y ${Math.min(
   ok(faces.length === 66, `村民网格 ${faces.length} 面（11 盒 × 6）`);
   const leftLeg = buildRig(VILLAGER).filter((f) => f.part === 'left_leg' && f.dir === 'north')[0];
   ok(leftLeg.uv[0] >= 0 && leftLeg.uv[2] <= 16, '村民左腿镜像仍取 0..16 的共用贴图');
+}
+
+/* 村民变体：type / profession / level 的叠层与 no-hat 分支 */
+{
+  ok(VILLAGER_NO_HAT.length === 6 && VILLAGER_NO_HAT.every((p) => p.name !== 'hat_rim'), '村民 NO_HAT 去掉帽檐');
+  ok(VILLAGER_NO_HAT.find((p) => p.name === 'head').boxes.length === 1, '村民 NO_HAT 只留真头盒');
+  ok(buildRig(VILLAGER_NO_HAT).length === 54, `村民 NO_HAT ${buildRig(VILLAGER_NO_HAT).length} 面（9 盒 × 6）`);
+  const plain = villagerOverlaySpecs(VILLAGER_DEFAULT);
+  ok(plain.length === 1 && plain[0].key === 'type' && plain[0].noHat === true, '无职业：只叠 type，且用 no-hat 模型');
+  const farmer = villagerOverlaySpecs({ type: 'plains', profession: 'farmer', level: 3 });
+  ok(farmer.length === 3 && farmer[1].key === 'profession' && farmer[2].key === 'level', '农民：type + profession + level 三层');
+  ok(farmer[0].noHat === false, '农民 full 帽子：type 层用有帽模型');
+  const butcher = villagerOverlaySpecs({ type: 'desert', profession: 'butcher', level: 2 });
+  ok(butcher[0].noHat === true, '屠夫 partial + 沙漠 full：type 层降为 no-hat');
+  const nitwit = villagerOverlaySpecs({ type: 'plains', profession: 'nitwit', level: 5 });
+  ok(nitwit.length === 2 && nitwit[1].key === 'profession', '傻子不画等级层');
 }
 
 /* 僵尸默认双臂向前平举，片段摆动叠加在 -90° 上 */

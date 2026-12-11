@@ -110,7 +110,15 @@ sampleTrack([[0,0,0,0],[0.5,-30,0,0],[1,0,0,0]], 0.25)  // → [-15, 0, 0]
 **贴图必须是 26.4 jar 原始字节**：`studio:coverage` 对 12 张实体底层/外层图做 SHA-256 断言。
 之前 `zombie.png` 被一张 444B、12 色的手绘占位图顶替，浏览器里看起来像“非原版材质”；
 现在恢复成 jar 内 700B、38 色的原图，盔甲架也换回 809B 原图。
-这一版已经是 WebGL2 真盒体渲染；村民用 26.4 `VillagerModel` 的 7 部件（头/帽檐/鼻/身/双臂/双腿），基贴图之外再叠 `type/plains.png` 长袍层。
+这一版已经是 WebGL2 真盒体渲染；村民用 26.4 `VillagerModel` 的 7 部件（头/帽檐/鼻/身/双臂/双腿）。
+
+**村民变体**：`src/entity/villager.js` 把 26.4 `VillagerProfessionLayer` 的三层拆开——
+`type/<type>.png`（群系长袍）→ `profession/<profession>.png`（职业围裙/帽子）→
+`profession_level/<level>.png`（等级徽章）。7 个群系、14 个职业、5 个等级；职业为 `none`
+时只叠 type，`nitwit` 不叠等级。type 层的帽子按 `png.mcmeta` 的 `hat: full/partial/none`
+走 `VILLAGER_NO_HAT`（去掉 head 的 hat 盒和 hat_rim），和原版 `VillagerProfessionLayer.submit`
+的 `useHat` 判定一致。统一下拉是 `村民变体`，深链 `?mob=villager&vtype=snow&vprof=librarian&vlevel=5`；
+纹理仍是 26.4 jar 原始字节，`studio:coverage` 对 26 张图逐张做 SHA-256。
 
 ## 边界：只做 MCCS
 

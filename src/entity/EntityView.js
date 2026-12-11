@@ -6,6 +6,7 @@
  */
 //    GitHub@StarsailsClover
 import { rigFor, HUMANOID, mapPose } from './parts.js';
+import { VILLAGER_NO_HAT, VILLAGER_DEFAULT, villagerOverlaySpecs } from './villager.js';
 import { buildRig, RIG_ROOT } from './rig.js';
 import { poseAt } from './anim.js';
 import { CLIPS } from './clips.js';
@@ -90,6 +91,7 @@ export class EntityView {
     this.aiT = 0;
     this.clipDef = CLIPS[clip] || CLIPS.idle;
     this.gear = { mat: '', trim: '', pattern: '', dye: '#a06540' };
+    this.villager = { ...VILLAGER_DEFAULT };
     this.armorMain = new Map();
     this.armorLegs = new Map();
     this.overlayMain = new Map();
@@ -192,8 +194,9 @@ export class EntityView {
   }
 
   _loadOverlays(mob) {
-    const infos = ENTITY_OVERLAYS[mob] || [];
+    const infos = mob === 'villager' ? villagerOverlaySpecs(this.villager) : (ENTITY_OVERLAYS[mob] || []);
     const serial = ++this._overlaySerial;
+    for (const layer of this.overlayLayers) this.gl.deleteTexture(layer.tex);
     this.overlayLayers = [];
     if (!infos.length) return;
     Promise.all(infos.map((info) => this._loadImage(info.src))).then((imgs) => {
@@ -278,6 +281,13 @@ export class EntityView {
     this.clipDef = CLIPS[this.state.clip] || CLIPS.idle;
   }
 
+  /* 村民变体：type / profession / level 三层同时换，不走 setMob 的贴图重置。 */
+  setVillager(patch = {}) {
+    this.villager = { ...this.villager, ...patch };
+    if (this.state.mob === 'villager') this._loadOverlays('villager');
+    return this.villager;
+  }
+
   setClip(name) {
     if (!CLIPS[name]) return;
     this.state.clip = name;
@@ -314,7 +324,7 @@ export class EntityView {
       texOk: !!this.texOk, texW: this.texW, texH: this.texH,
       ai: this.state.ai, aiState: this.aiState || '', aiDist: this.aiDist ?? null,
       angles: this._angles || {},
-      gear: { ...this.gear }, canArmor: ARMOR_MOBS.has(this.state.mob),
+      gear: { ...this.gear }, canArmor: ARMOR_MOBS.has(this.state.mob), villager: { ...this.villager },
     };
   }
 
@@ -398,7 +408,8 @@ export class EntityView {
   }
 
   _overlayFaces(pose, info) {
-    const parts = rigFor(this.state.mob).map((p) => this._growPart(p, info.grow));
+    const base = info.noHat && this.state.mob === 'villager' ? VILLAGER_NO_HAT : rigFor(this.state.mob);
+    const parts = base.map((p) => this._growPart(p, info.grow));
     return buildRig(parts, mapPose(this.state.mob, pose));
   }
 

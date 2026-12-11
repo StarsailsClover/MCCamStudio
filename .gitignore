@@ -25,6 +25,9 @@ public/entity/*.png
 !public/entity/stray_overlay.png
 !public/entity/drowned_outer_layer.png
 !public/entity/villager_type_plains.png
+!public/entity/villager_type_*.png
+!public/entity/villager_profession_*.png
+!public/entity/villager_level_*.png
 
 # 18MB 的中间产物，仓库只留 woff2
 public/font/mc-unifont.ttf
