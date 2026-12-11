@@ -13,6 +13,7 @@ import { makeCloudTexture } from './clouds.js';
 import { applyProps } from './props.js';
 import { loadTimelines, tickFromHour, atmosphericFog, renderDistanceFog, rgbOf } from './env.js';
 import { sunDir } from './sky.js';
+import { buildStars, buildSunriseFan, placeSunriseFan, starRotation } from './skymesh.js';
 import { buildMobGeometry, mobBones, mobAnimPose, MOBS_SAMPLE, mobClipPose, clipLength, WORLD_CLIPS } from './mobs.js';
 import { BRAIN_SAMPLE, brainHit } from './brain.js';
 import { mat } from '../lib/mat4.js';
@@ -84,6 +85,11 @@ export class WorldScene {
     world.biomes = biomes;
     /* 天空/雾/云的时间曲线（Timelines.OVERWORLD_DAY 烘出来的） */
     this.env = env;
+    /* 星野与日出日落扇形：几何是常量（种子 10842 / 18 顶点扇），每帧只换矩阵和颜色 */
+    this.skyStars = buildStars();
+    this.skyFan = buildSunriseFan();
+    /* 调试闸门：?skyext=off 同时关掉星野和扇形，用来给色差做对照 */
+    this.skyExt = new URLSearchParams(location.search).get('skyext') !== 'off';
     if (!world.chunks.size) throw new Error('no chunks in radius ' + radius);
     world.palette = assets.palette;
     world.noLight = new URLSearchParams(location.search).get('light') === 'off';  // 调试：关光照做对照
@@ -336,6 +342,9 @@ export class WorldScene {
     const cSky = Math.floor(pk / 16), cBlk = pk - cSky * 16;
     /* 天光要跟着时刻走：夜里站在露天也是暗的，火把那份照旧 */
     const atm = this.atmosphere(hour, eye);
+    /* 日出日落扇形只在 SUNRISE_SUNSET_COLOR 的 alpha > 0 时存在（曲线外一圈是 0） */
+    const fanOn = this.skyExt && atm.sunrise[3] > 0.002;
+    const skyFan = fanOn ? placeSunriseFan(this.skyFan, atm.sun, atm.sunrise[3]) : null;
     const charLight = [lightFactor(cSky) * atm.skyK, lightFactor(cBlk)];
     /* 玩家 0.9375（AvatarRenderer.scale），怪物在 mobs.js 里用 1/16 */
     const model = mat.trs(charPos, charYaw, 0.9375 / 16);
@@ -512,6 +521,11 @@ export class WorldScene {
       mobs,
       /* 太阳落下去就把这一项平滑退掉，免得月亮位置还在给方块打方向光 */
       sunShade: this.sunShade * atm.sunUp,
+      skyStars: this.skyStars,
+      starRot: starRotation(hour),
+      starCut: this.skyExt ? atm.stars : 0,
+      skyFan,
+      fanColor: atm.sunrise,
     });
     this.time = t;
   }

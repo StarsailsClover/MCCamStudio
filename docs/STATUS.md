@@ -107,9 +107,23 @@ Ordered by "what unblocks the most".
    `FogRenderer.setupFog`'s render-distance term. Regression: `scripts/sky-env-test.mjs`
    (36 assertions: clock mapping, sun path, noon/night multipliers, dusk ramp, sunrise ARGB,
    fog mix, fog span, loop seam).
-   **Still missing on this axis:** the sunrise/sunset fan and the star field (`SUNRISE_SUNSET_COLOR`
-   and `STAR_BRIGHTNESS` are evaluated but nothing draws them yet), and the sun-angle curve's
-   phase is still unproven against a real client, so lighting uses the clock instead.
+   **Sunrise/sunset fan and star field — done.** `src/world/skymesh.js` ports
+   `SkyRenderer.buildStars` (1500 seeded quads, `RandomSource(10842)`, JOML `rotateTowards` basis,
+   radius 100 → 780 survive the unit-shell filter) and `buildSunriseFan` (18-vertex fan, apex
+   white opaque, ring white transparent, re-emitted as a triangle list because WebGPU has no fan).
+   Working the vanilla `rotateDegrees(XP, 90) · rotateDegrees(ZP, 90|270)` transform through gives
+   a *flat wedge hugging the horizon* around the sun's azimuth — apex 100·u, ring 120·u + 120·side
+   − 40·up — not a vertical disc; the `scale(1,1,alpha)` squash is applied in local space so the
+   wedge flattens as the sun climbs, and `BlendFunction.TRANSLUCENT` supplies the blend. Stars use
+   `BlendFunction.OVERLAY` (`SRC_ALPHA, ONE`), and because vanilla feeds `ColorModulator =
+   (b,b,b,b)` the additive term is `b²`, not `b`. Both backends draw them between the sky disc and
+   the clouds. Regression: `scripts/sky-mesh-test.mjs` (29 assertions: seed determinism, 780 stars,
+   radius 100, apex/ring alphas, ring extents, fan orientation at dawn and dusk, star rotation).
+   `?skyext=off` turns both off for A/B stills.
+   **Still missing on this axis:** the sun and moon *discs* (vanilla draws textured quads with
+   `textures/environment/sun.png` / `moon_phases.png`; the current warm glow in the sky shader is
+   still a stand-in), and the sun-angle curve's phase is still unproven against a real client, so
+   lighting uses the clock instead.
 4. **Dimension abstraction + Nether** — see `NETHER.md`. Acceptance: the three stills listed there.
 5. **WebGPU on real hardware — verified.** Local Windows box, Edge 158 headless new, Intel Iris Xe
    (Gen-12LP). Both backends load the demo save (65 chunks / 180 880 quads) and freeze the same

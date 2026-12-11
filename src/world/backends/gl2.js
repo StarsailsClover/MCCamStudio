@@ -208,6 +208,26 @@ precision highp float;
 in vec4 vCol; out vec4 o;
 void main(){ if (vCol.a < 0.004) discard; o = vCol; }`;
 
+/* 星野 / 日出日落扇形：位置 + 每顶点透明度，几何来自 skymesh.js（按 SkyRenderer 生成）。
+ * 天空那一趟已经把深度让出去（z=0.9999、不写深度），这里同样不测深度，直接叠在天空上。 */
+const IDENT4 = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+
+const VS_SKYEXT = `#version 300 es
+in vec3 aPos; in float aA;
+uniform mat4 uVP; uniform vec3 uEye; uniform mat4 uRot;
+out float vA;
+void main(){ vA = aA; gl_Position = uVP * (uRot * vec4(aPos, 1.0) + vec4(uEye, 0.0)); }`;
+
+const FS_SKYEXT = `#version 300 es
+precision highp float;
+in float vA; uniform vec3 uColor; uniform float uCut;
+out vec4 o;
+void main(){
+  float a = vA * uCut;
+  if (a < 0.002) discard;
+  o = vec4(uColor, a);
+}`;
+
 export class Gl2Backend {
   name = 'webgl2';
 
@@ -231,6 +251,7 @@ export class Gl2Backend {
     this.progSh = this.program(VS_SHADOW, FS_SHADOW);
     /* 摄影棚地面：只有位置和颜色，不参与光照、不采纹理 */
     this.progSt = this.program(VS_STUDIO, FS_STUDIO);
+    this.progX = this.program(VS_SKYEXT, FS_SKYEXT);
     this.loc = new WeakMap();
 
     /* 全屏三角形 */
@@ -575,6 +596,78 @@ export class Gl2Backend {
       gl.uniform1f(this.u(p, 'uAspect'), sky.aspect);
       gl.bindVertexArray(this.skyVao);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.bindVertexArray(null);
+      gl.enable(gl.DEPTH_TEST);
+      gl.depthMask(true);
+    }
+
+    /* 星野 / 日出日落扇形：紧贴天空之后。星点用 OVERLAY（叠加），扇形用 TRANSLUCENT */
+    if (s.skyStars && !this.starVao) {
+      const vao = gl.createVertexArray();
+      gl.bindVertexArray(vao);
+      const vbo = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+      gl.bufferData(gl.ARRAY_BUFFER, s.skyStars, gl.STATIC_DRAW);
+      const lp = gl.getAttribLocation(this.progX, 'aPos');
+      const la = gl.getAttribLocation(this.progX, 'aA');
+      gl.enableVertexAttribArray(lp);
+      gl.vertexAttribPointer(lp, 3, gl.FLOAT, false, 16, 0);
+      gl.enableVertexAttribArray(la);
+      gl.vertexAttribPointer(la, 1, gl.FLOAT, false, 16, 12);
+      gl.bindVertexArray(null);
+      this.starVao = vao;
+      this.starVbo = vbo;
+      this.starCount = s.skyStars.length / 4;
+    }
+    if (s.skyStars && s.starCut > 0.002) {
+      const p = this.progX;
+      gl.useProgram(p);
+      gl.depthMask(false);
+      gl.disable(gl.DEPTH_TEST);
+      gl.uniformMatrix4fv(this.u(p, 'uVP'), false, vp);
+      gl.uniform3fv(this.u(p, 'uEye'), eye);
+      gl.uniformMatrix4fv(this.u(p, 'uRot'), false, s.starRot);
+      /* 原版给星点的 ColorModulator 是 (b,b,b,b)，OVERLAY = SRC_ALPHA + ONE，
+       * 所以实际叠上去的是 b·b，不能直接按 alpha 白点画 */
+      gl.uniform3f(this.u(p, 'uColor'), s.starCut, s.starCut, s.starCut);
+      gl.uniform1f(this.u(p, 'uCut'), s.starCut);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+      gl.bindVertexArray(this.starVao);
+      gl.drawArrays(gl.TRIANGLES, 0, this.starCount);
+      gl.bindVertexArray(null);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.enable(gl.DEPTH_TEST);
+      gl.depthMask(true);
+    }
+    if (s.skyFan && s.fanColor && s.fanColor[3] > 0.002) {
+      const p = this.progX;
+      gl.useProgram(p);
+      gl.depthMask(false);
+      gl.disable(gl.DEPTH_TEST);
+      gl.uniformMatrix4fv(this.u(p, 'uVP'), false, vp);
+      gl.uniform3fv(this.u(p, 'uEye'), eye);
+      gl.uniformMatrix4fv(this.u(p, 'uRot'), false, IDENT4);
+      gl.uniform3f(this.u(p, 'uColor'), s.fanColor[0], s.fanColor[1], s.fanColor[2]);
+      gl.uniform1f(this.u(p, 'uCut'), s.fanColor[3]);
+      if (!this.fanVao) {
+        this.fanVao = gl.createVertexArray();
+        gl.bindVertexArray(this.fanVao);
+        this.fanVbo = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.fanVbo);
+        gl.bufferData(gl.ARRAY_BUFFER, s.skyFan, gl.DYNAMIC_DRAW);
+        const lp = gl.getAttribLocation(this.progX, 'aPos');
+        const la = gl.getAttribLocation(this.progX, 'aA');
+        gl.enableVertexAttribArray(lp);
+        gl.vertexAttribPointer(lp, 3, gl.FLOAT, false, 16, 0);
+        gl.enableVertexAttribArray(la);
+        gl.vertexAttribPointer(la, 1, gl.FLOAT, false, 16, 12);
+        gl.bindVertexArray(null);
+      } else {
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.fanVbo);
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, s.skyFan);
+      }
+      gl.bindVertexArray(this.fanVao);
+      gl.drawArrays(gl.TRIANGLES, 0, s.skyFan.length / 4);
       gl.bindVertexArray(null);
       gl.enable(gl.DEPTH_TEST);
       gl.depthMask(true);

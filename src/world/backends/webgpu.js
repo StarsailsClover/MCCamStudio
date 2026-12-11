@@ -257,6 +257,37 @@ struct VOut {
 }
 `;
 
+/* 星野 / 日出日落扇形：自成一个 bind group —— 它要的（rot/eye/color/cut）跟主 UBO 无关，
+ * 塞进主 UBO 会把 1600 字节的布局搞乱。几何见 src/world/skymesh.js。 */
+const WGSL_SKYEXT = `
+struct X {
+  vp: mat4x4f,
+  rot: mat4x4f,
+  eye: vec4f,
+  color: vec4f,
+  cut: vec4f,
+};
+@group(0) @binding(0) var<uniform> x: X;
+
+struct VOut {
+  @builtin(position) clip: vec4f,
+  @location(0) a: f32,
+};
+
+@vertex fn vs(@location(0) pos: vec3f, @location(1) a: f32) -> VOut {
+  var o: VOut;
+  o.clip = x.vp * (x.rot * vec4f(pos, 1.0) + vec4f(x.eye.xyz, 0.0));
+  o.a = a;
+  return o;
+}
+
+@fragment fn fs(i: VOut) -> @location(0) vec4f {
+  let a = i.a * x.cut.x;
+  if (a < 0.002) { discard; }
+  return vec4f(x.color.rgb, a);
+}
+`;
+
 const WGSL_SKY = `
 ${U_STRUCT}
 struct VOut {
@@ -322,6 +353,14 @@ struct VOut { @builtin(position) clip: vec4f, @location(0) col: vec4f };
   return i.col;
 }
 `;
+
+const IDENT4 = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+
+/* 星点是 OVERLAY：叠加，不压暗背后的天空 */
+const BLEND_ADD = {
+  color: { srcFactor: 'src-alpha', dstFactor: 'one', operation: 'add' },
+  alpha: { srcFactor: 'one', dstFactor: 'one', operation: 'add' },
+};
 
 const BLEND = {
   color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' },
@@ -423,6 +462,17 @@ export class WebGpuBackend {
       }],
     }, { depth: true, blend: true });
 
+    const SKYEXT_VERTEX = {
+      buffers: [{
+        arrayStride: 16,
+        attributes: [
+          { shaderLocation: 0, offset: 0, format: 'float32x3' },
+          { shaderLocation: 1, offset: 12, format: 'float32' },
+        ],
+      }],
+    };
+    this.pipeStars = await this.pipeline(WGSL_SKYEXT, SKYEXT_VERTEX, { depth: true, blend: true, additive: true, sky: true });
+    this.pipeFan = await this.pipeline(WGSL_SKYEXT, SKYEXT_VERTEX, { depth: true, blend: true, sky: true });
     this.pipeSky = await this.pipeline(WGSL_SKY, null, { depth: true, blend: false, sky: true });
     this.pipeCloud = await this.pipeline(WGSL_CLOUD, null, { depth: true, blend: true, sky: true });
     this.pipeShadow = await this.pipeline(WGSL_SHADOW, {
@@ -449,6 +499,18 @@ export class WebGpuBackend {
       layout: this.pipeSky.getBindGroupLayout(0),
       entries: [{ binding: 0, resource: { buffer: this.ubo } }],
     });
+    /* 星野 / 扇形各一份 176 字节的小 UBO：两份分开，一帧里要连着画、参数不同 */
+    this.extBuf = [device.createBuffer({ size: 176, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }),
+      device.createBuffer({ size: 176, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })];
+    this.bgStars = device.createBindGroup({
+      layout: this.pipeStars.getBindGroupLayout(0),
+      entries: [{ binding: 0, resource: { buffer: this.extBuf[0] } }],
+    });
+    this.bgFan = device.createBindGroup({
+      layout: this.pipeFan.getBindGroupLayout(0),
+      entries: [{ binding: 0, resource: { buffer: this.extBuf[1] } }],
+    });
+    this.extData = new Float32Array(44);
     this.bgShadow = device.createBindGroup({
       layout: this.pipeShadow.getBindGroupLayout(0),
       entries: [{ binding: 0, resource: { buffer: this.ubo } }],
@@ -478,7 +540,7 @@ export class WebGpuBackend {
     return device.createRenderPipeline({
       layout: 'auto',
       vertex: { module, entryPoint: 'vs', buffers: vertex?.buffers || [] },
-      fragment: { module, entryPoint: 'fs', targets: [{ format: this.format, blend: opts.blend ? BLEND : undefined }] },
+      fragment: { module, entryPoint: 'fs', targets: [{ format: this.format, blend: opts.additive ? BLEND_ADD : opts.blend ? BLEND : undefined }] },
       primitive: { topology: 'triangle-list', cullMode: 'none' },
       depthStencil: opts.sky
         ? { ...DEPTH, depthWriteEnabled: false, depthCompare: 'always' }
@@ -877,6 +939,49 @@ export class WebGpuBackend {
     pass.setBindGroup(0, this.bgSky);
     pass.setPipeline(this.pipeSky);
     pass.draw(3);
+
+    /* 星野与日出日落扇形：天空之后、云之前（原版顺序：天球 → 日月星 → 云） */
+    if (s.skyStars && s.starCut > 0.002) {
+      if (!this.starBuf) {
+        this.starBuf = this.device.createBuffer({
+          size: s.skyStars.byteLength, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
+        });
+        this.device.queue.writeBuffer(this.starBuf, 0, s.skyStars);
+        this.starCount = s.skyStars.length / 4;
+      }
+      const d = this.extData;
+      d.set(s.vp, 0);
+      d.set(s.starRot, 16);
+      d[32] = s.eye[0]; d[33] = s.eye[1]; d[34] = s.eye[2]; d[35] = 0;
+      /* ColorModulator 是 (b,b,b,b)：叠加结果是 b²，不是 b */
+      d[36] = s.starCut; d[37] = s.starCut; d[38] = s.starCut; d[39] = 1;
+      d[40] = s.starCut; d[41] = 0; d[42] = 0; d[43] = 0;
+      this.device.queue.writeBuffer(this.extBuf[0], 0, d);
+      pass.setPipeline(this.pipeStars);
+      pass.setBindGroup(0, this.bgStars);
+      pass.setVertexBuffer(0, this.starBuf);
+      pass.draw(this.starCount);
+    }
+    if (s.skyFan && s.fanColor && s.fanColor[3] > 0.002) {
+      const need = s.skyFan.byteLength;
+      if (!this.fanBuf || this.fanCap < need) {
+        if (this.fanBuf) this.fanBuf.destroy();
+        this.fanCap = Math.max(need, 4096);
+        this.fanBuf = this.device.createBuffer({ size: this.fanCap, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+      }
+      this.device.queue.writeBuffer(this.fanBuf, 0, s.skyFan);
+      const d = this.extData;
+      d.set(s.vp, 0);
+      d.set(IDENT4, 16);
+      d[32] = s.eye[0]; d[33] = s.eye[1]; d[34] = s.eye[2]; d[35] = 0;
+      d[36] = s.fanColor[0]; d[37] = s.fanColor[1]; d[38] = s.fanColor[2]; d[39] = 1;
+      d[40] = s.fanColor[3]; d[41] = 0; d[42] = 0; d[43] = 0;
+      this.device.queue.writeBuffer(this.extBuf[1], 0, d);
+      pass.setPipeline(this.pipeFan);
+      pass.setBindGroup(0, this.bgFan);
+      pass.setVertexBuffer(0, this.fanBuf);
+      pass.draw(s.skyFan.length / 4);
+    }
 
     if (this.bgCloud && s.clouds !== false) {
       pass.setPipeline(this.pipeCloud);
