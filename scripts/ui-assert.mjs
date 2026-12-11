@@ -580,6 +580,31 @@ try {
   if (!signText.value.includes('Hello MC')) embedFails.push('告示牌文字没写进 textarea');
   if (!signText.status.includes('全分辨率')) embedFails.push(`告示牌文字层没有保持全分辨率（${signText.status}）`);
 
+  /* 悬挂告示牌：alpha.12 烘了几何，但文字层上游只做普通 sign；UI 必须换成说明而不是空 textarea */
+  await page.evaluate(() => {
+    const i = document.querySelector('.mccs-studio .search');
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+    setter.call(i, 'oak_hanging_sign');
+    i.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await new Promise((r) => setTimeout(r, 350));
+  const hangClicked = await page.evaluate(() => {
+    const row = [...document.querySelectorAll('.mccs-studio .row')]
+      .find((r) => r.querySelector('.nm')?.textContent === 'oak_hanging_sign');
+    row?.click();
+    return !!row;
+  });
+  await new Promise((r) => setTimeout(r, 1200));
+  const hang = await page.evaluate(() => ({
+    status: document.querySelector('.mccs-studio .statusline')?.textContent || '',
+    hasText: !!document.querySelector('.mccs-studio .is-right textarea'),
+    note: [...document.querySelectorAll('.mccs-studio .is-right .dim')].map((x) => x.textContent).join(' '),
+  }));
+  if (!hangClicked) embedFails.push('悬挂告示牌目录里没有 oak_hanging_sign');
+  if (!hang.status.includes('oak_hanging_sign')) embedFails.push(`悬挂告示牌没打开（${hang.status}）`);
+  if (hang.hasText) embedFails.push('悬挂告示牌不应该显示文字 textarea');
+  if (!hang.note.includes('文字层暂未接入')) embedFails.push(`悬挂告示牌缺文字层说明（${hang.note}）`);
+
   await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent.includes('返回预览'))?.click());
   await new Promise((r) => setTimeout(r, 500));
   const back = await page.evaluate(() => ({ host: !!document.querySelector('.mccs-studio'), panel: !!document.querySelector('.item-panel') }));

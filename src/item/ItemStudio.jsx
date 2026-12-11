@@ -948,6 +948,10 @@ export default function ItemStudio({ mode = 'item' } = {}) {
           )}
           {catalog && itemId && /_sign$/.test(itemId) && (
             <>
+              {/_hanging_sign$/.test(itemId) ? (
+                <p className="dim">悬挂告示牌：上游文字层暂未接入，这里只预览板面与挂链几何。</p>
+              ) : (
+                <>
               <label className="dim">文字（最多 4 行）</label>
               <textarea value={signText} rows={4} style={{ width: '100%' }}
                 onChange={(e) => { signTextRef.current = e.target.value; setSignText(e.target.value); load(itemId); }} />
@@ -961,6 +965,8 @@ export default function ItemStudio({ mode = 'item' } = {}) {
               </div>
               <label className="dim"><input type="checkbox" checked={signGlow}
                 onChange={(e) => { signGlowRef.current = e.target.checked; setSignGlow(e.target.checked); load(itemId); }} /> 发光文字</label>
+                </>
+              )}
             </>
           )}
           {catalog && itemId && catalog.blocks[itemId]?.shapes && (
