@@ -74,3 +74,13 @@ reach 4.5 / 5.0；`scene.pickFrom(origin, dir, reach)` 暴露出来，`window.__
 走现成的摄影棚三角形管线，WebGL2 与 WebGPU 共用同一份几何——两个后端对线宽都只保证 1px，
 撑不起原版 2px 的描边。目标来自和挖掘同一条 `Entity.pick` 射线（`look` = 玩家眼睛 + 相机正前方），
 正在挖的方块会一直保持描边。画面底部有一条 `dig-hud` 进度条，按 10 Hz 读 `scene.dig.progress`。
+
+破坏裂纹也接上了：`scripts/bake-break-stages.mjs` 把 `assets/minecraft/textures/block/destroy_stage_0..9.png`
+从 `client.jar` 原样抽到 `public/world/break/`，`scene.breakOverlayData()` 把正在挖的方块包成六个外胀 0.002 的
+面、`uv` 0..1，级数取 `floor(progress * 10)` 封到 9——就是 `RenderType.destroyStage` 上传的那十张。
+两个后端各加了一条 `pos + uv` 的管线：采样级数贴图、输出 `vec4(0,0,0,alpha)`、开混合、不写深度，
+画在水之后、天气之前。
+
+顺带修了两处 merge 留下的伤口：`scene.pickFrom` 现在把仓库里漂着的两种 pick 返回（世界线的
+`{block:[x,y,z], face}` 与 UI 线补回来的桩 `{x,y,z,name,normal}`）归一成一个超集；
+`breakOverlayData` 的缓存改成存 `{verts, stage}` 对象而不是裸 `Float32Array`——之前从第二帧起就会抛错。
