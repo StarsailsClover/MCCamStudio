@@ -467,6 +467,7 @@ const animUi = await page.evaluate(() => ({
   text: document.querySelector('.props')?.innerText || '',
   keys: window.__animKeyCount?.(),
   dragHint: [...document.querySelectorAll('.tl-lane .key')].some((k) => (k.title || '').includes('左右拖改时间')),
+  curveZoomHint: (document.querySelector('.curve-hint .curve-zoom')?.textContent || '').includes('滚轮缩放'),
 }));
 if (!animPicked) animFails.push('动作预览里没有“挥手”');
 if (!animCopied) animFails.push('复制为可编辑按钮没启用');
@@ -481,6 +482,32 @@ if (animUi.faceRows !== 8) animFails.push(`面部通道 ${animUi.faceRows}≠8`)
 if (!(animUi.keys > 0)) animFails.push(`复制后轨道没有关键帧（${animUi.keys}）`);
 if (!animUi.text.includes('正在编辑第')) animFails.push('动作轨道状态行没有“正在编辑第”');
 if (!animUi.dragHint) animFails.push('角色关键帧没有“左右拖改时间”提示');
+if (!animUi.curveZoomHint) animFails.push('曲线视图没有滚轮缩放提示');
+/* 曲线滚轮缩放：窗口必须变窄，点“全览”必须回到整条轨道 */
+const curveBox = await page.evaluate(() => {
+  const c = document.querySelector('.curve');
+  if (!c) return null;
+  const r = c.getBoundingClientRect();
+  const v = window.__curve?.();
+  return { x: r.x + r.width / 2, y: r.y + r.height / 2, span: (v?.t1 ?? 0) - (v?.t0 ?? 0) };
+});
+if (!curveBox) animFails.push('没有曲线画布');
+else {
+  await page.evaluate(({ x, y }) => {
+    const c = document.querySelector('.curve');
+    c?.dispatchEvent(new WheelEvent('wheel', { deltaY: -260, clientX: x, clientY: y, bubbles: true, cancelable: true }));
+  }, curveBox);
+  await new Promise((r) => setTimeout(r, 300));
+  const zoomed = await page.evaluate(() => { const v = window.__curve?.(); return { span: (v?.t1 ?? 0) - (v?.t0 ?? 0), fit: !!document.querySelector('.curve-fit') }; });
+  if (!(zoomed.span < curveBox.span * 0.95)) animFails.push(`曲线滚轮没有缩小窗口（${curveBox.span}→${zoomed.span}）`);
+  if (!zoomed.fit) animFails.push('曲线缩放后没有“全览”按钮');
+  if (zoomed.fit) {
+    await page.click('.curve-fit');
+    await new Promise((r) => setTimeout(r, 250));
+    const fit = await page.evaluate(() => { const v = window.__curve?.(); return (v?.t1 ?? 0) - (v?.t0 ?? 0); });
+    if (fit < curveBox.span * 0.95) animFails.push(`“全览”没有恢复整条轨道（${fit}）`);
+  }
+}
 /* 角色关键帧拖动：取第一条角色通道的第一个菱形，水平拖 40px，时间必须真的变 */
 const keyDrag = await page.evaluate(() => {
   const k = document.querySelector('.tl-lane .key');
