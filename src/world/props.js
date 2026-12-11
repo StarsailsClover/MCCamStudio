@@ -7,18 +7,25 @@
 const AIR = 'minecraft:air';
 
 /* 直接改区块 section 的调色板索引；没有这一层就现建一个 */
-export function setBlock(world, x, y, z, name) {
+export function setBlock(world, x, y, z, name, props = null) {
   const c = world.chunks.get(`${Math.floor(x / 16)},${Math.floor(z / 16)}`);
   if (!c) return false;
   const Y = y >> 4;
   const lx = ((x % 16) + 16) % 16, lz = ((z % 16) + 16) % 16, ly = y & 15;
   let p = c.secs.get(Y);
   if (!p) {
-    p = { pal: [AIR], ids: new Uint8Array(4096), nonAir: 0 };
+    p = { pal: [AIR], props: [null], ids: new Uint8Array(4096), nonAir: 0 };
     c.secs.set(Y, p);
   }
-  let idx = p.pal.indexOf(name);
-  if (idx < 0) { idx = p.pal.length; p.pal.push(name); }
+  if (!p.props) p.props = [];
+  while (p.props.length < p.pal.length) p.props.push(null);
+  const want = props ? JSON.stringify(props) : '';
+  let idx = p.pal.findIndex((n, i) => n === name && (p.props[i] ? JSON.stringify(p.props[i]) : '') === want);
+  if (idx < 0) {
+    idx = p.pal.length;
+    p.pal.push(name);
+    p.props.push(props || null);
+  }
   p.ids[(ly * 16 + lz) * 16 + lx] = idx;
   p.nonAir = 1;
   return true;
@@ -87,7 +94,7 @@ export function placeAnimDemo(world) {
   const spawn = world.findSpawn({ near: [-38, 16], range: 28 });
   if (!spawn) return 0;
   let n = 0;
-  const put = (x, y, z, name) => { if (setBlock(world, x, y, z, name)) n++; };
+  const put = (x, y, z, name, props = null) => { if (setBlock(world, x, y, z, name, props)) n++; };
   const at = (dx, dz) => {
     const x = spawn.x + dx, z = spawn.z + dz;
     const y = world.topSolid(x, z);
@@ -109,10 +116,38 @@ export function placeAnimDemo(world) {
   const fire = at(3, 2);
   if (fire) {
     put(fire[0], fire[1], fire[2], 'minecraft:polished_andesite');
-    put(fire[0], fire[1] + 1, fire[2], 'minecraft:campfire');
+    put(fire[0], fire[1] + 1, fire[2], 'minecraft:campfire', { facing: 'north', lit: 'true' });
   }
-  /* L5 自发光对照：旁边放一块萤石，夜里/阴影里也应该满亮 */
-  const glow = at(5, 0);
-  if (glow) put(glow[0], glow[1] + 1, glow[2], 'minecraft:glowstone');
+  /* 营火四向 + 熄灭对照：只在 animdemo 出现，验证 shapes/facing/lit 三条一起。 */
+  const fireSpots = [[1, 2, 'south', 'true'], [5, 2, 'west', 'false'], [3, 4, 'east', 'false']];
+  for (const [dx, dz, facing, lit] of fireSpots) {
+    const x = spawn.x + dx, z = spawn.z + dz;
+    const y = world.topSolid(x, z);
+    if (y == null) continue;
+    put(x, y + 1, z, 'minecraft:air');
+    put(x, y + 2, z, 'minecraft:air');
+    put(x, y, z, 'minecraft:polished_andesite');
+    put(x, y + 1, z, 'minecraft:campfire', { facing, lit });
+  }
+  /* L5 自发光对照：沿出生点后方摆一排，白天看材质，夜里看自发光。
+   * 只用原生方块，不改 demo 以外的世界。 */
+  const l5 = [
+    ['minecraft:glowstone', 0],
+    ['minecraft:sea_lantern', 1],
+    ['minecraft:magma_block', 2],
+    ['minecraft:jack_o_lantern', 3, { facing: 'south' }],
+    ['minecraft:lantern', 4],
+    ['minecraft:soul_lantern', 5],
+    ['minecraft:shroomlight', 6],
+  ];
+  const baseZ = spawn.z - 3;
+  for (const [name, i, props = null] of l5) {
+    const x = spawn.x + 1 + i;
+    /* 对照排固定在同一层，不跟着草坡起伏；否则灵魂灯/菌光体会掉到镜头外。 */
+    put(x, spawn.y + 1, baseZ, 'minecraft:air');
+    put(x, spawn.y + 2, baseZ, 'minecraft:air');
+    put(x, spawn.y, baseZ, 'minecraft:polished_andesite');
+    put(x, spawn.y + 1, baseZ, name, props);
+  }
   return n;
 }

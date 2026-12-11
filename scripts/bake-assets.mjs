@@ -270,8 +270,16 @@ function bakeBlock(stateJson, used, defaultKey = null) {
     if (p) return p;
   }
 
-  const sh = defaultKey ? null : bakeShapes(stateJson, used);
-  if (sh) return sh;
+  /* defaultKey 只该改「默认 faces」，不能把 shapes 一起跳过：
+   * 营火既有 facing 四向，也有 lit=true/false 两套模型，跳过 shapes 会让熄灭的营火仍带火。 */
+  const sh = bakeShapes(stateJson, used);
+  if (sh) {
+    if (defaultKey) {
+      const key = Object.keys(sh.shapes || {}).find((k) => k.includes(defaultKey));
+      if (key) sh.faces = sh.shapes[key];
+    }
+    return sh;
+  }
 
   const baked = modelFaces(model, v0.y || 0, v0.x === 180, used);
   if (!baked) return null;
@@ -636,10 +644,19 @@ const atlas = new PNG({ width: ATLAS_W, height: Math.max(1, cursorY) });
 atlas.data.fill(0);
 for (const [t, spot] of placed) {
   const { img } = info.get(t);
+  /* 熄灭营火的 campfire_log 是带镂空的合图；不填掉透明孔，实心木架会漏出天空白格。 */
+  const fillSpot = /(^|\/)campfire_log$/.test(t) ? placed.get('block/oak_log') : null;
+  const fillImg = fillSpot ? info.get('block/oak_log').img : null;
   for (let y = 0; y < Math.min(spot.h, img.height); y++) {
     for (let x = 0; x < Math.min(spot.w, img.width); x++) {
       const s = (y * img.width + x) * 4;
       const d = ((spot.y + y) * atlas.width + (spot.x + x)) * 4;
+      if (fillImg && img.data[s + 3] < 128) {
+        const fs = ((y % fillSpot.h) * fillImg.width + (x % fillSpot.w)) * 4;
+        atlas.data[d] = fillImg.data[fs]; atlas.data[d + 1] = fillImg.data[fs + 1];
+        atlas.data[d + 2] = fillImg.data[fs + 2]; atlas.data[d + 3] = 255;
+        continue;
+      }
       atlas.data[d] = img.data[s]; atlas.data[d + 1] = img.data[s + 1];
       atlas.data[d + 2] = img.data[s + 2]; atlas.data[d + 3] = img.data[s + 3];
     }

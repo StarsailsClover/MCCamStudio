@@ -18,6 +18,7 @@ const NEI = ['up', 'down', 'north', 'south', 'west', 'east'];
 
 /* 调试开关：?hide=cross 不画十字植被，用来定位场景里可疑的几何体 */
 const HIDE = new Set((new URLSearchParams(location.search).get('hide') || '').split(',').filter(Boolean));
+const NOAO = new URLSearchParams(location.search).has('noao');
 
 /* 水：存档里的水方块在 blocks.json 里没有模型，这里按流体单独处理。
    顶点 uv 设成 (-1, -1)，着色器见到就当「纯色 + tint」，不去采样图集。 */
@@ -164,7 +165,7 @@ export function meshChunk(chunk, world) {
                 const occ = (A && B) ? 0 : 3 - (A + B + C);
                 return 0.55 + 0.45 * (occ / 3);
               };
-              const ao = [aoOf(face.corners[0]), aoOf(face.corners[1]), aoOf(face.corners[2]), aoOf(face.corners[3])];
+              const ao = NOAO ? [1, 1, 1, 1] : [aoOf(face.corners[0]), aoOf(face.corners[1]), aoOf(face.corners[2]), aoOf(face.corners[3])];
               /* 光照按「面朝的那格」取一次；AO 仍然逐角，两者相乘就是烘焙结果 */
               const lit = em ? 1000 : world.lightPacked(wx + d.n[0], wy + d.n[1], wz + d.n[2]);
 
