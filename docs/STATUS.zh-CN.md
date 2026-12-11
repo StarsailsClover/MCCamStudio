@@ -190,7 +190,37 @@
 回归：`scripts/cloud-test.mjs`（42 条：常量、位序、整周期绕回、`partialTicks`、格内原点、三个
 相机位置、六条剔除条件、内壁九格、flat 明暗、顶点范围，以及按 128 区块建一次真实贴图）。
 
-## 七、需要拍板的两件事
+## 七、天气（这一轮）
+
+`src/world/weather.js` 是对 26.4 雨雪路径的直译，每个常数都来自审计表里点名的类。这一轮定下来的几件事：
+
+- **爬坡语义**：`advanceWeatherCycle` 每 tick 只把**客户端值**挪 0.01，上一 tick 的值留作
+  `oRainLevel`，`getRainLevel(partial)` 是两者的 lerp。所以时间轴拖动时要同时算 `tick-1` 与 `tick`
+  两个采样，状态机两个都存。
+- **`ALPHA_BLEND` 会混两遍**：`FloatModifier.ALPHA_BLEND` 先按自己的 alpha 混一次，再被雨量混第二次。
+  只读一遍会得到满雨 `skyK = 0.24`，正确值是 `1 + 0.3125×(0.24−1) = 0.7625`；
+  `skyLightLevel` 同理（4 vs 11.5625，后者错的话光照贴图也跟着错）。两条都写了断言。
+- **雨柱是径向的，不是 billboard**：`WeatherEffectRenderer` 的 32×32 表给出
+  `(−(z−16)/d, (x−16)/d)`，每方块一个四边形；`d = 0` 时是 NaN（原版让四边形自己塌掉，我们跳过并计数）。
+  半径 10 的 441 列里，中心那一列正是这个奇异点，所以存活 440 列。
+- **雪不是「换个贴图的雨」**：它的 `u/v` 是 `nextDouble + t·gauss`，`v` 偏移按 `(ticks & 511)` 走，
+  alpha 上限 0.8，还会把采到的方块光/天光按 `(l·3+15)/4` 提亮。共用雨的公式会「看着差不多」，
+  但处处都不对。
+- **雾**：`rainFogMultiplier` 是 `rain · clamp((skyLight−8)/7) · (precip ? 1 : 0.5)` 的一阶滞后
+  （`·dt·0.2`），再 `start −160m`、`end = max(min(96,end), end−256m)`。半径 4 时 `start` 会被推到负值，
+  这是对的，看起来就是原版那种「雾压到眼前」。
+- **`LegacyRandomSource.nextDouble` 大了 2^22 倍**：原来写 `4.65e-10`（2^-31），原版是
+  `((next(26)<<27)+next(27)) · 1.110223E-16`（2^-53）。星空没暴露（角度反正要 mod 2π），
+  但雪的高斯拒绝采样永远进不了接受域，页面会卡死。已修，并有测试盯着。
+
+验证：`scripts/weather-test.mjs`（57 条）+ `test-all --node` 29/29，加上 SwiftShader 下的四张 GL2
+定格 `out/wx_{clear,rain,thunder,rain_fast}.png`。WebGPU 侧云端仍无法自验（没有 `navigator.gpu`），
+要等本地那台机器。
+
+故意留着没做的：`blockLightFlicker` 固定 0（那是逐帧随机项，不是时间轴属性）；
+`?weather=` 仍然是唯一入口——没有读 `level.dat` 的 `raining` / `rainTime`，因为随包存档压根没有 level 数据。
+
+## 八、需要拍板的两件事
 
 - 这一轮四个中文提交要不要改写？它们的 hash 与另一台机器的提交交错，改写会连带改别人的 hash。
   当前做法：历史不动，从这次起用英文 conventional commit。

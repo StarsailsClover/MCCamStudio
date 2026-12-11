@@ -354,6 +354,48 @@ struct VOut {
 }
 `;
 
+/* 天气：雨/雪的竖片。顶点 7 float = 位置 xyz + uv + alpha + 打包光照。
+ * 与 GL2 的 progRain 逐行对应：alpha 走顶点色，颜色乘光照贴图，纹理 alpha < 0.1 丢片。 */
+const WGSL_RAIN = `
+${U_STRUCT}
+${LIGHTMAP_FN}
+@group(0) @binding(1) var tex: texture_2d<f32>;
+@group(0) @binding(2) var samp: sampler;
+
+struct VIn {
+  @location(0) pos: vec3f,
+  @location(1) uv: vec2f,
+  @location(2) alpha: f32,
+  @location(3) light: f32,
+};
+struct VOut {
+  @builtin(position) clip: vec4f,
+  @location(0) uv: vec2f,
+  @location(1) a: f32,
+  @location(2) w: vec3f,
+  @location(3) l: f32,
+};
+
+@vertex fn vs(i: VIn) -> VOut {
+  var o: VOut;
+  o.clip = u.vp * vec4f(i.pos, 1.0);
+  o.uv = i.uv;
+  o.a = i.alpha;
+  o.w = i.pos;
+  o.l = i.light;
+  return o;
+}
+
+@fragment fn fs(i: VOut) -> @location(0) vec4f {
+  var c = textureSample(tex, samp, i.uv);
+  c = vec4f(c.rgb, c.a * i.a);
+  if (c.a < 0.1) { discard; }
+  let fog = smoothstep(u.fogp.x, u.fogp.y, length(i.w - u.eye.xyz)) * 0.9;
+  let lit = c.rgb * lightColour(i.l);
+  return vec4f(mix(lit, u.skyh.xyz, fog), c.a);
+}
+`;
+
 const WGSL_SKY = `
 ${U_STRUCT}
 struct VOut {
@@ -549,6 +591,17 @@ export class WebGpuBackend {
         ],
       }],
     }, { depth: true, blend: true, additive: true, sky: true });
+    this.pipeRain = await this.pipeline(WGSL_RAIN, {
+      buffers: [{
+        arrayStride: 28,
+        attributes: [
+          { shaderLocation: 0, offset: 0, format: 'float32x3' },
+          { shaderLocation: 1, offset: 12, format: 'float32x2' },
+          { shaderLocation: 2, offset: 20, format: 'float32' },
+          { shaderLocation: 3, offset: 24, format: 'float32' },
+        ],
+      }],
+    }, { depth: true, blend: true, overlay: true });
     this.pipeSky = await this.pipeline(WGSL_SKY, null, { depth: true, blend: false, sky: true });
     this.pipeCloud = await this.pipeline(WGSL_CLOUD, {
       buffers: [{
@@ -588,6 +641,16 @@ export class WebGpuBackend {
       layout: this.pipeCloud.getBindGroupLayout(0),
       entries: [{ binding: 0, resource: { buffer: this.ubo } }],
     });
+
+    /* 天气：重复采样的采样器 + 两张纹理，各自一个 bind group；顶点一个缓冲两段 */
+    this.weatherSampler = device.createSampler({
+      magFilter: 'nearest', minFilter: 'nearest',
+      addressModeU: 'repeat', addressModeV: 'repeat',
+    });
+    this.rainBuf = device.createBuffer({ size: 4, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+    this.rainCap = 4;
+    this.rainCount = 0;
+    this.snowCount = 0;
     /* 星野 / 扇形各一份 176 字节的小 UBO：两份分开，一帧里要连着画、参数不同 */
     this.extBuf = [device.createBuffer({ size: 176, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }),
       device.createBuffer({ size: 176, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })];
@@ -695,6 +758,56 @@ export class WebGpuBackend {
   }
 
   /* 天体两张贴图：每张一个 bind group（要带 sampler，和位置色那份不一样） */
+  /* 天气纹理：REPEAT 采样（v 会超过 1），最近邻保持条纹锐利 */
+  setWeatherTextures({ rain, snow }) {
+    const mkTex = (img) => {
+      const t = this.textureFromImage(img);
+      return t;
+    };
+    if (this.rainTex) { this.rainTex.destroy(); this.rainTex = null; }
+    if (this.snowTex) { this.snowTex.destroy(); this.snowTex = null; }
+    if (rain) {
+      this.rainTex = mkTex(rain);
+      this.bgRainTex = this.device.createBindGroup({
+        layout: this.pipeRain.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: this.ubo } },
+          { binding: 1, resource: this.rainTex.createView() },
+          { binding: 2, resource: this.weatherSampler },
+        ],
+      });
+    }
+    if (snow) {
+      this.snowTex = mkTex(snow);
+      this.bgSnowTex = this.device.createBindGroup({
+        layout: this.pipeRain.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: this.ubo } },
+          { binding: 1, resource: this.snowTex.createView() },
+          { binding: 2, resource: this.weatherSampler },
+        ],
+      });
+    }
+  }
+
+  setWeatherMesh({ rain, snow }) {
+    const rn = rain ? rain.length : 0, sn = snow ? snow.length : 0;
+    this.rainCount = rn / 7;
+    this.snowCount = sn / 7;
+    if (!rn && !sn) return;
+    const all = new Float32Array(rn + sn);
+    if (rn) all.set(rain, 0);
+    if (sn) all.set(snow, rn);
+    const bytes = all.byteLength;
+    if (bytes > this.rainCap) {
+      if (this.rainBuf) this.rainBuf.destroy();
+      this.rainCap = Math.max(bytes, 4096);
+      this.rainBuf = this.device.createBuffer({ size: this.rainCap, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+      /* 换了缓冲，bind group 里的 binding 0 是 UBO，不含顶点缓冲，不用重建 */
+    }
+    this.device.queue.writeBuffer(this.rainBuf, 0, all);
+  }
+
   setCelestial({ sun, moon }) {
     /* 天体用线性采样：粒子式的最近邻在这种放大倍数下会切出硬块 */
     this.celSampler = this.device.createSampler({
@@ -1076,7 +1189,7 @@ export class WebGpuBackend {
       d.set(IDENT4, 16);
       d[32] = s.eye[0]; d[33] = s.eye[1]; d[34] = s.eye[2]; d[35] = 0;
       d[36] = 1; d[37] = 1; d[38] = 1; d[39] = 1;
-      d[40] = 1; d[41] = 0; d[42] = 0; d[43] = 0;
+      d[40] = s.celestialAlpha ?? 1; d[41] = 0; d[42] = 0; d[43] = 0;
       /* 两份 UBO / 两格顶点都在 pass 外一次写完：pass 内的写入会在提交前互相覆盖 */
       this.device.queue.writeBuffer(this.celU[0], 0, d);
       this.device.queue.writeBuffer(this.celU[1], 0, d);
@@ -1160,6 +1273,21 @@ export class WebGpuBackend {
       for (const c of s.water) {
         pass.setVertexBuffer(0, c.buf);
         pass.draw(c.n);
+      }
+    }
+
+    /* 天气：水之后（原版 executeClassicTransparency 的顺序）。
+     * 雨和雪共用一个顶点缓冲的两段，各自的 bind group 决定纹理。 */
+    if (s.weather && this.pipeRain && (this.rainCount || this.snowCount)) {
+      pass.setPipeline(this.pipeRain);
+      pass.setVertexBuffer(0, this.rainBuf);
+      if (this.rainCount) {
+        pass.setBindGroup(0, this.bgRainTex);
+        pass.draw(this.rainCount);
+      }
+      if (this.snowCount) {
+        pass.setBindGroup(0, this.bgSnowTex);
+        pass.draw(this.snowCount, 1, this.rainCount);
       }
     }
 

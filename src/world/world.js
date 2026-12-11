@@ -173,6 +173,38 @@ export class WorldModel {
     return p.props[idx] || null;
   }
 
+  /* Heightmap.Types.MOTION_BLOCKING：能挡雨的最高面 +1（它包含水和树叶，所以雨不会穿过树冠）。
+   * 判据是「非空气且不是交叉贴图植物」——原版是 blocksMotion()，我们没有碰撞表，
+   * 但交叉植物（花草/树苗/火把之外的贴片）在存档里是唯一会漏的一类，见 docs/AUDIT-WORLD 的说明。 */
+  motionBlockingHeight(wx, wz) {
+    if (!this._mb) this._mb = new Map();
+    const key = wx + ',' + wz;
+    const hit = this._mb.get(key);
+    if (hit !== undefined) return hit;
+    const v = this._motionBlockingHeight(wx, wz);
+    this._mb.set(key, v);
+    return v;
+  }
+
+  _motionBlockingHeight(wx, wz) {
+    const c = this.chunks.get(`${Math.floor(wx / 16)},${Math.floor(wz / 16)}`);
+    if (!c) return null;
+    const ys = [...c.secs.keys()].sort((a, b) => b - a);
+    const lx = ((wx % 16) + 16) % 16, lz = ((wz % 16) + 16) % 16;
+    for (const Y of ys) {
+      const p = c.secs.get(Y);
+      for (let ly = 15; ly >= 0; ly--) {
+        const wy = Y * 16 + ly;
+        const nm = this.blockNameAt(p, lx, wy, lz);
+        if (!nm) continue;
+        const mi = this.palette ? this.palette.of(nm) : -1;
+        if (mi >= 0 && this.palette.mats[mi].cross) continue;   // 花草不挡雨
+        return wy + 1;
+      }
+    }
+    return null;
+  }
+
   /* 该格亮度 0..15（天光与方块光取大者）；没烘焙过就按露天处理 */
   lightAt(x, y, z) { return lightAtWorld(this, x, y, z); }
   lightPacked(x, y, z) { return lightBothAtWorld(this, x, y, z); }

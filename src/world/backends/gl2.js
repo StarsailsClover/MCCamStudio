@@ -233,6 +233,49 @@ void main(){
 
 const IDENT4 = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 
+/* 天气：雨/雪的竖片。
+ * 顶点 7 个 float：世界坐标 xyz + uv + alpha + 打包光照。
+ * 与 26.4 的 particle.vsh/fsh 等价：Color(白×alpha) × 光照贴图，纹理 alpha < 0.1 丢片；
+ * 混合 TRANSLUCENT、深度测 LEQUAL 不写、不剔除（ParticleRenderPipelineVariant.WEATHER）。 */
+const VS_RAIN = `#version 300 es
+in vec3 aPos; in vec2 aUV; in float aAlpha; in float aLight;
+uniform mat4 uVP; uniform vec3 uEye;
+out vec2 vUV; out float vA; out vec3 vW; out float vLight;
+void main(){ vUV=aUV; vA=aAlpha; vW=aPos; vLight=aLight; gl_Position=uVP*vec4(aPos,1.0); }`;
+
+const FS_RAIN = `#version 300 es
+precision highp float;
+in vec2 vUV; in float vA; in vec3 vW; in float vLight;
+uniform sampler2D uTex; uniform vec3 uEye; uniform vec2 uFog; uniform vec3 uFogCol;
+uniform vec3 uLmAmb, uLmSky, uLmBlk; uniform vec3 uLmF;
+out vec4 o;
+float lmB(float l) { return l / (4.0 - 3.0 * l); }
+vec3 lmNotGamma(vec3 c) {
+  float m = max(max(c.x, c.y), c.z);
+  if (m <= 1e-5) return vec3(0.0);
+  float s = 1.0 - pow(1.0 - m, 4.0);
+  return c * (s / m);
+}
+vec3 lightColour(float p) {
+  if (p >= 1000.0) return vec3(1.0);
+  float skyL = floor(p / 16.0);
+  float blkL = p - skyL * 16.0;
+  float b = clamp(blkL / 15.0, 0.0, 1.0);
+  float s = clamp(skyL / 15.0, 0.0, 1.0);
+  float bb = lmB(b) * uLmF.y;
+  float sb = lmB(s) * uLmF.x;
+  float k = 0.9 * (2.0 * b - 1.0) * (2.0 * b - 1.0);
+  vec3 tint = mix(uLmBlk, vec3(1.0), k);
+  vec3 c = clamp(uLmAmb + uLmSky * sb + tint * bb, 0.0, 1.0);
+  return mix(c, lmNotGamma(c), uLmF.z);
+}
+void main(){
+  vec4 c = texture(uTex, vUV) * vec4(1.0, 1.0, 1.0, vA);
+  if (c.a < 0.1) discard;
+  float fog = smoothstep(uFog.x, uFog.y, length(vW - uEye)) * 0.9;
+  o = vec4(mix(c.rgb * lightColour(vLight), uFogCol, fog), c.a);
+}`;
+
 const VS_SKYEXT = `#version 300 es
 in vec3 aPos; in float aA;
 uniform mat4 uVP; uniform vec3 uEye; uniform mat4 uRot;
@@ -274,7 +317,26 @@ export class Gl2Backend {
     this.progSt = this.program(VS_STUDIO, FS_STUDIO);
     this.progX = this.program(VS_SKYEXT, FS_SKYEXT);
     this.progCel = this.program(VS_CEL, FS_CEL);
+    this.progRain = this.program(VS_RAIN, FS_RAIN);
     this.loc = new WeakMap();
+
+    /* 雨 / 雪：两张 64×256 的竖直条带纹理，T 方向必须能重复（v = y*0.25 + offset） */
+    this.rainVao = gl.createVertexArray();
+    gl.bindVertexArray(this.rainVao);
+    this.rainBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.rainBuf);
+    this.rainCap = 0;
+    {
+      const lp = gl.getAttribLocation(this.progRain, 'aPos');
+      const lu = gl.getAttribLocation(this.progRain, 'aUV');
+      const la = gl.getAttribLocation(this.progRain, 'aAlpha');
+      const ll = gl.getAttribLocation(this.progRain, 'aLight');
+      gl.enableVertexAttribArray(lp); gl.vertexAttribPointer(lp, 3, gl.FLOAT, false, 28, 0);
+      gl.enableVertexAttribArray(lu); gl.vertexAttribPointer(lu, 2, gl.FLOAT, false, 28, 12);
+      gl.enableVertexAttribArray(la); gl.vertexAttribPointer(la, 1, gl.FLOAT, false, 28, 20);
+      gl.enableVertexAttribArray(ll); gl.vertexAttribPointer(ll, 1, gl.FLOAT, false, 28, 24);
+    }
+    gl.bindVertexArray(null);
 
     /* 全屏三角形 */
     this.skyVao = gl.createVertexArray();
@@ -457,6 +519,51 @@ export class Gl2Backend {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     return t;
+  }
+
+  /* ── 天气 ──
+   * 雨/雪的纹理必须 REPEAT：v 是 `y*0.25 + offset`，一个 64×256 的条带要竖直重复。 */
+  weatherTexture(img) {
+    const gl = this.gl;
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+    return t;
+  }
+
+  setWeatherTextures({ rain, snow }) {
+    const gl = this.gl;
+    if (this.rainTex) gl.deleteTexture(this.rainTex);
+    if (this.snowTex) gl.deleteTexture(this.snowTex);
+    this.rainTex = rain ? this.weatherTexture(rain) : null;
+    this.snowTex = snow ? this.weatherTexture(snow) : null;
+  }
+
+  /* 雨的顶点每帧都变（列内偏移跟 partial tick 走），整块重传最省事：
+   * 半径 10 格最多 441 列 × 4 顶点 × 28 B ≈ 49 KB */
+  setWeatherMesh({ rain, snow }) {
+    const gl = this.gl;
+    const rn = rain ? rain.length : 0, sn = snow ? snow.length : 0;
+    this.rainCount = rn / 7;
+    this.snowCount = sn / 7;
+    this.rainOff = 0;
+    this.snowOff = rn * 4;
+    if (!rn && !sn) return;
+    const all = new Float32Array(rn + sn);
+    if (rn) all.set(rain, 0);
+    if (sn) all.set(snow, rn);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.rainBuf);
+    if (all.length > this.rainCap) {
+      this.rainCap = all.length;
+      gl.bufferData(gl.ARRAY_BUFFER, all, gl.DYNAMIC_DRAW);
+    } else {
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, all);
+    }
   }
 
   uploadChunk(data) {
@@ -664,7 +771,7 @@ export class Gl2Backend {
       gl.disable(gl.DEPTH_TEST);
       gl.uniformMatrix4fv(this.u(p, 'uVP'), false, vp);
       gl.uniform3fv(this.u(p, 'uEye'), eye);
-      gl.uniform1f(this.u(p, 'uAlpha'), 1);
+      gl.uniform1f(this.u(p, 'uAlpha'), s.celestialAlpha ?? 1);
       gl.activeTexture(gl.TEXTURE0);
       gl.uniform1i(this.u(p, 'uTex'), 0);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
@@ -837,6 +944,41 @@ export class Gl2Backend {
       }
       gl.bindVertexArray(null);
       gl.depthMask(true);
+    }
+
+    /* 天气：地形/水/云之后（原版 executeClassicTransparency 的顺序）。
+     * 混合 TRANSLUCENT、深度测 LEQUAL 不写、不剔除；雨和雪各一张纹理各一次 draw。 */
+    if (s.weather && (this.rainCount || this.snowCount)) {
+      const p = this.progRain;
+      gl.useProgram(p);
+      gl.uniformMatrix4fv(this.u(p, 'uVP'), false, vp);
+      gl.uniform3fv(this.u(p, 'uEye'), eye);
+      gl.uniform2fv(this.u(p, 'uFog'), fog);
+      gl.uniform3fv(this.u(p, 'uFogCol'), fogCol);
+      const lm = s.lightmap;
+      if (lm) {
+        gl.uniform3fv(this.u(p, 'uLmAmb'), lm.ambient);
+        gl.uniform3fv(this.u(p, 'uLmSky'), lm.skyColor);
+        gl.uniform3fv(this.u(p, 'uLmBlk'), lm.blockTint);
+        gl.uniform3fv(this.u(p, 'uLmF'), [lm.skyFactor, lm.blockFactor, lm.brightness]);
+      }
+      gl.activeTexture(gl.TEXTURE0);
+      gl.uniform1i(this.u(p, 'uTex'), 0);
+      gl.disable(gl.CULL_FACE);
+      gl.depthMask(false);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.bindVertexArray(this.rainVao);
+      if (this.rainCount && this.rainTex) {
+        gl.bindTexture(gl.TEXTURE_2D, this.rainTex);
+        gl.drawArrays(gl.TRIANGLES, this.rainOff / 7, this.rainCount);
+      }
+      if (this.snowCount && this.snowTex) {
+        gl.bindTexture(gl.TEXTURE_2D, this.snowTex);
+        gl.drawArrays(gl.TRIANGLES, this.snowOff / 7, this.snowCount);
+      }
+      gl.bindVertexArray(null);
+      gl.depthMask(true);
+      gl.enable(gl.CULL_FACE);
     }
 
     /* 摄影棚地面（只在没有真地形时出现）：先画地板和网格，角色才站在上面 */

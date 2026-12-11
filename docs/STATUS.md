@@ -236,7 +236,45 @@ Regression: `scripts/cloud-test.mjs` (42 assertions: constants, bit order, wrap-
 `partialTicks`, cell-relative origin, the three camera positions, the six cull conditions, the
 interior ring, flat-mode shading, vertex ranges, and a build of the real atlas at 128 chunks).
 
-## 6. Open questions for the owner
+## 7. Weather (this pass)
+
+`src/world/weather.js` is a straight port of the 26.4 rain/snow path; every constant comes from a
+class named in the audit table. What the pass settled:
+
+- **Ramp semantics.** `advanceWeatherCycle` moves the *client* value by 0.01 per tick and keeps the
+  previous tick's value as `oRainLevel`; `getRainLevel(partial)` is the lerp of the two. So a
+  scrubbed timeline needs the ramp evaluated at `tick-1` and `tick`, not a single sample — the state
+  machine stores both.
+- **`ALPHA_BLEND` is applied twice.** `FloatModifier.ALPHA_BLEND` already mixes by its own alpha,
+  then the level mixes the attribute by the rain level. Reading it once gives `skyK = 0.24` at full
+  rain instead of the correct `1 + 0.3125·(0.24−1) = 0.7625` — and the same trap turns
+  `skyLightLevel` into 4 instead of 11.5625, which doubles as a lightmap bug. Both are pinned by
+  assertions.
+- **Column geometry is radial, not billboard.** The 32×32 table in `WeatherEffectRenderer` gives
+  `(−(z−16)/d, (x−16)/d)` for one quad per block, with `d = 0` producing NaN (vanilla lets the quad
+  collapse; we skip and count it). The centre column is that singular case — 440 of the 441 columns
+  in a radius-10 patch survive.
+- **Snow is not rain with a different texture.** Its `u/v` are `nextDouble + t·gauss`, its `v` offset
+  runs off `(ticks & 511)`, its alpha ceiling is 0.8, and it brightens the sampled block/sky light by
+  `(l·3+15)/4`. Sharing the rain formula would have looked nearly right and been wrong everywhere.
+- **Fog.** `rainFogMultiplier` is a first-order lag (`·dt·0.2`) of
+  `rain · clamp((skyLight−8)/7) · (precip ? 1 : 0.5)`, then `start −160m` and
+  `end = max(min(96,end), end−256m)`. At radius 4 that drives `start` negative, which is correct and
+  looks like the game: close fog, everything washed toward `fogColor`.
+- **`LegacyRandomSource.nextDouble` was wrong by 2^22.** It had `4.65e-10` (2^-31); vanilla is
+  `((next(26)<<27)+next(27)) · 1.110223E-16` (2^-53). Stars never noticed — the angle is taken mod
+  2π either way — but the Gaussian rejection loop in the snow path could never accept a sample, so
+  the page would have hung. Fixed and covered by the weather test.
+
+Verification: `scripts/weather-test.mjs` (57 assertions) + `test-all --node` 29/29, and four GL2
+frames in `out/wx_{clear,rain,thunder,rain_fast}.png` taken through SwiftShader. WebGPU is still
+unverified in the cloud (no `navigator.gpu`); it needs the local box.
+
+Known gaps kept on purpose: `blockLightFlicker` is pinned to 0 (the flicker is a random per-frame
+term, not a timeline attribute), and `?weather=` is still the only entry point — nothing reads
+`level.dat`'s `raining` / `rainTime`, because the shipped save has no level data at all.
+
+## 8. Open questions for the owner
 
 - Do we rewrite the four Chinese commit messages from this pass? Their hashes are interleaved with
   commits from the other machine, so rewording rewrites other people's hashes. Current decision:

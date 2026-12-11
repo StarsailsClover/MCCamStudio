@@ -10,6 +10,11 @@ import { meshChunk } from './mesher.js';
 import { buildLight, lightFactor } from './light.js';
 import { buildCharGeometry, BONE_COUNT, BONE_INDEX, BONES } from '../lib/charGeom.js';
 import { loadCloudCells, cloudScroll, cloudOrigin, buildCloudMesh, cameraCloudPos } from './clouds.js';
+import {
+  WeatherState, applyWeather, buildWeatherMesh, updateRainFog, rainFogRange,
+  precipitationAt, WEATHER_RADIUS,
+} from './weather.js';
+import { BIOME_INFO_NOISE } from './noise.js';
 import { applyProps, placeAnimDemo } from './props.js';
 import { loadTimelines, tickFromHour, atmosphericFog, renderDistanceFog, rgbOf } from './env.js';
 import { lightmapParams } from './lightmap.js';
@@ -68,6 +73,12 @@ export class WorldScene {
     this.fog = [60, 150];
     /* 生物：位置 + 朝向 + 可选的骨角度；图集与几何按需上传 */
     this.mobs = [];
+    /* 天气：演示存档没有 level.dat，所以 rain/thunder 由 ?weather= 决定（clear 默认）；
+     * 雨量本身还是原版那条每 tick ±0.01 的爬坡，不是直接置 1 */
+    this.weather = new WeatherState().setMode(q.get('weather') || 'clear').snap();
+    this.rainFogMul = 0;
+    this.weatherRadius = Math.max(3, Math.min(10, Number(q.get('weatherradius')) || WEATHER_RADIUS));
+    this.lastFrameT = 0;
     this.mobMeta = null;
     this.mobGeo = new Map();
     this.lastShadow = new Float32Array(30);
@@ -105,6 +116,12 @@ export class WorldScene {
      * 演示存档没有日历，月相取 0（full_moon）—— 新世界的 day 0 也是这个。 */
     this.moonPhase = 0;
     this.backend.setCelestial({ sun: sunImg, moon: moonImg });
+    /* 雨/雪贴图：原版 textures/environment/rain.png / snow.png（64×256） */
+    const [rainImg, snowImg] = await Promise.all([
+      loadImage(`${base}/env/rain.png`).catch(() => null),
+      loadImage(`${base}/env/snow.png`).catch(() => null),
+    ]);
+    this.backend.setWeatherTextures?.({ rain: rainImg, snow: snowImg });
     /* 调试闸门：?skyext=off 同时关掉星野和扇形，用来给色差做对照 */
     this.skyExt = new URLSearchParams(location.search).get('skyext') !== 'off';
     if (!world.chunks.size) throw new Error('no chunks in radius ' + radius);
@@ -307,7 +324,7 @@ export class WorldScene {
    * 基色缺省取 dimension_type/overworld.json 的值，没有任何手挑常数。
    * 原版的 attribute probe 在相机处做空间插值，这里按相机所在群系单点取样。
    */
-  atmosphere(hour, eye) {
+  atmosphere(hour, eye, wx = { rain: 0, thunder: 0 }) {
     const tick = tickFromHour(hour);
     const bt = this.world?.biomes;
     const id = this.world ? this.world.biomeAtWorld(eye[0], eye[1], eye[2]) : 'minecraft:plains';
@@ -330,17 +347,22 @@ export class WorldScene {
         sunriseSunset: [1, 1, 1, 0], skyLightColor: [1, 1, 1],
       };
     const sun = sunDir(hour);
-    return {
+    const atmBase = {
       tick,
       sun,
-      /* 地平线那圈是雾色，不是天色：AtmosphericFogEnvironment 把二者按视距混过 */
-      horizon: atmosphericFog({ fog: env.fog, sky: env.sky, renderDistanceChunks: this.radius || 8 }),
+      /* 地平线那圈是雾色，不是天色：AtmosphericFogEnvironment 把二者按视距混过。
+       * 天气会先改 sky/fog，所以 horizon 必须等 applyWeather 之后再算 */
+      horizon: null,
+      /* 天气改的就是这两项，zenith 是它们的别名（天空 pass 读 zenith） */
+      sky: env.sky,
+      fog: env.fog,
       zenith: env.sky,
       cloud: env.cloud.slice(0, 3),
       /* visual/cloud_color 的 alpha（#ccffffff → 0.8），云整体透明度 */
       cloudA: env.cloud[3] ?? 1,
       skyK: env.skyLightFactor,                              // visual/sky_light_factor：1 → 0.24
-      dayL: Math.max(0, Math.min(1, env.skyLightLevel / 15)), // gameplay/sky_light_level：15 → 4
+      skyLightLevel: env.skyLightLevel,                       // gameplay/sky_light_level：15 → 4（天气会压到 11.56）
+      dayL: Math.max(0, Math.min(1, env.skyLightLevel / 15)),
       /* 光照贴图的另外三项：都是 EnvironmentAttributes 的属性，不走时间曲线 */
       skyLightColor: env.skyLightColor,                      // visual/sky_light_color
       blockTint: env.blockLightTint,                          // visual/block_light_tint（默认 #ffd88c）
@@ -350,6 +372,17 @@ export class WorldScene {
       /* 太阳落到地平线以下就别再给方块打方向光了 */
       sunUp: Math.max(0, Math.min(1, (sun[1] + 0.02) / 0.10)),
     };
+    /* WeatherAttributes.RAIN / THUNDER：改 sky / fog / cloud / 光照三项 / 星 / 日出扇形。
+     * horizon 用改过的 fog 与 sky 重算 —— 下雨时地平线整圈都会压暗。 */
+    const atm = applyWeather(atmBase, wx.rain, wx.thunder);
+    atm.zenith = atm.sky;
+    atm.dayL = Math.max(0, Math.min(1, atm.skyLightLevel / 15));
+    atm.horizon = atmosphericFog({ fog: atm.fog, sky: atm.sky, renderDistanceChunks: this.radius || 8 });
+    /* AtmosphericFogEnvironment.setupFog 的雨项：start -= 160*m，end -= 256*m（有下限 96） */
+    atm.fogRange = rainFogRange(this.fog || renderDistanceFog(this.radius || 8), this.rainFogMul);
+    /* SkyRenderer.rainBrightness = 1 - rainLevel：日月贴图的 alpha 跟着雨量掉 */
+    atm.rainBrightness = 1 - Math.max(0, Math.min(1, wx.rain || 0));
+    return atm;
   }
 
   /* ── 渲染 ──
@@ -409,7 +442,21 @@ export class WorldScene {
     const pk = this.world ? this.world.lightPacked(charPos[0], charPos[1] + 1, charPos[2]) : 15 * 16;
     const cSky = Math.floor(pk / 16), cBlk = pk - cSky * 16;
     /* 天光要跟着时刻走：夜里站在露天也是暗的，火把那份照旧 */
-    const atm = this.atmosphere(hour, eye);
+    /* 天气：先把 rainLevel 推到这一帧（20 Hz 的 tick），再据此改属性、算雨的雾。
+     * 雾的靠近是 frame-rate 相关的（原版就是乘 deltaTicks），所以 dt 用真实帧间隔。 */
+    const wtick = Math.floor(t * 20);
+    const wpart = t * 20 - wtick;
+    this.weather.tickTo(wtick);
+    const wx = this.weather.sample(wpart);
+    const dtTicks = Math.max(0, Math.min(2, (t - this.lastFrameT) * 20));
+    this.lastFrameT = t;
+    const camSky = this.world ? Math.floor(this.world.lightPacked(eye[0], eye[1], eye[2]) / 16) : 15;
+    const camBiome = this.world ? this.world.biomeAtWorld(eye[0], eye[1], eye[2]) : 'minecraft:plains';
+    const camPrecip = this.world?.biomes ? this.world.biomes.get(camBiome).hp !== false : true;
+    this.rainFogMul = updateRainFog(this.rainFogMul, {
+      rain: wx.rain, skyLight: camSky, hasPrecip: camPrecip, dtTicks,
+    });
+    const atm = this.atmosphere(hour, eye, wx);
     /* 日出日落扇形只在 SUNRISE_SUNSET_COLOR 的 alpha > 0 时存在（曲线外一圈是 0） */
     const sunA = sunAngleOf(hour);
     const celestial = this.skyExt
@@ -605,14 +652,45 @@ export class WorldScene {
       }
     }
 
+    /* 天气网格：列位置/UV/alpha 每帧都跟 partial tick 变，所以整块重建。
+     * 半径 10 格最多 441 列，代价远小于一次上传。 */
+    if (this.world && wx.rain > 0.001) {
+      const heights = new Map();
+      const heightAt = (x, z) => {
+        const k = x + ',' + z;
+        if (heights.has(k)) return heights.get(k);
+        const h = this.world.motionBlockingHeight(x, z);
+        heights.set(k, h);
+        return h;
+      };
+      const bt = this.world.biomes;
+      const precipAt = (x, y, z) => precipitationAt(
+        bt ? bt.get(this.world.biomeAtWorld(x, y, z)) : null, x, y, z, 63, BIOME_INFO_NOISE,
+      );
+      const wm = buildWeatherMesh({
+        camPos: eye, radius: this.weatherRadius, gameTime: Math.floor(t * 20),
+        partial: t * 20 - Math.floor(t * 20), intensity: wx.rain,
+        heightAt: (x, z) => heightAt(x, z) ?? Math.floor(eye[1]),
+        precipAt,
+        lightAt: (x, y, z) => this.world.lightPacked(x, y, z),
+      });
+      this.weatherMesh = wm;
+      this.backend.setWeatherMesh?.({ rain: wm.rain, snow: wm.snow });
+    } else if (this.weatherMesh) {
+      this.weatherMesh = null;
+      this.backend.setWeatherMesh?.({ rain: null, snow: null });
+    }
+
     /* 给无头验证留一份：叠了哪些部位是「看不见的配置」，只能这样确认生效 */
     this.lastGhostParts = ghostList ? ghostList.map((g) => (g.parts ? g.parts.slice() : null)) : null;
     this.backend.render({
-      W, H, vp, eye, fog: this.fog, atm,
+      W, H, vp, eye, fog: atm.fogRange, atm,
+      celestialAlpha: atm.rainBrightness,
       /* 原版光照贴图参数：ambient / skyLightColor / blockLightTint + 三个系数 */
       lightmap: lightmapParams(atm, { gamma: this.gamma }),
       sky: { right, up, fwd: f, tan: Math.tan(fov / 2), aspect },
       chunks: this.animHandle ? [...visible, this.animHandle] : visible, water, shadow, studio, model, bones, bend, charLight, t,
+      weather: wx.rain > 0.001,
       clouds: this.clouds, cloudMesh: this.cloudMesh, cloudOrigin: this.cloudVec,
       cloudColor: atm.cloud, cloudAlpha: atm.cloudA,
       /* AtmosphericFogEnvironment.setupFog：cloudEnd = min(cloudRange*16, CLOUD_FOG_END_DISTANCE=2048) */

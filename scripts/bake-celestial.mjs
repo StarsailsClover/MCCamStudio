@@ -47,3 +47,12 @@ for (let i = 0; i < PHASES.length; i++) {
 }
 fs.writeFileSync(`${OUT}/moon_phases.png`, PNG.sync.write(sheet));
 console.log(`sun ${w}×${h}, moon sheet ${sheet.width}×${sheet.height} (${PHASES.length} phases)`);
+
+/* 天气：雨/雪的竖条贴图，原样搬（64×256，不做任何缩放、不重编码） */
+for (const n of ['rain', 'snow']) {
+  const entry = `assets/minecraft/textures/environment/${n}.png`;
+  const buf = execFileSync('unzip', ['-p', CLIENT_JAR, entry], { maxBuffer: 1 << 24 });
+  fs.writeFileSync(`${OUT}/${n}.png`, buf);
+  const im = PNG.sync.read(buf);
+  console.log(`weather ${n} ${im.width}×${im.height}`);
+}

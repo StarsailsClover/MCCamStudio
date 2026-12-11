@@ -13,6 +13,12 @@ const SEED_XOR = 25214903917n;
 
 export class LegacyRandomSource {
   constructor(seed) {
+    this.setSeed(seed ?? 0);
+  }
+
+  /* LegacyRandomSource.setSeed：`(seed ^ MULTIPLIER) & MASK`。天气列每格都要重设一次，
+   * 所以它必须是独立方法，不能只在构造里写一遍。 */
+  setSeed(seed) {
     this.seed = (BigInt(seed) ^ SEED_XOR) & MASK;
   }
 
@@ -33,8 +39,12 @@ export class LegacyRandomSource {
     return val;
   }
 
+  /* BitRandomSource.nextDouble：((next(26) << 27) + next(27)) * 1.110223E-16F
+   * 注意那个常数是 **float** 字面量（2^-53 的 float 近似），不是 2^-31 —— 之前写成
+   * 4.656612873077393e-10，比原版大 2^22 倍：星野的绕轴角因此一直是个几千弧度的数（模 2π 后
+   * 仍然「随机」，所以没人发现），天气的高斯采样则会直接卡在拒绝采样里出不来。 */
   nextDouble() {
-    return (Number(BigInt(this.next(26)) << 27n) + this.next(27)) * 4.656612873077393e-10;
+    return Number((BigInt(this.next(26)) << 27n) + BigInt(this.next(27))) * 1.1102230246251565e-16;
   }
 }
 
@@ -51,9 +61,11 @@ const F2 = 0.5 * (SQRT_3 - 1.0);
 const G2 = (3.0 - SQRT_3) / 6.0;
 
 export class SimplexNoise {
-  /* noiseOffsetScale = 0 等价于原版的 discardNoiseOffset = true */
+  /* noiseOffsetScale = 0 等价于原版的 discardNoiseOffset = true。
+   * seed 也可以直接给一个 RandomSource：原版的 NoiseStack 让几层噪声共用一个随机源，
+   * 逐层从同一个流里取置换表（Biome.FROZEN_TEMPERATURE_NOISE 就是这样）。 */
   constructor(seed, noiseOffsetScale = 0) {
-    const rnd = new LegacyRandomSource(seed);
+    const rnd = typeof seed?.nextDouble === 'function' ? seed : new LegacyRandomSource(seed);
     this.offsetX = rnd.nextDouble() * noiseOffsetScale;
     this.offsetY = rnd.nextDouble() * noiseOffsetScale;
     this.offsetZ = rnd.nextDouble() * noiseOffsetScale;

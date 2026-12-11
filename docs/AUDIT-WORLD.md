@@ -5,8 +5,8 @@ two backends' shading. Baseline: **Minecraft Java 26.4**, read off the decompile
 shipped data — every number below either comes from a vanilla class or from a baked asset, and each
 row names where.
 
-Verdict: **the block world is done to the reverse-engineered baseline, clouds and lightmap
-included; the missing feature families are weather, save entities and block-entity detail.**
+Verdict: **the block world is done to the reverse-engineered baseline, clouds, lightmap and
+weather included; the missing feature families are save entities and block-entity detail.**
 Nothing on the block path is a "looks about right" constant any more except the knobs listed in
 section 2, each of which names the vanilla field it stands in for.
 
@@ -37,6 +37,13 @@ Regression cover: `scripts/test-all.mjs --node` (28 groups), `wgsl-layout-test` 
 (42), `lightmap-test` (32), `sky-mesh-test` (41), `sky-env-test` (36), `biome-tint-test` (29).
 
 ---
+
+| Weather particles | `weather.js#buildWeatherMesh`: 32×32 radial-facing table off `WeatherEffectRenderer`, one column per block within `weatherRadius`, `MOTION_BLOCKING` top, `y0 = max(camY−r,h) / y1 = max(camY+r,h)`, per-column `LegacyRandomSource` seed `x·x·3121 + x·45238971 ^ z·z·418711 + z·13761`, rain `speed = 3+rnd.nextFloat()` with `vOffset = texOff % 32`, snow `u/v = nextDouble + t·gauss` with `vOffset = −((ticks&511)+partial)/512 + v`, alphas 1.0 / 0.8 | `WeatherEffectRenderer` |
+| Weather shading | weather pipeline = `TRANSLUCENT` blend, `GREATER_THAN_OR_EQUAL` depth with **no depth write**, cull off; `particle.vsh/fsh`: `tex × vertexColour × ColorModulator`, `a<0.1` discard, spherical+cylindrical fog | `ParticleRenderPipelineVariant.WEATHER`, `particle.fsh` |
+| Rain ramp | `ServerLevel.advanceWeatherCycle` ±0.01/tick clamped, `oRainLevel` = previous tick, `getRainLevel(a) = lerp(a,o,cur)`, `getThunderLevel = lerp×rainLevel` | `ServerLevel`, `Level` |
+| Weather attributes | `WeatherAttributes.RAIN` / `THUNDER` applied as `FloatModifier.ALPHA_BLEND` then mixed by the level: full rain `skyK 0.7625`, `skyLightLevel 11.5625`, fog ×(0.5,0.5,0.6), stars 0; full thunder `skyK 0.599` | `WeatherAttributes`, `FloatModifier` |
+| Rain fog | `AtmosphericFogEnvironment`: `m += (target−m)·dt·0.2`, `target = rain·clamp((skyLight−8)/7)·(precip?1:0.5)`, `start −160m`, `end = max(min(96,end), end−256m)`, plus `applyWeatherDarken` | `AtmosphericFogEnvironment` |
+| Snow line | `biomeTemperature` with `temperature_modifier` and the `TEMPERATURE_NOISE` lapse above `seaLevel+17`, `warmEnoughToRain = t ≥ 0.15` | `Biome#getHeightAdjustedTemperature` |
 
 ## 2. What is still approximate on the block path
 
@@ -93,7 +100,17 @@ Numbers: 36,718 quads / 3.36 MB of vertex data for the full 128-chunk ring, 37 m
 rebuild only happens when the camera crosses a 12-block cell (20 s of cloud drift at 0.6 blocks/s).
 `?clouds=fancy|fast|off` and `?cloudrange=2..128` override the defaults.
 
-### 2.3 The fallback bake is coarser than the light engine
+### 2.3 The rain column height uses a two-clause stand-in
+
+`world.js#motionBlockingHeight` takes the first non-air block whose baked model is not `cross`
+(grass, flowers and other cut-outs are skipped, water/leaves/snow layers stop the search). Vanilla
+asks `Level#getHeight(MOTION_BLOCKING, x, z)`, which runs the real `BlockState#isSolid` /
+`blocksMotion` predicates and also includes fluids' own height. The stand-in agrees on the demo
+save for every column the weather pass was shot against, but it is a predicate approximation, not
+the heightmap: it is the only non-vanilla clause left in the weather path and is listed here so it
+does not get mistaken for a port.
+
+### 2.4 The fallback bake is coarser than the light engine
 When the save's light is unusable, the fallback is a heightmap BFS with a damped pass through water,
 leaves and ice. Vanilla's `LevelLightEngine` propagates 16 levels with per-block opacity.
 
@@ -106,22 +123,20 @@ leaves and ice. Vanilla's `LevelLightEngine` propagates 16 levels with per-block
 
 Ordered by how often a shot would notice it.
 
-1. **Weather** — no rain or snow, `rainBrightness` is pinned to 1, no rain fog modifiers, no
-   `WeatherAttributes`. Vanilla also darkens the sky and desaturates the lightmap while raining.
-2. **Save entities** — `Entities/*.mcs` is never read. Villagers, item frames, paintings, armor
+1. **Save entities** — `Entities/*.mcs` is never read. Villagers, item frames, paintings, armor
    stands and mobs in the save do not appear. Costs an entity-type → model/texture registry.
-3. **Block entities** — chests are always closed, signs are blank, beds are four separate blocks,
+2. **Block entities** — chests are always closed, signs are blank, beds are four separate blocks,
    furnaces have no lit state; banners, skulls, shulker boxes and decorated pots are static.
    `bookmesh.js` is the only bespoke block-entity mesh so far.
-4. **Moon phase / calendar** — `scene.moonPhase` is pinned to 0 (`full_moon`); vanilla reads
+3. **Moon phase / calendar** — `scene.moonPhase` is pinned to 0 (`full_moon`); vanilla reads
    `EnvironmentAttributes.MOON_PHASE` from the level's day time.
-5. **Fluid levels** — every water surface is drawn at 0.875; vanilla derives height from
+4. **Fluid levels** — every water surface is drawn at 0.875; vanilla derives height from
    `FluidState.getOwnHeight()` (flowing water steps down 0.125 per level, corners averaged).
-6. **Chunk streaming** — radius is fixed at load time (default 4 → 9×9 chunks). No incremental
+5. **Chunk streaming** — radius is fixed at load time (default 4 → 9×9 chunks). No incremental
    load/unload, so long camera moves cannot extend the world.
-7. **Underwater / lava fog** — `atmosphericFog` models the air case only; being inside water or lava
+6. **Underwater / lava fog** — `atmosphericFog` models the air case only; being inside water or lava
    does not switch fog colour or distance.
-8. **Dimension abstraction** — everything is Overworld. `NETHER.md` has the acceptance criteria; the
+7. **Dimension abstraction** — everything is Overworld. `NETHER.md` has the acceptance criteria; the
    blocker was that skylight is meaningless below the bedrock ceiling, which the save-light path now
    handles for free (the Nether's `SkyLight` arrays are zero).
 
@@ -140,7 +155,7 @@ eye.
 
 1. ~~Lightmap ported from `LightTexture`; emission table baked from the jar; no `pow(l/15, 1.8)` left.~~
 2. ~~Clouds from `clouds.png` with scroll and dimension height.~~
-3. Weather pass (rain/snow particles, sky darkening, lightmap desaturation).
+3. ~~Weather pass (rain/snow particles, sky darkening, lightmap desaturation).~~
 4. Save entities for at least the static kinds (armor stand, item frame, painting, villager).
 5. Block-entity visuals for chest / sign / bed / furnace.
 6. Moon phase read from the level's day time.

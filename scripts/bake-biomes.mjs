@@ -61,6 +61,10 @@ for (const f of list('data/minecraft/worldgen/biome/*.json')) {
   biomes[id] = {
     t: j.temperature,
     d: j.downfall,
+    /* 天气（weather.js）要的两项：有没有降水、温度修正器。
+     * 缺了这两项，雪线只能按「温度 < 0.15」猜，恶地也会下雨 */
+    hp: j.has_precipitation !== false,
+    tm: j.temperature_modifier || null,
     w: color(eff.water_color),
     g: color(eff.grass_color),
     f: color(eff.foliage_color),
