@@ -50,6 +50,16 @@ export class WorldModel {
     return this.blockNameAt(p, ((wx % 16) + 16) % 16, wy, ((wz % 16) + 16) % 16);
   }
 
+  /* 该格的 palette 属性（楼梯朝向、门上下半）；没有就是 null */
+  propsAtWorld(wx, wy, wz) {
+    const c = this.chunks.get(`${Math.floor(wx / 16)},${Math.floor(wz / 16)}`);
+    if (!c) return null;
+    const p = c.secs.get(wy >> 4);
+    if (!p || !p.props) return null;
+    const idx = p.ids ? p.ids[((wy & 15) * 16 + (((wz % 16) + 16) % 16)) * 16 + (((wx % 16) + 16) % 16)] : 0;
+    return p.props[idx] || null;
+  }
+
   /* 该格亮度 0..15（天光与方块光取大者）；没烘焙过就按露天处理 */
   lightAt(x, y, z) { return lightAtWorld(this, x, y, z); }
   lightPacked(x, y, z) { return lightBothAtWorld(this, x, y, z); }

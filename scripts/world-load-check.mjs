@@ -20,6 +20,7 @@ await new Promise((r) => setTimeout(r, 1500));
 const before = await pg.evaluate(() => document.body.innerText.match(/就绪[^\n]*/)?.[0] || '');
 await pg.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent.includes('载入'))?.click());
 await new Promise((r) => setTimeout(r, 9000));
+await pg.screenshot({ path: process.argv[2] || 'out/world-props.png' });
 const after = await pg.evaluate(() => document.body.innerText.replace(/\s+/g, ' ').slice(0, 160));
 console.log(JSON.stringify({ before, after, errs }));
 await b.close(); srv.close();

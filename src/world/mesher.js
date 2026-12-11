@@ -75,7 +75,7 @@ export function meshChunk(chunk, world) {
             continue;
           }
 
-          const mi = world.palette.of(nm);
+          const mi = world.palette.ofState(nm, world.propsAtWorld(wx, wy, wz));
           if (mi < 0) continue;
           const mat = world.palette.mats[mi];
 
