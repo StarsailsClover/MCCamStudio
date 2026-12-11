@@ -111,6 +111,7 @@ export class WorldScene {
      * 只换「区块 + 实体」，资产（方块表、图集、时间曲线、日月雨雪）永远读 world/：
      * 换存档不该顺手换掉一套贴图。 */
     base = base || new URLSearchParams(location.search).get('base') || 'world';
+    const q = new URLSearchParams(location.search);
     const assetBase = 'world';
     const t0 = performance.now();
     const assets = await loadAssets(assetBase);
