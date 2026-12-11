@@ -3,7 +3,6 @@
  */
 //    GitHub@StarsailsClover
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import './item.css';
 import { loadCatalog, EDITABLE, KIND_LABEL } from './catalog.js';
 import { FACE, Grid, b64encode } from './grid.js';
 import { voxelizeItem, voxelizeBlock } from './voxelize.js';
@@ -53,7 +52,8 @@ export default function ItemStudio({ mode = 'item' } = {}) {
   const drawRef = useRef(null);
 
   const saveTimer = useRef(null);
-  const DRAFT = 'mccs.item.draft';
+  /* 物品和方块各存各的草稿：同一外壳里来回切模式，不能把石头的草稿带进物品 */
+  const DRAFT = isCube ? 'mccs.cube.draft' : 'mccs.item.draft';
   const LIB = 'mccs.item.library.v1';
   const [library, setLibrary] = useState([]);
   const libRef = useRef([]);
@@ -261,6 +261,18 @@ export default function ItemStudio({ mode = 'item' } = {}) {
       setStatus('草稿读不出来，已忽略：' + e.message);
     }
   }, [catalog, rebuild]);
+
+  /* 打开编辑器的第一眼别是空视口：方块选石头，物品选钻石剑，再退到第一个方块 */
+  useEffect(() => {
+    if (!catalog || itemIdRef.current || !list.length) return undefined;
+    const want = isCube ? 'minecraft:stone' : 'minecraft:diamond_sword';
+    const pick = list.find(([id]) => id === want)
+      || list.find(([id]) => id === 'minecraft:stone')
+      || list.find(([id, r]) => r.k === 'block' || catalog.blocks[id]?.faces);
+    if (!pick) return undefined;
+    const t = setTimeout(() => { if (!itemIdRef.current) load(pick[0]); }, 120);
+    return () => clearTimeout(t);
+  }, [catalog, list, load, isCube]);
 
   /* ── 编辑 ── */
   const pushUndo = () => {

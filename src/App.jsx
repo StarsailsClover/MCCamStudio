@@ -50,7 +50,7 @@ export default function App() {
     hidden: {},
     overlay: { stats: true, axes: true, third: false, safe: false, center: false, frame: true, path: true, pathCone: true, clouds: new URLSearchParams(location.search).get('clouds') !== 'off' },
     /* ItemStudio：当前物品、图标尺寸、背景、预览/图标机位 */
-    item: { name: 'grass_block', size: 128, bg: 'checker', mode: 'preview', pixelated: true },
+    item: { name: 'grass_block', size: 128, bg: 'checker', mode: 'preview', pixelated: true, editor: null },
     itemPanel: true,
     /* 曲线编辑器：当前通道 + 各通道显隐 */
     graphCh: 'az',
@@ -412,6 +412,9 @@ export default function App() {
     { id: 'item.panel', label: '显示物品侧栏（N，仅在物品工作区）', menu: '物品', key: 'N', checked: !!ui.itemPanel, run: () => patchUi({ itemPanel: !ui.itemPanel }) },
     { id: 'item.pixel', label: '像素化采样（最近邻）', menu: '物品', checked: ui.item?.pixelated !== false, run: () => patchUi({ item: { ...ui.item, pixelated: ui.item?.pixelated === false } }) },
     { id: 'item.voxel', label: '物品体素引擎（方块 16³）', menu: '物品', checked: ui.item?.voxel !== false, run: () => patchUi({ item: { ...ui.item, voxel: ui.item?.voxel === false } }) },
+    { id: 'item.edit.item', label: '物品编辑 · 完整 ItemStudio', menu: '物品', checked: ui.item?.editor === 'item', run: () => patchUi({ item: { ...ui.item, editor: 'item' } }) },
+    { id: 'item.edit.cube', label: '方块编辑 · CubeStudio（状态 / 花纹）', menu: '物品', checked: ui.item?.editor === 'cube', run: () => patchUi({ item: { ...ui.item, editor: 'cube' } }) },
+    { id: 'item.edit.close', label: '返回物品预览', menu: '物品', checked: !ui.item?.editor, run: () => patchUi({ item: { ...ui.item, editor: null } }) },
 
     { id: 'anim.play', label: '播放 / 暂停', menu: '动画', key: 'Space', run: () => setPlayingSafe(!playingRef.current) },
     { id: 'anim.key', label: '插入关键帧', menu: '动画', key: 'I', run: keyAll },
@@ -423,6 +426,7 @@ export default function App() {
     { id: 'anim.chall', label: '显示全部通道', menu: '动画', run: () => patchUi({ graphShown: { az: true, el: true, dist: true, yaw: true } }) },
 
     { id: 'help.github', label: '打开仓库', menu: '帮助', run: () => window.open('https://github.com/StarsailsClover/MCCamStudio', '_blank') },
+    { id: 'help.world', label: '打开旧世界页（全部世界工具）', menu: '帮助', run: () => window.open('/world.html', '_blank') },
     { id: 'help.search', label: '搜索操作', menu: '帮助', key: 'F3', run: () => setSearchOpen(true) },
   ], [engine, exportMp4, exportPng, keyAll, unkeyAll, patchUi, setFrame, setPlayingSafe, syncLive,
     ui.sidebar, ui.toolbar, ui.overlay, ui.loop, ui.itemPanel, ui.item, shot.autoClamp]);

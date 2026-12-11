@@ -5,6 +5,7 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AreaHeader } from './AreaTree.jsx';
+import ItemEditor from './ItemEditor.jsx';
 import { Popover, MenuItem, MenuCat, IconButton, NumberField, Segmented } from './widgets.jsx';
 import { Package, Box, Download, ChevronDown, RotateCw, Sun, Grid3x3, Square, Check, Search } from './icons.jsx';
 import { createItemView } from '../item/quadRenderer.js';
@@ -395,6 +396,33 @@ export default function ItemStudio({ node, ctx }) {
     force((n) => n + 1);
   };
 
+  if (st.editor) {
+    const em = st.editor;
+    const setEditor = (v) => patchUi({ item: { ...ui.item, editor: v } });
+    return (
+      <>
+        <AreaHeader
+          node={node}
+          ctx={ctx}
+          right={(
+            <>
+              <span className="mono" style={{ color: 'var(--tx-3)' }}>{em === 'cube' ? 'CubeStudio' : 'ItemStudio'} · 完整编辑器</span>
+              <IconButton icon={Square} title="侧栏（N）" on={ui.itemPanel} onClick={() => patchUi({ itemPanel: !ui.itemPanel })} size={14} />
+            </>
+          )}
+        >
+          <button className={`tb-btn ${em === 'item' ? 'on' : ''}`} onClick={() => setEditor('item')} style={{ height: 20, padding: '0 6px' }}>物品编辑</button>
+          <button className={`tb-btn ${em === 'cube' ? 'on' : ''}`} onClick={() => setEditor('cube')} style={{ height: 20, padding: '0 6px' }}>方块编辑</button>
+          <span className="divider" />
+          <button className="tb-btn" onClick={() => setEditor(null)} style={{ height: 20, padding: '0 6px' }}>返回预览</button>
+        </AreaHeader>
+        <div className="area-body item-editor-body">
+          <ItemEditor mode={em} />
+        </div>
+      </>
+    );
+  }
+
   return (
     <>
       <AreaHeader
@@ -500,6 +528,23 @@ export default function ItemStudio({ node, ctx }) {
           style={{ height: 20, padding: '0 6px' }}
         >
           体素
+        </button>
+        <span className="divider" />
+        <button
+          className="tb-btn"
+          title="打开其他线的完整 ItemStudio：目录 / 画笔 / 层片 / 作品库"
+          onClick={() => patchUi({ item: { ...ui.item, editor: 'item' } })}
+          style={{ height: 20, padding: '0 6px' }}
+        >
+          物品编辑
+        </button>
+        <button
+          className="tb-btn"
+          title="打开 CubeStudio：方块目录 / 方块状态 / 陶罐花纹 / 资源包"
+          onClick={() => patchUi({ item: { ...ui.item, editor: 'cube' } })}
+          style={{ height: 20, padding: '0 6px' }}
+        >
+          方块编辑
         </button>
       </AreaHeader>
 

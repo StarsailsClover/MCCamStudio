@@ -133,6 +133,14 @@ textures verbatim and normalises geometry to one block = 1.0, baking 47 items / 
 
 ![ItemStudio](docs/assets/itemstudio.png)
 
+The area header also carries **物品编辑 / 方块编辑**: those mount the other line's full 882-line
+`src/item/ItemStudio.jsx` inside the shell (catalog, brush, layers, cube state picker, pottery patterns,
+library, pack export). Its CSS is scoped under `.mccs-studio`, so the standalone pages and the shell no
+longer fight over `:root`/`body`. The embedded editor picks stone in cube mode and a diamond sword in item
+mode on first open, so the viewport is never a blank rectangle.
+
+![CubeStudio embedded in the workbench](docs/assets/cube-editor.png)
+
 Items get their own renderer (`src/item/render.js`, ~300 lines): orthographic camera, transparent
 background, per-face shading. The world renderer assumes chunks, one atlas, fog and perspective; forcing
 items through it would corrupt both. Three things worth remembering:
@@ -329,7 +337,7 @@ See [`docs/DEV.md`](docs/DEV.md) for the full workflow, the mdl command surface 
 
 ## Checks
 
-- `npm run ui:assert` — 10 个区域的冒烟断言：六个工作区 + 性能 / 操作表 / 物品选择器 / 结构样本条
+- `npm run ui:assert` — 11 个区域的冒烟断言：六个工作区 + 性能 / 操作表 / 物品选择器 / 结构样本条
 - `npm run check` — 先 `vite build`，再 ui:audit → ui:assert → anim:center → export-check，任一不合格退出码 1
 - `npm run ui:audit` — 按 `docs/UI.zh-CN.md` 的尺寸表量真实 DOM，偏差即退出码 1
 - `npm run anim:check` — 0–180 帧运镜端到端校验：曲线姿态 vs 渲染姿态、逐帧遮幅对照图

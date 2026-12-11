@@ -416,6 +416,68 @@ else {
 }
 rows.push({ ws: '结构样本条', fails: structFails });
 
+/* 内嵌完整 ItemStudio / CubeStudio：这是其他线新增的大块 UI，必须真的挂进外壳 */
+await page.evaluate(() => window.__ws('物品'));
+await new Promise((r) => setTimeout(r, 900));
+const embedFails = [];
+try {
+  await page.click('button[title^="打开 CubeStudio"]');
+  await page.waitForSelector('.mccs-studio .row', { timeout: 60000 });
+  await new Promise((r) => setTimeout(r, 1800));
+  const emb = await page.evaluate(async () => {
+    const host = document.querySelector('.mccs-studio');
+    const cv = document.querySelector('.is-view canvas');
+    const pix = await (async () => {
+      if (!cv || !cv.width) return -1;
+      try {
+        const bmp = await createImageBitmap(cv);
+        const c = document.createElement('canvas'); c.width = 64; c.height = 64;
+        const g = c.getContext('2d'); g.drawImage(bmp, 0, 0, 64, 64); bmp.close?.();
+        const d = g.getImageData(0, 0, 64, 64).data; let n = 0;
+        for (let i = 3; i < d.length; i += 4) if (d[i] > 8) n++;
+        return n;
+      } catch { return -1; }
+    })();
+    return {
+      host: !!host,
+      rows: document.querySelectorAll('.mccs-studio .row').length,
+      title: document.querySelector('.mccs-studio .is-left h1')?.textContent || '',
+      status: document.querySelector('.mccs-studio .statusline')?.textContent || '',
+      canvasW: cv ? Math.round(cv.getBoundingClientRect().width) : -1,
+      rightW: Math.round(document.querySelector('.mccs-studio .is-right')?.getBoundingClientRect().width || 0),
+      pix,
+    };
+  });
+  if (!emb.host) embedFails.push('编辑器宿主没挂上');
+  if (emb.rows < 30) embedFails.push(`目录行 ${emb.rows}<30`);
+  if (!emb.title.includes('CubeStudio')) embedFails.push(`标题 ${emb.title}`);
+  if (!emb.status.includes('minecraft:stone')) embedFails.push(`首屏没自动选石头（${emb.status}）`);
+  if (emb.canvasW < 300) embedFails.push(`画布宽 ${emb.canvasW}<300`);
+  if (emb.rightW < 250) embedFails.push(`工具栏 ${emb.rightW}<250`);
+  if (emb.pix <= 0) embedFails.push(`视口无像素 ${emb.pix}`);
+  await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent.includes('返回预览'))?.click());
+  await new Promise((r) => setTimeout(r, 500));
+  const back = await page.evaluate(() => ({ host: !!document.querySelector('.mccs-studio'), panel: !!document.querySelector('.item-panel') }));
+  if (back.host) embedFails.push('返回预览后编辑器没卸载');
+  if (!back.panel) embedFails.push('返回预览后原面板没回来');
+
+  /* 物品模式：同一宿主换 mode，首屏应是钻石剑而不是又一颗石头 */
+  await page.click('button[title^="打开其他线的完整 ItemStudio"]');
+  await page.waitForSelector('.mccs-studio .row', { timeout: 60000 });
+  await new Promise((r) => setTimeout(r, 1200));
+  const itemEmb = await page.evaluate(() => ({
+    title: document.querySelector('.mccs-studio .is-left h1')?.textContent || '',
+    status: document.querySelector('.mccs-studio .statusline')?.textContent || '',
+  }));
+  if (!itemEmb.title.includes('ItemStudio')) embedFails.push(`物品编辑标题 ${itemEmb.title}`);
+  if (!itemEmb.status.includes('diamond_sword')) embedFails.push(`物品首屏没选钻石剑（${itemEmb.status}）`);
+  await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent.includes('返回预览'))?.click());
+  await new Promise((r) => setTimeout(r, 400));
+} catch (e) {
+  embedFails.push(`编辑器流程异常：${e.message.slice(0, 80)}`);
+}
+rows.push({ ws: '内嵌编辑器', fails: embedFails });
+
 await browser.close();
 srv.close();
 

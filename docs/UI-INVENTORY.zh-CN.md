@@ -1,0 +1,37 @@
+# UI 盘点：其他工作线新增界面与外壳覆盖
+
+> UI 线只做界面与交互，不把引擎功能搬进外壳。这里的“接入”指界面可见、可操作、样式隔离，不改变渲染/建模实现。
+
+## 现状矩阵
+
+| 界面 / 组件 | 其他线位置 | 统一外壳 | 状态 |
+| --- | --- | --- | --- |
+| ItemStudio 完整编辑器 | `src/item/ItemStudio.jsx`（882 行） | 物品工作区 → “物品编辑” | ✅ 已原生挂载 |
+| CubeStudio | 同一内核 `mode="cube"`；`src/cube/main.jsx` | 物品工作区 → “方块编辑” | ✅ 已原生挂载 |
+| 方块状态选择 | `ItemStudio` 右栏 `variant / facing` | 随 CubeStudio 一起接入 | ✅ |
+| 陶罐花纹 / cube compose | `bad7d41` 起的 `shapes` / 花纹控制 | 随 CubeStudio 一起接入 | ✅ |
+| 画笔 / 层片 / 取色 / 撤销 / 作品库 | `ItemStudio` 的 `tool / layer / library` | 随完整编辑器接入 | ✅ |
+| 物品目录（1,686 条） | `src/item/catalog.js` + `catalog.json` | 完整编辑器左栏 | ✅ |
+| 方块目录（837 条） | 同上，`mode=cube` 过滤 | CubeStudio 左栏 | ✅ |
+| 资源包导出 | `src/item/pack.js` | 完整编辑器右栏 + 原预览顶栏 | ✅ |
+| StructStudio 独立页 | `src/struct/StructStudio.jsx`（209 行） | 结构工作区 `src/ui/Struct.jsx`（365 行） | ✅ 外壳为超集：样本轨、分组、批量图、生成器 |
+| EntityStudio 独立页 | `src/entity/EntityStudio.js`（270 行，非 React） | 实体工作区 `src/ui/Entity.jsx` + 时间线 | ✅ 外壳为超集：模型/片段/骨骼/贴图/AI |
+| WorldApp 旧世界页 | `src/WorldApp.jsx`（2,039 行） | `/world.html` 保留；帮助菜单可打开 | ◐ 仅入口，未统一 |
+| gltest | `gltest.html` | 不进入产品外壳 | — 开发页 |
+
+## 这轮做了什么
+
+1. **完整编辑器进外壳**：物品工作区顶栏新增“物品编辑 / 方块编辑”，直接挂载其他线的 `ItemStudio`，不再只做图标预览。
+2. **样式隔离**：新增 `src/item/item-embed.css`，用 `@scope (.mccs-studio)` 限定原编辑器样式；`item.css` 仍只给独立页用，避免 `:root`、`body`、全局按钮样式污染外壳。
+3. **首屏不再空**：编辑器打开时自动选一个代表对象——方块模式选石头，物品模式选钻石剑；目录、状态行、视口立即有内容。
+4. **草稿分键**：物品模式仍用 `mccs.item.draft`，方块模式改用 `mccs.cube.draft`；在外壳里来回切模式，不会把石头的草稿恢复进物品。
+5. **命令表接入**：`物品` 菜单和 F3 可搜“完整 ItemStudio”“CubeStudio”“返回物品预览”，不用记按钮位置。
+6. **旧世界页入口**：`帮助 → 打开旧世界页`，保留其他线的世界工具，不把功能线的工作丢掉。
+7. **验收**：`ui:assert` 新增“内嵌编辑器”用例，检查宿主、目录行数、标题、自动选中、画布宽/像素、右栏宽、返回预览卸载；现在 11 个区域全绿。
+
+## 未跟进 / 下一步
+
+- **WorldApp 统一**：旧页 2,039 行里有贴结构、60fps 导出、语音驱动等外壳没有的工具面板。下一步按“面板”逐个搬进布局/动画工作区，搬一个删一个，旧页只做兜底；不要为了 UI 重写引擎。
+- **两套 ItemStudio 去留**：现在外壳通过宿主复用独立页，代码仍有两套入口（`src/ui/ItemStudio.jsx` 预览版、`src/item/ItemStudio.jsx` 完整版）。UI 线先保证两套视觉与入口一致；是否合并组件由后续架构决定。
+- **样式 token 深化**：目前完整编辑器用独立变量（`--bg/--panel/--line`），外壳用 `--c-* / --tx-*`。已做作用域隔离，下一步可把变量映射到外壳 token，统一圆角与控件高度。
+- **截图**：`docs/assets/item-editor.png`、`docs/assets/cube-editor.png` 为当前内嵌效果；独立页截图仍在 `out/page-*.png`。
