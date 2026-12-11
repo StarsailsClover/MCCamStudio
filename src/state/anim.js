@@ -60,6 +60,27 @@ export function moveAnimKey(anim, i, t) {
   return { ...anim, track, sel: i, multi: [i] };
 }
 
+/** 拖时间轴上的一组关键帧：整体平移 dt 秒，间距不变。
+ *  夹的是**整组**的位移：左不过 0 和左边未选中的邻居，右不过时长和右边未选中的邻居。 */
+export function moveAnimKeys(anim, idxs, dt) {
+  if (!anim.track || !dt) return anim;
+  const selected = new Set(idxs.filter((i) => anim.track.keys[i]));
+  if (!selected.size) return anim;
+  const keys = anim.track.keys;
+  let lo = -Infinity, hi = Infinity;
+  for (const i of selected) {
+    const k = keys[i];
+    lo = Math.max(lo, -k.t);
+    hi = Math.min(hi, (anim.track.duration || 0) - k.t);
+    if (i > 0 && !selected.has(i - 1)) lo = Math.max(lo, keys[i - 1].t + 0.01 - k.t);
+    if (i < keys.length - 1 && !selected.has(i + 1)) hi = Math.min(hi, keys[i + 1].t - 0.01 - k.t);
+  }
+  const d = Math.round(Math.max(lo, Math.min(hi, dt)) * 100) / 100;
+  if (!d) return anim;
+  const next = keys.map((k, i) => (selected.has(i) ? { ...k, t: Math.round((k.t + d) * 100) / 100 } : k));
+  return { ...anim, track: { ...anim.track, keys: next }, multi: [...selected].sort((a, b) => a - b) };
+}
+
 export function dropTrack(anim) {
   return { ...anim, track: null, sel: 0, multi: [], ch: null };
 }

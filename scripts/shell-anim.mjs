@@ -508,6 +508,28 @@ ok('换一帧手臂角度不一样', Math.abs(f30.pose.rarm.rz - wave.pose.rarm.
   ok('Shift 点选选中两帧', msel.multi?.length === 2 && msel.multi.includes(ka.i) && msel.multi.includes(kb.i),
     JSON.stringify({ multi: msel.multi, a: ka.i, b: kb.i }));
 
+  const timeAt = (i) => page.evaluate((i) => window.__anim().track.keys[i]?.t || 0, i);
+  const ta0 = await timeAt(ka.i), tb0 = await timeAt(kb.i);
+  const dia = await page.evaluate((i) => {
+    const el = document.querySelector(`.tl-lane[data-ch="rarm.rz"] .key[data-i="${i}"]`);
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  }, ka.i);
+  if (dia) {
+    await page.mouse.move(dia.x, dia.y);
+    await page.mouse.down();
+    await page.mouse.move(dia.x + 24, dia.y, { steps: 4 });
+    await page.mouse.up();
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  const ta1 = await timeAt(ka.i), tb1 = await timeAt(kb.i);
+  ok('拖时间轴上的帧带动整组', !!dia && ta1 - ta0 > 0.02 && Math.abs((tb1 - tb0) - (ta1 - ta0)) < 1e-6,
+    `${ta0.toFixed(2)}→${ta1.toFixed(2)} / ${tb0.toFixed(2)}→${tb1.toFixed(2)}`);
+  await page.keyboard.down('Control'); await page.keyboard.press('z'); await page.keyboard.up('Control');
+  await new Promise((r) => setTimeout(r, 250));
+  ok('整组平移一步撤销', Math.abs((await timeAt(ka.i)) - ta0) < 1e-6 && Math.abs((await timeAt(kb.i)) - tb0) < 1e-6);
+
   const valAt = (i) => page.evaluate((i) => window.__anim().track.keys[i]?.pose?.rarm?.rz || 0, i);
   const av0 = await valAt(ka.i), bv0 = await valAt(kb.i);
   await page.mouse.move(mbox.x + ka.x, mbox.y + ka.y);

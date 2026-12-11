@@ -7,7 +7,7 @@ import { useEngine, W, H } from './app/useEngine.js';
 import { camPose } from './lib/camPath.js';
 import { previewAt, ACTION_OPTIONS, actionDuration } from './lib/preview.js';
 import { createHistory, record, endGesture, undo, redo, canUndo, canRedo } from './lib/history.js';
-import { initialAnim, poseFor, copyAction, dropTrack, appendAction, keyAt, setBone, setValueAt, setTangentAt, insertAt, deleteAt, pickKey, pickKeys, deleteKeys, setValueMany, pickChannel, setSeamGap, moveAnimKey, nearestKey, selectedKey, boneValue } from './state/anim.js';
+import { initialAnim, poseFor, copyAction, dropTrack, appendAction, keyAt, setBone, setValueAt, setTangentAt, insertAt, deleteAt, pickKey, pickKeys, deleteKeys, setValueMany, pickChannel, setSeamGap, moveAnimKey, moveAnimKeys, nearestKey, selectedKey, boneValue } from './state/anim.js';
 import { initialShot, evalShot, setKey, removeKey, moveKey, editKey, moveKeys, setHandle, hasKey, FPS, shotSeconds } from './state/shot.js';
 import { workspaceTree, setKind, splitArea, joinArea, findArea, resizeSplit, countKind } from './state/layout.js';
 import { encodeCanvas } from './lib/encode.js';
@@ -737,6 +737,7 @@ export default function App() {
     animAppend: (id, blend, trim) => applyAnim((a) => appendAction(a, id, blend, trim)),
     animRetimeSeam: (t, gap) => applyAnim((a) => setSeamGap(a, t, gap), 'seam-drag'),
     animMoveKey: (i, t, gid = 0) => applyAnim((a) => moveAnimKey(a, i, t), `char-drag:${gid}`),
+    animMoveKeys: (ids, dt, gid = 0) => applyAnim((a) => moveAnimKeys(a, ids, dt), `char-drag:${gid}`),
     animEndGesture, animUndo, animRedo,
     animCanUndo, animCanRedo,
     animBone: (b, ax) => boneValue(animRef.current, b, ax),

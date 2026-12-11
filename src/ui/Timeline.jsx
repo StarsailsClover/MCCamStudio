@@ -207,7 +207,7 @@ export default function Timeline({ node, ctx }) {
                   {charCh.map((c) => (
                     <div className="tl-lane" key={c.id} data-ch={c.id} style={{ height: ROW_H }}>
                       {anim.track.keys.map((k, i) => {
-                        const isDrag = charDrag.current?.i === i;
+                        const isDrag = !!charDrag.current?.ids?.includes(i);
                         return (
                           <span
                             key={i}
@@ -217,12 +217,20 @@ export default function Timeline({ node, ctx }) {
                             title={`${c.label} @ ${k.t.toFixed(2)}s · 左右拖改时间`}
                             onPointerDown={(e) => {
                               e.stopPropagation();
+                              const inGroup = (anim.multi || []).includes(i) && anim.multi.length > 1;
+                              /* Shift 只改选择，不开始拖动：否则想加选一帧会把它顺手挪走 */
+                              if (e.shiftKey) {
+                                ctx.animPickChannel(c.bone, c.axis);
+                                ctx.animPickKey(i, true);
+                                setFrame(Math.round(k.t * FPS));
+                                return;
+                              }
                               e.currentTarget.setPointerCapture(e.pointerId);
                               ctx.animPickChannel(c.bone, c.axis);
-                              ctx.animPickKey(i, e.shiftKey);
+                              if (!inGroup) ctx.animPickKey(i, false);
                               setFrame(Math.round(k.t * FPS));
                               charGid.current += 1;
-                              charDrag.current = { i, x: e.clientX, moved: false };
+                              charDrag.current = { i, ids: inGroup ? anim.multi : [i], x: e.clientX, t0: k.t, moved: false };
                             }}
                             onPointerMove={(e) => {
                               const d = charDrag.current;
@@ -230,10 +238,10 @@ export default function Timeline({ node, ctx }) {
                               if (Math.abs(e.clientX - d.x) > 3) d.moved = true;
                               if (!d.moved) return;
                               const r = trackRef.current.getBoundingClientRect();
-                              const t = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
-                              const f = Math.round(start + t * span);
-                              ctx.animMoveKey(i, f / FPS, charGid.current);
-                              setFrame(f);
+                              const df = Math.round(((e.clientX - d.x) / r.width) * span);
+                              if (d.ids.length > 1) ctx.animMoveKeys(d.ids, df / FPS, charGid.current);
+                              else ctx.animMoveKey(i, d.t0 + df / FPS, charGid.current);
+                              setFrame(Math.max(0, Math.round(d.t0 * FPS) + df));
                             }}
                             /* 不在这里清撤销组：每次按下已有独立 gid，避免 pointerup 提前断组产生空步 */
                             onPointerUp={() => { charDrag.current = null; }}
