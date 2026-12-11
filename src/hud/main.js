@@ -17,6 +17,7 @@ const effectInput = document.getElementById('stat-effect');
 const screenInput = document.getElementById('screen');
 const litInput = document.getElementById('lit');
 const burnInput = document.getElementById('burn');
+const storageInput = document.getElementById('storage');
 
 let assets = null;
 const validMode = ['hotbar', 'inventory', 'hud', 'container'];
@@ -27,6 +28,7 @@ let screenId = q.get('screen') || 'crafting_table';
 if (!CONTAINER_IDS.includes(screenId)) screenId = 'crafting_table';
 let litProgress = Math.max(0, Math.min(1, Number(q.get('lit')) || 0.65));
 let burnProgress = Math.max(0, Math.min(1, Number(q.get('burn')) || 0.45));
+let storageColumns = Math.max(0, Math.min(5, Number(q.get('storage') ?? 5) || 0));
 let state = {
   health: Math.max(0, Math.min(40, Number(q.get('health')) || 16)),
   absorption: Math.max(0, Math.min(20, Number(q.get('absorption')) || 4)),
@@ -87,7 +89,7 @@ function render() {
   } else if (mode === 'inventory') {
     drawInventory(ctx, { assets, guiWidth: GUI_W, guiHeight: GUI_H });
   } else if (mode === 'container') {
-    drawContainer(ctx, { assets, screenId, guiWidth: GUI_W, guiHeight: GUI_H, litProgress, burnProgress });
+    drawContainer(ctx, { assets, screenId, guiWidth: GUI_W, guiHeight: GUI_H, litProgress, burnProgress, storageColumns });
   } else {
     drawHud(ctx, {
       assets, guiWidth: GUI_W, guiHeight: GUI_H, selectedSlot,
@@ -104,6 +106,10 @@ function render() {
   document.getElementById('hotbar-controls').hidden = mode === 'inventory' || mode === 'container';
   document.getElementById('container-controls').hidden = mode !== 'container';
   document.getElementById('furnace-controls').hidden = mode !== 'container' || !['furnace', 'blast_furnace', 'smoker'].includes(screenId);
+  document.getElementById('horse-controls').hidden = mode !== 'container' || screenId !== 'horse';
+  if (storageInput) storageInput.value = String(storageColumns);
+  const storageOut = document.getElementById('storage-out');
+  if (storageOut) storageOut.value = String(storageColumns);
   if (litInput) litInput.value = String(litProgress);
   if (burnInput) burnInput.value = String(burnProgress);
   const litOut = document.getElementById('lit-out');
@@ -123,19 +129,19 @@ function render() {
     : mode === 'inventory'
       ? inventoryLayout(GUI_W, GUI_H)
       : mode === 'container'
-        ? containerLayout(screenId, GUI_W, GUI_H)
+        ? containerLayout(screenId, GUI_W, GUI_H, { storageColumns })
         : statusLayout(GUI_W, GUI_H, { ...s, attackIndicator: 'crosshair' });
   if (mode === 'hotbar') {
     status.textContent = `快捷栏 · ${L.w}×${L.h} · 选中 ${selectedSlot} · selection ${L.selection.w}×${L.selection.h} · ${scale}×`;
   } else if (mode === 'inventory') {
     status.textContent = `物品栏 · ${L.w}×${L.h} · ${L.all.length} 槽 · 槽位步进 18 · ${scale}×`;
   } else if (mode === 'container') {
-    status.textContent = `容器 · ${screenId} · ${L.w}×${L.h} · ${L.all.length} 槽${L.progress ? ` · lit ${litProgress.toFixed(2)} / burn ${burnProgress.toFixed(2)}` : ''} · ${scale}×`;
+    status.textContent = `容器 · ${screenId} · ${L.w}×${L.h} · ${L.all.length} 槽${L.progress ? ` · lit ${litProgress.toFixed(2)} / burn ${burnProgress.toFixed(2)}` : ''}${screenId === 'horse' ? ` · 储物 ${L.storageColumns} 列` : ''} · ${scale}×`;
   } else {
     status.textContent = `状态 HUD · 生命 ${s.health}/20 · 护甲 ${s.armor} · 饥饿 ${s.food}/20 · 氧气 ${s.airSupply}/300 · XP ${Math.round(s.xpProgress * 100)}% · ${scale}×`;
   }
   screenInput.value = screenId;
-  window.__hudState = { mode, scale, selectedSlot, screenId, litProgress, burnProgress, ...s };
+  window.__hudState = { mode, scale, selectedSlot, screenId, litProgress, burnProgress, storageColumns, ...s };
 }
 
 function bind() {
@@ -163,6 +169,10 @@ function bind() {
   });
   if (burnInput) burnInput.addEventListener('input', () => {
     burnProgress = Math.max(0, Math.min(1, Number(burnInput.value) || 0));
+    render();
+  });
+  if (storageInput) storageInput.addEventListener('input', () => {
+    storageColumns = Math.max(0, Math.min(5, Number(storageInput.value) || 0));
     render();
   });
   document.querySelectorAll('[data-stat], #stat-effect').forEach((el) => {

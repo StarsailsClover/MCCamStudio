@@ -1,6 +1,6 @@
 # HUDStudio 锚点
 
-状态：**H1 资产真值、H2 快捷栏 + 玩家物品栏、H3 状态条/准星、H3.6 全部标准容器 + 熔炉进度完成**。写于 2026-12-12，基线 `26.2.0-alpha.54`。
+状态：**H1 资产真值、H2 快捷栏 + 玩家物品栏、H3 状态条/准星、H3.6 全部标准容器 + 熔炉进度、H3.7 马/鹦鹉螺坐骑容器完成**。写于 2026-12-12，基线 `26.2.0-alpha.55`。
 
 当前已落地：`public/hud/gui/**`（572 PNG / 55 mcmeta / 48 个九宫格）、`public/hud/assets.json`、`src/hud/catalog.js`（29 条人工命名）、`public/hud/curated.json`、`src/ui/HudStudio.jsx`（UI 线第八工作区），以及 H2 的 `src/hud/layout.js` / `assets.js` / `draw.js` 与独立验收页 `hud.html`。H3 已落生命/护甲/饥饿/氧气/经验条与准星，并补齐工作台、熔炉、箱子（3/6 行）和潜影盒的容器布局与背景绘制。
 
@@ -200,7 +200,7 @@ drawHotbar(ctx, { assets, guiWidth: 320, guiHeight: 240, selectedSlot: 2 });
   这里用 MC Unifont 画等级数字，避免数字挤成问号。
 ### H3.6 全部标准容器 + 熔炉进度（已完成，alpha.54）
 
-- `containerLayout(screenId, guiWidth, guiHeight)` 现在覆盖 **26 个 id**，全部来自 26.4 的 Menu/Screen：
+- `containerLayout(screenId, guiWidth, guiHeight)` 覆盖 **26 个标准容器 id**，全部来自 26.4 的 Menu/Screen：
   - 工作台 `crafting_table`：176×166，result `(124,35)`，3×3 craft `(30,17)`，标题 x=29。
   - 熔炉家族 `furnace` / `blast_furnace` / `smoker`：176×166，input `(56,17)`，fuel `(56,53)`，result `(116,35)`；标题居中。
   - 箱子 `chest_1..chest_6` / `generic_54`：176×(114+18×行数)，chest `(8,18)`，player y=`18+rows*18+13`。
@@ -219,8 +219,23 @@ drawHotbar(ctx, { assets, guiWidth: 320, guiHeight: 240, selectedSlot: 2 });
   - 火焰：14×14，`pixels=ceil(lit*13)+1`，自下而上裁剪；dest `(x+56, y+36+14-pixels)`。
   - 进度：24×16，`pixels=ceil(burn*24)`，自左向右裁剪；dest `(x+79, y+34)`。
   - 三个炉子分别使用 `minecraft:container/{furnace,blast_furnace,smoker}/...` sprite。
-- `hud.html` 的「容器」模式扩成 26 项选择，并带燃烧/烧炼滑杆；截图覆盖熔炉、漏斗、信标、商人、锻造台、酿造台等。
-- 仍未做：马/鹦鹉螺的动态槽位界面、创造模式物品栏、信标效果标签与按钮、商人交易列表、容器内文字输入框。
+- `hud.html` 的「容器」模式扩成 28 项选择，并带燃烧/烧炼滑杆；截图覆盖熔炉、漏斗、信标、商人、锻造台、酿造台等。
+- 仍未做：创造模式物品栏、信标效果标签与按钮、商人交易列表、容器内文字输入框；坐骑的实体预览与马/鹦鹉螺自定义名称见 H3.7。
+
+### H3.7 马 / 鹦鹉螺坐骑容器（已完成，alpha.55）
+
+- 源码依据 `AbstractMountInventoryScreen` / `HorseInventoryMenu` / `NautilusInventoryMenu`：
+  - 两者背景均 176×166，标题 `(8,6)`，玩家背包标题 `(8,72)`，玩家槽 `(8,84)`。
+  - 马：鞍 `(8,18)`、护甲 `(8,36)`、储物 `(80,18)`；储物列数由 `storageColumns` 控制，0–5 列、每列 3 行。
+  - 鹦鹉螺：鞍 `(8,18)`、护甲 `(8,36)`，无储物；玩家区同马。
+- 槽位装饰按 `extractSlot`：马/鹦鹉螺的鞍与护甲槽各叠一张 18×18 `minecraft:container/slot`，马有储物时再叠
+  `minecraft:container/horse/chest_slots`（宽 `storageColumns*18`、高 54）。
+- 空槽图标：鞍 `minecraft:container/slot/saddle`；马护甲 `…/horse_armor`；鹦鹉螺护甲 `…/nautilus_armor_inventory`。
+- `containerLayout(screenId, guiWidth, guiHeight, { storageColumns = 5 })` 与
+  `drawContainer(ctx, { …, storageColumns })` 均支持动态列数；`storageColumns:0` 时不生成储物槽和 chest_slots overlay。
+- `hud.html` 容器模式新增 `horse` / `nautilus`，马额外有 0–5 列滑杆；截图 `out/hud-container-horse.png` / `out/hud-container-nautilus.png`。
+- 左侧黑色区域是原版实体预览区；HUDStudio 只画容器资产，不画实体/假马，实体渲染留给实体线。
+- 未做：坐骑自定义显示名（当前用 `Horse` / `Nautilus` 占位）、真实 `inventoryColumns` 由玩法状态驱动、坐骑属性面板。
 
 ### H4 控件与叠加层
 
@@ -244,7 +259,7 @@ drawHotbar(ctx, { assets, guiWidth: 320, guiHeight: 240, selectedSlot: 2 });
 
 ## 8. 风险与边界
 
-- **坐标已落盘**：`public/hud/`、`assets.json` 与 `src/hud/layout.js` 已可用；H2 覆盖快捷栏与玩家物品栏，H3.6 覆盖 26 个标准容器与三个炉子的进度。
+- **坐标已落盘**：`public/hud/`、`assets.json` 与 `src/hud/layout.js` 已可用；H2 覆盖快捷栏与玩家物品栏，H3.6 覆盖 26 个标准容器与三个炉子的进度，H3.7 覆盖马/鹦鹉螺坐骑容器。
 - **GUI 缩放**：窗口尺寸、GUI scale、设备像素比三者混用会得到「看起来差不多但差 1 px」的结果；
   统一在 GUI 像素层算，最后只做整数放大。
 - **容器不只是贴图**：槽位、标题、玩家背包区、按钮都有原版坐标；只抽 PNG 不做布局等于没做。
