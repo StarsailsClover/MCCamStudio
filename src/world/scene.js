@@ -10,7 +10,7 @@ import { buildCharGeometry, BONE_COUNT, BONE_INDEX } from '../lib/charGeom.js';
 import { makeCloudTexture } from './clouds.js';
 import { applyProps } from './props.js';
 import { skyAt } from './sky.js';
-import { buildMobGeometry, mobBones, mobAnimPose, MOBS_SAMPLE, mobClipPose, clipLength } from './mobs.js';
+import { buildMobGeometry, mobBones, mobAnimPose, MOBS_SAMPLE, mobClipPose, clipLength, WORLD_CLIPS } from './mobs.js';
 import { mat } from '../lib/mat4.js';
 import { buildBoneMatrices, poseFromHead } from '../lib/pose.js';
 import { createFaceRig, paintFace, paintMouthInto } from '../lib/face.js';
@@ -152,7 +152,14 @@ export class WorldScene {
   setClip(i, name, at, phase = null) {
     const m = this.mobs[i];
     if (!m) return null;
-    m.clip = name ? { name, at: at ?? this.time, phase } : null;
+    const t0 = at ?? this.time;
+    m.clip = name ? { name, at: t0, phase } : null;
+    /* 有 hold 标记的片段会把路径时钟顶住（见 MOBS_SAMPLE） */
+    if (name && phase == null && m.motion && WORLD_CLIPS[name]?.hold) {
+      m.motion.holds = m.motion.holds || [];
+      m.motion.holds = m.motion.holds.filter((h) => Math.abs(h.at - t0) > 1e-6);
+      m.motion.holds.push({ at: t0, len: clipLength(name) });
+    }
     return i;
   }
 

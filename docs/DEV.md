@@ -341,6 +341,17 @@ same object again and a standing mob drifted away. It now returns a shallow copy
 scaled to 0.55); while a mob flashes, WebGL2 just swaps `bindTexture` and WebGPU swaps in `bgRed` — same
 slot, same UBO, different texture view. Zero uniform changes, the UBO stays at 720 B.
 
+## Walking × clips: hold windows
+
+A path and a clip are two separate things, and stacking them exposes a sliding-feet problem: an `attack`
+lean while still moving at constant speed reads like ice skating. So a clip can carry `hold: true`;
+`setClip` records `{at, len}` into `motion.holds`, and `MOBS_SAMPLE` subtracts **elapsed hold time** from
+the path clock. It stays a pure function of `t` — the clock is just paused for a while.
+
+The attack also gets a forward `push` (−0.1 blocks): the chest edges in while the feet stay planted, which
+reads as a strike instead of a slide. Hurt's push is positive (0.24 blocks backwards); both use the same
+offset track with a different sign and curve.
+
 ## The dead stop walking, the creeper swells
 
 Path distance and clips are two independent timelines, so a dead mob kept walking. `MOBS_SAMPLE` now

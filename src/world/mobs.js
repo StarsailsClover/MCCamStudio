@@ -198,7 +198,10 @@ export function MOBS_SAMPLE(mobs, t, world) {
     prepPath(mt);
     /* 死掉的生物要停在原地：路径距离按「死的那一刻」封顶，
        这样仍是场景时钟的纯函数，同一个 time 拍出来永远是同一帧。 */
-    const tc = mt.freeze != null ? Math.min(t, mt.freeze) : t;
+    let tc = mt.freeze != null ? Math.min(t, mt.freeze) : t;
+    /* 出手/受击的那一下脚是站住的：把已经过去的 hold 窗口从路径时钟里扣掉，
+       时钟还是 t 的纯函数，只是中间被「暂停」过几段。 */
+    if (mt.holds) for (const h of mt.holds) tc -= Math.min(Math.max(tc - h.at, 0), h.len);
     const raw = (mt.speed || 0) * (tc - (mt.start || 0));
     let d = 0;
     if (mt._len > 0) {
@@ -235,6 +238,10 @@ export const WORLD_CLIPS = {
      手臂只补一点点前推，头跟着低下去。 */
   attack: {
     length: 0.55, loop: false,
+    /* 出手时脚要站住（hold 会把路径时钟往后推 clip 的时长），
+       身体再往前蹭 0.1 格——不然前倾看起来像在冰上滑。 */
+    hold: true,
+    push: [[0, 0], [0.16, -0.1], [0.4, -0.04], [0.55, 0]],
     bones: {
       body: [[0, 0, 0, 0], [0.16, -9, 0, 0], [0.34, 4, 0, 0], [0.55, 0, 0, 0]],
       head: [[0, 0, 0, 0], [0.16, -6, 0, 0], [0.34, 3, 0, 0], [0.55, 0, 0, 0]],
