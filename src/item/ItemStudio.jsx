@@ -108,6 +108,8 @@ export default function ItemStudio({ mode = 'item' } = {}) {
   const [kind, setKind] = useState(mode === 'cube' ? 'block' : 'editable');
   const [top, setTop] = useState(0);
   const [ao, setAo] = useState(false);
+  const [glint, setGlint] = useState(false);
+  const glintRef = useRef(false);
   const [name, setName] = useState('new_item');
   /* 方块状态：楼梯/门/台阶同一 id 有很多变体，CubeStudio 要能挑 */
   const [variant, setVariant] = useState('');
@@ -235,7 +237,7 @@ export default function ItemStudio({ mode = 'item' } = {}) {
     if (r && q) {
       const cam = camRef.current;
       r.setLines(new Float32Array(0));
-      r.draw({ ...cam, flat: cam.flat || cam.ortho, target: q.center, span: q.span, dist: Math.max(cam.dist || 0, q.span * 1.9), bg: [0.078, 0.086, 0.102, 1] });
+      r.draw({ ...cam, flat: cam.flat || cam.ortho, target: q.center, span: q.span, dist: Math.max(cam.dist || 0, q.span * 1.9), bg: [0.078, 0.086, 0.102, 1], glint: glintRef.current ? 1 : 0, time: performance.now() / 1000 });
       return;
     }
     const g = gridRef.current;
@@ -244,10 +246,19 @@ export default function ItemStudio({ mode = 'item' } = {}) {
     const cam = camRef.current;
     r.setLines(overlay(g, hover, t));
     /* 正交 = 看图标，按原版 GUI 的平光；透视 = 看体素，保留六面明暗 */
-    r.draw({ ...cam, flat: cam.flat || cam.ortho, target: t, span: Math.max(g.w, g.h) + 1, bg: [0.078, 0.086, 0.102, 1] });
+    r.draw({ ...cam, flat: cam.flat || cam.ortho, target: t, span: Math.max(g.w, g.h) + 1, bg: [0.078, 0.086, 0.102, 1], glint: glintRef.current ? 1 : 0, time: performance.now() / 1000 });
   }, [hover]);
 
   useEffect(() => { drawRef.current = draw; draw(); }, [draw, ver, hover, ao]);
+  /* 附魔光效是时间函数，开着就每帧重画 */
+  useEffect(() => {
+    glintRef.current = glint;
+    if (!glint) { drawRef.current?.(); return undefined; }
+    let id = 0;
+    const tick = () => { drawRef.current?.(); id = requestAnimationFrame(tick); };
+    id = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(id);
+  }, [glint]);
   useEffect(() => { nameRef.current = name; }, [name]);
   useEffect(() => { colorRef.current = color; }, [color]);
 
@@ -437,6 +448,7 @@ export default function ItemStudio({ mode = 'item' } = {}) {
     window.__signGlow = (b) => { signGlowRef.current = !!b; setSignGlow(!!b); return load(itemIdRef.current); };
     window.__signBackText = (t) => { signBackTextRef.current = t; setSignBackText(t); return load(itemIdRef.current); };
     window.__signBackColor = (n) => { signBackColorRef.current = n; setSignBackColor(n); return load(itemIdRef.current); };
+    window.__itemGlint = (b) => { glintRef.current = !!b; setGlint(!!b); return 0; };
     window.__signBackGlow = (b) => { signBackGlowRef.current = !!b; setSignBackGlow(!!b); return load(itemIdRef.current); };
     window.__itemBannerTint = (t) => { bannerTintRef.current = t; setBannerTint(t); return load(itemIdRef.current); };
     window.__itemBannerPattern = (p) => { bannerPatternRef.current = p; setBannerPattern(p); return load(itemIdRef.current); };
@@ -1077,6 +1089,7 @@ export default function ItemStudio({ mode = 'item' } = {}) {
           <div className="row2">
             <label className="chk"><input type="checkbox" checked={ao} disabled={cardMode} onChange={(e) => setAo(e.target.checked)} />体素 AO</label>
             <label className="chk"><input type="checkbox" checked={cam.ortho} onChange={(e) => { camRef.current.ortho = e.target.checked; draw(); }} />正交</label>
+            <label className="chk"><input type="checkbox" checked={glint} onChange={(e) => { setGlint(e.target.checked); }} />附魔光效</label>
           </div>
           <div className="tools">
             <button onClick={() => { camRef.current = { ...camRef.current, yaw: 0, pitch: 0, ortho: true, flat: true }; draw(); }}>正视</button>

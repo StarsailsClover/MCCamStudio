@@ -73,26 +73,45 @@ export const mat4 = {
 const VS_MODEL = `#version 300 es
 in vec3 aPos; in vec3 aCol; in float aShade;
 uniform mat4 uVP; uniform float uFlat;
-out vec3 vCol;
-void main(){ vCol = aCol * mix(aShade, 1.0, uFlat); gl_Position = uVP * vec4(aPos, 1.0); }`;
+out vec3 vCol; out vec3 vPos;
+void main(){ vCol = aCol * mix(aShade, 1.0, uFlat); vPos = aPos; gl_Position = uVP * vec4(aPos, 1.0); }`;
 
 const FS_MODEL = `#version 300 es
 precision highp float;
-in vec3 vCol; out vec4 o;
-void main(){ o = vec4(vCol, 1.0); }`;
+in vec3 vCol; in vec3 vPos;
+uniform float uGlint; uniform float uTime;
+out vec4 o;
+void main(){
+  vec3 c = vCol;
+  /* 附魔光效：沿对角线滚动的紫色脉冲，编辑器里用颜色近似，不叠贴图 */
+  if (uGlint > 0.5) {
+    float w = 0.5 + 0.5 * sin(uTime * 2.4 + dot(vPos, vec3(0.55, 0.75, 0.4)) * 1.7);
+    c += vec3(0.50, 0.32, 0.78) * (0.08 + 0.22 * w);
+  }
+  o = vec4(c, 1.0);
+}`;
 
 const VS_TEX = `#version 300 es
 in vec3 aPos; in vec2 aUv; in float aShade;
 uniform mat4 uVP; uniform float uFlat;
-out vec2 vUv; out float vShade;
-void main(){ vUv = aUv; vShade = mix(aShade, 1.0, uFlat); gl_Position = uVP * vec4(aPos, 1.0); }`;
+out vec2 vUv; out float vShade; out vec3 vPos;
+void main(){ vUv = aUv; vShade = mix(aShade, 1.0, uFlat); vPos = aPos; gl_Position = uVP * vec4(aPos, 1.0); }`;
 
 const FS_TEX = `#version 300 es
 precision highp float;
-in vec2 vUv; in float vShade;
+in vec2 vUv; in float vShade; in vec3 vPos;
 uniform sampler2D uTex;
+uniform float uGlint; uniform float uTime;
 out vec4 o;
-void main(){ vec4 c = texture(uTex, vUv); if (c.a < 0.02) discard; o = vec4(c.rgb * vShade, c.a); }`;
+void main(){
+  vec4 c = texture(uTex, vUv); if (c.a < 0.02) discard;
+  vec3 rgb = c.rgb * vShade;
+  if (uGlint > 0.5) {
+    float w = 0.5 + 0.5 * sin(uTime * 2.4 + dot(vPos, vec3(0.55, 0.75, 0.4)) * 1.7);
+    rgb += vec3(0.50, 0.32, 0.78) * (0.08 + 0.22 * w);
+  }
+  o = vec4(rgb, c.a);
+}`;
 
 const VS_LINE = `#version 300 es
 in vec3 aPos; uniform mat4 uVP;
@@ -270,6 +289,8 @@ export class ItemRenderer {
       gl.useProgram(this.progM);
       gl.uniformMatrix4fv(this.u(this.progM, 'uVP'), false, vp);
       gl.uniform1f(this.u(this.progM, 'uFlat'), o.flat ? 1 : 0);
+      gl.uniform1f(this.u(this.progM, 'uGlint'), o.glint ? 1 : 0);
+      gl.uniform1f(this.u(this.progM, 'uTime'), o.time || 0);
       gl.bindVertexArray(this.vao);
       gl.drawArrays(gl.TRIANGLES, 0, this.count);
       gl.bindVertexArray(null);
@@ -278,6 +299,8 @@ export class ItemRenderer {
       gl.useProgram(this.progT);
       gl.uniformMatrix4fv(this.u(this.progT, 'uVP'), false, vp);
       gl.uniform1f(this.u(this.progT, 'uFlat'), o.flat ? 1 : 0);
+      gl.uniform1f(this.u(this.progT, 'uGlint'), o.glint ? 1 : 0);
+      gl.uniform1f(this.u(this.progT, 'uTime'), o.time || 0);
       gl.uniform1i(this.u(this.progT, 'uTex'), 0);
       gl.depthFunc(gl.LEQUAL);   // 图案层和布面同深度，不能再按 LESS 判
       this.qsets.forEach((q, i) => {
