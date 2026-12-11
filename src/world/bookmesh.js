@@ -163,33 +163,43 @@ export function buildGlyphData(tables, time, uvOf, eye) {
     if (r) spell.push(r);
   }
   if (!spell.length) return new Float32Array(0);
+  /* 银河文字：每条符文从外圈生成，一边绕轴加速旋转，一边沿螺旋线被吸进书里；
+   * 每条再拖 2 个残影，形成向内收束的星流，而不是原地向上飘。 */
+  const COUNT = 36;
+  const LIFE = 2.6;
+  const TRAIL = 3;
   for (const tb of tables) {
-    const cx = tb.x + 0.5, cy = tb.y + 0.75, cz = tb.z + 0.5;
-    for (let i = 0; i < 20; i++) {
-      const life = 2.4;
-      const ph = ((time + i * 0.37) % life) / life;
-      const ang = i * 2.399 + time * 0.25;
-      const r = 0.45 + ((i * 13) % 7) / 7 * 0.45;
-      const x = cx + Math.cos(ang) * r;
-      const z = cz + Math.sin(ang) * r;
-      const y = cy + 0.25 + ph * 0.95;
-      const size = 0.045 + 0.012 * Math.sin(i * 1.7 + time);
-      const n = [eye[0] - x, 0, eye[2] - z];
-      const nl = Math.hypot(n[0], n[2]) || 1;
-      n[0] /= nl; n[2] /= nl;
-      const right = [n[2], 0, -n[0]];
-      const rect = spell[i % spell.length];
-      const alpha = Math.sin(Math.PI * ph) * 0.85;
-      const corners = [
-        [x - right[0] * size, y - size, z - right[2] * size],
-        [x + right[0] * size, y - size, z + right[2] * size],
-        [x + right[0] * size, y + size, z + right[2] * size],
-        [x - right[0] * size, y + size, z - right[2] * size],
-      ];
-      const uvs = [[rect[0], rect[3]], [rect[2], rect[3]], [rect[2], rect[1]], [rect[0], rect[1]]];
-      for (const k of [0, 1, 2, 0, 2, 3]) {
-        const c = corners[k];
-        out.push(c[0], c[1], c[2], uvs[k][0], uvs[k][1], 1, alpha, 0.62, 0.42, 1, 1000);
+    const cx = tb.x + 0.5, cz = tb.z + 0.5;
+    const bookY = tb.y + 0.78;
+    for (let i = 0; i < COUNT; i++) {
+      const base = i / COUNT;
+      for (let k = 0; k < TRAIL; k++) {
+        const ph = ((time / LIFE + base - k * 0.035) % 1 + 1) % 1;
+        if (ph < 0.015 && k === 0) continue;
+        const ang = i * 2.399 + time * 0.38 + ph * 7.5;
+        const r = 1.15 * Math.pow(1 - ph, 1.25);
+        const x = cx + Math.cos(ang) * r;
+        const z = cz + Math.sin(ang) * r;
+        const y = bookY + 0.12 + (1 - ph) * 0.62 + Math.sin(Math.PI * ph) * 0.12;
+        const size = (0.07 - 0.045 * ph) * (1 - k * 0.26);
+        const n = [eye[0] - x, 0, eye[2] - z];
+        const nl = Math.hypot(n[0], n[2]) || 1;
+        n[0] /= nl; n[2] /= nl;
+        const right = [n[2], 0, -n[0]];
+        const rect = spell[i % spell.length];
+        const alpha = Math.pow(Math.sin(Math.PI * ph), 0.65) * (1 - ph * 0.55) * (k === 0 ? 0.9 : 0.3 / k);
+        if (alpha <= 0.005) continue;
+        const corners = [
+          [x - right[0] * size, y - size, z - right[2] * size],
+          [x + right[0] * size, y - size, z + right[2] * size],
+          [x + right[0] * size, y + size, z + right[2] * size],
+          [x - right[0] * size, y + size, z - right[2] * size],
+        ];
+        const uvs = [[rect[0], rect[3]], [rect[2], rect[3]], [rect[2], rect[1]], [rect[0], rect[1]]];
+        for (const q of [0, 1, 2, 0, 2, 3]) {
+          const c = corners[q];
+          out.push(c[0], c[1], c[2], uvs[q][0], uvs[q][1], 1, alpha, 0.72, 0.46, 1, 1000);
+        }
       }
     }
   }

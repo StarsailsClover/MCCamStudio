@@ -106,7 +106,7 @@ if (lava) {
     .flatMap((r) => [r.up, r.down]);
   ok(pageTops.every((r) => Math.max(r[1], r[3]) <= 13), '页面顶/底 UV 停在纸面区域，不采黑色留白');
   const glyph = buildGlyphData([{ x: 0, y: 64, z: 0 }], 5, uv, [3, 66, 3]);
-  ok(glyph.length / 11 === 120, `20 个符文 × 6 顶点（${glyph.length / 11}）`);
+  ok(glyph.length > 0 && glyph.length % 66 === 0, `银河符文按 6 顶点/片成批生成（${glyph.length / 11} 顶点）`);
   ok([...glyph].every(Number.isFinite), '符文顶点全部有限');
 }
 
