@@ -39,9 +39,9 @@ function boxRects(u, v, dx, dy, dz) {
 
 /* 7 个盒子；坐标全部是 26.4 BookModel 的模型单位（1/16 方块） */
 const BOXES = [
-  { name: 'left_lid', tex: [0, 0], box: [-6, -5, -0.005, 12, 15, 0.01], pose: { x: 0, y: 0, z: -1, yaw: 0 } },
-  { name: 'right_lid', tex: [16, 0], box: [0, -5, -0.005, 6, 15, 0.01], pose: { x: 0, y: 0, z: 1, yaw: 0 } },
-  { name: 'seam', tex: [12, 0], box: [-1, -5, 0, 3, 15, 0.005], pose: { x: 0, y: 0, z: 0, yaw: Math.PI / 2, fixed: true } },
+  { name: 'left_lid', tex: [0, 0], box: [-6, -5, -0.005, 6, 10, 0.005], pose: { x: 0, y: 0, z: -1, yaw: 0 } },
+  { name: 'right_lid', tex: [16, 0], box: [0, -5, -0.005, 6, 10, 0.005], pose: { x: 0, y: 0, z: 1, yaw: 0 } },
+  { name: 'seam', tex: [12, 0], box: [-1, -5, 0, 2, 10, 0.005], pose: { x: 0, y: 0, z: 0, yaw: Math.PI / 2, fixed: true } },
   { name: 'left_pages', tex: [0, 10], box: [0, -4, -0.99, 5, 8, 0.99], pose: { x: 0, y: 0, z: 0, yaw: 0 } },
   { name: 'right_pages', tex: [12, 10], box: [0, -4, -0.01, 5, 8, 0.99], pose: { x: 0, y: 0, z: 0, yaw: 0 } },
   { name: 'flip_page1', tex: [24, 10], box: [0, -4, 0, 5, 8, 0.005], pose: { x: 0, y: 0, z: 0, yaw: 0 }, flip: true },

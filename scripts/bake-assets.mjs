@@ -650,7 +650,9 @@ fs.writeFileSync(`${OUT}/atlas.png`, PNG.sync.write(atlas));
  * 网格归一化时要用它，不能再假设 16） */
 const atlasUV = {};
 for (const [t, spot] of placed) {
-  const ix = 0.5 / atlas.width, iy = 0.5 / atlas.height;
+  /* NEAREST + 整数像素对齐，不需要半像素内缩；内缩会把 2px 宽的火把木棍压成 1.875px，
+   * 边缘不断采到透明背景，表现就是木头表面一层白网格。 */
+  const ix = 0, iy = 0;
   atlasUV[t] = [
     spot.x / atlas.width + ix, spot.y / atlas.height + iy,
     (spot.x + spot.w) / atlas.width - ix, (spot.y + spot.h) / atlas.height - iy,
