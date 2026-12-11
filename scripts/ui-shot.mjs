@@ -1,5 +1,5 @@
 /* UI 截图：起静态服务 → 载入世界 → 按视口尺寸截一张整页图
- *   node scripts/ui-shot.mjs out/ui.png [宽] [高] [--workspace=动画] [--click=.status-perf] [--key=F3] [--type=遮幅] [--pause=900]
+ *   node scripts/ui-shot.mjs out/ui.png [宽] [高] [--workspace=动画] [--world] [--click=.status-perf] [--key=F3] [--type=遮幅] [--pause=900]
  * 只给开发时看版式用，不进产品包。
  */
 import http from 'node:http';
@@ -24,6 +24,8 @@ const PAUSE = Number(kv('pause') || 900);
 const KEY = kv('key');
 const TYPE = kv('type');
 const QUERY = kv('query');          // 额外查询串，例：mob=skeleton&clip=wave
+/* 默认拍统一外壳；--world 回到旧世界页（动画/皮肤线自己的验收仍用那个入口） */
+const WORLD = argv.includes('--world') || argv.includes('--entry=world');
 
 const MIME = {
   '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png',
@@ -63,9 +65,9 @@ await page.setViewport({ width: WIDTH, height: HEIGHT, deviceScaleFactor: 1 });
 page.on('pageerror', (e) => console.log('PAGEERR', e.message));
 page.on('console', (m) => { if (m.type() === 'error') console.log('CONSOLE', m.text().slice(0, 400)); });
 
-await page.goto(`http://127.0.0.1:${server.address().port}/world.html?gpu=${process.env.GPU || 'auto'}${STUDIO ? '&world=off' : ''}${TIME ? `&time=${TIME}` : ''}${QUERY ? `&${QUERY}` : ''}`, { waitUntil: 'load' });
+await page.goto(`http://127.0.0.1:${server.address().port}/${WORLD ? 'world.html' : ''}?gpu=${process.env.GPU || 'auto'}${STUDIO ? '&world=off' : ''}${TIME ? `&time=${TIME}` : ''}${QUERY ? `&${QUERY}` : ''}`, { waitUntil: 'load' });
 await page.waitForFunction('window.__ready && window.__ready()', { timeout: 240000 });
-if (WS) {
+if (WS && !WORLD) {
   await page.evaluate((w) => window.__ws(w), WS);
   await new Promise((r) => setTimeout(r, 900));
 }

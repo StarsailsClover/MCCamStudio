@@ -75,7 +75,7 @@
 4. 需要一个整屏工作区就在 `src/state/layout.js` 的 `workspaceTree` 加一条，并在 `TopBar` 的 `WORKSPACES` 里出现。
 5. 状态优先放 `ctx.ui`（可序列化），重状态放组件内 ref；跨区域共享的才提升到 `App`。
 6. 提供调试钩子（`window.__xxx`），至少暴露 `ready` 与一个 `stats()`，截图脚本靠它等就绪。
-7. 用 `SWIFTSHADER=1 node scripts/ui-shot.mjs out/x.png 1440 900 --workspace=<名字>` 出图，贴进 `docs/assets/`。
+7. 用 `SWIFTSHADER=1 node scripts/ui-shot.mjs out/x.png 1440 900 --workspace=<名字>` 出图，贴进 `docs/assets/`。ui-shot 默认拍统一外壳；要拍旧世界页（动画/皮肤线自己的入口）加 `--world`。
    空世界看摄影棚加 `--studio`，再钉时刻加 `--time=18`（等价于 URL 的 `?world=off&time=18`）。
    改完跑 `npm run ui:audit`：它按本文的尺寸表量真实 DOM，有偏差就退出码 1。
 8. 在 `docs/DEV.zh-CN.md` 的验收清单里加一条可自动化的检查。

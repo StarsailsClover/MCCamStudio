@@ -41,7 +41,7 @@ page.on('pageerror', (e) => pageErrs.push(e.message));
 /* 旧世界页会请求一个不入库的可选 entity/atlas.png；这是资源 404，不是脚本错误 */
 page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) pageErrs.push(m.text().slice(0, 120)); });
 await page.setViewport({ width: 1280, height: 800 });
-await page.goto(`http://127.0.0.1:${srv.address().port}/world.html`, { waitUntil: 'load' });
+await page.goto(`http://127.0.0.1:${srv.address().port}/`, { waitUntil: 'load' });
 await page.waitForFunction('window.__ws && window.__world().stats', { timeout: 180000 });
 
 /* 每个工作区：必须存在的选择器 + 量出来的指标（在页面里算好，带回来判断） */
