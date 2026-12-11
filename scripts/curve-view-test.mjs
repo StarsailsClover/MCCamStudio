@@ -1,7 +1,7 @@
 /* 曲线视图的布局 / 命中 / 拖拽换算（纯函数层）
  * 这一层错了，手感就是「拖不到、拖反了」，而画面上只表现为一根线乱动。
  */
-import { layoutChannel, hitTest, dragKeyValue, dragTangent, yOf, PAD } from '../src/lib/curveView.js';
+import { layoutChannel, hitTest, dragKeyValue, dragTangent, yOf, xToT, PAD } from '../src/lib/curveView.js';
 import { setTangent } from '../src/lib/curve.js';
 
 let pass = 0, fail = 0;
@@ -23,6 +23,11 @@ ok('三个关键帧都画出来', L.keys.length === 3);
 ok('时间轴两端留了边距', L.toX(0) === PAD.l && Math.abs(L.toX(2) - (300 - PAD.r)) < 1e-9, `${L.toX(0)} .. ${L.toX(2)}`);
 ok('值大的在上面', yOf(L, 1) < yOf(L, 0), `${yOf(L, 1)} < ${yOf(L, 0)}`);
 ok('纵轴换算可逆', Math.abs(L.valueAtY(L.toY(1)) - 1) < 1e-6, String(L.valueAtY(L.toY(1))));
+
+console.log('像素 → 时间');
+ok('toX / xToT 互逆', Math.abs(xToT(L, L.toX(1.2)) - 1.2) < 1e-9, String(xToT(L, L.toX(1.2))));
+ok('画布左外夹到 0', xToT(L, -80) === 0);
+ok('画布右外夹到时长', xToT(L, 999) === 2);
 
 console.log('命中');
 const k1 = L.keys[1];

@@ -175,6 +175,29 @@ ok('换一帧手臂角度不一样', Math.abs(f30.pose.rarm.rz - wave.pose.rarm.
   const key3 = a3.track.keys[mid.i];
   const pinned = key3.tanOut && key3.tanOut[bone] && typeof key3.tanOut[bone][axis] === 'number';
   ok('拖手柄把切线钉住了', !!pinned, JSON.stringify(key3.tanOut));
+
+  /* ── 双击空白打一帧、Delete 删掉 ── */
+  const pre = await page.evaluate(() => ({ n: window.__anim().track.keys.length, cv: window.__curve() }));
+  let best = null;
+  for (let i = 0; i < pre.cv.keys.length - 1; i++) {
+    const a = pre.cv.keys[i], b = pre.cv.keys[i + 1];
+    if (!best || b.t - a.t > best.dt) best = { dt: b.t - a.t, x: (a.x + b.x) / 2, tA: a.t, tB: b.t };
+  }
+  ok('有可以插帧的空档', !!best && best.dt > 0.05, best && best.dt.toFixed(3));
+  await page.mouse.click(box.x + best.x, box.y + box.h * 0.72, { clickCount: 2 });
+  await new Promise((r) => setTimeout(r, 400));
+  const post = await page.evaluate(() => ({ n: window.__anim().track.keys.length, sel: window.__anim().sel, anim: window.__anim() }));
+  ok('双击空白多出一帧', post.n === pre.n + 1, `${pre.n} → ${post.n}`);
+  const mt = post.anim.track.keys[post.sel]?.t;
+  ok('新帧落在空档中间', mt > best.tA + 0.005 && mt < best.tB - 0.005, `t=${mt} ∈ (${best.tA}, ${best.tB})`);
+  ok('选中的就是新帧', post.anim.track.keys[post.sel]?.t === mt, `sel=${post.sel}`);
+
+  await page.keyboard.press('Delete');
+  await new Promise((r) => setTimeout(r, 400));
+  const after2 = await page.evaluate(() => ({ n: window.__anim().track.keys.length, ts: window.__anim().track.keys.map((k) => k.t) }));
+  ok('Delete 删掉选中的那一帧', after2.n === pre.n, `${post.n} → ${after2.n}`);
+  ok('删掉的正是刚打的那一帧', !after2.ts.some((t) => Math.abs(t - mt) < 0.005), `t=${mt}`);
+
   await page.screenshot({ path: 'out/shell-curve.png' });
 }
 

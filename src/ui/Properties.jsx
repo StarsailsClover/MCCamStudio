@@ -265,6 +265,8 @@ function ObjectTab({ ctx, fileRef }) {
             onPick={ctx.animPickKey}
             onValue={ctx.animSetValue}
             onTangent={ctx.animSetTangent}
+            onInsert={ctx.animInsertKey}
+            onDelete={ctx.animDeleteKey}
           />
         )}
         {anim.track && (

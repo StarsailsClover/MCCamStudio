@@ -45,6 +45,12 @@ export function layoutChannel(track, bone, axis, w, h) {
   return { bone, axis, dur, lo, hi, w, h, iw, ih, toX, toY, valueAtY, pts, keys };
 }
 
+/** 像素 → 时间（toX 的反函数）。双击打点时用；夹在 [0, dur] 内 */
+export function xToT(lay, x) {
+  if (!lay) return 0;
+  return Math.max(0, Math.min(lay.dur, ((x - PAD.l) / lay.iw) * lay.dur));
+}
+
 /** 命中：先看手柄（画在上层、也更容易被点到），再看关键帧方块；都没有就 null */
 export function hitTest(lay, x, y, radius = 7) {
   if (!lay) return null;

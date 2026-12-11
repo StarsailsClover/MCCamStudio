@@ -5,7 +5,7 @@
  * 外壳这边不需要第二套轨道实现，只是把「谁在改」从 ref 换成 React state。
  */
 import { ACTION_BY_ID } from '../lib/actions.js';
-import { cloneTrack, insertKey, setChannel } from '../lib/editor.js';
+import { cloneTrack, insertKey, removeKeys, setChannel } from '../lib/editor.js';
 import { setTangent, clearTangent } from '../lib/curve.js';
 import { applyTrack } from '../lib/timeline.js';
 import { idlePose } from '../lib/pose.js';
@@ -65,6 +65,22 @@ export function setTangentAt(anim, i, bone, axis, m, side = 'out') {
 export function clearTangentAt(anim, i, bone, axis) {
   if (!anim.track || !anim.track.keys[i]) return anim;
   return { ...anim, track: clearTangent(anim.track, i, bone, axis) };
+}
+
+/** 在 t 处插一帧，并把当前通道写成 v（曲线视图双击空白处用） */
+export function insertAt(anim, bone, axis, t, v) {
+  if (!anim.track) return anim;
+  const { track, index } = insertKey(anim.track, t);
+  if (index < 0) return anim;           /* 这个时间点上已经有一帧，不重复插 */
+  return { ...anim, track: setChannel(track, index, bone, axis, v), sel: index };
+}
+
+/** 删掉第 i 帧（曲线视图里选中后按 Delete） */
+export function deleteAt(anim, i) {
+  if (!anim.track || !anim.track.keys[i]) return anim;
+  const track = removeKeys(anim.track, [i]);
+  if (track === anim.track) return anim;   /* 只剩一帧时 removeKeys 拒绝，保持原样 */
+  return { ...anim, track, sel: Math.max(0, Math.min(i, track.keys.length - 1)) };
 }
 
 /** 离 t 最近的一帧（拖时间轴时用来决定「现在在编辑哪一帧」） */

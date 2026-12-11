@@ -6,11 +6,11 @@
  */
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { channelsOf } from '../lib/curve.js';
-import { layoutChannel, hitTest, dragKeyValue, dragTangent } from '../lib/curveView.js';
+import { layoutChannel, hitTest, dragKeyValue, dragTangent, xToT } from '../lib/curveView.js';
 
 const H = 110;
 
-export default function Curve({ track, sel, onValue, onTangent, onPick, height = H }) {
+export default function Curve({ track, sel, onValue, onTangent, onPick, onInsert, onDelete, height = H }) {
   const cvRef = useRef(null);
   const [w, setW] = useState(280);
   const [ch, setCh] = useState(null);
@@ -111,6 +111,7 @@ export default function Curve({ track, sel, onValue, onTangent, onPick, height =
     const { x, y } = at(e);
     const hit = hitTest(lay, x, y);
     if (!hit) return;
+    cvRef.current.focus?.();
     cvRef.current.setPointerCapture?.(e.pointerId);
     drag.current = { ...hit, x0: x };
     if (hit.kind === 'key') onPick?.(hit.i);
@@ -125,6 +126,25 @@ export default function Curve({ track, sel, onValue, onTangent, onPick, height =
   };
 
   const up = () => { drag.current = null; };
+
+  /* 双击空白：在那一刻打一帧，值取点了多高。落在已有帧/手柄上不插，
+     否则双击方块会莫名其妙多出一帧贴在上面 */
+  const dbl = (e) => {
+    const lay = layRef.current;
+    if (!lay || !ch || !onInsert) return;
+    const { x, y } = at(e);
+    if (hitTest(lay, x, y)) return;
+    cvRef.current.focus?.();
+    onInsert(ch.bone, ch.axis, xToT(lay, x), dragKeyValue(lay, y));
+  };
+
+  const key = (e) => {
+    if (!ch || !onDelete) return;
+    if (e.key === 'Delete' || e.key === 'Backspace') {
+      e.preventDefault();
+      onDelete(sel);
+    }
+  };
 
   return (
     <div className="curve-wrap">
@@ -147,7 +167,10 @@ export default function Curve({ track, sel, onValue, onTangent, onPick, height =
         onPointerMove={move}
         onPointerUp={up}
         onPointerCancel={up}
-        title="拖方块改这一帧的值 · 拖两端小圆改切线（左圈管进来、右圈管出去）"
+        onDoubleClick={dbl}
+        onKeyDown={key}
+        tabIndex={0}
+        title="拖方块改值 · 拖两端小圆改切线 · 双击空白打一帧 · 选中后 Delete 删帧"
       />
     </div>
   );
