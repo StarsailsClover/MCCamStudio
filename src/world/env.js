@@ -94,6 +94,31 @@ export function tickFromHour(hour) {
   return ((t % 24000) + 24000) % 24000;
 }
 
+/* 介质雾（水下 / 岩浆）：照 26.4 的 WaterFogEnvironment / LavaFogEnvironment 抄。
+ *   water: start = EnvironmentAttributes.WATER_FOG_START_DISTANCE（默认 -8）
+ *          end   = WATER_FOG_END_DISTANCE（默认 96）* max(0.25, player.getWaterVision())
+ *          color = WATER_FOG_COLOR（默认 #050533）
+ *   lava : start 0.25 / end 1.0（抗火 0 / 5；旁观 -8 / renderDistance*0.5），color = #991900
+ * 两个环境都把 skyEnd 与 cloudEnd 设成 environmentalEnd，所以雾色同时也是地平线色。 */
+export const MEDIUM_FOG = {
+  water: { start: -8, end: 96, color: [0x05 / 255, 0x05 / 255, 0x33 / 255] },
+  lava: { start: 0.25, end: 1, color: [0x99 / 255, 0x19 / 255, 0x00 / 255] },
+};
+
+export function mediumFogRange(medium, {
+  waterVision = 1, fireResistance = false, spectator = false, renderDistance = 0,
+} = {}) {
+  const base = MEDIUM_FOG[medium];
+  if (!base) return null;
+  if (medium === 'water') {
+    /* LocalPlayer.getWaterVision() 最低 0.25 倍；没有玩家状态时按 1 倍 */
+    return [base.start, base.end * Math.max(0.25, waterVision)];
+  }
+  if (spectator) return [-8, renderDistance * 0.5];
+  if (fireResistance) return [0, 5];
+  return [base.start, base.end];
+}
+
 /* 月相：原版 data/minecraft/timeline/moon.json（clock overworld，period 192000，每 24000 tick 一个
  * 键，键 0 = full_moon，键值就是 MoonPhase 的名字）。取样点 = 世界总 tick，与 Level.getMoonPhase()
  * 同义：`(int)(dayTime / 24000) % 8`。字符串轨道是阶跃取样，所以只要整除取整即可。 */

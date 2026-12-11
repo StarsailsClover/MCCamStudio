@@ -144,7 +144,7 @@ forest 149，零实体，没有 `DIM-1`，level 数据里没有天气和日历�
 |---|---|---|---|---|
 | 1 | ~~月相~~ **已完成** | 原来是常量 0 | 从 jar 里的 `data/minecraft/timeline/moon.json` 取样（周期 192000，每 24000 tick 一个键，键 0 = `full_moon`，键值就是图集顺序的 `MoonPhase` 名）：`env.js:moonPhaseOf(totalTicks)`，`?moon=0..7` 可钉相拍定格，`scripts/moon-phase-test.mjs` 42 条断言。演示存档没有 `level.dat`，日历从 day 0 起算；接上 `DayTime` 是同一个式子 |
 | 2 | ~~流体液面高度~~ **已完成** | 原来是 `WATER_TOP = 0.875` | 按反编译出来的 26.4 方法体逐条落地：`FlowingFluid.getOwnHeight = amount / 9`（`AMOUNT_MAX` 9）、`getHeight = hasSameAbove ? 1 : ownHeight`、`FluidRenderer.getHeight`（实心邻居 `-1`、可穿过 `0`）、`calculateAverageHeight`（≥0.8 记十份、负值丢弃）、顶面 `0.001` 内缩。算术在 `src/world/fluid.js`，`mesher.js` 逐角喂高度，`scripts/fluid-height-test.mjs` 28 条断言。方块状态映射：`amount = level >= 8 ? 8 : 8 - level` |
-| 3 | 水下 / 岩浆雾 | 缺 | `env.js:97` 注释即写明 `atmosphericFog` 只做「空气」那一种；没有按介质分支 | `FogRenderer.setupFog` 的 `WATER` / `LAVA` 两支：颜色不同、距离更短，岩浆那一支 `fogEnd` 只有几格 |
+| 3 | ~~水下 / 岩浆雾~~ **已完成** | 缺 | 按 `WaterFogEnvironment`（start -8、end 96 × max(0.25, waterVision)、颜色 #050533）与 `LavaFogEnvironment`（0.25 / 1.0，抗火 0 / 5，旁观 -8 / 渲染距离一半，颜色 #991900）落地。`env.js` 里是 `mediumFogRange`，`scene.mediumAt(eye)` 按眼睛方块判介质；这两个环境都把 `skyEnd = cloudEnd = environmentalEnd`，所以雾色同时当地平线色。`?medium=water|lava|air` 可以强制介质拍定格，`scripts/medium-fog-test.mjs` 10 条断言。没有玩家属性，waterVision 钉 1 |
 | 4 | 方块光闪烁 | 完全没有 | `grep blockLightFlicker src/` 零命中——不是「钉 0」，是这一项不存在 | `LightTexture.updateLightTexture` 的抖动项；归在光照贴图那条线，视觉优先级低 |
 | 5 | 区块流式加载 | 缺 | 半径在载入时固定，`world.js` 没有增量路径 | 相机周围一圈的卸载/加载；长镜头必需，定格图不需要 |
 | 6 | 维度抽象 | 缺 | `WorldApp.jsx:39` 写死三个主世界 `r.*`；没有 `?dim=` | `NETHER.md` 的改动清单，已按真正持有区段列表的文件更正 |
