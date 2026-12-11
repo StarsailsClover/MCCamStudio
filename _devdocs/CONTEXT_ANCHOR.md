@@ -75,5 +75,6 @@ TNPmeme 参考结论：主脸走 `eraseIris` + `paintFace`/`irisQuads`；`buildE
 - 2026-12-11 已处理 Lastress：TNPmeme 提交 `da5c759 fix(face): detect lash-line eye band and add Lastress preset`。
   旧 `autoDetect` 把红色刘海当虹膜，选出 `eye=8×8`，`eraseIris` 又从刘海取眼白，导致左下正面放大面板出现大片黑块。
   现改为「睫毛线 + 下一行眼白」的结构检测，Lastress 自动得到 `eye={8,13,8,2}`, `iris={10,13,1,2}`；并加了 `npm run test:eye-detect`。
+- 左下正面放大图已改为整脸单次绘制，去掉左右两格中间的 12px 缝（TNPmeme `17e98db fix(layout): remove center gutter from face loupe`）。
 - 已导出 Lastress 8s/1280×960/30fps 视频：`/home/user/Doubao/chats/38459753449163522/TNPmeme-Lastress-8s.mp4`。
   实时画布与导出视频同帧（t=3.2s）像素差 mean=0.65，说明预览/生成走同一个 `draw()`，不是两套渲染。
