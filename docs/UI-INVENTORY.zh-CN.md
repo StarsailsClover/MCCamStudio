@@ -10,13 +10,14 @@
 | CubeStudio | 同一内核 `mode="cube"`；`src/cube/main.jsx` | 物品工作区 → “方块编辑” | ✅ 已原生挂载 |
 | 方块状态选择 | `ItemStudio` 右栏 `variant / facing` | 随 CubeStudio 一起接入 | ✅ |
 | 陶罐花纹 / cube compose | `bad7d41` 起的 `shapes` / 花纹控制 | 随 CubeStudio 一起接入 | ✅ |
-| 告示牌 / 悬挂牌全分辨率 | `e739fb1` 的 `forcedBlock` + `c528bb9` 的文本层 | 随完整编辑器接入 | ✅ 方块几何、全分辨率、最多 4 行文字 / 染料色 / 发光；状态行标记「全分辨率」；CJK 16px 行距 10px 会挤，待引擎线修；悬挂牌只出几何，右栏说明文字层未接 |
-| 旗帜图案 / 图案颜色 / 20×40 布面 | `bf61e05` / `bc52582` / `456eca0` 的 `bannerPattern` / `bannerTint` / 全分辨率 quad | 随完整编辑器接入 | ✅ 全分辨率；20×40 布面不再被 16³ 裁切，状态行标记「全分辨率（体素编辑不可用）」 |
+| 告示牌 / 悬挂牌全分辨率 | `e739fb1` 的 `forcedBlock` + `c528bb9` 的文本层 | 随完整编辑器接入 | ✅ 方块几何、全分辨率、最多 4 行文字 / 染料色 / 发光；文字色/内容改动会失效 `sign__text` 缓存并重传；状态行标记「全分辨率」；CJK 16px 行距 10px 会挤，待引擎线修；悬挂牌只出几何，右栏说明文字层未接 |
+| 旗帜图案 / 图案颜色 / 20×40 布面 | `bf61e05` / `bc52582` / `456eca0` 的 `bannerPattern` / `bannerTint` / 全分辨率 quad | 随完整编辑器接入 | ✅ 全分辨率；20×40 布面不再被 16³ 裁切；全分辨率图案按染料色乘 RGB 上屏，状态行标记「全分辨率（体素编辑不可用）」 |
 | 画笔 / 层片 / 取色 / 撤销 / 作品库 | `ItemStudio` 的 `tool / layer / library` | 随完整编辑器接入 | ✅ |
 | 物品目录（1,686 条） | `src/item/catalog.js` + `catalog.json` | 完整编辑器左栏 | ✅ |
 | MC 26.4 字体（MC Bitmap / Unifont） | `public/font/fonts.css`、`mc-ascii.ttf`、`mc-unifont.woff2` | 已挂到全部 HTML 入口，供 `.mc-text` 使用 | — 暂无调用点，不硬造界面 |
 | 方块目录（837 条） | 同上，`mode=cube` 过滤 | CubeStudio 左栏 | ✅ |
 | 资源包导出 | `src/item/pack.js` | 完整编辑器右栏 + 原预览顶栏 | ✅ |
+| 物品编辑器主题 token | `src/item/item-embed.css` | `.mccs-studio` 的 `--bg/--panel/--line/--ink/--dim/--accent` 已映射外壳 `--c-*/--line-2/--tx*` | ✅ 深色控件/选中态/文本域已换灰阶，独立页不受影响 |
 | StructStudio 独立页 | `src/struct/StructStudio.jsx`（209 行） | 结构工作区 `src/ui/Struct.jsx`（365 行） | ✅ 外壳为超集：样本轨、分组、批量图、生成器 |
 | EntityStudio 独立页 | `src/entity/EntityStudio.js`（270 行，非 React） | 实体工作区 `src/ui/Entity.jsx` + 时间线 | ✅ 外壳为超集：模型/片段/骨骼/贴图/AI |
 | WorldApp 旧世界页 | `src/WorldApp.jsx`（2,039 行） | 第七工作区“世界”同源 iframe | ◐ 过渡宿主；旧页内工具全可达，未原生化 |
@@ -40,5 +41,5 @@
 
 - **WorldApp 原生化**：旧页 2,039 行里有贴结构、60fps 导出、语音驱动等外壳没有的工具面板。现在有“世界”过渡宿主，下一步按“面板”逐个搬成原生区域（先渲染后端 / 世界传送 / 贴结构），搬一个删一个；不要为了 UI 重写引擎。过渡期旧页的 `?embed=1` 还会请求可选的 `/entity/atlas.png`，断言已忽略这条资源 404。
 - **两套 ItemStudio 去留**：现在外壳通过宿主复用独立页，代码仍有两套入口（`src/ui/ItemStudio.jsx` 预览版、`src/item/ItemStudio.jsx` 完整版）。UI 线先保证两套视觉与入口一致；是否合并组件由后续架构决定。
-- **样式 token 深化**：目前完整编辑器用独立变量（`--bg/--panel/--line`），外壳用 `--c-* / --tx-*`；世界页仍用它自己的 `world.css`。已做作用域/文档隔离，下一步把三套变量映射到外壳 token。
+- **样式 token 深化**：物品/方块编辑器已把 `--bg/--panel/--line/--ink/--dim/--accent` 映射到外壳 `--c-* / --line-2 / --tx*`；世界 iframe 仍用它自己的 `world.css`，但嵌入态色值已与外壳同灰阶。下一步只清旧页残留硬编码。
 - **截图**：`docs/assets/item-editor.png`、`docs/assets/cube-editor.png`、`docs/assets/banner-editor.png`、`docs/assets/sign-editor.png` 为当前内嵌效果；`docs/assets/world-workspace.png` 是第七工作区；独立页截图仍在 `out/page-*.png`。

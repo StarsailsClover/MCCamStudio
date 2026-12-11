@@ -533,6 +533,22 @@ try {
     const bs = await page.evaluate(() => document.querySelector('.mccs-studio .statusline')?.textContent || '');
     if (!bs.includes('creeper')) embedFails.push(`旗帜图案没换（${bs}）`);
     if (!bs.includes('全分辨率')) embedFails.push(`横幅没有走全分辨率（${bs}）`);
+    const redBanner = await page.evaluate(async () => {
+      const cv = document.querySelector('.is-view canvas');
+      if (!cv || !cv.width) return -1;
+      try {
+        const bmp = await createImageBitmap(cv);
+        const c = document.createElement('canvas'); c.width = cv.width; c.height = cv.height;
+        const g = c.getContext('2d'); g.drawImage(bmp, 0, 0); bmp.close?.();
+        const d = g.getImageData(0, 0, c.width, c.height).data;
+        let n = 0;
+        for (let i = 0; i < d.length; i += 4) {
+          if (d[i + 3] > 8 && d[i] > 80 && d[i + 1] < 60 && d[i + 2] < 60) n++;
+        }
+        return n;
+      } catch { return -1; }
+    });
+    if (redBanner < 20) embedFails.push(`旗帜图案颜色没有真正上屏（红像素 ${redBanner}）`);
     const ro = await page.evaluate(() => {
       const tools = [...document.querySelectorAll('.mccs-studio .tools button')];
       const note = [...document.querySelectorAll('.mccs-studio .is-right .dim')].map((x) => x.textContent).join(' ');
@@ -579,6 +595,25 @@ try {
   }));
   if (!signText.value.includes('Hello MC')) embedFails.push('告示牌文字没写进 textarea');
   if (!signText.status.includes('全分辨率')) embedFails.push(`告示牌文字层没有保持全分辨率（${signText.status}）`);
+  /* 文字颜色必须真的重传贴图：raw 纹理被 Sampler.get 缓存过，改色后不失效就还是旧色 */
+  await page.evaluate(() => window.__signColor('red'));
+  await new Promise((r) => setTimeout(r, 800));
+  const redText = await page.evaluate(async () => {
+    const cv = document.querySelector('.is-view canvas');
+    if (!cv || !cv.width) return -1;
+    try {
+      const bmp = await createImageBitmap(cv);
+      const c = document.createElement('canvas'); c.width = cv.width; c.height = cv.height;
+      const g = c.getContext('2d'); g.drawImage(bmp, 0, 0); bmp.close?.();
+      const d = g.getImageData(0, 0, c.width, c.height).data;
+      let n = 0;
+      for (let i = 0; i < d.length; i += 4) {
+        if (d[i + 3] > 8 && d[i] > 90 && d[i + 1] < 60 && d[i + 2] < 60) n++;
+      }
+      return n;
+    } catch { return -1; }
+  });
+  if (redText < 20) embedFails.push(`告示牌红字没有真正更新（红像素 ${redText}）`);
 
   /* 悬挂告示牌：alpha.12 烘了几何，但文字层上游只做普通 sign；UI 必须换成说明而不是空 textarea */
   await page.evaluate(() => {

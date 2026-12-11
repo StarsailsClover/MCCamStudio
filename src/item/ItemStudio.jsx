@@ -21,6 +21,18 @@ const rgb2hex = (c) => '#' + c.slice(0, 3).map((v) => v.toString(16).padStart(2,
 /* 纸片资产的全分辨率通路：渲染器和取图已经就位，但图集裁剪的 uv 还没对准，先关掉 */
 const CARD_QUADS = true;
 
+/* 全分辨率图案是白色蒙版，需要按 NBT 染料色乘一次 RGB；alpha 保留 */
+function tintTexture(tex, hex) {
+  const out = new Uint8ClampedArray(tex.data);
+  const r = (hex >> 16) & 255, g = (hex >> 8) & 255, b = hex & 255;
+  for (let i = 0; i < out.length; i += 4) {
+    out[i] = (out[i] * r) / 255;
+    out[i + 1] = (out[i + 1] * g) / 255;
+    out[i + 2] = (out[i + 2] * b) / 255;
+  }
+  return { W: tex.W, H: tex.H, data: out };
+}
+
 /* 告示牌文字：照 26.4 的 textTransformation 还原
  *   translate(0.5,0.5,0.5) → TEXT_OFFSET(0, 1/3, 7/150) → scale(1/96, -1/96, 1/96)
  * 也就是文字平面 15×6.67 texel（90×40 字体像素），中心 x=8 / y=13.33 / z=8.747，
@@ -307,12 +319,21 @@ export default function ItemStudio({ mode = 'item' } = {}) {
               .filter((f) => /^entity\/banner\/cloth_/.test(f.tex))
               .map((f) => ({ ...f, tex: `entity/banner/${bannerPatternRef.current}` }));
             const q1 = quadsFromFaces(pf, c.sampler);
-            for (const L of q1.layers) layers.push({ data: L.data, tex: c.sampler.crop(L.tex) });
+            const hex = BANNER_DYE[bannerTintRef.current] || BANNER_DYE.white;
+            const key = `banner__tint__${bannerPatternRef.current}__${bannerTintRef.current}`;
+            const raw = c.sampler.crop(`entity/banner/${bannerPatternRef.current}`);
+            if (raw) {
+              if (!c.sampler.raw[key]) c.sampler.raw[key] = tintTexture(raw, hex);
+              const tinted = c.sampler.raw[key];
+              for (const L of q1.layers) layers.push({ data: L.data, tex: tinted });
+            }
           }
           if (/_sign$/.test(id) && !/_hanging_sign$/.test(id) && signTextRef.current.trim()) {
             const hex = BANNER_DYE[signColorRef.current] || BANNER_DYE.black;
             const px = signTextPixels(signTextRef.current, hex, signGlowRef.current);
             c.sampler.raw['sign__text'] = { ...px, uv: [0, 0, 1, 1, px.W, px.H] };
+            /* raw 是运行时贴图，get() 会缓存旧对象；改色/改字后必须让缓存失效 */
+            c.sampler.cache.delete('sign__text');
             const fake = [{
               dir: 'south', tex: 'sign__text', uv: [0, 0, px.W, px.H],
               /* 15 × 6.67 texel。墙挂额外 translate(0,-0.3125,-0.4375)：中心降到 (8, 8.333)、贴到 z=1.747 */
