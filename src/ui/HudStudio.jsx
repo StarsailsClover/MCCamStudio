@@ -6,7 +6,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AreaHeader } from './AreaTree.jsx';
 import { HUD_ASSETS } from '../hud/catalog.js';
-import { CONTAINERS, inventoryLayout, containerLayout } from '../hud/layout.js';
+import { CONTAINER_IDS, containerSize, inventoryLayout, containerLayout } from '../hud/layout.js';
 import {
   Check, Copy, Grid3x3, Image as ImageIcon, Layers, Maximize2, Search, SlidersHorizontal, ZoomIn,
 } from './icons.jsx';
@@ -177,6 +177,7 @@ export default function HudStudio({ node, ctx }) {
       count: all.length,
       selected: () => selected.path,
       slots: () => document.querySelectorAll('.hud-slot').length,
+      layout: () => (layout ? { w: layout.w, h: layout.h, slots: layout.all.length } : null),
       select: (id) => {
         const a = all.find((x) => x.id === id);
         if (!a) return false;
@@ -196,13 +197,16 @@ export default function HudStudio({ node, ctx }) {
     setNineH(Math.max(nine.border * 2 + 2, Math.min(64, selected.size[1] + 18)));
   }, [selected.id, nine?.border, selected.size[0], selected.size[1]]);
   const isScreen = selected.kind === 'screen' && selected.size[0] === 256 && selected.size[1] === 256;
-  const screenKey = selected.id.startsWith('mccs:gui/container/') ? selected.id.slice('mccs:gui/container/'.length) : '';
+  const rawKey = selected.id.startsWith('mccs:gui/container/') ? selected.id.slice('mccs:gui/container/'.length) : '';
+  const screenKey = rawKey === 'villager' ? 'merchant' : rawKey;
+  const size = CONTAINER_IDS.includes(screenKey) ? containerSize(screenKey) : null;
   const layout = screenKey === 'inventory'
     ? inventoryLayout(176, 166)
-    : (CONTAINERS[screenKey] ? containerLayout(screenKey, 176, CONTAINERS[screenKey].h) : null);
-  const screenH = layout?.h || 166;
-  const shotW = (isScreen && crop ? 176 : selected.size[0]) * scale;
-  const shotH = (isScreen && crop ? screenH : selected.size[1]) * scale;
+    : (size ? containerLayout(screenKey, size.w, size.h) : null);
+  const cropW = layout?.w || 176;
+  const cropH = layout?.h || 166;
+  const shotW = (isScreen && crop ? cropW : selected.size[0]) * scale;
+  const shotH = (isScreen && crop ? cropH : selected.size[1]) * scale;
 
   return (
     <div className="hud-studio">
@@ -275,7 +279,7 @@ export default function HudStudio({ node, ctx }) {
             </div>
             {isScreen ? (
               <div className="hud-bgseg">
-                <button type="button" className={crop ? 'on' : ''} onClick={() => setCrop(true)} title={`原版 blit 区域 176×${screenH}`}>裁 176×{screenH}</button>
+                <button type="button" className={crop ? 'on' : ''} onClick={() => setCrop(true)} title={`原版 blit 区域 ${cropW}×${cropH}`}>裁 {cropW}×{cropH}</button>
                 <button type="button" className={!crop ? 'on' : ''} onClick={() => setCrop(false)} title="完整 256×256 图集">全景</button>
                 {layout ? (
                   <button type="button" className={showSlots ? 'on' : ''} onClick={() => setShowSlots((v) => !v)} title={`${label(selected)} · ${layout.all.length} 个槽位`}>
@@ -321,14 +325,14 @@ export default function HudStudio({ node, ctx }) {
                 ) : null}
               </div>
             </div>
-            <div className="hud-axis"><span>0</span><span>{isScreen && crop ? 176 : selected.size[0]}</span></div>
+            <div className="hud-axis"><span>0</span><span>{isScreen && crop ? cropW : selected.size[0]}</span></div>
           </Checker>
 
           <div className="hud-stagefoot">
             <ImageIcon size={11} />
             <span className="mono hud-path">{selected.source}</span>
             <span className="grow" />
-            <span className="mono">{isScreen && crop ? `blit 176×${screenH} · ` : ''}{layout && showSlots && crop ? `${layout.all.length} 槽 · ` : ''}{selected.scale}× 默认</span>
+            <span className="mono">{isScreen && crop ? `blit ${cropW}×${cropH} · ` : ''}{layout && showSlots && crop ? `${layout.all.length} 槽 · ` : ''}{selected.scale}× 默认</span>
           </div>
         </main>
 
@@ -343,7 +347,7 @@ export default function HudStudio({ node, ctx }) {
             <div className="hud-kv"><span>九宫格</span><code>{nine ? `${nine.border}px` : '—'}</code></div>
             <div className="hud-kv"><span>动画</span><code>{anim ? `${anim.frames?.length || '?'} 帧` : '单帧'}</code></div>
             <div className="hud-kv"><span>槽位</span><code>{layout ? `${layout.all.length} 个` : '—'}</code></div>
-            <div className="hud-note">{selected.note || (selected.kind === 'screen' ? '256×256 图集；原版只 blit 左上 176×166 可见区' : '来自 26.4 client.jar，未重绘、未换色。')}</div>
+            <div className="hud-note">{selected.note || (selected.kind === 'screen' ? `256×256 图集；原版只 blit 左上 ${cropW}×${cropH} 可见区` : '来自 26.4 client.jar，未重绘、未换色。')}</div>
           </section>
 
           {nine ? (
@@ -366,7 +370,7 @@ export default function HudStudio({ node, ctx }) {
           <section className="hud-sec">
             <h4><ZoomIn size={11} /> 使用约定</h4>
             <div className="hud-hint">
-              9-slice 控件按左右 4px 固定、中间拉伸；容器图先裁 176×166 再按 2× 预览。
+              9-slice 控件按左右 4px 固定、中间拉伸；容器图按可见区裁切（176×166 / 176×222 / 276×166 等）后再预览。
               这里只读资产，不写玩法状态。
             </div>
           </section>

@@ -434,6 +434,27 @@ for (const c of CASES) {
     if (!hudChest.ok) fails.push('HUD 槽位用例选不中 generic_54');
     if (hudChest.slots !== 90) fails.push(`HUD generic_54 槽位 ${hudChest.slots}≠90`);
     if (hudChest.h !== 444) fails.push(`HUD generic_54 裁切高 ${hudChest.h}≠444`);
+    const hudScreens = await page.evaluate(async () => {
+      const cases = [
+        ['mccs:gui/container/hopper', 41, 176, 133],
+        ['mccs:gui/container/beacon', 37, 230, 219],
+        ['mccs:gui/container/villager', 39, 276, 166],
+        ['mccs:gui/container/blast_furnace', 39, 176, 166],
+        ['mccs:gui/container/shulker_box', 63, 176, 167],
+      ];
+      const out = [];
+      for (const [id, n, w, h] of cases) {
+        const ok = window.__hudStudio?.select(id);
+        await new Promise((r) => setTimeout(r, 120));
+        out.push({ id, ok, n, w, h, got: window.__hudStudio?.layout() });
+      }
+      return out;
+    });
+    for (const c of hudScreens) {
+      if (!c.ok) { fails.push(`HUD 容器用例选不中 ${c.id}`); continue; }
+      if (c.got?.slots !== c.n) fails.push(`HUD ${c.id} 槽位 ${c.got?.slots}≠${c.n}`);
+      if (c.got?.w !== c.w || c.got?.h !== c.h) fails.push(`HUD ${c.id} 尺寸 ${c.got?.w}×${c.got?.h}≠${c.w}×${c.h}`);
+    }
     const hudNine = await page.evaluate(async () => {
       const ok = window.__hudStudio?.select('minecraft:widget/button');
       await new Promise((r) => setTimeout(r, 450));

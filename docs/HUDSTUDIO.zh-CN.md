@@ -2,7 +2,7 @@
 
 状态：**H1 资产真值、H2 快捷栏 + 玩家物品栏、H3 状态条/准星、H3.6 全部标准容器 + 熔炉进度完成**。写于 2026-12-12，基线 `26.2.0-alpha.54`。
 
-当前已落地：`public/hud/gui/**`（572 PNG / 55 mcmeta / 48 个九宫格）、`public/hud/assets.json`、`src/hud/catalog.js`（29 条人工命名）、`public/hud/curated.json`、`src/ui/HudStudio.jsx`（UI 线第八工作区），以及 H2 的 `src/hud/layout.js` / `assets.js` / `draw.js` 与独立验收页 `hud.html`。H3 已落生命/护甲/饥饿/氧气/经验条与准星，并补齐工作台、熔炉、箱子（3/6 行）和潜影盒的容器布局与背景绘制。UI 工作区的槽位蒙版已改为消费上游 `inventoryLayout()` / `containerLayout()`，不再保留第二套坐标。未落地：`compose.js`、`pack.js`、资源包导出；九宫格已有拉伸预览，但还不能导出拉伸后的九宫格定义。
+当前已落地：`public/hud/gui/**`（572 PNG / 55 mcmeta / 48 个九宫格）、`public/hud/assets.json`、`src/hud/catalog.js`（29 条人工命名）、`public/hud/curated.json`、`src/ui/HudStudio.jsx`（UI 线第八工作区），以及 H2 的 `src/hud/layout.js` / `assets.js` / `draw.js` 与独立验收页 `hud.html`。H3 已落生命/护甲/饥饿/氧气/经验条与准星；H3.6 已补齐 26 个标准容器 id 的布局与背景绘制（含熔炉燃烧/烧炼进度）。UI 工作区的槽位蒙版已改为消费上游 `inventoryLayout()` / `containerLayout()`，不再保留第二套坐标。未落地：`compose.js`、`pack.js`、资源包导出；九宫格已有拉伸预览，但还不能导出拉伸后的九宫格定义。
 
 HUDStudio 是第四条资产线：把 26.4 的 HUD、物品栏/容器界面、原版控件从客户端资源里取出，
 做成可预览、可组合、可导出的 2D GUI 资产。**不是玩法线**，也不接管 UI 线的外壳与交互。
@@ -168,7 +168,7 @@ drawHud(ctx, state)        // 快捷栏 + 状态条组合
 
 - UI 切片：快捷栏 + 选中框 + 心/饥饿/经验条组合预览已在统一外壳右栏渲染；这是样例状态，不是可拖拽物品栏。
 - 全量资产浏览器已接 `assets.json`：HUD 84 / 容器 155 / 控件 135 / 其他 198，支持搜索和整数倍预览。
-- UI 工作区消费同一套布局：物品栏 46 槽；工作台 46、熔炉 39、generic_54 90、潜影盒 63 槽；槽位蒙版按 `all` 画 18×18 底框，物品区仍是 16×16。
+- UI 工作区消费同一套布局：物品栏 46 槽；H3.6 的 26 个容器 id 全部可出槽位蒙版（箱子 1–6 行、熔炉家族、漏斗、信标、村民交易等）；槽位按 `all` 画 18×18 底框，物品区仍是 16×16。
 - 容器裁切按可见高度：工作台/熔炉 176×166、generic_54 176×222、潜影盒 176×167；九宫格在 Canvas 上按 2× 最近邻拉伸预览。
 - 槽位坐标仍只来自 `layout.js`，UI 不复制常量；拖拽物品、读写 NBT、资源包导出仍未做。
 
@@ -247,11 +247,13 @@ drawHotbar(ctx, { assets, guiWidth: 320, guiHeight: 240, selectedSlot: 2 });
 
 ## 9. 已落地的 UI 切片
 
-- 第八工作区「界面」：`src/ui/HudStudio.jsx`，左栏全量 572 项资产（HUD 84 / 容器 155 / 控件 135 / 其他 198），带搜索；中间像素预览（棋盘/深/浅底、1–8×）；容器 `screen` 资产可切「裁 176×166 / 全景」，裁切只取左上 blit 区；玩家物品栏 / 箱子 54 / 工作台 / 熔炉已接 `src/hud/layout.js` 的槽位蒙版（18px 步进，inventory 46 槽）。右栏属性、九宫格/动画元数据、快捷栏组合与使用约定。
+- 第八工作区「界面」：`src/ui/HudStudio.jsx`，左栏全量 572 项资产（HUD 84 / 容器 155 / 控件 135 / 其他 198），带搜索；中间像素预览（棋盘/深/浅底、1–8×）；容器 `screen` 资产可切「裁可见区 / 全景」，裁切只取左上 blit 区，尺寸按布局自适应（176×166、176×222、176×167、230×219、276×166 等）。
+- 槽位蒙版直接消费 `inventoryLayout()` / `containerLayout()`：物品栏 46、工作台 46、熔炉 39、箱子 54 90、潜影盒 63、漏斗 41、信标 37、村民交易 39；`18×18` 底框 + `16×16` 物品区，不再维护第二套坐标。布局层 26 个 id 全有坐标；UI 的资产清单只覆盖其中 20 个有独立 PNG 的容器，`chest_1..chest_5` / `dropper` 还需要一个布局选择器才能直接预览，这是下一步。
+- 右栏属性、九宫格/动画元数据、快捷栏组合与使用约定；`__hudStudio.select(id)` 可跨分类选资产，`layout()` 返回当前容器的 `w/h/slots`。
 - 29 条人工命名在 `src/hud/catalog.js`，按 jar 内 `source` 对齐全量 manifest；其余资产回退到文件名。
 - 入口接线：`src/state/layout.js`（`界面` → `hud`）、`TopBar`、`AreaTree`、`App.jsx`。
 - 回归：`scripts/ui-assert.mjs` 新增「界面」用例（4 分类、≥80 行、236/286 双栏、364px 预览、画布高）。
-- 截图：`docs/assets/hud.png`（HUD 资产浏览器）、`docs/assets/hud-container.png`（176×166 裁切 + 46 槽位蒙版），均 1440×900、alpha.50。
+- 截图：`docs/assets/hud.png`（HUD 资产浏览器）、`docs/assets/hud-container.png`（箱子 54，176×222 + 90 槽位）、`docs/assets/hud-villager.png`（村民交易，276×166 + 39 槽位），均 1440×900、alpha.54；alpha.50 旧图归档在 `docs/assets/archive/alpha.50/`。
 - 资产清单：`public/hud/assets.json`（`npm run hud:assets`）；精选清单 `public/hud/curated.json`（`npm run hud:curated`）。
 
 ## 10. 交接给 UI 线

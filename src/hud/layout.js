@@ -412,6 +412,12 @@ CONTAINERS.generic_54 = CONTAINERS.chest_6;
 Object.freeze(CONTAINERS);
 export const CONTAINER_IDS = Object.freeze(Object.keys(CONTAINERS));
 
+/** 容器可见尺寸；UI 只读尺寸，不复制坐标常量。 */
+export function containerSize(screenId) {
+  const def = CONTAINERS[screenId];
+  return def ? { w: def.w, h: def.h } : null;
+}
+
 function playerSlots(x, y) {
   const main = [];
   for (let row = 0; row < 3; row++) {

@@ -17,6 +17,10 @@ without losing earlier visual states.
   world-motion merge.
 - `alpha.48/` — the twenty-four screenshots from before the `alpha.49` face-layer /
   sign-text and block-break updates.
+- `alpha.49/` — the twenty-five screenshots from before the `alpha.50` HUD asset
+  browser and nine-slice preview.
+- `alpha.50/` — the two HUD shots (`hud.png`, `hud-container.png`) from before the
+  `alpha.54` expanded container family merged into the unified shell.
 - `alpha.36/` — the seventeen screenshots from `26.2.0-alpha.36`, kept before the
   `26.2.0-alpha.38` screenshot refresh.
 - `alpha.34/` — the ten main screenshots from `26.2.0-alpha.34`, kept before the
