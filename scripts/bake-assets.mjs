@@ -129,9 +129,6 @@ function modelFaces(model, ry, flip, used) {
       if (!f) continue;
       let t = texName(model.textures, f.texture);
       if (!t) continue;
-      /* 26.4 的营火合图在原版里靠 uv rotation 选窗口，这里直接把原木换成橡木原木，
-       * 先保证木纹实心、没有白格/蓝块；火苗仍用 campfire_fire。 */
-      if (t === 'block/campfire_log' || t === 'block/campfire_log_lit') t = 'block/oak_log';
       let corners;
       if (dir === 'up') corners = [[x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0]];
       else if (dir === 'down') corners = [[x0, y0, z1], [x0, y0, z0], [x1, y0, z0], [x1, y0, z1]];
@@ -161,7 +158,7 @@ function modelFaces(model, ry, flip, used) {
       /* tintindex：26.4 的模型里一层一个下标，原版按 BlockColors 注册的图层取色。
        * 只留下标，不在这里判色——色是运行时按生物群系算的。 */
       const ti = typeof f.tintindex === 'number' ? f.tintindex : -1;
-      faces.push({ dir: d2, corners, uv, tex: t, cull, ti });
+      faces.push({ dir: d2, corners, uv, tex: t, cull, ti, rot: ((Number(f.rotation) || 0) / 90) % 4 });
     }
   }
   return faces.length ? { faces, translucent } : null;
@@ -703,8 +700,8 @@ if (blocks['minecraft:flower_pot']) {
 function packV2(blocks) {
   const geoms = [], gid = new Map(), tex = [], tid = new Map();
   const geo = (f) => {
-    const key = JSON.stringify([DIRNUM[f.dir], ...f.corners.flat(), ...f.uv]);
-    if (!gid.has(key)) { gid.set(key, geoms.length); geoms.push([DIRNUM[f.dir], ...f.corners.flat(), ...f.uv]); }
+    const key = JSON.stringify([DIRNUM[f.dir], ...f.corners.flat(), ...f.uv, f.rot | 0]);
+    if (!gid.has(key)) { gid.set(key, geoms.length); geoms.push([DIRNUM[f.dir], ...f.corners.flat(), ...f.uv, f.rot | 0]); }
     if (!tid.has(f.tex)) { tid.set(f.tex, tex.length); tex.push(f.tex); }
     const pair = [gid.get(key), tid.get(f.tex)];
     if (f.ti >= 0) pair.push(f.ti);

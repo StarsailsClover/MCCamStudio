@@ -141,7 +141,9 @@ export function meshChunk(chunk, world) {
               const uvs = face.uv;
               const cuv = (u, v) => [u0 + (u / tw) * (u1 - u0), v0 + (v / th) * (v1 - v0)];
               const cs = face.corners.map((q) => [wx + q[0] / 16, wy + q[1] / 16, wz + q[2] / 16]);
-              const tuv = [cuv(uvs[0], uvs[3]), cuv(uvs[0], uvs[1]), cuv(uvs[2], uvs[1]), cuv(uvs[2], uvs[3])];
+              let tuv = [cuv(uvs[0], uvs[3]), cuv(uvs[0], uvs[1]), cuv(uvs[2], uvs[1]), cuv(uvs[2], uvs[3])];
+              const rr = face.rot | 0;
+              if (rr) tuv = tuv.map((_, i) => tuv[(i + rr) % 4]);
 
               const alpha = mat.transparent ? 0.85 : 1;
               /* 面吃哪一层的色由 tintindex 决定；没有 tintindex 的面不着色 */

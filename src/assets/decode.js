@@ -7,7 +7,7 @@ const DIRS = ['up', 'down', 'west', 'north', 'east', 'south'];
 /* pair = [几何, 贴图] 或 [几何, 贴图, tintindex]；-1 表示这层不吃色 */
 function faceOf(geoms, tex, pair) {
   const g = geoms[pair[0]];
-  return { dir: DIRS[g[0]], corners: [g.slice(1, 4), g.slice(4, 7), g.slice(7, 10), g.slice(10, 13)], uv: g.slice(13, 17), tex: tex[pair[1]], cull: null, ti: pair.length > 2 ? pair[2] : -1 };
+  return { dir: DIRS[g[0]], corners: [g.slice(1, 4), g.slice(4, 7), g.slice(7, 10), g.slice(10, 13)], uv: g.slice(13, 17), tex: tex[pair[1]], cull: null, ti: pair.length > 2 ? pair[2] : -1, rot: g[17] | 0 };
 }
 
 export function decodeBlocks(defs) {
