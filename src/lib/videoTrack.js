@@ -301,12 +301,19 @@ export async function trackVideo(file, opts = {}) {
   video.muted = true;
   video.playsInline = true;
   video.preload = 'auto';
+  /* Edge/Chromium 对不在文档里的 <video> 不一定派 loadeddata；
+   * 藏到屏幕外挂进 DOM，抽完帧再移除。 */
+  video.style.cssText = 'position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0;pointer-events:none';
+  document.body.appendChild(video);
 
   try {
     await new Promise((res, rej) => {
-      video.onloadeddata = res;
-      video.onerror = () => rej(new Error('视频解不开（浏览器不认这个编码？）'));
-      setTimeout(() => rej(new Error('视频加载超时')), 30000);
+      const timer = setTimeout(() => rej(new Error('视频加载超时')), 30000);
+      const ok = () => { clearTimeout(timer); res(); };
+      video.onloadeddata = ok;
+      video.oncanplay = ok;
+      video.onerror = () => { clearTimeout(timer); rej(new Error('视频解不开（浏览器不认这个编码？）')); };
+      video.load();
     });
 
     let infer = opts.infer;
@@ -347,5 +354,6 @@ export async function trackVideo(file, opts = {}) {
     URL.revokeObjectURL(url);
     video.removeAttribute('src');
     video.load();
+    video.remove();
   }
 }
