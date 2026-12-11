@@ -223,6 +223,8 @@ export default function App() {
   const [faceStyle, setFaceStyle] = useState({ lashMode: 'brow', lidHex: '#e8cdba', lidOn: false });
   const facePrevRef = useRef(null);
   const facePrevTmpRef = useRef(null);
+  const [rigInfo, setRigInfo] = useState(null);
+  const rigInfoRef = useRef('');
   /* 无头验证用：强制闭眼量 / 强制视线位移 / 抬高镜头目标点（默认看腰，拍脸要抬到 1.75） */
   const blinkForceRef = useRef(null);
   const bendForceRef = useRef(null);
@@ -1055,6 +1057,11 @@ export default function App() {
       const sc = sceneRef.current, cv = facePrevRef.current;
       if (!sc || !sc.faceRig || !cv) return;
       const rig = sc.faceRig;
+      const sig = `${rig.row}|${rig.iris.x}|${rig.iris.y}|${rig.iris.w}|${rig.iris.h}`;
+      if (rigInfoRef.current !== sig) {
+        rigInfoRef.current = sig;
+        setRigInfo({ row: rig.row, iris: { ...rig.iris }, eye: { ...rig.eye }, lid: rig.lid && [...rig.lid] });
+      }
       const f = sc.lastFace || { gaze: { x: 0, y: 0 }, blinkL: 0, blinkR: 0 };
       const preview = { ...rig, buf: new Uint8Array(64 * 64 * 4) };
       const buf = paintFace(preview, f.gaze, f.blinkL || 0, f.blinkR || 0,
@@ -1716,6 +1723,7 @@ export default function App() {
             <div className="face-preview">
               <canvas ref={facePrevRef} width="144" height="144" aria-label="面部放大预览" />
               <p className="mono dim">8×8 放大 · 贴图近似</p>
+              {rigInfo && <p className="mono dim">眼带 y{rigInfo.row} · 虹膜 ({rigInfo.iris.x},{rigInfo.iris.y}) {rigInfo.iris.w}×{rigInfo.iris.h} · 眼窝 2×2</p>}
             </div>
             <label>视线 X {faceTune.gazeX.toFixed(2)}
               <input type="range" min="-1" max="1" step="0.01" value={faceTune.gazeX}
