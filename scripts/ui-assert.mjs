@@ -441,6 +441,8 @@ for (const c of CASES) {
         ['mccs:gui/container/villager', 39, 276, 166],
         ['mccs:gui/container/blast_furnace', 39, 176, 166],
         ['mccs:gui/container/shulker_box', 63, 176, 167],
+        ['mccs:gui/container/horse', 53, 176, 166],
+        ['mccs:gui/container/nautilus', 38, 176, 166],
       ];
       const out = [];
       for (const [id, n, w, h] of cases) {
