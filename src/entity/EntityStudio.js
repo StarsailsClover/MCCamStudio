@@ -4,7 +4,7 @@
 //    GitHub@StarsailsClover
 import { rigFor } from './parts.js';
 import { buildRig, RIG_ROOT } from './rig.js';
-import { poseAt } from './anim.js';
+import { poseAt, blendPose } from './anim.js';
 import { CLIPS } from './clips.js';
 import { simulate, MOBS } from './ai.js';
 
@@ -134,9 +134,20 @@ function upload(pose) {
 
 let texW = 64, texH = 64;
 let cur = CLIPS.idle, curT = 0, aiT = 0, last = performance.now();
+/* 换片段时从上一姿势淡入 0.15s，避免硬切 */
+const FADE = 0.15;
+let fromPose = null, fadeT = FADE;
+function setClip(c) {
+  if (!c || c === cur) return;
+  fromPose = poseAt(cur, curT);
+  cur = c;
+  fadeT = 0;
+}
 
 function draw() {
-  const n = upload(poseAt(cur, curT));
+  let pose = poseAt(cur, curT);
+  if (fromPose && fadeT < FADE) { pose = blendPose(fromPose, pose, Math.min(1, fadeT / FADE)); fadeT += 1 / 60; }
+  const n = upload(pose);
   gl.useProgram(prog);
   gl.uniformMatrix4fv(uMVP, false, mvp());
   gl.viewport(0, 0, cv.width, cv.height);
@@ -198,7 +209,7 @@ const label = (extra = '') => {
 };
 
 mobSel.onchange = () => { loadTex(mobSel.value); };
-sel.onchange = () => { cur = CLIPS[sel.value]; slider.max = cur.length; slider.value = 0; curT = 0; };
+sel.onchange = () => { setClip(CLIPS[sel.value]); slider.max = cur.length; slider.value = 0; curT = 0; };
 slider.oninput = () => { curT = +slider.value; };
 
 /* AI 演示：每帧推进行为机，姿势与贴图都跟着状态走 */
@@ -210,7 +221,7 @@ function frame(now) {
   if (aiBox && aiBox.checked) {
     aiT += dt;
     const r = simulate(MOBS[mobSel.value] || MOBS.zombie, aiT % 24);
-    cur = CLIPS[r.clip] || CLIPS.idle;
+    setClip(CLIPS[r.clip] || CLIPS.idle);
     curT = r.time % cur.length;
     sel.value = r.clip;
     slider.max = cur.length; slider.value = curT;
