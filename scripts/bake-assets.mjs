@@ -128,12 +128,14 @@ function modelFaces(model, ry, flip, used) {
         d2 = flipDir(d2);
         cull = cull ? flipDir(cull) : null;
       }
-      const uv = f.uv || (() => {
+      let uv = f.uv || (() => {
         const t0 = el.from, t1 = el.to;
         if (dir === 'up' || dir === 'down') return [t0[0], t0[2], t1[0], t1[2]];
         if (dir === 'north' || dir === 'south') return [t0[0], 16 - t1[1], t1[0], 16 - t0[1]];
         return [t0[2], 16 - t1[1], t1[2], 16 - t0[1]];
       })();
+      const sc = texW(t) / 16;
+      if (sc !== 1) uv = uv.map((x) => x * sc);
       used.add(t);
       if (isForceTranslucent(model.textures[f.texture.slice(1)]) || isForceTranslucent(f.texture)) translucent = true;
       faces.push({ dir: d2, corners, uv, tex: t, cull });
@@ -380,21 +382,67 @@ function synthBlock(name) {
     const t = CHEST_TEX(name);
     return { faces: [...boxFaces([1, 0, 1], [15, 10, 15], t), ...boxFaces([1, 10, 1], [15, 14, 15], t, ['down'])], synth: 1 };
   }
-  if (/_wall_banner$/.test(name)) {
-    /* 墙旗：布贴着墙面（z=1 一侧），杆横在上沿 */
-    const color = name.replace(/^.*:/, '').replace(/_wall_banner$/, '');
-    return {
-      faces: [...boxFaces([1, 1, 1], [15, 15, 2], `block/${color}_wool`),
-        ...boxFaces([1, 14, 0], [15, 16, 1], 'block/oak_planks')],
-      synth: 1,
+  if (/_wall_banner$/.test(name) || /_banner$/.test(name)) {
+    /* 逆向 26.4 BannerModel / BannerFlagModel：
+     *   flag addBox(-10,0,-2, 20,40,1) texOffs(0,0)
+     *   bar  addBox(-10,-44,-1, 20,2,2) texOffs(0,42)
+     *   pole addBox(-1,-42,-1, 2,42,2) texOffs(44,0)  仅立旗
+     * 模型 y 向下，换算到方块像素坐标 y 向上后：布 4..44，杆 0..42，横杆 42..44。
+     * 布比一个方块高（2.75 格），这是原版尺寸，不缩。 */
+    const isWall = /_wall_banner$/.test(name);
+    const color = name.replace(/^.*:/, '').replace(/_wall_banner$/, '').replace(/_banner$/, '');
+    const DYE = {
+      white: [249, 255, 254], orange: [240, 118, 19], magenta: [189, 68, 179], light_blue: [58, 175, 217],
+      yellow: [248, 198, 39], lime: [112, 185, 25], pink: [237, 141, 172], gray: [62, 68, 71],
+      light_gray: [142, 142, 134], cyan: [21, 137, 145], purple: [121, 42, 172], blue: [53, 57, 157],
+      brown: [114, 71, 40], green: [84, 109, 27], red: [161, 39, 34], black: [20, 21, 25],
     };
-  }
-  if (/_banner$/.test(name)) {
-    /* 立旗：布 14x14x1 + 中轴木杆，杆比方块高一点（16） */
-    const color = name.replace(/^.*:/, '').replace(/_banner$/, '');
+    const clothTex = `entity/banner/cloth_${color}`;
+    if (!GEN.has(clothTex)) {
+      try {
+        const baseImg = PNG.sync.read(fs.readFileSync(`${A}/textures/entity/banner/banner_base.png`));
+        const c = DYE[color] || DYE.white;
+        const out = new PNG({ width: baseImg.width, height: baseImg.height });
+        for (let i = 0; i < baseImg.data.length; i += 4) {
+          out.data[i] = baseImg.data[i] * c[0] / 255;
+          out.data[i + 1] = baseImg.data[i + 1] * c[1] / 255;
+          out.data[i + 2] = baseImg.data[i + 2] * c[2] / 255;
+          out.data[i + 3] = baseImg.data[i + 3];
+        }
+        GEN.set(clothTex, out);
+      } catch { GEN.set(clothTex, PNG.sync.read(fs.readFileSync(`${A}/textures/block/${color}_wool.png`))); }
+    }
+    used.add(clothTex);
+    /* 44 张 64x64 图案：只有进了图集，ItemStudio 的 compose 才叠得上 */
+    try {
+      for (const f of fs.readdirSync(`${A}/textures/entity/banner`)) {
+        if (/^banner_base\.png$/.test(f)) continue;
+        used.add('entity/banner/' + f.replace(/\.png$/, ''));
+      }
+    } catch { /* 没有图案就只做素色 */ }
+    const T = 'entity/banner/banner_base';
+    const part = (box, tex, uvSet) => boxFaces(box[0], box[1], tex).map((f) => ({ ...f, uv: uvSet[f.dir] }));
+    if (isWall) {
+      /* 墙旗：挂在墙上，没有立杆，布从方块顶部往下垂 */
+      const uvf = boxUV({ u: 0, v: 0, w: 20, h: 40, d: 1, texW: 64, texH: 64 });
+      const uvb = boxUV({ u: 0, v: 42, w: 20, h: 2, d: 2, texW: 64, texH: 64 });
+      return {
+        faces: [
+          ...part([[-2, 0, 1], [18, 40, 2]], clothTex, uvf),
+          ...part([[-2, 40, 0.2], [18, 42, 1.2]], T, uvb),
+        ],
+        synth: 1,
+      };
+    }
+    const uvf = boxUV({ u: 0, v: 0, w: 20, h: 40, d: 1, texW: 64, texH: 64 });
+    const uvb = boxUV({ u: 0, v: 42, w: 20, h: 2, d: 2, texW: 64, texH: 64 });
+    const uvp = boxUV({ u: 44, v: 0, w: 2, h: 42, d: 2, texW: 64, texH: 64 });
     return {
-      faces: [...boxFaces([1, 1, 8], [15, 15, 9], `block/${color}_wool`),
-        ...boxFaces([7, 0, 6], [9, 16, 8], 'block/oak_planks')],
+      faces: [
+        ...part([[-2, 4, 7.4], [18, 44, 8.4]], clothTex, uvf),
+        ...part([[-2, 42, 6], [18, 44, 7.4]], T, uvb),
+        ...part([[7, 0, 6], [9, 42, 7.4]], T, uvp),
+      ],
       synth: 1,
     };
   }
@@ -403,6 +451,18 @@ function synthBlock(name) {
   }
   return null;
 }
+
+const GEN = new Map();
+/* 模型里的 uv 一律是 0..16 的空间，实际采样要按贴图宽度放大（32 的贴图 = ×2） */
+const TEXW = new Map();
+const texW = (t) => {
+  if (GEN.has(t)) return GEN.get(t).width;
+  if (TEXW.has(t)) return TEXW.get(t);
+  let w = 16;
+  try { const b = fs.readFileSync(`${A}/textures/${t}.png`); w = b.readUInt32BE(16); } catch { /* 缺图按 16 */ }
+  TEXW.set(t, w);
+  return w;
+};   // 烘焙期生成的贴图（染色布面等）
 
 /* ---- 遍历所有方块状态，收集贴图 ---- */
 const blocks = {};
@@ -436,6 +496,8 @@ const texList = [...used].sort();
 /* 读每张图的真实尺寸：旗帜是 64x64、陶罐 32x32，硬按 16 裁会把它们切碎 */
 const info = new Map();
 for (const t of texList) {
+  const gen = GEN.get(t);
+  if (gen) { info.set(t, { img: gen, w: gen.width, h: gen.height }); continue; }
   const p = `${A}/textures/${t}.png`;
   if (!exists(p)) continue;
   try {

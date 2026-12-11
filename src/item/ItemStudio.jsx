@@ -45,6 +45,8 @@ export default function ItemStudio({ mode = 'item' } = {}) {
   /* 陶片花纹：侧图 + 图案叠出来的虚拟贴图，编号 '' 表示素坯 */
   const [pattern, setPattern] = useState('');
   const patternRef = useRef('');
+  const [bannerPattern, setBannerPattern] = useState('');
+  const bannerPatternRef = useRef('');
   const variantRef = useRef('');
   const facingRef = useRef(0);
   const [ver, setVer] = useState(0);          // 网格变了就 +1，触发 React 重绘 2D 层片
@@ -187,6 +189,20 @@ export default function ItemStudio({ mode = 'item' } = {}) {
       } else if (src && src.faces) {
         const def = c.blocks[rec.b || id];
         let faces = src.faces;
+        if (/_wall?_?banner$|_banner$/.test(rec.b || id) && bannerPatternRef.current) {
+          const cloth = faces.find((f) => /^entity\/banner\/cloth_/.test(f.tex));
+          if (cloth) {
+            const tex = c.sampler.compose(
+              `banner__${bannerPatternRef.current}__${cloth.tex}`,
+              cloth.tex,
+              `entity/banner/${bannerPatternRef.current}`,
+            );
+            if (tex) {
+              faces = faces.map((f) => (f.tex === cloth.tex ? { ...f, tex } : f));
+              note += ` · ${bannerPatternRef.current}`;
+            }
+          }
+        }
         if (def && def.shapes) {
           const keys = Object.keys(def.shapes);
           let vk = variantRef.current;
@@ -240,6 +256,7 @@ export default function ItemStudio({ mode = 'item' } = {}) {
   useEffect(() => { window.__itemLoad = load; }, [load]);
   useEffect(() => {
     window.__itemPattern = (p) => { patternRef.current = p; setPattern(p); return load(itemIdRef.current); };
+    window.__itemBannerPattern = (p) => { bannerPatternRef.current = p; setBannerPattern(p); return load(itemIdRef.current); };
     window.__itemState = (vk, k = 0) => {
       variantRef.current = vk; facingRef.current = k;
       setVariant(vk); setFacing(k);
@@ -772,6 +789,24 @@ export default function ItemStudio({ mode = 'item' } = {}) {
                   {Object.keys(catalog.uv || {})
                     .filter((k) => /_pottery_pattern$/.test(k))
                     .map((k) => k.replace(/^.*\//, '').replace('_pottery_pattern', ''))
+                    .map((n) => <option key={n} value={n}>{n}</option>)}
+                </select>
+              </div>
+            </>
+          )}
+          {catalog && itemId && /_banner$/.test(itemId) && (
+            <>
+              <label className="dim">旗帜图案 {bannerPattern ? `· ${bannerPattern}` : '· 素色'}</label>
+              <div className="row2">
+                <select value={bannerPattern} onChange={(e) => {
+                  bannerPatternRef.current = e.target.value;
+                  setBannerPattern(e.target.value);
+                  load(itemId);
+                }}>
+                  <option value="">（素色）</option>
+                  {Object.keys(catalog.uv || {})
+                    .filter((k) => /^entity\/banner\//.test(k) && !/banner_base$|\/cloth_/.test(k))
+                    .map((k) => k.replace(/^.*\//, '').replace(/\.png$/, ''))
                     .map((n) => <option key={n} value={n}>{n}</option>)}
                 </select>
               </div>

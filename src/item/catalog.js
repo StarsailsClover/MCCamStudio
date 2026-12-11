@@ -37,16 +37,25 @@ export class Sampler {
   /* tex: 'item/apple' / 'block/stone'（不带命名空间） */
   /* 把 over 按 alpha 叠到 base 上，得到一张 16×16 的虚拟贴图。
    * 陶片花纹、旗帜图案都是这个形状：底图 + 半透明覆盖层。 */
+  sizeOf(tex) {
+    if (this.raw[tex]) return [this.raw[tex].W, this.raw[tex].H];
+    const u = this.uv && this.uv[tex];
+    return u ? [u[4] || 16, u[5] || 16] : [16, 16];
+  }
+
   compose(name, baseTex, overTex) {
     if (this.raw[name]) return name;
     const b = this.get(baseTex), o = this.get(overTex);
     if (!b || !o) return null;
-    const data = new Uint8ClampedArray(16 * 16 * 4);
-    for (let y = 0; y < 16; y++) {
-      for (let x = 0; x < 16; x++) {
+    /* 底图可以不是 16×16：旗帜布面是 20×40 的 UV 落在 64×64 上，
+     * 叠加必须按底图真实尺寸来，否则图案会被压进左上角一小块。 */
+    const W = b.uv[4] || 16, H = b.uv[5] || 16;
+    const data = new Uint8ClampedArray(W * H * 4);
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
         const cb = this.at(b, x + 0.5, y + 0.5), co = this.at(o, x + 0.5, y + 0.5);
         const a = co[3] / 255;
-        const i = (y * 16 + x) * 4;
+        const i = (y * W + x) * 4;
         data[i] = cb[0] * (1 - a) + co[0] * a;
         data[i + 1] = cb[1] * (1 - a) + co[1] * a;
         data[i + 2] = cb[2] * (1 - a) + co[2] * a;
@@ -67,7 +76,7 @@ export class Sampler {
         data[i] = ar; data[i + 1] = ag; data[i + 2] = ab; data[i + 3] = 255;
       }
     }
-    this.raw[name] = { data, W: 16, H: 16, uv: [0, 0, 1, 1] };
+    this.raw[name] = { data, W, H, uv: [0, 0, 1, 1, W, H] };
     return name;
   }
 
