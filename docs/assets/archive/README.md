@@ -3,9 +3,11 @@
 Old UI screenshots are kept here so the current `docs/assets/*.png` can be regenerated
 without losing earlier visual states.
 
-- `alpha.25/` — only the world workspace screenshot generated for `26.2.0-alpha.25`, kept
-  before the native structure-paste and MP4-export panels were added. Other alpha.25
-  screenshots (entity armor, timeline) are still current and were not re-archived.
+- `alpha.26/` — the ten main screenshots from `26.2.0-alpha.26`, kept before
+  the `26.2.0-alpha.28` atlas-UV and screenshot refresh.
+- `alpha.25/` — the screenshots replaced in the `26.2.0-alpha.26` refresh (layout,
+  animation, item/cube, structure, entity, world). Unrefreshed special-state shots
+  remain in the root and are not duplicated here.
 - `alpha.24/` — the screenshots generated for `26.2.0-alpha.24` (entity armor + native world).
   Kept before the `alpha.25` world-mesher refresh.
 - `alpha.23/` — the screenshots generated for `26.2.0-alpha.23` (face channels and the
