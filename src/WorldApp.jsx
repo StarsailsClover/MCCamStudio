@@ -1539,6 +1539,14 @@ export default function App() {
       return { frames: p.n, preMs: r(p.pre), drawMs: r(p.draw), totalMs: r(p.total), face: r(p.face), mobs: r(p.mobs), shad: r(p.shad), sky: r(p.sky) };
     };
     window.__profReset = () => { const sc = sceneRef.current; if (sc?.prof) sc.prof = null; };
+    window.__dig = () => sceneRef.current?.dig || null;
+    window.__digStart = (dx, dy, dz) => {
+      const s = sceneRef.current; const c = charRef.current.pos;
+      const eye = [c[0], c[1] + 1.62, c[2]];
+      const n = Math.hypot(dx, dy, dz) || 1;
+      return s.digStart(eye, [dx / n, dy / n, dz / n]);
+    };
+    window.__digTick = (n = 1) => { const s = sceneRef.current; let r = null; for (let i = 0; i < n; i++) r = s.digTick(); return r; };
     window.__pickLook = (reach = 4.5) => {
       const s = sceneRef.current;
       if (!s) return null;

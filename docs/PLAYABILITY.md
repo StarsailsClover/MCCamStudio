@@ -78,3 +78,10 @@ boundary first) against the collision shape, with reach 4.5 / 5.0. `scene.pickFr
 `window.__pickLook()` runs it along the current camera direction. Destroy progress and block edits still need the
 hardness table, which lives in `Blocks.java` registrations rather than in a data file, so it has to be extracted from
 the decompiled class before `Block.getDestroyProgress` can be honoured.
+
+Breaking is now wired end to end: `scripts/extract-hardness.mjs` parses `Blocks.java` into `src/world/hardness.js`
+(520 blocks; `strength(...)` for the hardness, `requiresCorrectToolForDrops()` for the tool flag, `ofFullCopy` /
+`ofLegacyCopy` / helper-property chains resolved), `src/world/dig.js` reproduces
+`getDestroyProgress = speed / hardness / (canHarvest ? 30 : 100)` plus `MultiPlayerGameMode.destroyDelay = 5`, and
+`scene.digStart / digTick / breakAt` cut the block and re-mesh its chunk (neighbours too when the edit sits on a border).
+Hand-held numbers come out exactly: grass block 18 ticks, stone 150 ticks, torch instant, bedrock never.
