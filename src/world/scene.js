@@ -1006,6 +1006,8 @@ export class WorldScene {
   breakAt(block) {
     if (!this.world) return;
     this.world.setBlock(block[0], block[1], block[2], 'minecraft:air');
+    /* 先补光再重烘，否则新露出来的面全按 0 亮度上色（挖出来是个黑洞） */
+    this.world.patchLight(block[0], block[1], block[2]);
     this.rebuildAround(block[0], block[1], block[2]);
   }
 
