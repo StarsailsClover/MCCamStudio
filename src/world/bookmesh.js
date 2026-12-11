@@ -22,8 +22,11 @@ const CUBE_FACES = {
 
 const COVER_L = { up: [0, 0, 14, 10], down: [0, 0, 14, 10], north: [0, 0, 14, 1], south: [0, 0, 14, 1], west: [0, 0, 1, 10], east: [0, 0, 1, 10] };
 const COVER_R = { up: [14, 0, 28, 10], down: [14, 0, 28, 10], north: [14, 0, 28, 1], south: [14, 0, 28, 1], west: [27, 0, 28, 10], east: [27, 0, 28, 10] };
-const PAGE_L = { up: [1, 11, 15, 20], down: [1, 11, 15, 20], north: [1, 11, 15, 12], south: [1, 11, 15, 12], west: [1, 11, 2, 20], east: [14, 11, 15, 20] };
-const PAGE_R = { up: [17, 11, 31, 20], down: [17, 11, 31, 20], north: [17, 11, 31, 12], south: [17, 11, 31, 12], west: [17, 11, 18, 20], east: [30, 11, 31, 20] };
+/* 书页贴图 y18-20 是黑色留白，采样进去会变成书页上的黑带；只取 y11-18 的纸面 */
+const PAGE_L = { up: [1, 11, 15, 18], down: [1, 11, 15, 18], north: [1, 11, 15, 12], south: [1, 11, 15, 12], west: [1, 11, 2, 18], east: [14, 11, 15, 18] };
+const PAGE_R = { up: [17, 11, 31, 18], down: [17, 11, 31, 18], north: [17, 11, 31, 12], south: [17, 11, 31, 12], west: [17, 11, 18, 18], east: [30, 11, 31, 18] };
+/* 暴露给回归测试：页面 UV 不能采到 y18 以下的黑色留白 */
+export const BOOK_PAGE_RECTS = { PAGE_L, PAGE_R };
 const SPINE = { up: [12, 0, 16, 10], down: [12, 0, 16, 10], north: [12, 0, 16, 1], south: [12, 0, 16, 1], west: [12, 0, 13, 10], east: [15, 0, 16, 10] };
 
 /* 一个平放盒子：中心 + 尺寸（方块单位），面 UV 从 64×32 书贴图取 */
@@ -49,7 +52,7 @@ function box(out, cx, cy, cz, sx, sy, sz, rects, atlas, m, light) {
   }
 }
 
-export function buildBookData(tables, time, uvOf) {
+export function buildBookData(tables, time, uvOf, lightOf) {
   const out = [];
   if (!tables.length) return new Float32Array(0);
   const atlas = uvOf(BOOK_TEX);
@@ -58,16 +61,18 @@ export function buildBookData(tables, time, uvOf) {
   const bob = Math.sin(time * 0.1) * 0.01;
   for (const tb of tables) {
     const m = mat.trs([tb.x + 0.5, tb.y + 0.82 + bob, tb.z + 0.5], yRot, 1);
-    /* 封面两片，书脊在中间；书页比封面矮一点、窄一点 */
-    box(out, -0.235, 0.0, 0, 0.43, 0.035, 0.62, COVER_L, atlas, m, 1000);
-    box(out, 0.235, 0.0, 0, 0.43, 0.035, 0.62, COVER_R, atlas, m, 1000);
-    box(out, 0, 0.005, 0, 0.055, 0.045, 0.64, SPINE, atlas, m, 1000);
-    box(out, -0.225, 0.035, 0, 0.38, 0.04, 0.54, PAGE_L, atlas, m, 1000);
-    box(out, 0.225, 0.035, 0, 0.38, 0.04, 0.54, PAGE_R, atlas, m, 1000);
-    /* 翻页中的两张纸：略高，沿 z 轴错开，读起来像正在翻 */
+    /* 分层要留真实间隙：封面顶 0.02、书页底 0.035、翻页纸底 0.073。
+     * 之前页面压进封面、翻页纸又贴着页顶，深度接近时会出现“材质重合”的暗纹。 */
+    const light = lightOf ? lightOf(tb) : 15 * 16;
+    box(out, -0.245, 0.0, 0, 0.43, 0.04, 0.62, COVER_L, atlas, m, light);
+    box(out, 0.245, 0.0, 0, 0.43, 0.04, 0.62, COVER_R, atlas, m, light);
+    box(out, 0, 0.01, 0, 0.05, 0.04, 0.64, SPINE, atlas, m, light);
+    box(out, -0.225, 0.05, 0, 0.38, 0.03, 0.54, PAGE_L, atlas, m, light);
+    box(out, 0.225, 0.05, 0, 0.38, 0.03, 0.54, PAGE_R, atlas, m, light);
+    /* 翻页纸：单独抬高，不再和左右页共面 */
     const flip = (time * 0.18) % 1;
-    const fy = 0.06 + Math.sin(flip * Math.PI) * 0.05;
-    box(out, -0.06 + flip * 0.12, fy, 0, 0.34, 0.006, 0.5, PAGE_L, atlas, m, 1000);
+    const fy = 0.075 + Math.sin(flip * Math.PI) * 0.045;
+    box(out, -0.06 + flip * 0.12, fy, 0, 0.32, 0.004, 0.46, PAGE_L, atlas, m, light);
   }
   return new Float32Array(out);
 }

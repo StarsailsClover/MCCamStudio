@@ -7,7 +7,7 @@ import { decodeBlocks } from '../src/assets/decode.js';
 import { makePalette } from '../src/assets/blocks.js';
 import { isEmissive } from '../src/world/emissive.js';
 import { animFrame } from '../src/world/animtex.js';
-import { buildBookData, buildGlyphData } from '../src/world/bookmesh.js';
+import { buildBookData, buildGlyphData, BOOK_PAGE_RECTS } from '../src/world/bookmesh.js';
 
 globalThis.location = { search: '', href: 'http://local/' };
 const { meshChunk } = await import('../src/world/mesher.js');
@@ -16,6 +16,19 @@ const defs = decodeBlocks(JSON.parse(fs.readFileSync(new URL('../public/world/bl
 const palette = makePalette(defs);
 let fail = 0;
 const ok = (c, m) => { console.log((c ? '  ok  ' : '  FAIL') + ' ' + m); if (!c) fail++; };
+
+/* 图集 UV 不允许任何两个材质矩形重叠：这是「材质重合」最直接的检查 */
+{
+  const rects = Object.entries(defs.uv).map(([n, u]) => ({ n, x0: u[0] * defs.atlasW, y0: u[1] * defs.atlasH, x1: u[2] * defs.atlasW, y1: u[3] * defs.atlasH }));
+  let overlap = 0;
+  for (let i = 0; i < rects.length; i++) {
+    for (let k = i + 1; k < rects.length; k++) {
+      const a = rects[i], b = rects[k];
+      if (a.x0 < b.x1 - 0.01 && a.x1 > b.x0 + 0.01 && a.y0 < b.y1 - 0.01 && a.y1 > b.y0 + 0.01) overlap++;
+    }
+  }
+  ok(overlap === 0, `图集 ${rects.length} 个 UV 矩形无重叠（${overlap}）`);
+}
 
 /* 一格的假世界：空中放一个方块，方便看它自己的顶点 */
 function oneBlock(name) {
@@ -76,6 +89,17 @@ if (lava) {
   const book = buildBookData([{ x: 0, y: 64, z: 0 }], 5, uv);
   ok(book.length / 11 === 216, `书本 5 个盒子 × 36 顶点（${book.length / 11}）`);
   ok([...book].every(Number.isFinite), '书本顶点全部有限');
+  /* 6 个盒子按顺序：封面 L/R、书脊、页 L/R、翻页纸。页底必须高于封面顶，翻页纸必须高于页顶。 */
+  const ys = [];
+  for (let b = 0; b < 6; b++) {
+    let lo = 1e9, hi = -1e9;
+    for (let i = b * 36 * 11; i < (b + 1) * 36 * 11; i += 11) { lo = Math.min(lo, book[i + 1]); hi = Math.max(hi, book[i + 1]); }
+    ys.push([lo, hi]);
+  }
+  ok(ys[3][0] >= ys[0][1] && ys[4][0] >= ys[1][1], `封面/页面分层不重叠（页底 ${ys[3][0].toFixed(3)} ≥ 封面顶 ${ys[0][1].toFixed(3)}）`);
+  ok(ys[5][0] >= ys[3][1] && ys[5][0] >= ys[4][1], `翻页纸高于页面（${ys[5][0].toFixed(3)} ≥ ${ys[3][1].toFixed(3)}）`);
+  const badPage = [BOOK_PAGE_RECTS.PAGE_L, BOOK_PAGE_RECTS.PAGE_R].some((r) => r.up[3] > 18 || r.down[3] > 18 || r.west[3] > 18 || r.east[3] > 18);
+  ok(!badPage, '书页 UV 避开 y18 以下的黑色留白');
   const glyph = buildGlyphData([{ x: 0, y: 64, z: 0 }], 5, uv, [3, 66, 3]);
   ok(glyph.length / 11 === 120, `20 个符文 × 6 顶点（${glyph.length / 11}）`);
   ok([...glyph].every(Number.isFinite), '符文顶点全部有限');

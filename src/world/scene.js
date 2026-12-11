@@ -568,7 +568,9 @@ export class WorldScene {
     if (this.animAtlas && this.animAtlas.draw(t)) this.backend.updateAtlas(this.animAtlas.canvas);
     if (!this.animTables || !this.animTables.length) return;
     const uvOf = (name) => this.assets?.defs?.uv?.[name];
-    const book = buildBookData(this.animTables, t, uvOf);
+    /* 书是普通受光模型，只有符文才走满亮；书跟着桌面所在格的光照走，避免整本发白 */
+    const bookLight = (tb) => (this.world ? this.world.lightPacked(tb.x, tb.y + 1, tb.z) : 15 * 16);
+    const book = buildBookData(this.animTables, t, uvOf, bookLight);
     const glyph = buildGlyphData(this.animTables, t, uvOf, eye);
     if (!book.length && !glyph.length) return;
     const data = new Float32Array(book.length + glyph.length);
