@@ -279,6 +279,7 @@ export class ItemRenderer {
       gl.uniformMatrix4fv(this.u(this.progT, 'uVP'), false, vp);
       gl.uniform1f(this.u(this.progT, 'uFlat'), o.flat ? 1 : 0);
       gl.uniform1i(this.u(this.progT, 'uTex'), 0);
+      gl.depthFunc(gl.LEQUAL);   // 图案层和布面同深度，不能再按 LESS 判
       this.qsets.forEach((q, i) => {
         if (!q.count) return;
         gl.activeTexture(gl.TEXTURE0);
@@ -288,6 +289,7 @@ export class ItemRenderer {
         gl.drawArrays(gl.TRIANGLES, 0, q.count);
       });
       gl.depthMask(true);
+      gl.depthFunc(gl.LESS);
       gl.bindVertexArray(null);
     }
     if (this.lineCount) {

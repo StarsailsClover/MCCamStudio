@@ -57,7 +57,8 @@ export class Sampler {
 
   sizeOf(tex) {
     if (this.raw[tex]) return [this.raw[tex].W, this.raw[tex].H];
-    const u = this.uv && this.uv[tex];
+    /* Sampler 里图集 uv 分两张表（au 道具、bu 世界），别去读不存在的 this.uv */
+    const u = (this.bu && this.bu[tex]) || (this.au && this.au[tex]);
     return u ? [u[4] || 16, u[5] || 16] : [16, 16];
   }
 

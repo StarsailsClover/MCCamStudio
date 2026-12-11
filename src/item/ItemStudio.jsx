@@ -19,7 +19,7 @@ const hex2rgb = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16)
 const rgb2hex = (c) => '#' + c.slice(0, 3).map((v) => v.toString(16).padStart(2, '0')).join('');
 
 /* 纸片资产的全分辨率通路：渲染器和取图已经就位，但图集裁剪的 uv 还没对准，先关掉 */
-const CARD_QUADS = false;
+const CARD_QUADS = true;
 
 /* 16 种染料色：旗帜图案在原版里是白色蒙版 × 染料色 */
 const BANNER_DYE = {
@@ -164,7 +164,7 @@ export default function ItemStudio({ mode = 'item' } = {}) {
     if (r && q) {
       const cam = camRef.current;
       r.setLines(new Float32Array(0));
-      r.draw({ ...cam, flat: cam.flat || cam.ortho, target: q.center, span: q.span, bg: [0.078, 0.086, 0.102, 1] });
+      r.draw({ ...cam, flat: cam.flat || cam.ortho, target: q.center, span: q.span, dist: Math.max(cam.dist || 0, q.span * 1.9), bg: [0.078, 0.086, 0.102, 1] });
       return;
     }
     const g = gridRef.current;
@@ -250,7 +250,8 @@ export default function ItemStudio({ mode = 'item' } = {}) {
           }
         }
         /* 纸片资产（旗帜、告示牌、画）：走全分辨率纹理，不体素化，图案才不被 16³ 磨平 */
-        if (CARD_QUADS && /(_wall_banner|_banner|_sign|_hanging_sign|painting|item_frame)$/.test(rec.b || id)) {
+        /* 目前只放旗帜：告示牌/画在 ItemStudio 里走「平板」分支，几何不同，另开一轮 */
+        if (CARD_QUADS && /(_wall_banner|_banner)$/.test(rec.b || id)) {
           /* 纸片模式走图集直采，所以图案不能再用 compose 的虚拟贴图（它不在图集里）：
            * 布面一层、图案一层，两层共用同一张图集纹理，后画的关深度写入盖上去。 */
           const strip = (t) => (t && t.startsWith('banner__') ? t.split('__').pop() : t);
@@ -270,7 +271,7 @@ export default function ItemStudio({ mode = 'item' } = {}) {
           undoRef.current = [];
           itemIdRef.current = id;
           setItemId(id);
-          setStats({ texels: 0, quads: q.data.length / 18, ms: 0, size: '全分辨率' });
+          setStats({ texels: 0, quads: q.data.length / 6, ms: 0, size: '全分辨率' });
           setStatus(`${id} · 纸片资产 · 全分辨率（体素编辑不可用）${note}`);
           setVer((v) => v + 1);
           drawRef.current?.();
