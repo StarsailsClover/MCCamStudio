@@ -44,7 +44,7 @@ const page = await browser.newPage();
 const errs = [];
 page.on('pageerror', (e) => errs.push(e.message));
 await page.setViewport({ width: 1280, height: 820, deviceScaleFactor: 1 });
-await page.goto(`http://127.0.0.1:${server.address().port}/`, { waitUntil: 'load' });
+await page.goto(`http://127.0.0.1:${server.address().port}/world.html`, { waitUntil: 'load' });
 /* 等后端落定：auto 回退 WebGL2 时会换 URL 重载一次，早了状态会被冲掉 */
 await page.waitForFunction('window.__ws && window.__world && window.__world().stats && window.__backend().name', { timeout: 180000 });
 await new Promise((r) => setTimeout(r, 800));

@@ -42,7 +42,7 @@ await page.setViewport({ width: 900, height: 900, deviceScaleFactor: 3 });
 page.on('pageerror', (e) => console.log('PAGEERR', e.message));
 page.on('console', (m) => { if (m.type() === 'error') console.log('CONSOLE', m.text().slice(0, 200)); });
 
-await page.goto(`http://127.0.0.1:${server.address().port}/?gpu=webgl2`, { waitUntil: 'load' });
+await page.goto(`http://127.0.0.1:${server.address().port}/world.html?gpu=webgl2`, { waitUntil: 'load' });
 await page.waitForFunction('window.__world && window.__world().stats', { timeout: 180000 });
 
 /* 正脸近距离：角色 yaw 0.45，相机也摆 0.45；镜头目标抬到脸的高度，

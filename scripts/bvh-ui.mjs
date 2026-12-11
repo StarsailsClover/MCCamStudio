@@ -11,7 +11,7 @@ const b = await puppeteer.launch({ executablePath: '/usr/local/bin/chromium', pr
 const pg = await b.newPage(); await pg.setViewport({ width: 1360, height: 900, deviceScaleFactor: 2 });
 pg.on('pageerror', (e) => console.log('PAGEERR', e.message));
 pg.on('console', (m) => { if (m.type() === 'error') console.log('CONSOLE', m.text().slice(0, 160)); });
-await pg.goto(`http://127.0.0.1:${server.address().port}/?gpu=webgl2`, { waitUntil: 'load' });
+await pg.goto(`http://127.0.0.1:${server.address().port}/world.html?gpu=webgl2`, { waitUntil: 'load' });
 await pg.waitForFunction('window.__world && window.__world().stats', { timeout: 180000 });
 fs.mkdirSync(OUTDIR, { recursive: true });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));

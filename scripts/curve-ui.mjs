@@ -35,7 +35,7 @@ const browser = await puppeteer.launch({
 });
 const page = await browser.newPage();
 await page.setViewport({ width: 1360, height: 1000, deviceScaleFactor: 1 });
-await page.goto('http://127.0.0.1:4330/?raf=timer', { waitUntil: 'domcontentloaded' });
+await page.goto('http://127.0.0.1:4330/world.html?raf=timer', { waitUntil: 'domcontentloaded' });
 await page.waitForFunction(() => window.__mccam && window.__mccam.scene, { timeout: 60000 });
 await page.waitForFunction(() => (document.querySelector('.status')?.textContent || '').includes('就绪'), { timeout: 60000 });
 

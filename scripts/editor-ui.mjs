@@ -33,7 +33,7 @@ const page = await browser.newPage();
 await page.setViewport({ width: 1360, height: 900, deviceScaleFactor: 2 });
 page.on('pageerror', (e) => console.log('PAGEERR', e.message));
 page.on('console', (m) => { if (m.type() === 'error') console.log('CONSOLE', m.text().slice(0, 160)); });
-await page.goto(`http://127.0.0.1:${server.address().port}/?gpu=webgl2`, { waitUntil: 'load' });
+await page.goto(`http://127.0.0.1:${server.address().port}/world.html?gpu=webgl2`, { waitUntil: 'load' });
 await page.waitForFunction('window.__world && window.__world().stats', { timeout: 180000 });
 fs.mkdirSync(OUTDIR, { recursive: true });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));

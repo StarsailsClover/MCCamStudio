@@ -8,7 +8,7 @@ await new Promise(r=>srv.listen(0,'127.0.0.1',r));
 const b=await puppeteer.launch({executablePath:'/usr/local/bin/chromium',headless:true,
  args:['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-dev-shm-usage']});
 const pg=await b.newPage(); await pg.setViewport({width:1280,height:960});
-await pg.goto(`http://127.0.0.1:${srv.address().port}/`,{waitUntil:'load'});
+await pg.goto(`http://127.0.0.1:${srv.address().port}/world.html`,{waitUntil:'load'});
 await new Promise(r=>setTimeout(r,2000));
 const r = await pg.evaluate(async ()=>{
   const s=window.__studio; s.pause();

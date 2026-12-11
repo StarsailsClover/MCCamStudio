@@ -23,7 +23,7 @@ const server = http.createServer((q, r) => {
   });
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
-const base = `http://127.0.0.1:${server.address().port}/?gpu=webgl2`;
+const base = `http://127.0.0.1:${server.address().port}/world.html?gpu=webgl2`;
 
 let pass = 0, fail = 0;
 const ok = (name, cond, extra = '') => {
@@ -105,7 +105,7 @@ await page.screenshot({ path: process.argv[2] ? path.join(process.argv[2], 'raf-
  * 在非 rAF 提交时也能把帧呈现出来。 */
 const p2 = await browser.newPage();
 await p2.setViewport({ width: 1360, height: 900, deviceScaleFactor: 1 });
-await p2.goto(`http://127.0.0.1:${server.address().port}/?gpu=webgl2&raf=timer`, { waitUntil: 'load' });
+await p2.goto(`http://127.0.0.1:${server.address().port}/world.html?gpu=webgl2&raf=timer`, { waitUntil: 'load' });
 await p2.waitForFunction('window.__mccam && window.__mccam.scene', { timeout: 300000 });
 await p2.waitForFunction("document.querySelector('.status')?.textContent?.includes('就绪')", { timeout: 300000 });
 await new Promise((r) => setTimeout(r, 2000));

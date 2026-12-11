@@ -60,7 +60,7 @@ if (process.platform !== 'win32') args.push('--no-sandbox', '--disable-dev-shm-u
 const browser = await puppeteer.launch({ executablePath: findBrowser(), headless: true, args });
 const page = await browser.newPage();
 await page.setViewport({ width: 1440, height: 900 });
-await page.goto(`http://127.0.0.1:${server.address().port}/`, { waitUntil: 'load' });
+await page.goto(`http://127.0.0.1:${server.address().port}/world.html`, { waitUntil: 'load' });
 await page.waitForFunction('window.__ws && window.__world && window.__world().stats', { timeout: 180000 });
 
 const findings = [];

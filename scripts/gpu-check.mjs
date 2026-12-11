@@ -101,7 +101,7 @@ for (const want of backends) {
   await page.setViewport({ width: WIDTH, height: HEIGHT, deviceScaleFactor: 1 });
   const rec = { ok: false };
   try {
-    await page.goto(`${base}/?gpu=${want}`, { waitUntil: 'load' });
+    await page.goto(`${base}/world.html?gpu=${want}`, { waitUntil: 'load' });
     await page.waitForFunction('window.__world && window.__world().stats', { timeout: 240000 });
     const info = await page.evaluate(() => window.__backend());
     rec.label = info?.info?.label || info?.name;

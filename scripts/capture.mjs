@@ -73,7 +73,7 @@ await page.setViewport({ width: 1440, height: 960 });
 page.on('pageerror', (e) => console.log('PAGEERR', e.message));
 page.on('console', (m) => { if (m.type() === 'warning' || m.type() === 'error') console.log('CONSOLE', m.text().slice(0, 300)); });
 
-const url = `http://127.0.0.1:${server.address().port}/?gpu=${GPU}${Q ? '&' + Q.replace(/^\?/, '') : ''}`;
+const url = `http://127.0.0.1:${server.address().port}/world.html?gpu=${GPU}${Q ? '&' + Q.replace(/^\?/, '') : ''}`;
 console.log('browser', exe, '->', url);
 await page.goto(url, { waitUntil: 'load' });
 /* 面板不再自动拉 region：等调试钩子出现，替它按下「载入」。
