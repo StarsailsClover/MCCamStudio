@@ -37,6 +37,24 @@ export class Sampler {
   /* tex: 'item/apple' / 'block/stone'（不带命名空间） */
   /* 把 over 按 alpha 叠到 base 上，得到一张 16×16 的虚拟贴图。
    * 陶片花纹、旗帜图案都是这个形状：底图 + 半透明覆盖层。 */
+  /* 把图集里的一块贴图裁成独立图像：纸片资产按整张图上传，省掉图集偏移换算 */
+  crop(tex) {
+    const s = this.get(tex);
+    if (!s) return null;
+    const [u0, v0, u1, v1] = s.uv;
+    const w = s.uv[4] || 16, h = s.uv[5] || 16;
+    const x0 = Math.round(u0 * s.W), y0 = Math.round(v0 * s.H);
+    const out = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = ((y0 + y) * s.W + (x0 + x)) * 4;
+        const j = (y * w + x) * 4;
+        out[j] = s.data[i]; out[j + 1] = s.data[i + 1]; out[j + 2] = s.data[i + 2]; out[j + 3] = s.data[i + 3];
+      }
+    }
+    return { W: w, H: h, data: out };
+  }
+
   sizeOf(tex) {
     if (this.raw[tex]) return [this.raw[tex].W, this.raw[tex].H];
     const u = this.uv && this.uv[tex];
