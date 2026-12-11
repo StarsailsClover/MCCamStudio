@@ -7,7 +7,8 @@
 - 项目：MCCamStudio（浏览器 Minecraft 世界/动画工作室）
 - 仓库：`StarsailsClover/MCCamStudio`
 - 主分支：`v26.1`
-- 最新已推送提交：`9172ffa fix(face): clamp iris inside each 2-texel eye socket`
+- 面部修复提交：`9172ffa fix(face): clamp iris inside each 2-texel eye socket`
+- 本锚点提交：`25e347d docs: add MCCS context anchor for cross-project work`（基于 `9172ffa`；远程之后可能继续前进）
 - 云端工作目录：`/home/user/Doubao/chats/38459753449163522/MCCamStudio`
 - 本地验证工作树：`D:\Workspace\01-Active\_mccam-eyecheck`（detached 于 `9172ffa`，独立 `node_modules`）
 - 本地原始工作副本：`D:\Workspace\01-Active\MCCamStudio`（旧提交 `6893f29`，带用户未提交的 docs 改动，**不要动**）
@@ -71,4 +72,8 @@ TNPmeme 参考结论：主脸走 `eraseIris` + `paintFace`/`irisQuads`；`buildE
 ## 7. 跨项目备注（TNPmeme）
 
 - TNPmeme 克隆：`/tmp/TNPmeme`，主脸关键函数：`src/lib/skin.js` 的 `eraseIris`，`src/lib/lid.js` 的 `lidQuads` / `irisQuads`
-- 当前正在处理：Lastress 皮肤（与 Dissociate 眼位相近，`eye={8,13,8,2}`, `iris={10,13,1,2}`），自动检测会把红色刘海误判成虹膜，导致左下正面放大面板出现大片黑块；需要修 `autoDetect` 并导出 Lastress 视频。
+- 2026-12-11 已处理 Lastress：TNPmeme 提交 `da5c759 fix(face): detect lash-line eye band and add Lastress preset`。
+  旧 `autoDetect` 把红色刘海当虹膜，选出 `eye=8×8`，`eraseIris` 又从刘海取眼白，导致左下正面放大面板出现大片黑块。
+  现改为「睫毛线 + 下一行眼白」的结构检测，Lastress 自动得到 `eye={8,13,8,2}`, `iris={10,13,1,2}`；并加了 `npm run test:eye-detect`。
+- 已导出 Lastress 8s/1280×960/30fps 视频：`/home/user/Doubao/chats/38459753449163522/TNPmeme-Lastress-8s.mp4`。
+  实时画布与导出视频同帧（t=3.2s）像素差 mean=0.65，说明预览/生成走同一个 `draw()`，不是两套渲染。
