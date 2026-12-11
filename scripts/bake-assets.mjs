@@ -222,9 +222,22 @@ function bakeBlock(stateJson, used) {
   const model = loadModel(v0.model);
   if (!model || !model.elements) return null;
 
-  /* 十字模型（花草、火把、作物）：两张 45° 平面，单独标记，交给渲染端按 cross 画 */
-  const rotEl = model.elements.find((el) => el.rotation && el.rotation.axis === 'y');
-  if (rotEl && model.elements.length <= 1) {   /* 悬挂告示牌的链条也带 45° 旋转，不能当十字模型 */
+  /* 十字模型（花草、火把、作物）：若干张零厚度、绕 Y 转 ±45° 的平面，单独标记，
+   * 交给渲染端按 cross 画。
+   * 判据不能只看「有没有 45° 旋转」—— 悬挂告示牌的链条也带 45° 旋转；也不能只看
+   * 「元素数 ≤ 1」—— 原版 block/cross 是两片、block/crop 是四片。所以两个条件一起：
+   * 每个元素都是零厚度平面，且每个元素要么是 ±45° 的 Y 旋转，要么整块只有一片。 */
+  const isPlane = (el) => {
+    const d = [el.to[0] - el.from[0], el.to[1] - el.from[1], el.to[2] - el.from[2]];
+    return d.filter((v) => Math.abs(v) < 1e-6).length === 1;
+  };
+  const flat = model.elements.every(isPlane);
+  const y45 = model.elements.every((el) => el.rotation && el.rotation.axis === 'y'
+    && Math.abs(Math.abs(el.rotation.angle) - 45) < 1e-6);
+  const rotEl = flat && (y45 || model.elements.length === 1)
+    ? model.elements.find((el) => el.rotation && el.rotation.axis === 'y') || model.elements[0]
+    : null;
+  if (rotEl) {
     const faceRef = Object.values(rotEl.faces || {})[0];
     const t = texName(model.textures, (faceRef && faceRef.texture) || model.textures.particle || model.textures.cross);
     if (!t) return null;
