@@ -1,5 +1,6 @@
-/* 旧世界页入口：新 UI 合并后保留，路径 /world.html
- * 主要给世界侧的贴结构、60fps 导出、语音驱动等尚未搬进统一外壳的能力留后路。
+/* LEGACY / 已停止支持：旧世界页入口，路径 /world.html
+ * 仅保留给引擎回归脚本当夹具；产品入口统一走 index.html 的世界工作区。
+ * 不再接受新功能、样式修复或截图验收。
  */
 //    GitHub@StarsailsClover
 import React from 'react';

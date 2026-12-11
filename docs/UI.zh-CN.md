@@ -79,7 +79,7 @@
 4. 需要一个整屏工作区就在 `src/state/layout.js` 的 `workspaceTree` 加一条，并在 `TopBar` 的 `WORKSPACES` 里出现。
 5. 状态优先放 `ctx.ui`（可序列化），重状态放组件内 ref；跨区域共享的才提升到 `App`。
 6. 提供调试钩子（`window.__xxx`），至少暴露 `ready` 与一个 `stats()`，截图脚本靠它等就绪。
-7. 用 `SWIFTSHADER=1 node scripts/ui-shot.mjs out/x.png 1440 900 --workspace=<名字>` 出图，贴进 `docs/assets/`。ui-shot 默认拍统一外壳；要拍旧世界页（动画/皮肤线自己的入口）加 `--world`。
+7. 用 `SWIFTSHADER=1 node scripts/ui-shot.mjs out/x.png 1440 900 --workspace=<名字>` 出图，贴进 `docs/assets/`。ui-shot 默认拍统一外壳；`--world` 只保留给已停止支持的旧世界页夹具，不再用于产品截图。
    空世界看摄影棚加 `--studio`，再钉时刻加 `--time=18`（等价于 URL 的 `?world=off&time=18`）。
    世界工作区要真实场景加 `--load-world`；内嵌 ItemStudio 要指定分类加 `--kind=方块`（可编辑 / 平板 / 方块 / 其他）；展开动作轨道加 `--anim-track`；再展开面部通道加 `--face`。
    更新前先把旧图复制到 `docs/assets/archive/<version>/`，再覆盖 `docs/assets/<name>.png`；根目录只放当前版本，归档目录不进入文档引用。
@@ -167,7 +167,7 @@
 
 右栏“动作”区新增“导入 BVH”：文件经 `parseBVH()` 解析、`retarget()` 重定向到六根骨（15fps / 最多 8 秒），直接生成可编辑轨道并打开底部 `WorldTrack`，状态行回报帧数与缺失关节。它和旧 `world.html` 走同一套解析器，不再需要跳出外壳。
 
-“输出”区保留时长、30 / 60fps 分段、当前帧 PNG 与导出 MP4；60fps 已在原生舞台可用，`world.html` 只作为旧版对照入口。截图 `docs/assets/world-bvh.png`、`docs/assets/world-output.png`。
+“输出”区保留时长、30 / 60fps 分段、当前帧 PNG 与导出 MP4；60fps 已在原生舞台可用，`world.html` 已停止支持，只作冻结夹具。截图 `docs/assets/world-bvh.png`、`docs/assets/world-output.png`。
 
 ## 11. 冒烟断言（`npm run ui:assert`）
 
@@ -182,7 +182,7 @@
 | 物品 | 侧栏 240、面板行 ≥6、预览画布高 ≥120、批量图 512×612 |
 | 结构 | 样本条 168、样本 6 个、`__struct.stats()` 面数 >100 且方块 >20 |
 | 实体 | 右栏 252、列表行 ≥11、画布高 ≥300 且有像素、面数 42、贴图就绪 |
-| 世界 | 原生 `WorldScene` 挂载；`.wn-stage canvas` + 252px `.wn-rail`（后端/载入/动作/时刻/传送/结构/皮肤/相机/输出），原生接入视频追踪、语音驱动、说话点头与 BVH；底部 `WorldTrack` 复用 `Curve`，通道 / 播放头 / scrub 全部原生；60fps 导出也在原生输出区，`world.html` 仅旧版对照 |
+| 世界 | 原生 `WorldScene` 挂载；`.wn-stage canvas` + 252px `.wn-rail`（后端/载入/动作/时刻/传送/结构/皮肤/相机/输出），原生接入视频追踪、语音驱动、说话点头与 BVH；底部 `WorldTrack` 复用 `Curve`，通道 / 播放头 / scrub 全部原生；60fps 导出也在原生输出区，`world.html` 已停止支持（仅夹具） |
 | 结构样本条 | 缩略图 6 张、三组（建筑 2 / 遗迹 3 / 构件 1）、过滤「tower」剩 2 个、批量图 576×436 |
 | 性能 | 点开状态栏读数 → 面板宽 264、曲线路径 ≥80 字符、P50/P95 文案在、Esc 收得掉 |
 | 操作表 | 操作 ≥40 且 id 不重复、菜单名合法；视图菜单高 ≥300 且中心点命中菜单本身；遮幅开关 1→0→1 |

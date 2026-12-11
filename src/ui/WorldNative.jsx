@@ -1,7 +1,7 @@
 /* 世界工作区 · 原生舞台
  *
  * 不再用 iframe 装旧 WorldApp：舞台直接持有 WorldScene，相机/时刻/传送/皮肤都在外壳里。
- * 视频追踪、语音驱动、BVH、曲线/轨道与 60fps 导出都在右栏/底部；完整 WorldApp 仅留作对照入口。
+ * 视频追踪、语音驱动、BVH、曲线/轨道与 60fps 导出都在右栏/底部；旧 world.html 已停止支持。
  */
 //    GitHub@StarsailsClover
 import React, { useEffect, useRef, useState } from 'react';
@@ -513,9 +513,6 @@ export default function WorldNative({ node, ctx }) {
             >
               <Clapperboard size={11} /> 轨道
             </button>
-            <a className="tb-btn world-legacy" href="./world.html" target="_blank" rel="noreferrer" title="旧版 WorldApp 对照页（BVH / 旧版导出）">
-              旧版对照
-            </a>
           </>
         )}
       >

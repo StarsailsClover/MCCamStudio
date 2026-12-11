@@ -1,10 +1,10 @@
-# 项目完成度审计 · `26.2.0-alpha.45`
+# 项目完成度审计 · `26.2.0-alpha.46`
 
-审计时间：2026-12-12 · 分支 `v26.1`（新外壳已合并）· 基线 `dad4e46`（alpha.25） · 版本 `26.2.0-alpha.45`
+审计时间：2026-12-12 · 分支 `v26.1`（新外壳已合并）· 基线 `dad4e46`（alpha.25） · 版本 `26.2.0-alpha.46`
 
 ## 结论
 
-统一外壳的 **七个工作区已经能一起跑**：布局 / 动画 / 渲染 / 物品 / 结构 / 实体 / 世界。世界页已经换成原生 `WorldNative` 舞台，直接持有 `WorldScene`；曲线/轨道编辑在 `WorldTrack`，视频追踪、语音驱动、BVH 导入、结构粘贴与 30/60fps MP4 导出都在原生右栏；`/world.html` 只留作旧版对照。
+统一外壳的 **七个工作区已经能一起跑**：布局 / 动画 / 渲染 / 物品 / 结构 / 实体 / 世界。世界页已经换成原生 `WorldNative` 舞台，直接持有 `WorldScene`；曲线/轨道编辑在 `WorldTrack`，视频追踪、语音驱动、BVH 导入、结构粘贴与 30/60fps MP4 导出都在原生右栏；`/world.html` 与 `/item.html` 已停止支持，只留作冻结夹具。
 按 `docs/MERGE-PLAN.zh-CN.md` 的 A→E 主线，**A–E 已全部完成**；新外壳已并入 `v26.1`，
 当前整体完成度约 **96%**，剩余工作是主线新能力逐步搬进外壳与真机验收。
 
@@ -17,14 +17,14 @@
 | 结构工作区 | 95% | 6 样本、缩略图、分组、批量图；无编辑能力（按设计） |
 | 动画工作区 | 90% | 曲线 / 时间线 / 小地图 / 导出闭环 |
 | 验收链 | 96% | 14 区断言（含动作轨道、盔甲纹饰）+ 尺寸审计；动画居中 / 导出 RMSE 仍是 alpha.17 基线 |
-| 发布 / 分支收口 | 94% | 已并入 `v26.1`（26.2.0-alpha.45），BVH / 60fps 已原生化，旧世界页仅对照 |
+| 发布 / 分支收口 | 94% | 已并入 `v26.1`（26.2.0-alpha.46），BVH / 60fps 已原生化，旧页已停止支持 |
 
 ## 本轮 UI 跟进：其他线新增界面
 
 - 盘点其他线的独立 UI：`src/item/ItemStudio.jsx`（1,243 行，含 CubeStudio / 方块状态 / 陶罐花纹 / 画笔 / 层片 / 作品库）、`src/struct/StructStudio.jsx`（209 行）、`src/entity/EntityStudio.js`（496 行）、`src/WorldApp.jsx`（2,153 行）。
 - **物品工作区接完整编辑器**：顶栏“物品编辑 / 方块编辑”原样挂载 `ItemStudio` / `CubeStudio`，不再只有图标预览；样式用 `item-embed.css` 的 `@scope (.mccs-studio)` 隔离，独立页继续用 `item.css`。
 - **首屏自动选中**：Cube 模式选石头，物品模式选钻石剑；目录、状态行、视口立即有内容，避免打开就是黑屏。
-- **命令表接入**：`物品` 菜单 / F3 可搜“完整 ItemStudio”“CubeStudio”“返回物品预览”；`帮助 → 打开旧世界页` 保留 `WorldApp` 的世界工具入口。
+- **命令表接入**：`物品` 菜单 / F3 可搜“完整 ItemStudio”“CubeStudio”“返回物品预览”；`帮助 → 打开旧世界页` 已移除，旧页停止支持。
 - **陶罐花纹**：`decorated_pot` 是 `special` 但有方块面，方块目录筛选补上 `catalog.blocks[id].faces` 条件；花纹下拉补深色控件样式，断言里真的切到 `blade`。
 - **alpha.17 UI 组件**：F3 搜索加 Lucide 类别图标、键盘提示栏和 token 选中色；大纲漏斗改为真相机/物体过滤并加行内清除；`ui:assert` 由 12 区扩到 13 区。
 - **alpha.17 增量**：`c02aac5` 悬挂牌文字随 16 档 22.5° 旋转；`29da302` 完整编辑器加附魔光效脉冲（UI 右栏开关，断言检查）；`4662eb0` 世界页改画原版太阳与八相月盘（iframe 内自动生效）；`ea32829` 骨架回到六根骨，动画 UI 的通道表仍是 Camera/Character，不受影响。
@@ -41,10 +41,10 @@
 - **旗帜图案回归**：`ce1cf76` 给 `Sampler.compose()` 插入了未定义的 `pal / LEVELS`，任何图案合成都会 `ReferenceError`，表现是状态行不再更新、布面仍白/灰。已恢复 `compose()` 只做 tint；8 段调色板只走 `overlay()`。这是 UI 跟进里必须修的引擎回归，否则纹饰提交会连带打坏旗帜/陶罐。
 - **实体盔甲统一 UI**：已完成 `setGear` / `armorFaces` / `tintMask` / 皮革 overlay 移植；统一实体右栏可直接换材质、纹饰和染皮。
 - **旗帜图案**：`bf61e05` 给 ItemStudio 加了 44 张旗帜花纹和 20×40 布面；`456eca0` 又把旗帜切到全分辨率 quad，布面不再被 16³ 裁切；断言会切到 `red + creeper` 并检查「全分辨率」；告示牌还会写入 4 行文字并确认文字层；全分辨率时体素工具置灰，厚度滑杆禁用。**已修**：全分辨率旗帜的「图案颜色」现在会对图案蒙版乘 RGB（之前只改状态、布面仍是白/灰）；告示牌文字改色/改字会让 `sign__text_front/back` 的 Sampler 缓存失效并重传。alpha.13 把 CJK 字距改到 11px（对齐位图拉丁 8px 视觉高度），并补齐正面/背面、普通/悬挂告示牌文字；UI 现在是两个 textarea + 两套颜色/发光。alpha.15 烘了悬挂牌全部 22.5° 旋转姿态；alpha.17 的 `c02aac5` 让文字层随板面旋转，UI 已撤掉 `rotation>0` 的说明和输入框门控，正/背文字在任意档位都可编辑。洋葱皮预设改为 1/3/6/12 帧、默认 3 帧并记在 localStorage（旧世界页 iframe 内自动生效）。
-- **世界工作区（原生）**：顶栏第七页签“世界”挂 `WorldNative`，舞台直接持 `WorldScene`；BVH 导入、视频追踪、语音驱动、60fps 导出都在原生右栏，旧 WorldApp 从右上角进入只作对照，不再用 iframe。
+- **世界工作区（原生）**：顶栏第七页签“世界”挂 `WorldNative`，舞台直接持 `WorldScene`；BVH 导入、视频追踪、语音驱动、60fps 导出都在原生右栏，旧 WorldApp 已停止支持，只作冻结夹具，不再用 iframe，也不再提供入口。
 - **原生 BVH 导入**：右栏“动作”区接 `parseBVH()` + `retarget()`，上传 `.bvh` 后直接生成六骨轨道并打开 `WorldTrack`；`ui:assert` 真实上传 `wave.bvh` 并检查轨道打开、帧数 ≥2；截图 `docs/assets/world-bvh.png`。
 - **世界载入回归**：`a4c2948` 的月相取样在 `WorldScene.load()` 里引用了构造器作用域的 `q`，整页抛 `q is not defined`，表现是 65 区块一个都不载入。改成就地 `new URLSearchParams(location.search)`，世界恢复 65 区块 / 182,171 面；`world-workspace.png`、`world-track.png` 重拍。
-- **alpha.45 截图批次**：23 张界面截图全部重拍到 `26.2.0-alpha.45`，覆盖上游眼层/面部面板、头颅方块实体、世界雾与伪造存档；`archive/alpha.44/` 保存上一批，根目录只留当前图。
+- **alpha.46 截图批次**：23 张界面截图全部重拍到 `26.2.0-alpha.46`，覆盖上游眼层/面部面板、头颅方块实体、世界雾与伪造存档；`archive/alpha.45/` 保存上一批，根目录只留当前图。
 - **验收**：`ui:assert` 新增“内嵌编辑器”（宿主、目录行、标题、自动选中、画布像素、右栏宽、返回预览卸载、陶罐花纹、旗帜全分辨率）和“世界”（原生 scene / 252px 右栏 / 6 个工具区 / BVH 上传），现 **14 区全绿**（新增大纲过滤、动作轨道、盔甲纹饰、头颅状态）。
 - **截图归档**：旧的 UI 截图存到 `docs/assets/archive/pre-alpha22/`（`39c89c8^`）、`docs/assets/archive/alpha.22/`、`alpha.23/`、`alpha.24/`、`alpha.25/`、`alpha.26/`、`alpha.28/`、`alpha.29/`、`alpha.31/`、`alpha.32/`、`alpha.33/`、`alpha.34/`、`alpha.36/` 和 `alpha.38/`，根目录只保留当前 `alpha.40` 截图；`docs/UI.zh-CN.md` 记录了“先归档再覆盖”的流程。`ui-shot` 新增 `--kind` 分类参数与 `--face` 面部树展开，旗帜等方块类 ItemStudio 截图可直接打开对应目录。
 - 详细矩阵见 `docs/UI-INVENTORY.zh-CN.md`。
@@ -83,7 +83,7 @@
    - ✅ `pack.js` 资源包烘焙已接 UI（alpha.44）；`item:pack` 通过 zip 结构 / CRC 验收。
    - ⏳ 仍有：特殊物品（`player_head`）仍不支持、只在原版资产里是 synth 立方体；待原版实机验收。
 2. **E · 分支收口（已完成，26.2.0-alpha.17）**
-   - 以 `origin/v26.1` 为第二父提交合并，`index.html` 默认进入统一外壳；旧世界页保留 `/world.html`，现在也作为“世界”工作区的过渡宿主。
+   - 以 `origin/v26.1` 为第二父提交合并，`index.html` 默认进入统一外壳；旧世界页已停止支持，仅作冻结夹具；产品入口只保留统一外壳的“世界”工作区。
    - 引擎侧取主线 alpha.84/85/86（体素、结构、实体、方块状态、水面、陶罐 UV）；外壳侧保留 `src/ui` / `src/state` / `src/app`。
    - 合并提交：`0571fc0`（首次合入）、`534d4db`（alpha.85 同步）、`46e2fb4`（alpha.86 同步）、`61b22e5`（alpha.12 同步）。
 
@@ -95,7 +95,7 @@
 6. **实体 AI 成本**：`simulate(mob, t)` 每帧从 0 重算到 `aiT`（最长 24s × 30Hz），属于演示级实现；应换 `advance()` 增量推进。
 7. **实体状态同步**：右栏 180ms 轮询 `setState`；AI 切片段已同步，但没有逐帧性能钩子 / URL 状态回写。
 8. ✅ **WebGPU 真机已复验**：`e4498c6` 记录了 Iris Xe 的第一次真机通过（21/21）；云端 SwiftShader 的回归仍保留。
-9. ✅ `package.json` / `package-lock.json` 已同步到 `26.2.0-alpha.45`；`src/app/version.js` 直接从 `package.json` 派生版本，避免其他线 bump 后标题滞后（含 `lucide-react` 与 `pngjs`）。
+9. ✅ `package.json` / `package-lock.json` 已同步到 `26.2.0-alpha.46`；`src/app/version.js` 直接从 `package.json` 派生版本，避免其他线 bump 后标题滞后（含 `lucide-react` 与 `pngjs`）。
 10. **`public/entity/atlas.json` 不在仓库**：远端说明从 client.jar 解出、不入库；本分支的 `EntityView` 不依赖它，但文档仍提到。
 
 ### P2 · 体验/整洁
@@ -108,7 +108,7 @@
 
 ## 合并后的遗留与规划
 
-1. **主线能力回迁外壳**（P0）：`/world.html` 目前保留 BVH、60fps 导出等完整能力；世界工作区已原生化到舞台/传送/时刻/皮肤/相机/PNG/结构粘贴/MP4 导出，并接入视频追踪/语音驱动/说话点头和曲线/轨道编辑。视频追踪的重模型推理仍需本地真机验证。
+1. **主线能力回迁外壳**（P0）：旧 `/world.html` 已停止支持，仅作冻结夹具；世界工作区已原生化到舞台/传送/时刻/皮肤/相机/PNG/结构粘贴/MP4 导出，并接入视频追踪/语音驱动/说话点头和曲线/轨道编辑。视频追踪的重模型推理仍需本地真机验证。
 2. **两套 ItemStudio 收口**（P0，界面已通）：`src/item/ItemStudio.jsx` 的完整编辑器已通过“物品编辑 / 方块编辑”接进外壳，状态选择、花纹、画笔、层片、作品库都可直接用；剩下的是组件层去重（保留预览版还是让独立页只做宿主），不是 UI 缺口。
 3. **真机 WebGPU 复验**（P1）：云端只有 SwiftShader；在本地 Windows（ZC / STRIKE6）跑 WebGPU 首帧、光照、水面、云层与 60fps 导出。
 4. **提交信息语言**（P1）：`.githooks/commit-msg` 已拒中文主题；历史 `ui/workbench` 线仍有非英文提交，重写需要 force-push，未执行。新提交一律英文，合并提交已按此执行；`npm run commit:lint` 最近 60 条仍有 29 条中文，均来自已推送的 UI 历史线，未改写。
@@ -120,7 +120,7 @@
 - 新增 `src/ui/WorldTrack.jsx`：复用 `Curve`，左侧 `channelsOf()` 通道表，右侧曲线 + 舞台播放头 + scrub；拖动关键帧、切线、双击插帧、Delete、框选和滚轮缩放都走动画线同一套回调。
 - `WorldNative` 增加 `trackData / trackOpen / playing / stageTime`，视频追踪完成自动打开轨道并播放，`Space` 播放暂停，世界区域头“轨道”按钮可重复开合；`__worldNative()` 暴露 `setTrack()`。
 - 抽屉 190px，通道行 18px，8 个演示通道正好落在状态栏上方；`ui:assert` 覆盖通道数、曲线尺寸、scrub、播放和 `bottom <= statusbar.top`。
-- 截图与版本：`alpha.40` 的 18 张截图归档到 `docs/assets/archive/alpha.40/`，`alpha.42` 的 20 张归档到 `docs/assets/archive/alpha.42/`；当前 23 张全部刷新到 `alpha.45`；新增 `world-track.png`、`world-bvh.png`、`world-output.png`、`entity-villager-baby.png` 与 `skull-editor.png`，旧版归档到 `docs/assets/archive/alpha.44/`。
+- 截图与版本：`alpha.40` 的 18 张截图归档到 `docs/assets/archive/alpha.40/`，`alpha.42` 的 20 张归档到 `docs/assets/archive/alpha.42/`；当前 23 张全部刷新到 `alpha.46`；新增 `world-track.png`、`world-bvh.png`、`world-output.png`、`entity-villager-baby.png` 与 `skull-editor.png`，上一批归档到 `docs/assets/archive/alpha.45/`。
 - 头颅状态 UI：上游 `54bdacd` 的地面 16 档 / 墙挂四朝向控件已随宿主进入外壳；预览从正交改为透视，`ui:assert` 覆盖墙挂 east。
 
 ## 本轮验收记录

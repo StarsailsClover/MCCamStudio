@@ -1681,7 +1681,6 @@ export default function App() {
         <header>
           <h1>MCCamStudio</h1>
           <p className="sub">{backendInfo?.label || '…'} · 真实存档 · v26.1</p>
-          <a className="crosslink" href="./item.html">ItemStudio · Texel Cube 道具 →</a>
           <a className="crosslink" href="./struct.html">StructureStudio · 原版结构 →</a>
           <a className="crosslink" href="./entity.html">EntityStudio · 实体骨骼 →</a>
         </header>

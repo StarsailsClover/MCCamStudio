@@ -406,7 +406,7 @@ for (const c of CASES) {
     if (!(res.worldViewW + res.worldRailW >= res.worldHostW * 0.95)) fails.push(`世界视口 ${res.worldViewW}+${res.worldRailW}/${res.worldHostW} 没铺满`);
     if (res.worldSections !== 8) fails.push(`世界工具区 ${res.worldSections}≠8`);
     if (res.worldBackend !== 'webgl2' && res.worldBackend !== 'webgpu') fails.push(`世界后端 ${res.worldBackend} 未就绪`);
-    if (!res.worldLegacy) fails.push('世界页没有完整 WorldApp 入口');
+    if (res.worldLegacy) fails.push('世界页仍挂着旧 WorldApp 入口（已停止支持）');
     if (!res.worldVideoInput || !res.worldVoiceInput) fails.push('世界动作区缺视频/语音入口');
     if (!res.worldActionSection) fails.push('世界动作区没挂上');
     writeTestWav('out/test-voice.wav');

@@ -21,7 +21,7 @@ npm run build          # static bundle in dist/
 Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x, y, z, yaw)`,
 `window.__fog(near, far)`, `window.__world()`, `window.__sec(s)`, `window.__exportB64()`.
 
-## What works today (v26.2.0-alpha.45)
+## What works today (v26.2.0-alpha.46)
 
 - **Real save → real geometry.** Region files are parsed (header table, zlib chunk, NBT), sections become a
   6-face-culled mesh with per-corner AO, one VAO per chunk. Radius 4 on the bundled save:
@@ -104,7 +104,8 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
 - **Unified shell merged.** `index.html` boots the seven-workspace Blender-style shell. The **世界** workspace
   now mounts a native `WorldScene` stage (orbit camera, load / reload, time of day, teleport, skin, PNG);
   video tracking, voice, BVH import, 30/60 fps export and structure pasting live in the same shell.
-  The legacy `world.html` stays reachable as a comparison entry only.
+  The old `world.html` is no longer supported or linked; it is kept only as a frozen
+  engine-test harness. See `docs/LEGACY.zh-CN.md` for the retired-entry policy.
 - **Item resource pack.** A voxel block exports as a `.zip` with `pack.mcmeta`, an `item_model` entry,
   per-face baked textures and a model, ready for `resourcepacks/`; `npm run item:pack` checks the zip
   structure and CRC.
@@ -114,7 +115,7 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
 - **World workspace (native stage).** A seventh tab owns its own `WorldScene` and canvas: backend picker,
   radius load, day cycle, X/Y/Z teleport, skin apply/upload, orbit camera, current-frame PNG and BVH import.
   WebGPU device loss falls back to WebGL2 by remounting the canvas. Video tracking, voice, 30/60 fps export
-  and structure paste are native; the legacy WorldApp page is kept as a comparison entry.
+  and structure paste are native. The old WorldApp page is frozen and unsupported.
 - **Entity workspace.** A sixth workspace renders the real humanoid rig (head / body / arms / legs, 42 quads)
   with box UVs, seven animation clips, a scrubber, an AI demo and the full 26.4 gear stack: 8 armor materials,
   trims with 18 patterns, leather dye and the leather overlay pass; zombie / skeleton / villager / player
@@ -191,7 +192,7 @@ textures verbatim and normalises geometry to one block = 1.0, baking 47 items / 
 
 ![ItemStudio](docs/assets/itemstudio.png)
 
-The area header also carries **物品编辑 / 方块编辑**: those mount the other line's full 928-line
+The area header also carries **物品编辑 / 方块编辑**: those mount the full
 `src/item/ItemStudio.jsx` inside the shell (catalog, brush, layers, cube state picker, pottery patterns,
 library, pack export). Its CSS is scoped under `.mccs-studio`, so the standalone pages and the shell no
 longer fight over `:root`/`body`. The embedded editor picks stone in cube mode and a diamond sword in item

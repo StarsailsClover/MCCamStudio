@@ -1,4 +1,7 @@
-/* ItemStudio 入口：不套 StrictMode，一张 canvas 只绑一个 GL 上下文 */
+/* LEGACY / 已停止支持：独立 ItemStudio 入口，路径 /item.html
+ * 仅保留给旧脚本当夹具；产品入口统一走 index.html 的物品工作区（内嵌完整编辑器）。
+ * 不再接受新功能、样式修复或截图验收。
+ */
 import React from 'react';
 import './item.css';
 import { createRoot } from 'react-dom/client';

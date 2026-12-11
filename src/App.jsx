@@ -530,7 +530,6 @@ export default function App() {
     { id: 'anim.chlist', label: '通道列表', menu: '动画', checked: ui.graphList !== false, run: () => patchUi({ graphList: !(ui.graphList !== false) }) },
 
     { id: 'help.github', label: '打开仓库', menu: '帮助', run: () => window.open('https://github.com/StarsailsClover/MCCamStudio', '_blank') },
-    { id: 'help.world', label: '打开旧世界页（全部世界工具）', menu: '帮助', run: () => window.open('world.html', '_blank') },
     { id: 'help.search', label: '搜索操作', menu: '帮助', key: 'F3', run: () => setSearchOpen(true) },
   ], [engine, exportMp4, exportPng, keyAll, unkeyAll, patchUi, setFrame, setPlayingSafe, syncLive,
     ui.sidebar, ui.toolbar, ui.overlay, ui.loop, ui.itemPanel, ui.item, shot.autoClamp, animCanUndo, animCanRedo, animUndo, animRedo]);

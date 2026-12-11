@@ -16,7 +16,7 @@ export const AREA_KINDS = {
   graph: { label: '曲线', icon: Activity, comp: 'Graph' },
   struct: { label: '结构', icon: Boxes, comp: 'Struct' },
   entity: { label: '实体', icon: PersonStanding, comp: 'Entity' },
-  world: { label: '世界页', icon: Globe, comp: 'WorldHost' },
+  world: { label: '世界', icon: Globe, comp: 'WorldHost' },
 };
 
 export function AreaTypeButton({ node, ctx }) {

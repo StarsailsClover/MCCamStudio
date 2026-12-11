@@ -1,11 +1,11 @@
 # ItemStudio · a Texel Cube workbench for items
 
-A second page next to the world scene (`item.html`): any vanilla item or block is voxelised into
+A workspace inside the unified shell (`index.html` → **物品**): any vanilla item or block is voxelised into
 **Texel Cubes** (1 texel = one 1/16-block cube), edited in the browser, and exported three ways —
 icon PNG, a `.mccsitem` project, and a **resource pack the vanilla client can load directly**.
 
 ```
-npm run build && npm run preview     # open /item.html
+npm run build && npm run preview     # open / and switch to 物品
 node scripts/item-shot.mjs minecraft:apple out/apple.png --icon=256
 node scripts/item-pack-test.mjs minecraft:apple out/apple.zip
 ```
