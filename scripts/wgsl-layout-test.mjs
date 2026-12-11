@@ -41,8 +41,13 @@ for (const f of fields) console.log(`  ${String(f.off).padStart(4)}  ${f.name.pa
 ok('struct 总大小（16 对齐）等于 UBO_BYTES', total === ubo, `struct=${total} UBO_BYTES=${ubo}`);
 ok('UBO_BYTES 是 16 的倍数', ubo % 16 === 0, String(ubo));
 
-/* writeUniform 里写的最大下标 */
-const idx = [...src.matchAll(/u\[(\d+)\]\s*=/g)].map((m) => +m[1]);
+/* writeUniform 里写的最大下标。尾部字段写成 u[t + n]，t = 32 + BONE_COUNT×16，
+ * 所以下标要么是字面量，要么是 t 加偏移 —— 两种都要算进来 */
+const tailStart = 32 + bones * 16;
+const idx = [
+  ...[...src.matchAll(/u\[(\d+)\]\s*=/g)].map((m) => +m[1]),
+  ...[...src.matchAll(/u\[t \+ (\d+)\]\s*=/g)].map((m) => tailStart + +m[1]),
+];
 const maxIdx = Math.max(...idx);
 console.log('writeUniform 最大下标', maxIdx, '→', (maxIdx + 1) * 4, 'B');
 ok('写的下标都在 UBO 内', (maxIdx + 1) * 4 <= ubo, `${(maxIdx + 1) * 4} > ${ubo}`);

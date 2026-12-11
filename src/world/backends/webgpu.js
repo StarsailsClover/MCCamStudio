@@ -6,11 +6,10 @@ import { BONE_COUNT, BONE_INDEX, BEND_POINT } from '../../lib/charGeom.js';
 import { ONION_ALPHA } from '../../lib/onion.js';
 
 const SAMPLES = 4;
-/* 布局（字节）：vp 0 · model 64 · bones 128（6×64）· eye 512 · fogp 528 ·
- * cam 544 · rightv 560 · upv 576 · fwdv 592 · sunv 608 · charl 624 ·
- * skyh 640（地平线 rgb + dayL）· skyz 656（天顶 rgb + 保留）· skyc 672（云色 rgb + 保留）·
- * bendv 688（四肢折角）· bendy 704（臂/腿折点）· ghost 720（叠影色 + 透明倍率）·
- * ovl 736（原版 overlay 混合：rgb + 系数）→ 752
+/* 布局：vp 0 · model 64 · bones 128（BONE_COUNT×64，现在 7 根 = 448）·
+ * 尾部 15 个 vec4（eye/fogp/cam/rightv/upv/fwdv/sunv/charl/skyh/skyz/skyc/
+ * bendv/bendy/ghost/ovl）从 128 + BONE_COUNT×64 开始，到 816 结束。
+ * 写的时候一律用 t + n，别再出现手算的绝对下标。
  */
 /* 尾部 vec4 的个数：eye/fogp/cam/rightv/upv/fwdv/sunv/charl/skyh/skyz/skyc/bendv/bendy/ghost/ovl
  * 不写死总字节数：以后加骨头（BONE_COUNT 变 7）只要这个数对，UBO 和 struct 一起长 */
@@ -716,22 +715,24 @@ export class WebGpuBackend {
     u.set(common.vp, 0);
     u.set(g.model, 16);
     u.set(g.bones, 32);
-    u[128] = common.eye[0]; u[129] = common.eye[1]; u[130] = common.eye[2]; u[131] = 0;
-    u[132] = common.fog[0]; u[133] = common.fog[1]; u[134] = 0; u[135] = 0;
-    u[136] = common.sky.tan; u[137] = common.sky.aspect; u[138] = common.t || 0; u[139] = 0;
-    u[140] = common.sky.right[0]; u[141] = common.sky.right[1]; u[142] = common.sky.right[2]; u[143] = 0;
-    u[144] = common.sky.up[0]; u[145] = common.sky.up[1]; u[146] = common.sky.up[2]; u[147] = 0;
-    u[148] = common.sky.fwd[0]; u[149] = common.sky.fwd[1]; u[150] = common.sky.fwd[2]; u[151] = 0;
+    /* 尾部字段的起点跟着骨骼数走：7 根骨时是 32 + 7×16 = 144 */
+    const t = 32 + BONE_COUNT * 16;
+    u[t + 0] = common.eye[0]; u[t + 1] = common.eye[1]; u[t + 2] = common.eye[2]; u[t + 3] = 0;
+    u[t + 4] = common.fog[0]; u[t + 5] = common.fog[1]; u[t + 6] = 0; u[t + 7] = 0;
+    u[t + 8] = common.sky.tan; u[t + 9] = common.sky.aspect; u[t + 10] = common.t || 0; u[t + 11] = 0;
+    u[t + 12] = common.sky.right[0]; u[t + 13] = common.sky.right[1]; u[t + 14] = common.sky.right[2]; u[t + 15] = 0;
+    u[t + 16] = common.sky.up[0]; u[t + 17] = common.sky.up[1]; u[t + 18] = common.sky.up[2]; u[t + 19] = 0;
+    u[t + 20] = common.sky.fwd[0]; u[t + 21] = common.sky.fwd[1]; u[t + 22] = common.sky.fwd[2]; u[t + 23] = 0;
     const atm = common.atm;
-    u[152] = atm.sun[0]; u[153] = atm.sun[1]; u[154] = atm.sun[2]; u[155] = 0;
-    u[156] = common.charLight?.[0] ?? 1; u[157] = common.charLight?.[1] ?? 0; u[158] = 0; u[159] = 0;
-    u[160] = atm.horizon[0]; u[161] = atm.horizon[1]; u[162] = atm.horizon[2]; u[163] = atm.dayL;
-    u[164] = atm.zenith[0]; u[165] = atm.zenith[1]; u[166] = atm.zenith[2]; u[167] = atm.dayL;
-    u[168] = atm.cloud[0]; u[169] = atm.cloud[1]; u[170] = atm.cloud[2]; u[171] = common.sunShade || 0;
-    u[172] = g.bend[0]; u[173] = g.bend[1]; u[174] = g.bend[2]; u[175] = g.bend[3];
-    u[176] = BEND_POINT.arm; u[177] = BEND_POINT.leg; u[178] = 0; u[179] = 0;
-    u[180] = g.tint[0]; u[181] = g.tint[1]; u[182] = g.tint[2]; u[183] = ONION_ALPHA;
-    u[184] = 1; u[185] = 1; u[186] = 1; u[187] = 1;
+    u[t + 24] = atm.sun[0]; u[t + 25] = atm.sun[1]; u[t + 26] = atm.sun[2]; u[t + 27] = 0;
+    u[t + 28] = common.charLight?.[0] ?? 1; u[t + 29] = common.charLight?.[1] ?? 0; u[t + 30] = 0; u[t + 31] = 0;
+    u[t + 32] = atm.horizon[0]; u[t + 33] = atm.horizon[1]; u[t + 34] = atm.horizon[2]; u[t + 35] = atm.dayL;
+    u[t + 36] = atm.zenith[0]; u[t + 37] = atm.zenith[1]; u[t + 38] = atm.zenith[2]; u[t + 39] = atm.dayL;
+    u[t + 40] = atm.cloud[0]; u[t + 41] = atm.cloud[1]; u[t + 42] = atm.cloud[2]; u[t + 43] = common.sunShade || 0;
+    u[t + 44] = g.bend[0]; u[t + 45] = g.bend[1]; u[t + 46] = g.bend[2]; u[t + 47] = g.bend[3];
+    u[t + 48] = BEND_POINT.arm; u[t + 49] = BEND_POINT.leg; u[t + 50] = 0; u[t + 51] = 0;
+    u[t + 52] = g.tint[0]; u[t + 53] = g.tint[1]; u[t + 54] = g.tint[2]; u[t + 55] = ONION_ALPHA;
+    u[t + 56] = 1; u[t + 57] = 1; u[t + 58] = 1; u[t + 59] = 1;
     this.device.queue.writeBuffer(slot.ubo, 0, u);
   }
 
@@ -869,22 +870,23 @@ export class WebGpuBackend {
     u.set(common.vp, 0);
     u.set(m.model, 16);
     u.set(m.bones, 32);
-    u[128] = common.eye[0]; u[129] = common.eye[1]; u[130] = common.eye[2]; u[131] = 0;
-    u[132] = common.fog[0]; u[133] = common.fog[1]; u[134] = 0; u[135] = 0;
-    u[136] = common.sky.tan; u[137] = common.sky.aspect; u[138] = common.t || 0; u[139] = 0;
-    u[140] = common.sky.right[0]; u[141] = common.sky.right[1]; u[142] = common.sky.right[2]; u[143] = 0;
-    u[144] = common.sky.up[0]; u[145] = common.sky.up[1]; u[146] = common.sky.up[2]; u[147] = 0;
-    u[148] = common.sky.fwd[0]; u[149] = common.sky.fwd[1]; u[150] = common.sky.fwd[2]; u[151] = 0;
+    const t = 32 + BONE_COUNT * 16;
+    u[t + 0] = common.eye[0]; u[t + 1] = common.eye[1]; u[t + 2] = common.eye[2]; u[t + 3] = 0;
+    u[t + 4] = common.fog[0]; u[t + 5] = common.fog[1]; u[t + 6] = 0; u[t + 7] = 0;
+    u[t + 8] = common.sky.tan; u[t + 9] = common.sky.aspect; u[t + 10] = common.t || 0; u[t + 11] = 0;
+    u[t + 12] = common.sky.right[0]; u[t + 13] = common.sky.right[1]; u[t + 14] = common.sky.right[2]; u[t + 15] = 0;
+    u[t + 16] = common.sky.up[0]; u[t + 17] = common.sky.up[1]; u[t + 18] = common.sky.up[2]; u[t + 19] = 0;
+    u[t + 20] = common.sky.fwd[0]; u[t + 21] = common.sky.fwd[1]; u[t + 22] = common.sky.fwd[2]; u[t + 23] = 0;
     const atm = common.atm;
-    u[152] = atm.sun[0]; u[153] = atm.sun[1]; u[154] = atm.sun[2]; u[155] = 0;
-    u[156] = m.light?.[0] ?? 1; u[157] = m.light?.[1] ?? 0; u[158] = 0; u[159] = 0;
-    u[160] = atm.horizon[0]; u[161] = atm.horizon[1]; u[162] = atm.horizon[2]; u[163] = atm.dayL;
-    u[164] = atm.zenith[0]; u[165] = atm.zenith[1]; u[166] = atm.zenith[2]; u[167] = atm.dayL;
-    u[168] = atm.cloud[0]; u[169] = atm.cloud[1]; u[170] = atm.cloud[2]; u[171] = common.sunShade || 0;
-    u[172] = 0; u[173] = 0; u[174] = 0; u[175] = 0;
-    u[176] = BEND_POINT.arm; u[177] = BEND_POINT.leg; u[178] = 0; u[179] = 0;
-    u[180] = 0; u[181] = 0; u[182] = 0; u[183] = 1;
-    u[184] = 1; u[185] = 1; u[186] = 1; u[187] = m.overlay ?? 1;
+    u[t + 24] = atm.sun[0]; u[t + 25] = atm.sun[1]; u[t + 26] = atm.sun[2]; u[t + 27] = 0;
+    u[t + 28] = m.light?.[0] ?? 1; u[t + 29] = m.light?.[1] ?? 0; u[t + 30] = 0; u[t + 31] = 0;
+    u[t + 32] = atm.horizon[0]; u[t + 33] = atm.horizon[1]; u[t + 34] = atm.horizon[2]; u[t + 35] = atm.dayL;
+    u[t + 36] = atm.zenith[0]; u[t + 37] = atm.zenith[1]; u[t + 38] = atm.zenith[2]; u[t + 39] = atm.dayL;
+    u[t + 40] = atm.cloud[0]; u[t + 41] = atm.cloud[1]; u[t + 42] = atm.cloud[2]; u[t + 43] = common.sunShade || 0;
+    u[t + 44] = 0; u[t + 45] = 0; u[t + 46] = 0; u[t + 47] = 0;
+    u[t + 48] = BEND_POINT.arm; u[t + 49] = BEND_POINT.leg; u[t + 50] = 0; u[t + 51] = 0;
+    u[t + 52] = 0; u[t + 53] = 0; u[t + 54] = 0; u[t + 55] = 1;
+    u[t + 56] = 1; u[t + 57] = 1; u[t + 58] = 1; u[t + 59] = m.overlay ?? 1;
     this.device.queue.writeBuffer(slot.ubo, 0, u);
   }
 
@@ -894,23 +896,23 @@ export class WebGpuBackend {
     u.set(s.vp, 0);
     u.set(s.model, 16);
     u.set(s.bones, 32);                                    /* 6 × 64 B = 384 B，到 512 */
-    u[128] = s.eye[0]; u[129] = s.eye[1]; u[130] = s.eye[2]; u[131] = 0;
-    u[132] = s.fog[0]; u[133] = s.fog[1]; u[134] = 0; u[135] = 0;
-    u[136] = s.sky.tan; u[137] = s.sky.aspect; u[138] = s.t || 0; u[139] = 0;
-    u[140] = s.sky.right[0]; u[141] = s.sky.right[1]; u[142] = s.sky.right[2]; u[143] = 0;
-    u[144] = s.sky.up[0]; u[145] = s.sky.up[1]; u[146] = s.sky.up[2]; u[147] = 0;
-    u[148] = s.sky.fwd[0]; u[149] = s.sky.fwd[1]; u[150] = s.sky.fwd[2]; u[151] = 0;
+    u[t + 0] = s.eye[0]; u[t + 1] = s.eye[1]; u[t + 2] = s.eye[2]; u[t + 3] = 0;
+    u[t + 4] = s.fog[0]; u[t + 5] = s.fog[1]; u[t + 6] = 0; u[t + 7] = 0;
+    u[t + 8] = s.sky.tan; u[t + 9] = s.sky.aspect; u[t + 10] = s.t || 0; u[t + 11] = 0;
+    u[t + 12] = s.sky.right[0]; u[t + 13] = s.sky.right[1]; u[t + 14] = s.sky.right[2]; u[t + 15] = 0;
+    u[t + 16] = s.sky.up[0]; u[t + 17] = s.sky.up[1]; u[t + 18] = s.sky.up[2]; u[t + 19] = 0;
+    u[t + 20] = s.sky.fwd[0]; u[t + 21] = s.sky.fwd[1]; u[t + 22] = s.sky.fwd[2]; u[t + 23] = 0;
     const atm = s.atm;
-    u[152] = atm.sun[0]; u[153] = atm.sun[1]; u[154] = atm.sun[2]; u[155] = 0;
-    u[156] = s.charLight?.[0] ?? 1; u[157] = s.charLight?.[1] ?? 0; u[158] = 0; u[159] = 0;
-    u[160] = atm.horizon[0]; u[161] = atm.horizon[1]; u[162] = atm.horizon[2]; u[163] = atm.dayL;
-    u[164] = atm.zenith[0]; u[165] = atm.zenith[1]; u[166] = atm.zenith[2]; u[167] = atm.dayL;
-    u[168] = atm.cloud[0]; u[169] = atm.cloud[1]; u[170] = atm.cloud[2]; u[171] = s.sunShade || 0;
+    u[t + 24] = atm.sun[0]; u[t + 25] = atm.sun[1]; u[t + 26] = atm.sun[2]; u[t + 27] = 0;
+    u[t + 28] = s.charLight?.[0] ?? 1; u[t + 29] = s.charLight?.[1] ?? 0; u[t + 30] = 0; u[t + 31] = 0;
+    u[t + 32] = atm.horizon[0]; u[t + 33] = atm.horizon[1]; u[t + 34] = atm.horizon[2]; u[t + 35] = atm.dayL;
+    u[t + 36] = atm.zenith[0]; u[t + 37] = atm.zenith[1]; u[t + 38] = atm.zenith[2]; u[t + 39] = atm.dayL;
+    u[t + 40] = atm.cloud[0]; u[t + 41] = atm.cloud[1]; u[t + 42] = atm.cloud[2]; u[t + 43] = s.sunShade || 0;
     const bd = s.bend || [0, 0, 0, 0];
-    u[172] = bd[0]; u[173] = bd[1]; u[174] = bd[2]; u[175] = bd[3];
-    u[176] = BEND_POINT.arm; u[177] = BEND_POINT.leg; u[178] = 0; u[179] = 0;
-    u[180] = 0; u[181] = 0; u[182] = 0; u[183] = 1;
-    u[184] = 1; u[185] = 1; u[186] = 1; u[187] = 1;
+    u[t + 44] = bd[0]; u[t + 45] = bd[1]; u[t + 46] = bd[2]; u[t + 47] = bd[3];
+    u[t + 48] = BEND_POINT.arm; u[t + 49] = BEND_POINT.leg; u[t + 50] = 0; u[t + 51] = 0;
+    u[t + 52] = 0; u[t + 53] = 0; u[t + 54] = 0; u[t + 55] = 1;
+    u[t + 56] = 1; u[t + 57] = 1; u[t + 58] = 1; u[t + 59] = 1;
     this.device.queue.writeBuffer(this.ubo, 0, u);
   }
 
