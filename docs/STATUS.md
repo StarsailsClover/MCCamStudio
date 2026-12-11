@@ -184,6 +184,16 @@ Ordered by "what unblocks the most".
   `mix(c, notGamma(c), 0.5)` for `c = 0.0392 + [0.48, 0.48, 1]·0.24`. Uniforms were dumped back out
   of the linked program to rule out a null location silently reading 0.
 
+Real hardware after the port (local Windows box, Edge headless new, Intel Iris Xe), both backends
+on the same save and the same frozen frames, canvas region only:
+
+| time | mean abs | max | > 8 | > 32 |
+|---|---|---|---|---|
+| 12:00 | 0.335 | 54 | 0.057 % | 0.003 % |
+| 17:33 | 0.581 | 52 | 0.049 % | 0.002 % |
+| 19:36 | 0.719 | 15 | 0.014 % | 0 |
+| 00:30 | 0.385 | 50 | 0.021 % | 0.001 % |
+
 Open on this axis: `blockLightFlicker` pinned to 0, night vision / darkness / boss overlay pinned
 to 0, `EMIT` still a name table instead of `Blocks.lightEmission`, and characters/mobs still on the
 old `lightMix` + `1 + 0.18·side`.
