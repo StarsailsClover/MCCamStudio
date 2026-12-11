@@ -716,3 +716,4 @@ input[type="range"]:hover::-webkit-slider-thumb { background: #e6e6e6; }
 .tl-marq { position: absolute; border: 1px dashed var(--sel-hi); background: rgba(92, 138, 212, .14); pointer-events: none; z-index: 4; }
 .tl-ruler { cursor: ew-resize; }
 .tl-lanes { cursor: default; }
+.tl-marq { border-color: rgba(92, 138, 212, .95); background: rgba(92, 138, 212, .2); }
