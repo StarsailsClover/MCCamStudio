@@ -79,7 +79,8 @@ export class WorldScene {
     /* 道具要在烘焙前塞进去：树冠投影、火把暖光都靠这一步 */
     const pm = new URLSearchParams(location.search).get('props');
     this.props = this.props === false ? 0 : applyProps(world, { wishTree: pm !== 'torches', wishTorch: pm !== 'tree' });
-    buildLight(world);
+    /* ?lightsrc=save|bake|auto：默认 auto —— 存档里两套光齐全就用存档的，缺一处就重算 */
+    buildLight(world, { src: new URLSearchParams(location.search).get('lightsrc') || 'auto' });
     this.world = world;
     this.assets = assets;
     const loadMs = performance.now() - t0;
@@ -123,8 +124,9 @@ export class WorldScene {
     if (!res.ok) throw new Error(`no struct ${name} (${res.status})`);
     const st = await parseStructure(await res.arrayBuffer());
     const { touched, size, k } = this.world.stamp(st, ox, oy, oz, yawK);
-    /* 贴进来的火把、灯笼要发光：光照是全局量，重新烘一遍最简单也最不容易漏 */
-    buildLight(this.world);
+    /* 贴进来的火把、灯笼要发光：光照是全局量，重新烘一遍最简单也最不容易漏。
+     * 这里必须强制烘——存档里的光是贴之前的样子，照抄会让新结构没有自己的光。 */
+    buildLight(this.world, { src: 'bake' });
     for (const h of this.chunks) this.backend.freeChunk?.(h);
     for (const h of this.water) this.backend.freeChunk?.(h);
     this.chunks = [];

@@ -14,13 +14,20 @@ export async function loadWorld({ base = 'world', regions, radius = 4, onChunk }
       const cx = ch.xPos, cz = ch.zPos;
       if (Math.abs(cx) > radius || Math.abs(cz) > radius) continue;
       const secs = new Map();
+      /* 存档里的光照：SkyLight / BlockLight 是每 section 2048 字节、4 bit 一格。
+       * 空 section 也要留着——它可能是「全黑的天光」，丢了就补不回来。 */
+      const light = { sky: new Map(), blk: new Map() };
+      const allSecYs = [];
       for (const s of ch.sections || []) {
+        allSecYs.push(s.Y);
+        if (s.SkyLight) light.sky.set(s.Y, s.SkyLight);
+        if (s.BlockLight) light.blk.set(s.Y, s.BlockLight);
         const p = paletteOf(s);
         if (!p || !p.nonAir) continue;
         secs.set(s.Y, p);
       }
       if (secs.size) {
-        const c = { cx, cz, secs };
+        const c = { cx, cz, secs, light, allSecYs, isLightOn: !!ch.isLightOn };
         chunks.set(`${cx},${cz}`, c);
         onChunk && onChunk(c);
       }

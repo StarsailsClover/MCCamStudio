@@ -23,20 +23,94 @@ export function lightFactor(l) {
   return 0.16 + 0.84 * Math.pow(l / 15, 1.8);
 }
 
-export function buildLight(world) {
+/* 4 bit/格的一层（2048 字节）解成 4096 个 0..15 的值。
+ * 索引与原版 DataLayer 一致：i = (y * 16 + z) * 16 + x，偶格低半字节、奇格高半字节。 */
+export function decodeLightLayer(bytes) {
+  const out = new Uint8Array(4096);
+  for (let i = 0; i < 4096; i++) {
+    const b = bytes[i >> 1];
+    out[i] = (i & 1) ? (b >> 4) : (b & 15);
+  }
+  return out;
+}
+
+/* 存档光照能不能直接用：要求每个区块都 isLightOn，且每个 section 两种光都有数组。
+ * 缺一个就别用——缺的 section 只能是 0，整片天空会塌成黑色，比「重算」错得离谱。 */
+export function saveLightCoverage(world) {
+  const chs = [...world.chunks.values()];
+  let secs = 0, sky = 0, blk = 0, lit = 0;
+  for (const c of chs) {
+    if (c.isLightOn) lit++;
+    for (const Y of c.allSecYs || []) {
+      secs++;
+      if (c.light?.sky.has(Y)) sky++;
+      if (c.light?.blk.has(Y)) blk++;
+    }
+  }
+  return { chunks: chs.length, lit, secs, sky, blk, ok: chs.length > 0 && lit === chs.length && sky === secs && blk === secs };
+}
+
+/* 直接把存档里的光铺进体积；没有数组的格子留 0（只有 ok 时才该走这条路） */
+function fillFromSave(world, L) {
+  const { x0, z0, y0, H, W, D, at } = L;
+  for (const c of world.chunks.values()) {
+    const cx = c.cx * 16, cz = c.cz * 16;
+    for (const [Y, bytes] of c.light.sky) {
+      const layer = decodeLightLayer(bytes);
+      for (let ly = 0; ly < 16; ly++) {
+        const wy = Y * 16 + ly;
+        if (wy < y0 || wy >= y0 + H) continue;
+        for (let lz = 0; lz < 16; lz++) for (let lx = 0; lx < 16; lx++) {
+          L.sky[at(cx + lx, wy, cz + lz)] = layer[(ly * 16 + lz) * 16 + lx];
+        }
+      }
+    }
+    for (const [Y, bytes] of c.light.blk) {
+      const layer = decodeLightLayer(bytes);
+      for (let ly = 0; ly < 16; ly++) {
+        const wy = Y * 16 + ly;
+        if (wy < y0 || wy >= y0 + H) continue;
+        for (let lz = 0; lz < 16; lz++) for (let lx = 0; lx < 16; lx++) {
+          L.blk[at(cx + lx, wy, cz + lz)] = layer[(ly * 16 + lz) * 16 + lx];
+        }
+      }
+    }
+  }
+}
+
+export function buildLight(world, { src = 'auto' } = {}) {
   const t0 = performance.now();
   const [x0, z0, x1, z1] = world.bounds;
   const W = x1 - x0, D = z1 - z0;
+  const cov = saveLightCoverage(world);
+  const useSave = src === 'save' ? cov.chunks > 0 : (src === 'auto' ? cov.ok : false);
+  /* 读存档光时高度范围要按「所有 section」算——空 section 里也有天光，
+   * 它们的 Y 不在 secs 里，用 secs 会把天上那几层切掉。 */
   let y0 = Infinity, y1 = -Infinity;
   for (const c of world.chunks.values()) {
-    for (const Y of c.secs.keys()) { y0 = Math.min(y0, Y * 16); y1 = Math.max(y1, Y * 16 + 16); }
+    for (const Y of (useSave ? (c.allSecYs || []) : c.secs.keys())) { y0 = Math.min(y0, Y * 16); y1 = Math.max(y1, Y * 16 + 16); }
   }
+  /* 只读光的区块可能一个非空 section 都没有，退回用全部 section 的高度范围 */
+  if (!Number.isFinite(y0)) {
+    for (const c of world.chunks.values()) {
+      for (const Y of c.allSecYs || []) { y0 = Math.min(y0, Y * 16); y1 = Math.max(y1, Y * 16 + 16); }
+    }
+  }
+  if (!Number.isFinite(y0)) { y0 = 0; y1 = 16; }
   const H = y1 - y0;
   const N = W * D * H;
   const at = (x, y, z) => ((y - y0) * D + (z - z0)) * W + (x - x0);
 
   const sky = new Uint8Array(N);
   const blk = new Uint8Array(N);
+  /* 存档光够用就整个跳过烘焙：重算的光会把「本来就该黑」的洞穴、被遮挡的角落重新点亮 */
+  if (useSave) {
+    const L = { sky, blk, at, x0, z0, x1, z1, y0, y1, W, D, H, ms: 0, src: 'save', coverage: cov };
+    fillFromSave(world, L);
+    L.ms = performance.now() - t0;
+    world.light = L;
+    return L;
+  }
   const kind = new Uint8Array(N);           // 0 空气 / 1 实心 / 2 半透（水、叶）
   const top = new Int16Array(W * D).fill(y0 - 1);
 
@@ -88,8 +162,9 @@ export function buildLight(world) {
   for (let i = 0; i < N; i++) if (blk[i] > 0) q[qt++] = i;
   spread(blk, q, qh, qt, W, D, H, kind, at);
 
-  world.light = { sky, blk, at, x0, z0, x1, z1, y0, y1, W, D, H, ms: performance.now() - t0 };
-  return world.light;
+  const L = { sky, blk, at, x0, z0, x1, z1, y0, y1, W, D, H, ms: performance.now() - t0, src: 'bake', coverage: cov };
+  world.light = L;
+  return L;
 }
 
 /* 六向 BFS：每格亮度 = 源 − (半透?2:1)，只会变亮时重推 */
