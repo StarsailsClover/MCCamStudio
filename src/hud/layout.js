@@ -270,3 +270,79 @@ export function armorSprite(kind = 'empty') {
 export function airSprite(kind = 'empty') {
   return kind === 'full' ? 'minecraft:hud/air' : `minecraft:hud/air_${kind}`;
 }
+
+/* -------------------------------------------------------------------------
+ * H3 容器族：工作台 / 熔炉 / 箱子 / 潜影盒
+ *
+ * 槽位来自 26.4：
+ *   - CraftingMenu：result (124,35)，3×3 craft (30,17)，player (8,84)
+ *   - AbstractFurnaceMenu：input (56,17)，fuel (56,53)，result (116,35)，player (8,84)
+ *   - ChestMenu：chest (8,18) 9×rows，player y = 18 + rows*18 + 13
+ *   - ShulkerBoxMenu：shulker (8,18) 9×3，player (8,84)
+ * 背景可见尺寸来自对应 Screen：crafting/furnace 176×166，generic_54 176×(114+rows*18)，
+ * shulker 176×167；generic_54 必须按 Screen 的两段 blit，不能直接拉整张 256×256。
+ * ---------------------------------------------------------------------- */
+
+export const CONTAINERS = Object.freeze({
+  crafting_table: Object.freeze({ texture: 'mccs:gui/container/crafting_table', w: 176, h: 166, title: [29, 6], inventoryY: 72 }),
+  furnace: Object.freeze({ texture: 'mccs:gui/container/furnace', w: 176, h: 166, title: null, inventoryY: 72 }),
+  generic_54: Object.freeze({ texture: 'mccs:gui/container/generic_54', w: 176, h: 222, title: [8, 6], inventoryY: 128, rows: 6 }),
+  chest_3: Object.freeze({ texture: 'mccs:gui/container/generic_54', w: 176, h: 168, title: [8, 6], inventoryY: 74, rows: 3 }),
+  shulker_box: Object.freeze({ texture: 'mccs:gui/container/shulker_box', w: 176, h: 167, title: [8, 6], inventoryY: 73 }),
+});
+
+function playerSlots(x, y) {
+  const main = [];
+  for (let row = 0; row < 3; row++) {
+    for (let col = 0; col < 9; col++) main.push({ id: `main.${row}.${col}`, x: x + col * 18, y: y + row * 18, w: 16, h: 16 });
+  }
+  const hotbar = Array.from({ length: 9 }, (_, col) => ({ id: `hotbar.${col}`, x: x + col * 18, y: y + 58, w: 16, h: 16 }));
+  return { main, hotbar };
+}
+
+function grid(prefix, x, y, cols, rows) {
+  const out = [];
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < cols; col++) {
+      out.push({ id: `${prefix}.${row}.${col}`, x: x + col * 18, y: y + row * 18, w: 16, h: 16 });
+    }
+  }
+  return out;
+}
+
+/** 容器布局；返回 GUI 像素坐标。 */
+export function containerLayout(screenId, guiWidth, guiHeight, { items = {} } = {}) {
+  const def = CONTAINERS[screenId];
+  if (!def) throw new Error(`containerLayout: unknown screen ${screenId}`);
+  const x = intDiv2(guiWidth - def.w);
+  const y = intDiv2(guiHeight - def.h);
+  const player = playerSlots(x + 8, y + (screenId === 'crafting_table' || screenId === 'furnace' || screenId === 'shulker_box' ? 84 : (def.rows || 6) * 18 + 31));
+  const slots = { main: player.main, hotbar: player.hotbar };
+  let all = [...player.main, ...player.hotbar];
+  if (screenId === 'crafting_table') {
+    slots.result = { id: 'result', x: x + 124, y: y + 35, w: 16, h: 16 };
+    slots.crafting = grid('craft', x + 30, y + 17, 3, 3);
+    all = [slots.result, ...slots.crafting, ...all];
+  } else if (screenId === 'furnace') {
+    slots.input = { id: 'input', x: x + 56, y: y + 17, w: 16, h: 16 };
+    slots.fuel = { id: 'fuel', x: x + 56, y: y + 53, w: 16, h: 16 };
+    slots.result = { id: 'result', x: x + 116, y: y + 35, w: 16, h: 16 };
+    all = [slots.input, slots.fuel, slots.result, ...all];
+  } else if (screenId === 'generic_54' || screenId === 'chest_3') {
+    const rows = def.rows;
+    slots.chest = grid('chest', x + 8, y + 18, 9, rows);
+    all = [...slots.chest, ...all];
+  } else if (screenId === 'shulker_box') {
+    slots.shulker = grid('shulker', x + 8, y + 18, 9, 3);
+    all = [...slots.shulker, ...all];
+  }
+  const title = def.title ? [x + def.title[0], y + def.title[1]] : null;
+  return {
+    screenId, x, y, w: def.w, h: def.h,
+    texture: def.texture, rows: def.rows || 0,
+    title, inventoryTitle: [x + 8, y + def.inventoryY],
+    slots, all,
+    emptyIcons: {},
+    items,
+  };
+}

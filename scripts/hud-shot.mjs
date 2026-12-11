@@ -17,6 +17,7 @@ const kv = (name) => {
 const mode = kv('mode') || 'inventory';
 const scale = kv('scale') || '3';
 const slot = kv('slot') || '0';
+const screen = kv('screen') || 'crafting_table';
 
 const MIME = {
   '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png',
@@ -55,7 +56,7 @@ page.on('console', (m) => { if (m.type() === 'error') console.log('CONSOLE', m.t
 page.on('response', (r) => {
   if (r.status() >= 400) console.log('HTTP', r.status(), r.url().replace(/^http:\/\/[^/]+/, ''));
 });
-const base = `http://127.0.0.1:${server.address().port}/hud.html?mode=${encodeURIComponent(mode)}&scale=${encodeURIComponent(scale)}&slot=${encodeURIComponent(slot)}`;
+const base = `http://127.0.0.1:${server.address().port}/hud.html?mode=${encodeURIComponent(mode)}&scale=${encodeURIComponent(scale)}&slot=${encodeURIComponent(slot)}&screen=${encodeURIComponent(screen)}`;
 await page.goto(base, { waitUntil: 'load' });
 await page.waitForFunction('window.__hudReady === true', { timeout: 60000 });
 const err = await page.evaluate(() => window.__hudError || '');
@@ -63,6 +64,6 @@ if (err) throw new Error(err);
 await new Promise((r) => setTimeout(r, 350));
 fs.mkdirSync(path.dirname(OUT), { recursive: true });
 await page.screenshot({ path: OUT, fullPage: false });
-console.log(`saved ${OUT} ${WIDTH}×${HEIGHT} (${mode}, ${scale}×, slot ${slot})`);
+console.log(`saved ${OUT} ${WIDTH}×${HEIGHT} (${mode}, ${scale}×, slot ${slot}, screen ${screen})`);
 await browser.close();
 server.close();

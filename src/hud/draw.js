@@ -6,7 +6,7 @@
  */
 //    GitHub@StarsailsClover
 import {
-  hotbarLayout, inventoryLayout, statusLayout as layoutStatus,
+  hotbarLayout, inventoryLayout, containerLayout, statusLayout as layoutStatus,
   heartSprite as heartId, foodSprite as foodId, armorSprite as armorId, airSprite as airId,
 } from './layout.js';
 
@@ -296,4 +296,59 @@ export function drawHud(ctx, opts = {}) {
   const hotbar = drawHotbar(ctx, opts);
   const status = drawStatus(ctx, opts);
   return { hotbar, status };
+}
+
+const CONTAINER_TITLES = Object.freeze({
+  crafting_table: 'Crafting',
+  furnace: 'Furnace',
+  generic_54: 'Chest',
+  chest_3: 'Chest',
+  shulker_box: 'Shulker Box',
+});
+
+/**
+ * H3 容器族：工作台 / 熔炉 / 箱子 / 潜影盒。
+ * 背景和槽位按 26.4 Screen/Menu 坐标；物品图标仍由调用方传入。
+ */
+export function drawContainer(ctx, {
+  assets,
+  screenId = 'crafting_table',
+  guiWidth = 320,
+  guiHeight = 240,
+  items = {},
+  labels = {},
+}) {
+  if (!assets) throw new Error('drawContainer: assets required');
+  const L = containerLayout(screenId, guiWidth, guiHeight);
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  const bg = assets.get(L.texture);
+  if (screenId === 'generic_54' || screenId === 'chest_3') {
+    const topH = L.rows * 18 + 17;
+    ctx.drawImage(bg, 0, 0, L.w, topH, L.x, L.y, L.w, topH);
+    ctx.drawImage(bg, 0, 126, L.w, 96, L.x, L.y + topH, L.w, 96);
+  } else {
+    ctx.drawImage(bg, 0, 0, L.w, L.h, L.x, L.y, L.w, L.h);
+  }
+
+  ctx.font = '8px "MC Bitmap", "MC Unifont", monospace';
+  ctx.textBaseline = 'top';
+  ctx.fillStyle = '#404040';
+  const title = labels.title || CONTAINER_TITLES[screenId] || screenId;
+  if (L.title) {
+    ctx.fillText(title, L.title[0], L.title[1]);
+  } else {
+    const tw = ctx.measureText(title).width;
+    ctx.fillText(title, Math.floor(L.x + (L.w - tw) / 2), L.y + 6);
+  }
+  const inventoryTitle = labels.inventoryTitle === undefined ? 'Inventory' : labels.inventoryTitle;
+  if (inventoryTitle) ctx.fillText(inventoryTitle, L.inventoryTitle[0], L.inventoryTitle[1]);
+
+  for (const s of L.all) {
+    const entry = items[s.id];
+    const img = imageOf(entry);
+    if (img) ctx.drawImage(img, s.x, s.y, s.w, s.h);
+  }
+  ctx.restore();
+  return L;
 }

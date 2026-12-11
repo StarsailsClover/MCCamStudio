@@ -30,7 +30,21 @@
             <button type="button" data-mode="hud">状态 HUD</button>
             <button type="button" data-mode="hotbar">快捷栏</button>
             <button type="button" data-mode="inventory">物品栏</button>
+            <button type="button" data-mode="container">容器</button>
           </div>
+        </section>
+
+        <section class="hud-block" id="container-controls" hidden>
+          <h2>容器</h2>
+          <label class="hud-row" for="screen"><span>界面</span></label>
+          <select id="screen">
+            <option value="crafting_table">工作台</option>
+            <option value="furnace">熔炉</option>
+            <option value="generic_54">箱子 6 行</option>
+            <option value="chest_3">箱子 3 行</option>
+            <option value="shulker_box">潜影盒</option>
+          </select>
+          <p class="hud-hint">背景按 Screen 可见区 blit；槽位来自 CraftingMenu / AbstractFurnaceMenu / ChestMenu / ShulkerBoxMenu。</p>
         </section>
 
         <section class="hud-block" id="hotbar-controls">

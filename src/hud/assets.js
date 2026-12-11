@@ -79,6 +79,13 @@ export const H2_ASSETS = Object.freeze([
 ]);
 
 /** H3 状态条 / 准星 / 经验条所需资产；心形变体一次全载，避免状态切换时闪空。 */
+export const H3_CONTAINER_ASSETS = Object.freeze([
+  'mccs:gui/container/crafting_table',
+  'mccs:gui/container/furnace',
+  'mccs:gui/container/generic_54',
+  'mccs:gui/container/shulker_box',
+]);
+
 export const H3_ASSETS = Object.freeze([
   'minecraft:hud/experience_bar_background',
   'minecraft:hud/experience_bar_progress',
@@ -100,4 +107,5 @@ export const H3_ASSETS = Object.freeze([
       [false, true].flatMap((hardcore) =>
         [false, true].map((blinking) =>
           `minecraft:hud/heart/${prefix}${hardcore ? 'hardcore_' : ''}${half}${blinking ? '_blinking' : ''}`)))),
+  ...H3_CONTAINER_ASSETS,
 ]);

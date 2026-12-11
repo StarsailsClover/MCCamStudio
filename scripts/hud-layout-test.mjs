@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
   hotbarLayout, inventoryLayout, INVENTORY, statusLayout, heartSprite, foodSprite, armorSprite, airSprite,
+  containerLayout,
 } from '../src/hud/layout.js';
 import { H3_ASSETS } from '../src/hud/assets.js';
 
@@ -58,7 +59,7 @@ const manifestIds = new Set(manifest.assets.map((a) => a.id));
 for (const id of H3_ASSETS) assert.ok(manifestIds.has(id), `H3 asset missing: ${id}`);
 
 /* 绘制顺序：背景先画，槽位/空图标后画。用假 ctx 记录 drawImage。 */
-const { drawHotbar, drawInventory, drawStatus } = await import('../src/hud/draw.js');
+const { drawHotbar, drawInventory, drawStatus, drawContainer } = await import('../src/hud/draw.js');
 const calls = [];
 const labels = [];
 const ctx = {
@@ -122,4 +123,48 @@ assert.equal(calls.filter((c) => c[0] === 'minecraft:hud/food_empty').length, 10
 assert.equal(calls.filter((c) => c[0] === 'minecraft:hud/food_full').length, 10, '10 full food');
 assert.equal(calls.filter((c) => c[0] === 'minecraft:hud/crosshair').length, 1);
 assert.equal(labels.filter((l) => l[0] === '7').length, 5, 'XP level 7 has 4 shadows + 1 fill');
-console.log(`hud layout: hotbar 9 / inventory 46 / status 10 hearts / 176×166 · 坐标通过`);
+/* H3 容器族：工作台 / 熔炉 / 箱子 / 潜影盒。 */
+const ct = containerLayout('crafting_table', 320, 240);
+assert.equal(ct.x, 72); assert.equal(ct.y, 37); assert.equal(ct.w, 176); assert.equal(ct.h, 166);
+assert.deepEqual(ct.slots.result, { id: 'result', x: 196, y: 72, w: 16, h: 16 });
+assert.deepEqual(ct.slots.crafting[0], { id: 'craft.0.0', x: 102, y: 54, w: 16, h: 16 });
+assert.deepEqual(ct.slots.crafting[8], { id: 'craft.2.2', x: 138, y: 90, w: 16, h: 16 });
+assert.deepEqual(ct.slots.main[0], { id: 'main.0.0', x: 80, y: 121, w: 16, h: 16 });
+assert.deepEqual(ct.title, [101, 43]);
+assert.deepEqual(ct.inventoryTitle, [80, 109]);
+
+const fu = containerLayout('furnace', 320, 240);
+assert.deepEqual(fu.slots.input, { id: 'input', x: 128, y: 54, w: 16, h: 16 });
+assert.deepEqual(fu.slots.fuel, { id: 'fuel', x: 128, y: 90, w: 16, h: 16 });
+assert.deepEqual(fu.slots.result, { id: 'result', x: 188, y: 72, w: 16, h: 16 });
+assert.equal(fu.title, null, 'furnace title is centered at render time');
+
+const chest = containerLayout('generic_54', 320, 240);
+assert.equal(chest.h, 222); assert.equal(chest.y, 9);
+assert.equal(chest.slots.chest.length, 54);
+assert.deepEqual(chest.slots.chest[0], { id: 'chest.0.0', x: 80, y: 27, w: 16, h: 16 });
+assert.deepEqual(chest.slots.main[0], { id: 'main.0.0', x: 80, y: 148, w: 16, h: 16 });
+assert.deepEqual(chest.slots.hotbar[0], { id: 'hotbar.0', x: 80, y: 206, w: 16, h: 16 });
+assert.equal(chest.inventoryTitle[1], 137);
+
+const sh = containerLayout('shulker_box', 320, 240);
+assert.equal(sh.h, 167); assert.equal(sh.y, 36);
+assert.equal(sh.slots.shulker.length, 27);
+assert.deepEqual(sh.slots.main[0], { id: 'main.0.0', x: 80, y: 120, w: 16, h: 16 });
+
+calls.length = 0;
+labels.length = 0;
+const cl = drawContainer(ctx, { assets, screenId: 'furnace', guiWidth: 320, guiHeight: 240 });
+assert.deepEqual(calls[0], ['mccs:gui/container/furnace', 0, 0, 176, 166, 72, 37, 176, 166]);
+assert.equal(cl.all.length, 39);
+assert.deepEqual(labels, [['Furnace', 139, 43], ['Inventory', 80, 109]]);
+
+calls.length = 0;
+labels.length = 0;
+drawContainer(ctx, { assets, screenId: 'generic_54', guiWidth: 320, guiHeight: 240 });
+assert.deepEqual(calls, [
+  ['mccs:gui/container/generic_54', 0, 0, 176, 125, 72, 9, 176, 125],
+  ['mccs:gui/container/generic_54', 0, 126, 176, 96, 72, 134, 176, 96],
+], 'generic_54 必须按 Screen 两段 blit');
+assert.deepEqual(labels, [['Chest', 80, 15], ['Inventory', 80, 137]]);
+console.log(`hud layout: hotbar 9 / inventory 46 / status 10 hearts / containers 4 / 176×166 · 坐标通过`);

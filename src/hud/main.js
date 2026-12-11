@@ -1,8 +1,8 @@
 /* HUDStudio：H2 快捷栏/物品栏 + H3 状态条预览，不接玩法状态。 */
 //    GitHub@StarsailsClover
 import { loadHudAssets, H2_ASSETS, H3_ASSETS } from './assets.js';
-import { drawHotbar, drawInventory, drawHud } from './draw.js';
-import { inventoryLayout, hotbarLayout, statusLayout } from './layout.js';
+import { drawHotbar, drawInventory, drawHud, drawContainer } from './draw.js';
+import { inventoryLayout, hotbarLayout, statusLayout, containerLayout } from './layout.js';
 
 const GUI_W = 320;
 const GUI_H = 240;
@@ -14,12 +14,15 @@ const slotInput = document.getElementById('slot');
 const slotOut = document.getElementById('slot-out');
 const scaleInput = document.getElementById('scale');
 const effectInput = document.getElementById('stat-effect');
+const screenInput = document.getElementById('screen');
 
 let assets = null;
-const validMode = ['hotbar', 'inventory', 'hud'];
+const validMode = ['hotbar', 'inventory', 'hud', 'container'];
 let mode = validMode.includes(q.get('mode')) ? q.get('mode') : 'hud';
 let scale = Math.max(2, Math.min(4, Number(q.get('scale')) || 3));
 let selectedSlot = Math.max(0, Math.min(8, Number(q.get('slot')) || 0));
+let screenId = q.get('screen') || 'crafting_table';
+if (!['crafting_table', 'furnace', 'generic_54', 'chest_3', 'shulker_box'].includes(screenId)) screenId = 'crafting_table';
 let state = {
   health: Math.max(0, Math.min(40, Number(q.get('health')) || 16)),
   absorption: Math.max(0, Math.min(20, Number(q.get('absorption')) || 4)),
@@ -79,6 +82,8 @@ function render() {
     drawHotbar(ctx, { assets, guiWidth: GUI_W, guiHeight: GUI_H, selectedSlot });
   } else if (mode === 'inventory') {
     drawInventory(ctx, { assets, guiWidth: GUI_W, guiHeight: GUI_H });
+  } else if (mode === 'container') {
+    drawContainer(ctx, { assets, screenId, guiWidth: GUI_W, guiHeight: GUI_H });
   } else {
     drawHud(ctx, {
       assets, guiWidth: GUI_W, guiHeight: GUI_H, selectedSlot,
@@ -92,7 +97,8 @@ function render() {
   document.querySelectorAll('[data-mode]').forEach((b) => {
     b.classList.toggle('act', b.dataset.mode === mode);
   });
-  document.getElementById('hotbar-controls').hidden = mode === 'inventory';
+  document.getElementById('hotbar-controls').hidden = mode === 'inventory' || mode === 'container';
+  document.getElementById('container-controls').hidden = mode !== 'container';
   document.querySelectorAll('[data-stat]').forEach((el) => {
     const out = document.getElementById(`stat-${el.dataset.stat}-out`);
     if (out) out.value = String(el.value);
@@ -105,15 +111,20 @@ function render() {
     ? hotbarLayout(GUI_W, GUI_H, selectedSlot)
     : mode === 'inventory'
       ? inventoryLayout(GUI_W, GUI_H)
-      : statusLayout(GUI_W, GUI_H, { ...s, attackIndicator: 'crosshair' });
+      : mode === 'container'
+        ? containerLayout(screenId, GUI_W, GUI_H)
+        : statusLayout(GUI_W, GUI_H, { ...s, attackIndicator: 'crosshair' });
   if (mode === 'hotbar') {
     status.textContent = `快捷栏 · ${L.w}×${L.h} · 选中 ${selectedSlot} · selection ${L.selection.w}×${L.selection.h} · ${scale}×`;
   } else if (mode === 'inventory') {
     status.textContent = `物品栏 · ${L.w}×${L.h} · ${L.all.length} 槽 · 槽位步进 18 · ${scale}×`;
+  } else if (mode === 'container') {
+    status.textContent = `容器 · ${screenId} · ${L.w}×${L.h} · ${L.all.length} 槽 · ${scale}×`;
   } else {
     status.textContent = `状态 HUD · 生命 ${s.health}/20 · 护甲 ${s.armor} · 饥饿 ${s.food}/20 · 氧气 ${s.airSupply}/300 · XP ${Math.round(s.xpProgress * 100)}% · ${scale}×`;
   }
-  window.__hudState = { mode, scale, selectedSlot, ...s };
+  screenInput.value = screenId;
+  window.__hudState = { mode, scale, selectedSlot, screenId, ...s };
 }
 
 function bind() {
@@ -129,6 +140,10 @@ function bind() {
   });
   scaleInput.addEventListener('change', () => {
     scale = Math.max(2, Math.min(4, Number(scaleInput.value) || 3));
+    render();
+  });
+  screenInput.addEventListener('change', () => {
+    screenId = screenInput.value;
     render();
   });
   document.querySelectorAll('[data-stat], #stat-effect').forEach((el) => {
