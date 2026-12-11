@@ -248,3 +248,25 @@ export function applyTrack(idle, track, t, auto = {}) {
   face.open = got.face.open || 0;
   return { pose, face };
 }
+
+/* ── 导出时长对齐整循环 ──
+ * 动作是按「一个循环」写的：录 1.5 个循环，成片会断在半空、首尾接不上。
+ * 往上取最小的整数倍；没有动作（duration<=0）就原样返回，调用方自己决定要不要提示。
+ * 上限 max 是因为导出是实时的（60 s 的片子要跑 60 s），不是播放器。
+ */
+export function alignToLoops(seconds, duration, max = 60) {
+  const s = Math.max(0, Number(seconds) || 0);
+  const d = Number(duration) || 0;
+  if (!(d > 0)) return { seconds: s, loops: 0, capped: false, duration: 0 };
+  /* 4 s × 3 在浮点里可能落在 11.999999999，先减一个 epsilon 再 ceil，
+   * 否则「正好三个循环」会被抬成四个 */
+  let n = Math.max(1, Math.ceil((s - 1e-6) / d));
+  let out = n * d;
+  let capped = false;
+  if (out > max) {
+    n = Math.max(1, Math.floor((max + 1e-6) / d));
+    out = n * d;
+    capped = true;
+  }
+  return { seconds: +out.toFixed(4), loops: n, capped, duration: d };
+}

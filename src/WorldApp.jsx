@@ -7,7 +7,7 @@ import { probe, wantedBackend, rememberBackend } from './world/backends/index.js
 import { decodeSkin, holeCount } from './lib/skin.js';
 import { encodeCanvas } from './lib/encode.js';
 import { idlePose } from './lib/pose.js';
-import { applyTrack, evaluateTrack } from './lib/timeline.js';
+import { applyTrack, evaluateTrack, alignToLoops } from './lib/timeline.js';
 import { ACTION_BY_ID, ACTION_OPTIONS } from './lib/actions.js';
 import { trackVideo, loadEngine, mediaPipeInfer, sampleVideo, canSeek, seekOnce, probeDuration } from './lib/videoTrack.js';
 import { poseFromLandmarks } from './lib/poseTrack.js';
@@ -443,6 +443,18 @@ export default function App() {
     const d = id === 'custom' ? customRef.current?.duration : ACTION_BY_ID[id]?.duration;
     /* durRef 也当场写：useEffect 要等下一帧才跑，range 的 max 会闪一下旧值 */
     if (d) { durRef.current = d; secRef.current = d; setSeconds(d); }
+  };
+
+  /* 导出时长对齐整循环。动作是按一个循环写的，录 1.5 个循环会断在半空；
+   * 按钮只改「这一次录多长」，不动预览时长/轨道时长 —— 那是两件事。 */
+  const alignLoops = () => {
+    const d = durRef.current || 0;
+    const r = alignToLoops(secRef.current, d);
+    if (!r.loops) { setStatus('先选一条动作：没有循环长度可以对'); return; }
+    secRef.current = r.seconds;
+    setSeconds(r.seconds);
+    setStatus(`导出时长对齐到 ${r.loops} 个循环：${d.toFixed(2)}s × ${r.loops} = ${r.seconds.toFixed(2)}s`
+      + (r.capped ? '（撞到 60s 上限）' : ''));
   };
 
   const fileRef = useRef(null);
@@ -1370,6 +1382,13 @@ export default function App() {
     };
     window.__fog = (a, b) => { if (sceneRef.current) sceneRef.current.fog = [a, b]; };
     window.__sec = (v) => { secRef.current = v; setSeconds(v); };
+    /* 整循环对齐：不传参数只读，传 true 就按当前动作对齐一次（导出面板那个按钮的等价物） */
+    window.__alignLoops = (go) => {
+      const d = durRef.current || 0;
+      const r = alignToLoops(secRef.current, d);
+      if (go) { secRef.current = r.seconds; setSeconds(r.seconds); }
+      return { ...r, now: secRef.current };
+    };
     window.__export = () => exportMp4();
     window.__pinCam = (v) => { pinCamRef.current = !!v; setPinCam(!!v); return pinCamRef.current; };
     window.__backend = () => ({ name: sceneRef.current?.backendName, info: backendInfo, caps, prefer });
@@ -1968,8 +1987,18 @@ export default function App() {
         <section>
           <h2>导出</h2>
           <label>时长 {seconds}s
-            <input type="range" min="2" max="12" step="1" value={seconds} onChange={(e) => { secRef.current = +e.target.value; setSeconds(+e.target.value); }} />
+            <input type="range" min="2" max="60" step="0.5" value={seconds}
+              onChange={(e) => { secRef.current = +e.target.value; setSeconds(+e.target.value); }} />
           </label>
+          <div className="row">
+            <button onClick={alignLoops} disabled={!durRef.current}
+              title="按当前动作的长度往上取整循环，成片首尾能接上">对齐整循环</button>
+            <span className="mono dim">{
+              durRef.current
+                ? `${durRef.current.toFixed(2)}s × ${Math.max(1, Math.ceil((seconds - 1e-6) / durRef.current))} = ${(Math.max(1, Math.ceil((seconds - 1e-6) / durRef.current)) * durRef.current).toFixed(2)}s`
+                : '没有动作长度'
+            }</span>
+          </div>
           <label className="check">
             <input type="checkbox" checked={pinCam} onChange={(e) => { pinCamRef.current = e.target.checked; setPinCam(e.target.checked); }} />
             {' '}用当前机位录（不自动运镜）

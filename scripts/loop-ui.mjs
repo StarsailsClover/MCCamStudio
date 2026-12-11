@@ -111,6 +111,18 @@ ok('状态栏那行「· 循环」跟着消失', await page.evaluate(() => {
   return !!p && !p.includes('循环');
 }));
 
+/* 导出时长对齐整循环：7s 的成片对着 4s 的循环，应该是 2 个循环 8s */
+await page.evaluate(() => window.__sec(7));
+await new Promise((r) => setTimeout(r, 200));
+const hasBtn = await page.evaluate(() => [...document.querySelectorAll('button')].some((b) => b.textContent.trim() === '对齐整循环'));
+ok('导出面板上有「对齐整循环」', hasBtn);
+await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === '对齐整循环')?.click());
+await new Promise((r) => setTimeout(r, 300));
+const al = await page.evaluate(() => window.__alignLoops());
+ok('对齐后是整循环（7s / 4s → 8s，2 个循环）', al.loops === 2 && al.seconds === 8, JSON.stringify(al));
+ok('状态栏报了对齐结果', /对齐到 2 个循环/.test(await page.evaluate(() => document.querySelector('.status')?.textContent || '')),
+  await page.evaluate(() => document.querySelector('.status')?.textContent));
+
 await page.screenshot({ path: process.argv[2] ? path.join(process.argv[2], 'loop-ui.png') : 'out/loop-ui.png', clip: { x: 0, y: 0, width: 380, height: 1000 } });
 await browser.close();
 server.close();
