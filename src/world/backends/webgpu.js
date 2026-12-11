@@ -14,8 +14,9 @@ const SAMPLES = 4;
  */
 /* 尾部 vec4 的个数：eye/fogp/cam/rightv/upv/fwdv/sunv/charl/skyh/skyz/skyc/bendv/bendy/ghost/ovl
  * 不写死总字节数：以后加骨头（BONE_COUNT 变 7）只要这个数对，UBO 和 struct 一起长
- * 本轮 +4：光照贴图的环境光/天光色/方块光色/三系数（lma lms lmb lmf） */
-const UBO_TAIL_VEC4 = 19;
+ * 本轮 +4：光照贴图的环境光/天光色/方块光色/三系数（lma lms lmb lmf）
+ * 再 +3：云的网格原点 / 颜色+透明度 / 雾终点（clo clc clx） */
+const UBO_TAIL_VEC4 = 22;
 const UBO_BYTES = 128 + BONE_COUNT * 64 + UBO_TAIL_VEC4 * 16;
 /* 天体一个 quad 的顶点字节数：6 顶点 × (vec3 位置 + vec2 uv) */
 const CEL_STRIDE = 6 * 20;
@@ -44,6 +45,9 @@ struct U {
   lms: vec4f,
   lmb: vec4f,
   lmf: vec4f,
+  clo: vec4f,
+  clc: vec4f,
+  clx: vec4f,
 };
 @group(0) @binding(0) var<uniform> u: U;
 `;
@@ -255,35 +259,34 @@ struct EOut {
 }
 `;
 
+/* 云：26.4 的云是 12×4×12 的格子方块（CloudRenderer.buildMesh），
+ * 顶点 = 相对原点的位置 + 面朝向明暗；颜色来自 CloudColor，透明度按
+ * clouds.fsh 的 linear_fog_value(dist, 0, FogCloudsEnd) 线性衰减。 */
 const WGSL_CLOUD = `
 ${U_STRUCT}
+struct VIn {
+  @location(0) pos: vec3f,
+  @location(1) shade: f32,
+};
 struct VOut {
   @builtin(position) clip: vec4f,
-  @location(0) ndc: vec2f,
+  @location(0) shade: f32,
+  @location(1) dist: f32,
 };
-@group(0) @binding(1) var cloudTex: texture_2d<f32>;
-@group(0) @binding(2) var cloudSmp: sampler;
 
-@vertex fn vs(@builtin(vertex_index) i: u32) -> VOut {
-  var pts = array<vec2f, 3>(vec2f(-1.0, -1.0), vec2f(3.0, -1.0), vec2f(-1.0, 3.0));
+@vertex fn vs(v: VIn) -> VOut {
   var o: VOut;
-  o.clip = vec4f(pts[i], 0.9999, 1.0);
-  o.ndc = pts[i];
+  let p = v.pos + u.clo.xyz;
+  o.shade = v.shade;
+  o.dist = length(p - u.eye.xyz);
+  o.clip = u.vp * vec4f(p, 1.0);
   return o;
 }
 
 @fragment fn fs(i: VOut) -> @location(0) vec4f {
-  let d = normalize(u.rightv.xyz * (i.ndc.x * u.cam.x * u.cam.y) + u.upv.xyz * (i.ndc.y * u.cam.x) + u.fwdv.xyz);
-  if (d.y < 0.02) { discard; }
-  let t = (192.0 - u.eye.y) / d.y;
-  if (t <= 0.0) { discard; }
-  let wxz = u.eye.xz + d.xz * t;
-  let c = textureSample(cloudTex, cloudSmp, wxz / 1536.0 + vec2f(u.cam.z * 0.0016, 0.0));
-  if (c.a < 0.5) { discard; }
-  let dist = length(d.xz) * t;
-  let fade = 1.0 - smoothstep(620.0, 1500.0, dist);
-  if (fade <= 0.004) { discard; }
-  return vec4f(u.skyc.xyz, fade * 0.9);
+  let a = u.clc.a * (1.0 - clamp(i.dist / max(u.clx.x, 1.0), 0.0, 1.0));
+  if (a < 0.004) { discard; }
+  return vec4f(u.clc.rgb * i.shade, a);
 }
 `;
 
@@ -547,7 +550,15 @@ export class WebGpuBackend {
       }],
     }, { depth: true, blend: true, additive: true, sky: true });
     this.pipeSky = await this.pipeline(WGSL_SKY, null, { depth: true, blend: false, sky: true });
-    this.pipeCloud = await this.pipeline(WGSL_CLOUD, null, { depth: true, blend: true, sky: true });
+    this.pipeCloud = await this.pipeline(WGSL_CLOUD, {
+      buffers: [{
+        arrayStride: 16,
+        attributes: [
+          { shaderLocation: 0, offset: 0, format: 'float32x3' },
+          { shaderLocation: 1, offset: 12, format: 'float32' },
+        ],
+      }],
+    }, { depth: true, blend: true, sky: true });
     this.pipeShadow = await this.pipeline(WGSL_SHADOW, {
       buffers: [{
         arrayStride: 20,
@@ -570,6 +581,11 @@ export class WebGpuBackend {
 
     this.bgSky = device.createBindGroup({
       layout: this.pipeSky.getBindGroupLayout(0),
+      entries: [{ binding: 0, resource: { buffer: this.ubo } }],
+    });
+    /* 云只要主 UBO 一个 binding；'auto' 布局按管线各自生成，必须单独建一份 */
+    this.bgCloud = device.createBindGroup({
+      layout: this.pipeCloud.getBindGroupLayout(0),
       entries: [{ binding: 0, resource: { buffer: this.ubo } }],
     });
     /* 星野 / 扇形各一份 176 字节的小 UBO：两份分开，一帧里要连着画、参数不同 */
@@ -724,29 +740,18 @@ export class WebGpuBackend {
     this.device.queue.copyExternalImageToTexture({ source: img }, { texture: this.atlas }, [img.width, img.height]);
   }
 
-  /* 云贴图：单独一张 REPEAT 纹理，跟图集分开，免得重复采样被 clamp 到边 */
-  setClouds({ data, size }) {
+  /* 云网格：跨格时才重传；偏移、颜色、雾终点都走主 UBO 的尾部，不另开绑定 */
+  setCloudMesh({ verts }) {
     const device = this.device;
-    const tex = device.createTexture({
-      size: [size, size],
-      format: 'rgba8unorm',
-      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
-    });
-    device.queue.writeTexture({ texture: tex }, data, { bytesPerRow: size * 4, rowsPerImage: size }, [size, size]);
-    const smp = device.createSampler({
-      magFilter: 'nearest', minFilter: 'nearest',
-      addressModeU: 'repeat', addressModeV: 'repeat',
-    });
-    this.cloudTex?.destroy();
-    this.cloudTex = tex;
-    this.bgCloud = device.createBindGroup({
-      layout: this.pipeCloud.getBindGroupLayout(0),
-      entries: [
-        { binding: 0, resource: { buffer: this.ubo } },
-        { binding: 1, resource: tex.createView() },
-        { binding: 2, resource: smp },
-      ],
-    });
+    const need = Math.max(16, verts.byteLength);
+    if (!this.cloudBuf || need > this.cloudCap) {
+      this.cloudBuf?.destroy();
+      this.cloudCap = Math.max(need, this.cloudCap * 2, 4096);
+      this.cloudBuf = device.createBuffer({ size: this.cloudCap, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+    }
+    device.queue.writeBuffer(this.cloudBuf, 0, verts);
+    this.cloudQuads = verts.length / 24;
+    this.cloudVertsRef = verts;
   }
 
   uploadChunk(data) {
@@ -1027,6 +1032,12 @@ export class WebGpuBackend {
     u[t + 64] = lm.skyColor[0]; u[t + 65] = lm.skyColor[1]; u[t + 66] = lm.skyColor[2]; u[t + 67] = 0;
     u[t + 68] = lm.blockTint[0]; u[t + 69] = lm.blockTint[1]; u[t + 70] = lm.blockTint[2]; u[t + 71] = 0;
     u[t + 72] = lm.skyFactor; u[t + 73] = lm.blockFactor; u[t + 74] = lm.brightness; u[t + 75] = 0;
+    /* 云：网格原点 / 颜色+透明度 / 雾终点 */
+    const co = s.cloudOrigin || [0, 192.33, 0];
+    const cc = s.cloudColor || [1, 1, 1];
+    u[t + 76] = co[0]; u[t + 77] = co[1]; u[t + 78] = co[2]; u[t + 79] = 0;
+    u[t + 80] = cc[0]; u[t + 81] = cc[1]; u[t + 82] = cc[2]; u[t + 83] = s.cloudAlpha ?? 0.8;
+    u[t + 84] = s.cloudEnd || 2048; u[t + 85] = 0; u[t + 86] = 0; u[t + 87] = 0;
     this.device.queue.writeBuffer(this.ubo, 0, u);
   }
 
@@ -1120,10 +1131,12 @@ export class WebGpuBackend {
       pass.draw(s.skyFan.length / 4);
     }
 
-    if (this.bgCloud && s.clouds !== false) {
+    if (this.cloudBuf && this.bgCloud && s.clouds !== false && s.cloudMesh && s.cloudMesh.verts.length) {
+      if (s.cloudMesh.verts !== this.cloudVertsRef) this.setCloudMesh(s.cloudMesh);
       pass.setPipeline(this.pipeCloud);
       pass.setBindGroup(0, this.bgCloud);
-      pass.draw(3);
+      pass.setVertexBuffer(0, this.cloudBuf);
+      pass.draw(s.cloudMesh.verts.length / 4);
     }
 
     if (this.bgTerrain && s.chunks.length) {

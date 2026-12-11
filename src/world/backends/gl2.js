@@ -162,25 +162,29 @@ void main(){
 }`;
 
 /* 云层：视线打到 y=192 平面求交，平铺一张块状噪声；不在几何里，所以永远切不到远平面 */
+/* 云：26.4 的云是 12×4×12 的格子方块（CloudRenderer.buildMesh）。
+ * 顶点里带的是相对原点的坐标 + 面朝向明暗，颜色来自 CloudColor uniform，
+ * 透明度按 clouds.fsh 的 linear_fog_value(dist, 0, FogCloudsEnd) 衰减。 */
+const VS_CLOUD = `#version 300 es
+in vec3 aPos; in float aShade;
+uniform mat4 uVP; uniform vec3 uOrigin, uEye;
+out float vShade; out float vDist;
+void main(){
+  vec3 p = aPos + uOrigin;
+  vShade = aShade;
+  vDist = length(p - uEye);
+  gl_Position = uVP * vec4(p, 1.0);
+}`;
+
 const FS_CLOUD = `#version 300 es
 precision highp float;
-in vec2 vNdc;
-uniform vec3 uRight, uUp, uFwd, uEye;
-uniform float uTan, uAspect, uT;
-uniform sampler2D uClouds; uniform vec3 uCloudCol;
+in float vShade; in float vDist;
+uniform vec4 uColor; uniform float uEnd;
 out vec4 o;
 void main(){
-  vec3 d = normalize(uRight * (vNdc.x * uTan * uAspect) + uUp * (vNdc.y * uTan) + uFwd);
-  if (d.y < 0.02) discard;
-  float t = (192.0 - uEye.y) / d.y;
-  if (t <= 0.0) discard;
-  vec2 wxz = uEye.xz + d.xz * t;
-  vec4 c = texture(uClouds, wxz / 1536.0 + vec2(uT * 0.0016, 0.0));
-  if (c.a < 0.5) discard;
-  float dist = length(d.xz) * t;
-  float fade = 1.0 - smoothstep(620.0, 1500.0, dist);
-  if (fade <= 0.004) discard;
-  o = vec4(uCloudCol, fade * 0.9);
+  float a = uColor.a * (1.0 - clamp(vDist / uEnd, 0.0, 1.0));
+  if (a < 0.004) discard;
+  o = vec4(uColor.rgb * vShade, a);
 }`;
 
 const VS_SHADOW = `#version 300 es
@@ -263,7 +267,7 @@ export class Gl2Backend {
     this.progT = this.program(VS_TERRAIN, FS_TERRAIN);
     this.progC = this.program(VS_CHAR, FS_CHAR);
     this.progSky = this.program(VS_SKY, FS_SKY);
-    this.progCloud = this.program(VS_SKY, FS_CLOUD);
+    this.progCloud = this.program(VS_CLOUD, FS_CLOUD);
     this.progE = this.program(VS_EYE, FS_EYE);
     this.progSh = this.program(VS_SHADOW, FS_SHADOW);
     /* 摄影棚地面：只有位置和颜色，不参与光照、不采纹理 */
@@ -285,16 +289,19 @@ export class Gl2Backend {
     }
     gl.bindVertexArray(null);
 
-    /* 云层复用全屏三角形，但按 progCloud 自己的 attribute location 建 VAO */
+    /* 云：顶点数随云量变，缓冲按需扩容（一跨格就整块重传） */
     this.cloudVao = gl.createVertexArray();
     gl.bindVertexArray(this.cloudVao);
-    const cloudBuf = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, cloudBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    this.cloudBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.cloudBuf);
+    this.cloudCap = 0;
     {
-      const l = gl.getAttribLocation(this.progCloud, 'aPos');
-      gl.enableVertexAttribArray(l);
-      gl.vertexAttribPointer(l, 2, gl.FLOAT, false, 0, 0);
+      const lp = gl.getAttribLocation(this.progCloud, 'aPos');
+      const ls = gl.getAttribLocation(this.progCloud, 'aShade');
+      gl.enableVertexAttribArray(lp);
+      gl.vertexAttribPointer(lp, 3, gl.FLOAT, false, 16, 0);
+      gl.enableVertexAttribArray(ls);
+      gl.vertexAttribPointer(ls, 1, gl.FLOAT, false, 16, 12);
     }
     gl.bindVertexArray(null);
 
@@ -412,19 +419,18 @@ export class Gl2Backend {
     this.moonTex = this.textureLinear(moon);
   }
 
-  /* 云贴图：REPEAT，最近邻，保持原版那种块状边 */
-  setClouds({ data, size }) {
+  /* 云网格：跨格时才重传，偏移每帧走 uniform */
+  setCloudMesh({ verts }) {
     const gl = this.gl;
-    if (this.cloudTex) gl.deleteTexture(this.cloudTex);
-    const t = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, t);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, size, size, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
-    this.cloudTex = t;
+    if (!verts || !verts.length) { this.cloudCap = 0; return; }
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.cloudBuf);
+    if (verts.length > this.cloudCap) {
+      this.cloudCap = verts.length;
+      gl.bufferData(gl.ARRAY_BUFFER, verts, gl.DYNAMIC_DRAW);
+    } else {
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, verts);
+    }
+    this.cloudCount = verts.length / 4;
   }
 
   textureLinear(img) {
@@ -758,25 +764,24 @@ export class Gl2Backend {
       gl.depthMask(true);
     }
 
-    /* 云层：紧贴天空之后、地形之前，深度永远让位给地面 */
-    if (this.cloudTex && s.clouds !== false) {
+    /* 云：紧贴天空之后、地形之前（原版是单独一趟再合成，这里直接叠上去）。
+     * 深度让给地面，所以不测也不写 */
+    if (s.cloudMesh && s.cloudMesh.verts.length && s.clouds !== false) {
       const p = this.progCloud;
       gl.useProgram(p);
       gl.depthMask(false);
       gl.disable(gl.DEPTH_TEST);
-      gl.uniform3fv(this.u(p, 'uRight'), sky.right);
-      gl.uniform3fv(this.u(p, 'uUp'), sky.up);
-      gl.uniform3fv(this.u(p, 'uFwd'), sky.fwd);
+      gl.uniformMatrix4fv(this.u(p, 'uVP'), false, vp);
+      gl.uniform3fv(this.u(p, 'uOrigin'), s.cloudOrigin);
       gl.uniform3fv(this.u(p, 'uEye'), eye);
-      gl.uniform1f(this.u(p, 'uTan'), sky.tan);
-      gl.uniform1f(this.u(p, 'uAspect'), sky.aspect);
-      gl.uniform1f(this.u(p, 'uT'), s.t || 0);
-      gl.uniform3fv(this.u(p, 'uCloudCol'), atm.cloud);
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, this.cloudTex);
-      gl.uniform1i(this.u(p, 'uClouds'), 0);
+      gl.uniform4f(this.u(p, 'uColor'), s.cloudColor[0], s.cloudColor[1], s.cloudColor[2], s.cloudAlpha ?? 0.8);
+      gl.uniform1f(this.u(p, 'uEnd'), s.cloudEnd || 2048);
+      if (s.cloudMesh.verts !== this.cloudVerts) {
+        this.setCloudMesh(s.cloudMesh);
+        this.cloudVerts = s.cloudMesh.verts;
+      }
       gl.bindVertexArray(this.cloudVao);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.drawArrays(gl.TRIANGLES, 0, this.cloudCount || 0);
       gl.bindVertexArray(null);
       gl.enable(gl.DEPTH_TEST);
       gl.depthMask(true);

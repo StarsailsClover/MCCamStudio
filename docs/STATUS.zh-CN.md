@@ -15,7 +15,8 @@
 | 方块模型（1303 个、六面 UV、非立方体几何） | 完成 | 与原版截图并排比对 |
 | 网格（剔除、逐角 AO、`FaceBakery` 面朝向明暗、一区块一 draw call） | 完成 | 目视 + 帧时间 |
 | 地形光照（26.4 `lightmap.fsh` 直译，`?gamma=`） | 完成 | 单测 + 端到端比值对手算 |
-| 水通道、天空、云、两档雾 | 完成 | 目视 |
+| 水通道、天空、两档雾 | 完成 | 目视 |
+| 云（26.4 的 12×4×12 格子、`clouds.png` 掩码、滚动、逐面明暗、云雾） | 完成 | `cloud-test` + 正午/黄昏/午夜定格，fancy 与 fast 各一张 |
 | 角色骨骼（盒子、UV、姿态、片段、时间轴） | 完成 | 按 `HumanoidModel`/`PlayerModel` 数值渲染比对 |
 | 怪物骨骼（僵尸、骷髅、苦力怕） | 完成 | 按 `HumanoidRenderer` 等数值渲染比对 |
 | WorldClip（attack/hurt/swell/death）与 `sampleHold`/`phase` 定格 | 完成 | 定相位出帧 |
@@ -160,7 +161,28 @@
 这条线上还没做：`blockLightFlicker` 固定 0、夜视/黑暗/Boss 压暗固定 0、`EMIT` 仍是名字表而不是
 `Blocks.lightEmission`、角色和生物还在旧的 `lightMix` 加 `1 + 0.18·side`。
 
-## 六、需要拍板的两件事
+## 六、云（这一轮）
+
+程序噪声平面已经删掉，`clouds.js` 改成按原版建网格，数据来自 `textures/environment/clouds.png`
+（`scripts/bake-clouds.mjs` 把 alpha 掩码烘成 `public/world/clouds.min.json`，65 536 格里 18 103 格
+有云，11 KB）：
+
+- 格子是 `12×4×12` 格方块；`prepare` 的滚动是 `gameTime % (w*400) + partial` tick、每 tick `0.03`
+  格、z 加 `3.96`，再按 `w*12` / `h*12` 取模。顶点是格内坐标、原点走 uniform，所以滚动不重建。
+- 面规则照抄 `buildExtrudedCell`：`BELOW_CLOUDS` 不画 `UP`、`ABOVE_CLOUDS` 不画 `DOWN`，侧面只在
+  邻居为空**且**格子在相机那一半时画，相机周围 `|x|<=1 && |z|<=1` 再补六面内壁。`FAST` 走
+  `buildFlatCell`——一个 `DOWN` 四边形，带**顶面**颜色。
+- 明暗是 `clouds.vsh` 的 `0.7 / 1.0 / 0.8 / 0.8 / 0.9 / 0.9`；内壁不换色（`FLAG_USE_TOP_COLOR`
+  只有 flat 用）。两个后端里旧的每帧噪声贴图和视线求交都已删除。
+- `cloudRange` 默认 **128** 区块（原版 `IntRange(2,128)`），雾终点 `min(range*16, 2048)`。这条很
+  关键：`clouds.fsh` 是**从 0 距离**开始线性衰减，半径给小了整层会被雾吃光——移植完头几张截图
+  一片云都看不见就是这个原因，不是没画出来（纯色调试着色器证明几何是在的）。
+- 代价：128 区块整圈 36 718 个四边形 / 3.36 MB，重建一次 37 ms，且只在相机跨 12 格方块时发生。
+
+回归：`scripts/cloud-test.mjs`（42 条：常量、位序、整周期绕回、`partialTicks`、格内原点、三个
+相机位置、六条剔除条件、内壁九格、flat 明暗、顶点范围，以及按 128 区块建一次真实贴图）。
+
+## 七、需要拍板的两件事
 
 - 这一轮四个中文提交要不要改写？它们的 hash 与另一台机器的提交交错，改写会连带改别人的 hash。
   当前做法：历史不动，从这次起用英文 conventional commit。

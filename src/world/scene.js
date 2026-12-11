@@ -9,7 +9,7 @@ import { parseStructure } from '../struct/nbtStruct.js';
 import { meshChunk } from './mesher.js';
 import { buildLight, lightFactor } from './light.js';
 import { buildCharGeometry, BONE_COUNT, BONE_INDEX, BONES } from '../lib/charGeom.js';
-import { makeCloudTexture } from './clouds.js';
+import { loadCloudCells, cloudScroll, cloudOrigin, buildCloudMesh, cameraCloudPos } from './clouds.js';
 import { applyProps, placeAnimDemo } from './props.js';
 import { loadTimelines, tickFromHour, atmosphericFog, renderDistanceFog, rgbOf } from './env.js';
 import { lightmapParams } from './lightmap.js';
@@ -40,7 +40,10 @@ export class WorldScene {
     this.canvas = canvas;
     this.backend = backend;
     this.backendName = backend.name;
-    this.clouds = new URLSearchParams(location.search).get('clouds') !== 'off';
+    /* CloudStatus：off / fast（平面，只有底面）/ fancy（挤出成方块，默认） */
+    this.cloudStatus = new URLSearchParams(location.search).get('clouds') || 'fancy';
+    this.clouds = this.cloudStatus !== 'off';
+    this.cloudFancy = this.cloudStatus !== 'fast';
     this.props = new URLSearchParams(location.search).get('props') !== 'off';
     /* options.gamma()：原版亮度滑杆，默认 0.5。?gamma=0 完全线性，?gamma=1 最亮 */
     const g = new URLSearchParams(location.search).get('gamma');
@@ -151,15 +154,34 @@ export class WorldScene {
     this.animHandle = null;
     this.animStamp = -1;
     this.animVerts = 0;
-    if (this.clouds !== false) this.backend.setClouds(this.cloudTex || (this.cloudTex = makeCloudTexture()));
+    /* 云：原版是 12×4×12 的格子方块，格子在哪儿由 clouds.png 的 alpha 决定（bake 成位图）。
+     * 位图只有 11 KB，不管开关都先加载 —— 否则用 ?clouds=off 打开再点开视图菜单的云层，没有数据可建 */
+    this.cloudCells = await loadCloudCells(`${base}/clouds.min.json`);
+    this.cloudMesh = null;
+    this.cloudKey = '';
     /* 视距边缘要藏进雾里，否则会看到世界的「切面」。距离按 FogRenderer.setupFog 的
      * 渲染距离项算（rd - clamp(rd/10,4,64) .. rd），不是手挑的比例。 */
     this.radius = radius;
     this.fog = renderDistanceFog(radius);
+    /* options.renderCloudsDistance：IntRange(2,128)，默认 128 区块（Options 里写死）。
+     * 云网格半径 = ceil(range*16/12) 格，雾终点 = min(range*16, visual/cloud_fog_end_distance=2048)；
+     * clouds.fsh 是从 0 距离就开始线性衰减，所以半径给小了云会整片淡到看不见 —— 必须按原版 128。 */
+    const cr = parseInt(new URLSearchParams(location.search).get('cloudrange'), 10);
+    this.cloudRange = Number.isFinite(cr) ? Math.max(2, Math.min(128, cr)) : 128;
+    /* 云层高度来自 dimension_type visual/cloud_height（overworld 192.33） */
+    this.cloudHeight = 192.33;
     this.stats = { chunks: list.length, quads: this.quads, waterQuads: wq, props: this.props, loadMs, meshMs: this.meshMs, mb: this.vertBytes / 1048576, lightMs: world.light?.ms || 0, backend: this.backendName };
     return this.stats;
   }
 
+
+  /* 视图菜单里的云开关：关掉只是不画，网格留着；重新打开要按当前格子重建 */
+  setClouds(on) {
+    this.clouds = !!on;
+    this.cloudStatus = on ? (this.cloudFancy ? 'fancy' : 'fast') : 'off';
+    if (!on) this.cloudMesh = null;
+    this.cloudKey = '';
+  }
 
   /* 把 public/struct/<name>.nbt 贴到世界坐标；返回受影响的区块数。
    * 粘贴是低频操作，直接整批重建网格——按区块增量替换要维护「旧缓冲清理 +
@@ -315,6 +337,8 @@ export class WorldScene {
       horizon: atmosphericFog({ fog: env.fog, sky: env.sky, renderDistanceChunks: this.radius || 8 }),
       zenith: env.sky,
       cloud: env.cloud.slice(0, 3),
+      /* visual/cloud_color 的 alpha（#ccffffff → 0.8），云整体透明度 */
+      cloudA: env.cloud[3] ?? 1,
       skyK: env.skyLightFactor,                              // visual/sky_light_factor：1 → 0.24
       dayL: Math.max(0, Math.min(1, env.skyLightLevel / 15)), // gameplay/sky_light_level：15 → 4
       /* 光照贴图的另外三项：都是 EnvironmentAttributes 的属性，不走时间曲线 */
@@ -559,6 +583,28 @@ export class WorldScene {
       });
     }
 
+    /* 云的滚动：CloudRenderer.prepare 用 levelRenderState.gameTime（tick）做时钟。
+     * 网格只在跨格 / 相机翻过云层 / 画质切换时重建，偏移每帧走 uniform */
+    if (this.cloudCells && this.clouds !== false) {
+      const gameTime = Math.floor(t * 20);
+      const partial = t * 20 - gameTime;
+      const sc = cloudScroll({
+        gameTime, partial, width: this.cloudCells.w, height: this.cloudCells.h,
+        camX: eye[0], camZ: eye[2],
+      });
+      this.cloudVec = cloudOrigin(sc, this.cloudHeight);
+      const pos = cameraCloudPos(this.cloudHeight, eye[1]);
+      const key = `${sc.cellX},${sc.cellZ},${this.cloudFancy ? 1 : 0},${pos}`;
+      if (!this.cloudMesh || key !== this.cloudKey) {
+        this.cloudMesh = buildCloudMesh({
+          clouds: this.cloudCells, cellX: sc.cellX, cellZ: sc.cellZ,
+          radiusChunks: this.cloudRange, bottomY: this.cloudHeight, camY: eye[1],
+          fancy: this.cloudFancy,
+        });
+        this.cloudKey = key;
+      }
+    }
+
     /* 给无头验证留一份：叠了哪些部位是「看不见的配置」，只能这样确认生效 */
     this.lastGhostParts = ghostList ? ghostList.map((g) => (g.parts ? g.parts.slice() : null)) : null;
     this.backend.render({
@@ -566,7 +612,12 @@ export class WorldScene {
       /* 原版光照贴图参数：ambient / skyLightColor / blockLightTint + 三个系数 */
       lightmap: lightmapParams(atm, { gamma: this.gamma }),
       sky: { right, up, fwd: f, tan: Math.tan(fov / 2), aspect },
-      chunks: this.animHandle ? [...visible, this.animHandle] : visible, water, shadow, studio, model, bones, bend, charLight, t, clouds: this.clouds, eyes,
+      chunks: this.animHandle ? [...visible, this.animHandle] : visible, water, shadow, studio, model, bones, bend, charLight, t,
+      clouds: this.clouds, cloudMesh: this.cloudMesh, cloudOrigin: this.cloudVec,
+      cloudColor: atm.cloud, cloudAlpha: atm.cloudA,
+      /* AtmosphericFogEnvironment.setupFog：cloudEnd = min(cloudRange*16, CLOUD_FOG_END_DISTANCE=2048) */
+      cloudEnd: Math.min(this.cloudRange * 16, 2048),
+      eyes,
       ghosts: ghostList,
       mobs,
       /* 太阳落下去就把这一项平滑退掉，免得月亮位置还在给方块打方向光 */

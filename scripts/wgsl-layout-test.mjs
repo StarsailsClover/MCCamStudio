@@ -87,14 +87,20 @@ const ov = fields.find((f) => f.name === 'ovl');
 ok('bendv 紧跟在衣服之后、bendy 紧跟 bendv', bv && by && bv.off + 16 === by.off);
 ok('ghost 紧跟 bendy', gh && by.off + 16 === gh.off);
 ok('ovl 紧跟 ghost', ov && gh.off + 16 === ov.off);
-/* 光照贴图这四格：顺序错了就是拿环境光当天光色用，画面会整体偏色 */
+/* 光照贴图四格 + 云三格：顺序错了就是拿环境光当天光色用、或云画到原点去 */
 const lma = fields.find((f) => f.name === 'lma');
 const lms = fields.find((f) => f.name === 'lms');
 const lmb = fields.find((f) => f.name === 'lmb');
 const lmf = fields.find((f) => f.name === 'lmf');
-ok('lma→lms→lmb→lmf 依次紧跟 ovl 并收在 UBO 末尾',
+const clo = fields.find((f) => f.name === 'clo');
+const clc = fields.find((f) => f.name === 'clc');
+const clx = fields.find((f) => f.name === 'clx');
+ok('lma→lms→lmb→lmf 依次紧跟 ovl',
   lma && lms && lmb && lmf && ov.off + 16 === lma.off && lma.off + 16 === lms.off
-  && lms.off + 16 === lmb.off && lmb.off + 16 === lmf.off && total === lmf.off + 16);
+  && lms.off + 16 === lmb.off && lmb.off + 16 === lmf.off);
+ok('clo→clc→clx 紧跟 lmf 并收在 UBO 末尾',
+  clo && clc && clx && lmf.off + 16 === clo.off && clo.off + 16 === clc.off
+  && clc.off + 16 === clx.off && total === clx.off + 16);
 
 /* 同一个 render pass 里，一块 buffer 的同一段只能写一次。
  * queue.writeBuffer 是「立即入队」，pass 里的每个 draw 看到的都是提交前最后一次写入的内容——

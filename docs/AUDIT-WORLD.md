@@ -5,10 +5,10 @@ two backends' shading. Baseline: **Minecraft Java 26.4**, read off the decompile
 shipped data — every number below either comes from a vanilla class or from a baked asset, and each
 row names where.
 
-Verdict: **the block world is done to the reverse-engineered baseline; the two remaining fidelity
-gaps are the lightmap curve and clouds, and the missing feature families are weather, save entities
-and block-entity detail.** Nothing on the block path is a "looks about right" constant any more
-except the two called out in section 2.
+Verdict: **the block world is done to the reverse-engineered baseline, clouds and lightmap
+included; the missing feature families are weather, save entities and block-entity detail.**
+Nothing on the block path is a "looks about right" constant any more except the knobs listed in
+section 2, each of which names the vanilla field it stands in for.
 
 ---
 
@@ -30,10 +30,11 @@ except the two called out in section 2.
 | Sun / moon | sprites extracted to `world/env/sun.png` (32×32) and `moon_phases.png` (4×2), `buildCelestialQuad` + `applyCelestialBodyTransform` (corners ±1, `translate(0,100,0)`, scale 30/20); `sunAngleOf(hour) = (hour−12)/24·2π` | `SkyRenderer#buildCelestialQuad`, `Timelines.SUN_ANGLE` |
 | Water | separate pass, alpha 0.78, surface at 0.875, flat tint instead of an atlas sample | `LiquidBlockRenderer` |
 | Contact shadow | one 0.5-radius blob under each body | vanilla entity shadow |
+| Clouds | `clouds.js`: 12×4×12 cells from the baked `clouds.png` alpha mask, `prepare` scroll (400 ticks/cell, 0.03 blocks/tick, z +3.96), `buildExtrudedCell` face rules, `clouds.vsh` per-face shades, linear fog from 0 to `min(range*16, 2048)` | `CloudRenderer`, `clouds.vsh` |
 | Backend parity | `parity_dusk` on real hardware: mean \|d\| **0.543**, max 45, 0.001 % of the canvas above 32 — one-pixel MSAA edges on the sun's rim | — |
 
-Regression cover: `scripts/test-all.mjs --node` (25 groups), `wgsl-layout-test` (14), `sky-mesh-test`
-(41), `sky-env-test` (36), `biome-tint-test` (29).
+Regression cover: `scripts/test-all.mjs --node` (28 groups), `wgsl-layout-test` (16), `cloud-test`
+(42), `lightmap-test` (32), `sky-mesh-test` (41), `sky-env-test` (36), `biome-tint-test` (29).
 
 ---
 
@@ -62,14 +63,35 @@ Verified end-to-end, not by eye: at 00:30 the sky-lit ground comes out at 0.278 
 the noon value, which is the hand-computed `mix(c, notGamma(c), 0.5)` of
 `0.0392 + [0.48, 0.48, 1]·0.24`.
 
-### 2.2 Clouds are a procedural noise, not the vanilla cloud texture
-`clouds.js` generates a 128×128 tileable lattice noise and the fragment shader intersects the view
-ray with `y = 192`. Vanilla draws a textured cloud plane from `textures/environment/clouds.png` with
-its own scroll, height from `dimension_type` and colour from the timeline.
+### 2.2 Clouds are the 26.4 grid, not a texture plane
+`clouds.js` now builds the vanilla cloud mesh. The old version sampled a 128×128 noise tile on the
+`y = 192` plane inside the fragment shader; vanilla has no such plane.
 
-- **Visible as**: cloud shapes that never match a real client, no scroll drift, no cloud-height
-  differences between dimensions.
-- **Cost**: small. Extract the texture, add the scroll uniform, keep the ray/plane intersection.
+What `CloudRenderer` actually does, and what we mirror:
+
+- **Cells are 12×4×12 blocks** (`CELL_SIZE_IN_BLOCKS = 12`, `relativeTopY = relativeBottomY + 4`).
+  A cell exists when `textures/environment/clouds.png` has `ARGB.alpha >= 10` there
+  (`isCellEmpty`); the atlas is 256×256, so one tile spans 3072 blocks.
+- **Where the grid sits** (`prepare`): `offset = gameTime % (width*400) + partialTicks`,
+  `cloudX = camX + offset*0.03`, `cloudZ = camZ + 3.96`, both wrapped by `width*12` / `height*12`,
+  then split into `cellX/cellZ` plus `xInCell/zInCell`. Our vertex data is cell-relative and the
+  grid origin goes out as a uniform, so scrolling costs no rebuild.
+- **Which faces get drawn** (`buildExtrudedCell`): `UP` unless the camera is `BELOW_CLOUDS`, `DOWN`
+  unless `ABOVE_CLOUDS`; a side only when that neighbour is empty *and* the cell is on the camera's
+  half (`NORTH` needs `z > 0`, `WEST` needs `x > 0`, …); plus six interior faces for the `|x|<=1 &&
+  |z|<=1` ring around the camera. `FAST` is `buildFlatCell`: one `DOWN` quad with the *top* colour.
+- **Shading** (`clouds.vsh`): `DOWN 0.7 / UP 1.0 / NORTH 0.8 / SOUTH 0.8 / WEST 0.9 / EAST 0.9`,
+  times `CloudColor`. Interior faces are *not* recoloured — `FLAG_USE_TOP_COLOR` belongs to the flat
+  path only.
+- **Range and fog**: mesh radius `ceil(cloudRange*16/12)` cells, `cloudRange` default **128** chunks
+  (`options.renderCloudsDistance = IntRange(2,128)`), `cloudEnd = min(cloudRange*16,
+  visual/cloud_fog_end_distance = 2048)`, and `clouds.fsh` fades `alpha *= 1 - linear_fog_value(d,
+  0, cloudEnd)` — i.e. **the fade starts at distance 0**, so a small `cloudRange` makes the whole
+  layer vanish. That is why the default is 128 and not a smaller "demo-friendly" number.
+
+Numbers: 36,718 quads / 3.36 MB of vertex data for the full 128-chunk ring, 37 ms to rebuild, and a
+rebuild only happens when the camera crosses a 12-block cell (20 s of cloud drift at 0.6 blocks/s).
+`?clouds=fancy|fast|off` and `?cloudrange=2..128` override the defaults.
 
 ### 2.3 The fallback bake is coarser than the light engine
 When the save's light is unusable, the fallback is a heightmap BFS with a damped pass through water,
@@ -116,8 +138,8 @@ eye.
 
 ## 5. Exit criteria for "Overworld done"
 
-1. Lightmap ported from `LightTexture`; emission table baked from the jar; no `pow(l/15, 1.8)` left.
-2. Clouds from `clouds.png` with scroll and dimension height.
+1. ~~Lightmap ported from `LightTexture`; emission table baked from the jar; no `pow(l/15, 1.8)` left.~~
+2. ~~Clouds from `clouds.png` with scroll and dimension height.~~
 3. Weather pass (rain/snow particles, sky darkening, lightmap desaturation).
 4. Save entities for at least the static kinds (armor stand, item frame, painting, villager).
 5. Block-entity visuals for chest / sign / bed / furnace.

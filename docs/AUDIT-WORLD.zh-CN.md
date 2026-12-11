@@ -4,8 +4,9 @@
 基线：**Minecraft Java 26.4**，全部对着反编译客户端和随包数据核过——下表每个数字要么来自原版某个类，
 要么来自烘出来的资源，并注明出处。
 
-结论：**方块世界这层已经做到逆向基线；还差的两处保真度是光照贴图曲线和云，缺的整块功能是天气、
-存档实体和方块实体细节。** 方块路径上已经没有「看着差不多」的常数，只剩第二节点名的两个。
+结论：**方块世界这层已经做到逆向基线，光照贴图和云都在内；缺的整块功能是天气、存档实体和
+方块实体细节。** 方块路径上已经没有「看着差不多」的常数，只剩第二节逐个点名、且都写清替的是
+原版哪个字段的那几个开关。
 
 ---
 
@@ -25,32 +26,65 @@
 | 日出日落扇形 | `skymesh.js#buildSunriseFan` 把原版 18 顶点扇形烘成 48 顶点三角列表，`100u / 120u+120side−40up`，`placeSunriseFan` 按太阳方位旋转，顶点 alpha 1 → 外圈 0 | `SkyRenderer#buildSunriseFan` |
 | 星空 | 种子 10842，1500 次尝试 → **780 颗**，半径 100，JOML `lookAt` 基底，OVERLAY 混合所以贡献是 `b²` | `SkyRenderer#buildStars`、`BlendFunction.OVERLAY` |
 | 太阳 / 月亮 | 贴图抽到 `world/env/sun.png`（32×32）和 `moon_phases.png`（4×2），`buildCelestialQuad` + `applyCelestialBodyTransform`（角点 ±1、`translate(0,100,0)`、缩放 30/20）；`sunAngleOf(hour) = (hour−12)/24·2π` | `SkyRenderer#buildCelestialQuad`、`Timelines.SUN_ANGLE` |
+| 云 | `clouds.js`：由烘出的 `clouds.png` alpha 掩码决定 12×4×12 格子，`prepare` 的滚动（每格 400 tick、每 tick 0.03 格、z 偏 3.96），`buildExtrudedCell` 的面规则，`clouds.vsh` 的逐面明暗，0 到 `min(range*16, 2048)` 的线性雾 | `CloudRenderer`、`clouds.vsh` |
 | 水 | 单独一趟，alpha 0.78，水面 0.875，走纯色 tint 不采样图集 | `LiquidBlockRenderer` |
 | 接触阴影 | 每个角色脚下一块 0.5 半径的阴影 | 原版实体阴影 |
 | 后端一致性 | 真机 `parity_dusk`：平均 \|d\| **0.543**、最大 45、画布 0.001% 像素差 >32，且都在太阳光晕边缘一像素 | — |
 
-回归覆盖：`scripts/test-all.mjs --node`（25 组）、`wgsl-layout-test`（14）、`sky-mesh-test`（41）、
+回归覆盖：`scripts/test-all.mjs --node`（28 组）、`wgsl-layout-test`（16）、`cloud-test`（42）、`lightmap-test`（32）、`sky-mesh-test`（41）、
 `sky-env-test`（36）、`biome-tint-test`（29）。
 
 ---
 
 ## 二、方块路径上还带近似的地方
 
-### 2.1 光照曲线是拟合，不是光照贴图
-`light.js#lightFactor` 是 `0.16 + 0.84·(l/15)^1.8`，`EMIT` 是一张手写的 20 个方块名、「原版量级」亮度表。
-原版两样都不这么做：`LightTexture` 每帧用 `skyDarken` 和方块光颜色生成一张 **16×16 RGB 光照贴图**，
-地形着色器按 `(blockLight, skyLight)` 查表；发光亮度写在 `Blocks.java` 的 `lightEmission`，一个方块一个值。
+### 2.1 光照贴图已移植，还剩两个开关是我们的
+`src/world/lightmap.js` 现在就是 `lightmap.fsh` 的移植（`get_brightness`、`notGamma`、
+环境光 + 天光 + 方块光染色的加法混合），参数来自 `LightmapRenderStateExtractor`：
+`blockLightTint` / `ambient_light_color` 取 `EnvironmentAttributes`，`sky_light_color` 和
+`sky_light_factor` 取烘好的时间曲线，`BlockFactor = blockLightFlicker + 1.4`，
+`BrightnessFactor = options.gamma()`。两个后端的地形都乘这张表；旧的 `0.16 + 0.84·(l/15)^1.8`
+拟合、`max(sky, block)` 的冷暖相乘和 `0.30·side` 太阳方向项都删掉了（原版方块没有方向光，
+只有 `FaceBakery` 的逐面常数）。
 
-- **看得出来的地方**：火把照的房间衰减略偏；没列进表的发光方块（蜡烛、别的状态的铜灯、重生锚…）完全不亮。
-- **成本**：中。移植 `LightTexture`（约 120 行），发光亮度改成从 jar 烘表而不是手敲，然后两个后端统一查表。
-- 这是地形路径上最后一个「看着差不多」的常数，排第一。
+故意还没做满的地方：
 
-### 2.2 云是程序噪声，不是原版云贴图
-`clouds.js` 生成 128×128 可平铺格点噪声，片元里按视线与 `y = 192` 平面求交。原版是从
-`textures/environment/clouds.png` 取图的云平面，自带滚动速度，高度取 `dimension_type`，颜色走时间曲线。
+- `blockLightFlicker` 钉在 0。原版是每 tick 的随机游走；钉住意味着火把光不闪，但定格可复现。
+- 夜视 / 黑暗 / boss 遮罩都是硬 0（这一版没有药水效果）。
+- `EMIT` 仍是约 20 个方块名的手写表：表内亮度是对的，没列到的方块不发光。
+- gamma 默认 0.5（`options.gamma()`）；`?gamma=0` 走线性，`?gamma=1` 最亮。
 
-- **看得出来的地方**：云形状永远和真实客户端对不上，没有滚动漂移，换维度也没有高度差。
-- **成本**：小。抽出贴图，加一个滚动 uniform，视线求交保留。
+端到端核过、不靠眼：00:30 露天地面读数是正午的 0.278 / 0.278 / 0.505，正好等于
+`mix(c, notGamma(c), 0.5)`、`c = 0.0392 + [0.48, 0.48, 1]·0.24` 的手算值。
+
+### 2.2 云换成了 26.4 的格子，不再是贴图平面
+`clouds.js` 现在建的是原版云网格。旧版是在片元里拿 128×128 可平铺噪声去和 `y = 192` 平面求交，
+原版根本没有这层平面。
+
+`CloudRenderer` 真正做的事，和我们逐条对上：
+
+- **格子是 12×4×12 格方块**（`CELL_SIZE_IN_BLOCKS = 12`、`relativeTopY = relativeBottomY + 4`）。
+  `textures/environment/clouds.png` 该位置 `ARGB.alpha >= 10` 才算有云（`isCellEmpty`）；贴图
+  256×256，一张平铺周期 3072 格。
+- **网格落在哪**（`prepare`）：`offset = gameTime % (width*400) + partialTicks`、
+  `cloudX = camX + offset*0.03`、`cloudZ = camZ + 3.96`，再按 `width*12` / `height*12` 取模，
+  拆成 `cellX/cellZ` 与 `xInCell/zInCell`。我们的顶点烘的是格内坐标，网格原点走 uniform，
+  所以滚动一次重建都不用。
+- **画哪些面**（`buildExtrudedCell`）：相机 `BELOW_CLOUDS` 时不画 `UP`、`ABOVE_CLOUDS` 时不画
+  `DOWN`；侧面只在该邻居为空**且**格子在相机那一半时画（`NORTH` 要 `z > 0`、`WEST` 要
+  `x > 0`……）；相机周围 `|x|<=1 && |z|<=1` 的九格再补六面内壁。`FAST` 是 `buildFlatCell`：
+  只画一个 `DOWN` 四边形，但用**顶面**颜色。
+- **明暗**（`clouds.vsh`）：`DOWN 0.7 / UP 1.0 / NORTH 0.8 / SOUTH 0.8 / WEST 0.9 / EAST 0.9`，
+  再乘 `CloudColor`。内壁**不**换色——`FLAG_USE_TOP_COLOR` 只有 flat 那条路会置。
+- **半径与雾**：网格半径 `ceil(cloudRange*16/12)` 格，`cloudRange` 默认 **128** 区块
+  （`options.renderCloudsDistance = IntRange(2,128)`），`cloudEnd = min(cloudRange*16,
+  visual/cloud_fog_end_distance = 2048)`，`clouds.fsh` 是 `alpha *= 1 - linear_fog_value(d, 0,
+  cloudEnd)`——**从 0 距离就开始衰减**，所以半径给小了整层云会淡到看不见。默认取 128 而不是
+  「对演示存档友好」的小数字，原因就在这。
+
+数字：128 区块整圈是 36,718 个四边形 / 3.36 MB 顶点，重建一次 37 ms，而重建只在相机跨过
+12 格方块时发生（云漂移 0.6 格/秒，也就是 20 秒一次）。默认值可以用 `?clouds=fancy|fast|off`、
+`?cloudrange=2..128` 覆盖。
 
 ### 2.3 兜底光照烘焙比原版光引擎粗
 存档光照不可用时，走高度图 BFS，水/树叶/冰做一次衰减。原版 `LevelLightEngine` 按方块不透明度做 16 级传播。
@@ -85,8 +119,8 @@ forest 149，零实体，没有 `DIM-1`，level 数据里没有天气和日历�
 
 ## 五、「主世界做完」的验收标准
 
-1. 光照贴图按 `LightTexture` 移植完；发光亮度从 jar 烘表；代码里不再有 `pow(l/15, 1.8)`。
-2. 云改成 `clouds.png` + 滚动 + 维度高度。
+1. ~~光照贴图按 `LightTexture` 移植完；发光亮度从 jar 烘表；代码里不再有 `pow(l/15, 1.8)`。~~
+2. ~~云改成 `clouds.png` + 滚动 + 维度高度。~~
 3. 天气（雨雪粒子、天空压暗、光照贴图去饱和）。
 4. 存档实体至少覆盖静态那几种（盔甲架、物品展示框、画、村民）。
 5. 方块实体覆盖箱子 / 告示牌 / 床 / 熔炉。

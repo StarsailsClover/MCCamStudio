@@ -15,7 +15,8 @@ Nothing is listed as done on the strength of it compiling.
 | Block models (1303 blocks, six-face UV, non-cube geometry) | done | Rendered side by side with vanilla screenshots |
 | Meshing (culling, per-corner AO, `FaceBakery` shading, one draw call per chunk) | done | Visual + frame time |
 | Terrain lighting (26.4 `lightmap.fsh` port, `?gamma=`) | done | Unit test + end-to-end ratio against hand computation |
-| Water pass, sky, clouds, two-level fog | done | Visual |
+| Water pass, sky, two-level fog | done | Visual |
+| Clouds (26.4 12×4×12 cell grid, `clouds.png` mask, scroll, per-face shade, cloud fog) | done | `cloud-test` + stills at noon/dusk/night, fancy and fast |
 | Character rig (boxes, UVs, pose, clips, timeline) | done | Rendered against `HumanoidModel`/`PlayerModel` values |
 | Mob rigs (zombie, skeleton, creeper) | done | Rendered against `HumanoidRenderer` etc. |
 | World clips (attack / hurt / swell / death) and `sampleHold`/`phase` freeze | done | Frame stills at fixed phases |
@@ -197,6 +198,34 @@ on the same save and the same frozen frames, canvas region only:
 Open on this axis: `blockLightFlicker` pinned to 0, night vision / darkness / boss overlay pinned
 to 0, `EMIT` still a name table instead of `Blocks.lightEmission`, and characters/mobs still on the
 old `lightMix` + `1 + 0.18·side`.
+
+## 6. Clouds (this pass)
+
+The procedural noise plane is gone; `clouds.js` builds the vanilla mesh out of
+`textures/environment/clouds.png` (`scripts/bake-clouds.mjs` bakes the alpha mask to
+`public/world/clouds.min.json`, 18 103 of 65 536 cells filled, 11 KB):
+
+- Cells are `12×4×12` blocks; `prepare`'s scroll is `gameTime % (w*400) + partial` ticks, `0.03`
+  blocks per tick, `+3.96` on z, wrapped by `w*12` / `h*12`. Vertices are cell-relative and the grid
+  origin is a uniform, so scrolling never rebuilds.
+- Face rules are `buildExtrudedCell` verbatim: `UP` unless `BELOW_CLOUDS`, `DOWN` unless
+  `ABOVE_CLOUDS`, a side only when that neighbour is empty *and* the cell is on the camera's half,
+  plus the six interior faces for the `|x|<=1 && |z|<=1` ring. `FAST` is `buildFlatCell` — one
+  `DOWN` quad carrying the **top** colour.
+- Shading is `clouds.vsh`'s `0.7 / 1.0 / 0.8 / 0.8 / 0.9 / 0.9` per direction; interior faces keep
+  their own direction's shade (`FLAG_USE_TOP_COLOR` is flat-only). The old per-frame noise texture
+  upload and the ray/plane intersection are deleted from both backends.
+- `cloudRange` defaults to **128** chunks (vanilla `IntRange(2,128)`) and the fog end is
+  `min(range*16, 2048)`. This matters: `clouds.fsh` fades linearly **from distance 0**, so a smaller
+  radius washes the entire layer out — the first screenshots after the port showed no clouds at all
+  for exactly that reason, not because of a draw bug (a solid-colour debug shader confirmed the
+  geometry was there).
+- Cost: 36 718 quads / 3.36 MB at full 128-chunk range, 37 ms rebuild, and a rebuild only when the
+  camera crosses a 12-block cell.
+
+Regression: `scripts/cloud-test.mjs` (42 assertions: constants, bit order, wrap-around scroll,
+`partialTicks`, cell-relative origin, the three camera positions, the six cull conditions, the
+interior ring, flat-mode shading, vertex ranges, and a build of the real atlas at 128 chunks).
 
 ## 6. Open questions for the owner
 
