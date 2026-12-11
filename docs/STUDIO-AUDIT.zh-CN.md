@@ -1,4 +1,4 @@
-# Studio 完成度审计 · `26.2.0-alpha.41`
+# Studio 完成度审计 · `26.2.0-alpha.42`
 
 审计时间：2026-12-11 · 分支 `v26.1` · 审计对象：**ItemStudio / CubeStudio / EntityStudio**
 
@@ -13,9 +13,9 @@
 
 | Studio | 入口 | 目录/实体覆盖 | 本轮补的东西 | 剩余缺口 |
 |---|---|---|---|---|
-| ItemStudio | `item.html` / 物品工作区「物品编辑」 | 1,686 个道具；1,565 个 generated/handheld/block 可编辑；51 个 special 中 51 个有方块几何 | 重做栈；「以此为基础新建」；纸片资源禁用体素工具 | 7 个 condition（弓/盾/鞘翅/钓竿/山羊角/狼铠）、2 个 range_dispatch、42 个 select 中的非方块项仍不能编辑；无 NBT |
+| ItemStudio | `item.html` / 物品工作区「物品编辑」 | 1,686 个道具；1,565 个 generated/handheld/block 可编辑；51 个 special 中 51 个有方块几何 | 重做栈；「以此为基础新建」；纸片资源禁用体素工具；头颅方块实体（`skeleton_skull` 6 面 / `dragon_head` 42 面）走独立实体贴图 | 7 个 condition（弓/盾/鞘翅/钓竿/山羊角/狼铠）、2 个 range_dispatch、42 个 select 中的非方块项仍不能编辑；无 NBT |
 | CubeStudio | `cube.html` / 方块编辑 | **1,303 / 1,303** 个 blocks 表方块；其中 **111** 个十字模型 | 目录从 1,192 扩到 1,303；十字不再退化成 generated 平板；十字按两片全分辨率对角面画 | 动画方块（岩浆/火/传送门）只取静态帧；熔炉/营火类动态亮度未做；箱子/潜影盒开合、床的两段组合未做 |
-| EntityStudio | `entity.html` / 实体工作区 | **11** 种实体卡；贴图缺失 0 | 盔甲架进统一外壳；苦力怕真骨架 + AI；流浪者/凋灵骷髅/尸壳/溺尸/细臂玩家；村民真 VillagerModel + type/profession/level 三层变体 + BabyVillagerModel；流浪者/溺尸外层；盔甲架可穿盔甲；HUD 面数含盔甲 | 无皮革马铠、玩家披风/鞘翅；无自定义皮肤上传（交易/等级经验归玩法线） |
+| EntityStudio | `entity.html` / 实体工作区 | **11** 种实体卡；贴图缺失 0 | 盔甲架进统一外壳；苦力怕真骨架 + AI；流浪者/凋灵骷髅/尸壳/溺尸/细臂玩家；村民真 VillagerModel + type/profession/level 三层变体 + BabyVillagerModel；流浪者/溺尸外层；盔甲架可穿盔甲；HUD 面数含盔甲 | 无皮革马铠；玩家披风/鞘翅按独立装备资产接入（不修改玩家基础模型/皮肤/专用 UV）；无自定义皮肤上传（交易/等级经验归玩法线） |
 
 ## EntityStudio
 
@@ -74,6 +74,22 @@
 没有默认谓词贴图，所以既不能体素化也不能出图标；`select` 里的时钟/指南针/弩/收纳袋同理。
 这些要补 `items-build` 的默认谓词解析，属于资产管线，不是 UI 开关。NBT（附魔、物品名、
 已装内容）也仍未接。
+
+## 方块实体头颅
+
+`skeleton_skull`、`skeleton_wall_skull`、`dragon_head`、`dragon_wall_head` 不再走
+`blocks.min.json` 的 `synth` 16³ 立方体，而是 `src/item/skulls.js` 里的真实方块实体模型：
+
+- `SkullModel`：单个 8×8×8 `head` 盒，6 面；贴图 `textures/entity/skeleton/skeleton.png`（64×32）。
+- `DragonHeadModel`：7 个盒子（上唇、上颅、左右角、左右鼻孔、下颚），42 面；
+  贴图 `textures/entity/enderdragon/dragon.png`（256×256）。
+- 实体模型是 y 向下、正面朝 -Z；`ItemStudio` 用绕 X 轴 180° 转到 y 向上、正面朝 +Z。
+- 贴图不在 item/world 图集里：`Sampler.addImage()` 直接加载 26.4 原始 PNG，
+  `quadsFromFaces()` 用骨架逐角点 UV，不再按矩形均分。
+- `npm run skull:test` 断言 6/42 面、0..16 方块空间和逐角点 UV；
+  `studio:coverage` 同时校验两张贴图的 26.4 SHA-256。
+
+下一步仍是世界端 mesher 与方块实体状态（朝向、墙挂偏移）；ItemStudio 先给静态模型。
 
 ## 复现
 

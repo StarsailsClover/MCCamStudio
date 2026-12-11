@@ -34,6 +34,17 @@ export class Sampler {
     this.raw = {};          // 运行时合成的贴图（花纹叠加等），不进图集
   }
 
+  /* 运行时加载一张独立贴图（头颅等实体贴图不在图集里）。
+   * 返回的是 Sampler 的内部键，faces.tex 直接用它即可。 */
+  async addImage(name, url) {
+    if (this.raw[name]) return name;
+    const img = await loadImage(url);
+    const p = pixels(img);
+    this.raw[name] = { data: p.data, W: p.W, H: p.H, uv: [0, 0, 1, 1, p.W, p.H] };
+    this.cache.delete(name);
+    return name;
+  }
+
   /* tex: 'item/apple' / 'block/stone'（不带命名空间） */
   /* 把 over 按 alpha 叠到 base 上，得到一张 16×16 的虚拟贴图。
    * 陶片花纹、旗帜图案都是这个形状：底图 + 半透明覆盖层。 */

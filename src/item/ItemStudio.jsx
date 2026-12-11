@@ -13,6 +13,7 @@ import { pick } from './pick.js';
 import { buildPack, safeName } from './pack.js';
 import { tintOf } from '../assets/blocks.js';
 import { TRIM_MAT, TRIM_PATTERNS, trimHex } from '../shared/trim.js';
+import { skullFor } from './skulls.js';
 
 const ROW = 30;
 
@@ -310,6 +311,35 @@ export default function ItemStudio({ mode = 'item' } = {}) {
      * CubeStudio 同理：蜘蛛网/树苗/花在 items 表里是 generated 平板，但 blocks 表里
      * 有真正的十字/方块几何，必须优先走 blocks。 */
     const blockSrc = c.blocks[rec.b || id] || c.blocks[id];
+
+    /* 头颅不是 16³ 的 synth 立方体：SkullModel / DragonHeadModel 是方块实体模型，
+     * 贴图也不在 item/world 图集里，走独立贴图 + 逐角点 UV 的全分辨率通路。 */
+    const skull = skullFor(rec.b || id);
+    if (skull) {
+      try {
+        await c.sampler.addImage(skull.tex, `./entity/${skull.file}`);
+        const faces = skull.faces.map((f) => ({ ...f, tex: skull.tex }));
+        const q = quadsFromFaces(faces, c.sampler);
+        const layers = q.layers.map((L) => ({ data: L.data, tex: c.sampler.crop(L.tex) }));
+        quadsRef.current = q;
+        gridRef.current = null;
+        camRef.current = { ...camRef.current, yaw: Math.PI / 4, pitch: 0.24, dist: 38, ortho: true, flat: false };
+        rendererRef.current?.setQuads(layers, c.sampler.b);
+        undoRef.current = [];
+        redoRef.current = [];
+        itemIdRef.current = id;
+        setItemId(id);
+        setStats({ texels: 0, quads: q.data.length / 36, ms: 0, size: '全分辨率' });
+        setTool('orbit');
+        setStatus(`${id} · 头颅模型 · 全分辨率（只读，体素工具已停用）`);
+        setVer((v) => v + 1);
+        drawRef.current?.();
+        return null;
+      } catch (e) {
+        note = ' · 头颅贴图缺失，退回体素方块';
+      }
+    }
+
     const cubeBlock = isCube && blockSrc && (blockSrc.faces || blockSrc.shapes || blockSrc.cross);
     const forcedBlock = /(_wall_sign|_sign|_wall_banner|_banner)$/.test(id) && c.blocks[id] && c.blocks[id].faces;
     if ((rec.k === 'generated' || rec.k === 'handheld') && !forcedBlock && !cubeBlock) {
@@ -1201,7 +1231,7 @@ export default function ItemStudio({ mode = 'item' } = {}) {
               <button key={k} className={tool === k ? 'on' : ''} disabled={(readOnly || cardMode) && k !== 'orbit'} onClick={() => setTool(k)}>{label}</button>
             ))}
           </div>
-          {cardMode && <p className="dim">全分辨率纸片 · 体素工具已停用</p>}
+          {cardMode && <p className="dim">全分辨率资产 · 体素工具已停用</p>}
           <div className="row2">
             <input type="color" value={color} disabled={cardMode} onChange={(e) => { colorRef.current = e.target.value; setColor(e.target.value); }} />
             <span className="mono">{color}</span>

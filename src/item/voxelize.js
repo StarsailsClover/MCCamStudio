@@ -37,8 +37,11 @@ export function quadsFromFaces(faces, sampler) {
   for (const f of faces) {
     const [tw, th] = sampler.sizeOf ? sampler.sizeOf(f.tex) : [16, 16];
     const [u0, v0, u1, v1] = f.uv;
-    /* 纹理上传时做了 UNPACK_FLIP_Y，这里把 v 反过来对回去 */
-    const uvs = [[u0 / tw, 1 - v1 / th], [u0 / tw, 1 - v0 / th], [u1 / tw, 1 - v0 / th], [u1 / tw, 1 - v1 / th]];
+    /* 纹理上传时做了 UNPACK_FLIP_Y，这里把 v 反过来对回去。
+     * 实体骨架会给出逐角点的 uvs（每个面朝向/镜像不同），不能只按矩形均分。 */
+    const uvs = f.uvs
+      ? f.uvs.map(([u, v]) => [u / tw, 1 - v / th])
+      : [[u0 / tw, 1 - v1 / th], [u0 / tw, 1 - v0 / th], [u1 / tw, 1 - v0 / th], [u1 / tw, 1 - v1 / th]];
     const sh = FACE_SHADE[f.dir] ?? 1;
     let g = groups.get(f.tex);
     if (!g) { g = []; groups.set(f.tex, g); }

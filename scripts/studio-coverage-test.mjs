@@ -11,6 +11,7 @@ import { createHash } from 'node:crypto';
 import { ENTITY_MOBS, ENTITY_TEXTURES, ARMOR_MOBS, AI_MOBS, ENTITY_OVERLAYS } from '../src/entity/EntityView.js';
 import { VILLAGER, BABY_VILLAGER } from '../src/entity/parts.js';
 import { buildRig } from '../src/entity/rig.js';
+import { skullFor } from '../src/item/skulls.js';
 
 let fail = 0;
 const ok = (cond, msg) => { console.log((cond ? '  ok   ' : '  FAIL ') + msg); if (!cond) fail++; };
@@ -97,6 +98,8 @@ const ENTITY_TEXTURE_SHA = {
   'villager_type_snow.png': '7b88763972b02732ab5a6f680746d05f2078a3373f9367409ac74f4a3e77a038',
   'villager_type_swamp.png': '2d2ef9cc4084198da06fe3a1de604f035d3d737e37b9e672acbf9bf69b7359c1',
   'villager_type_taiga.png': 'e33847bf1a573175aa264980c20f1ac5f1d1513cc7e5d7817f44b3ab36f7330e',
+  'skull_skeleton.png': '854dd39acb1d8852db3b9e5d3d2bdc032070e37f421b53661ff48d0c1ddf290a',
+  'skull_dragon.png': '6133c12916bb6e4bfdc35389d52e79763d934bae827de90d66fdce2199f9d2f9',
 };
 const badTex = Object.entries(ENTITY_TEXTURE_SHA).filter(([f, want]) => {
   const p = path.resolve('public/entity', f);
@@ -105,6 +108,10 @@ const badTex = Object.entries(ENTITY_TEXTURE_SHA).filter(([f, want]) => {
 ok(badTex.length === 0, `实体贴图不是 26.4 原始字节 ${badTex.length} 个${badTex.length ? '：' + badTex.map((x) => x[0]).join(',') : ''}`);
 ok(VILLAGER.length === 7 && buildRig(VILLAGER).length === 66, '村民真 VillagerModel 66 面');
 ok(BABY_VILLAGER.length === 6 && buildRig(BABY_VILLAGER).length === 66, '幼年村民 BabyVillagerModel 66 面');
+const skullSkel = skullFor('minecraft:skeleton_skull');
+const skullDragon = skullFor('minecraft:dragon_head');
+ok(skullSkel && skullSkel.faces.length === 6, '骷髅头 SkullModel 6 面');
+ok(skullDragon && skullDragon.faces.length === 42, '龙首 DragonHeadModel 42 面');
 
 console.log(`\nstudio coverage: ${fail ? fail + ' fail' : '全部通过'}`);
 process.exit(fail ? 1 : 0);
