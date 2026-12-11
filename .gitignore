@@ -12,6 +12,8 @@ Thumbs.db
 # logs
 *.log
 public/entity/*.png
+# 盔甲架是 EntityStudio 的单张运行时贴图，不是构建中间产物
+!public/entity/armorstand.png
 
 # 18MB 的中间产物，仓库只留 woff2
 public/font/mc-unifont.ttf
