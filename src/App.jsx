@@ -6,6 +6,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useEngine, W, H } from './app/useEngine.js';
 import { camPose } from './lib/camPath.js';
 import { previewAt, ACTION_OPTIONS, actionDuration } from './lib/preview.js';
+import { createHistory, record, endGesture, undo, redo } from './lib/history.js';
 import { initialAnim, poseFor, copyAction, dropTrack, appendAction, keyAt, setBone, setValueAt, setTangentAt, insertAt, deleteAt, pickChannel, setSeamGap, moveAnimKey, nearestKey, selectedKey, boneValue } from './state/anim.js';
 import { initialShot, evalShot, setKey, removeKey, moveKey, editKey, moveKeys, setHandle, hasKey, FPS, shotSeconds } from './state/shot.js';
 import { workspaceTree, setKind, splitArea, joinArea, findArea, resizeSplit, countKind } from './state/layout.js';
@@ -38,6 +39,35 @@ export default function App() {
   /* 动画：可编辑轨道（null = 只放内置动作）；sel 是当前在编辑第几帧 */
   const [animState, setAnimState] = useState(initialAnim);
   const animRef = useRef(animState); animRef.current = animState;
+  /* 动画撤销栈：存整份 anim 快照（action/track/sel/ch 一起回退）。
+   * 同一手势里的连续写入用同一个 key 合并：数值框靠 endGesture 断组，
+   * 曲线拖动靠每次按下自增的 gid（见 Curve.jsx），不依赖 pointerup。 */
+  const animHist = useRef(createHistory());
+
+  const applyAnim = useCallback((fn, key = null) => {
+    setAnimState((prev) => {
+      const next = fn(prev);
+      if (next === prev) return prev;
+      record(animHist.current, prev, key);
+      animRef.current = next;
+      return next;
+    });
+  }, []);
+  const animEndGesture = useCallback(() => endGesture(animHist.current), []);
+  const animUndo = useCallback(() => {
+    const r = undo(animHist.current, animRef.current);
+    if (!r) return false;
+    animRef.current = r.track;
+    setAnimState(r.track);
+    return true;
+  }, []);
+  const animRedo = useCallback(() => {
+    const r = redo(animHist.current, animRef.current);
+    if (!r) return false;
+    animRef.current = r.track;
+    setAnimState(r.track);
+    return true;
+  }, []);
   const [frame, setFrameState] = useState(0);
   const [playing, setPlaying] = useState(false);
   /* 接缝预演：非空时播放只在 [from,to] 帧之间循环，不动 shot.range */
@@ -513,8 +543,14 @@ export default function App() {
       const tag = e.target?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (modalRef.current && e.key !== 'Escape') return;
-      const k = e.key;
+      /* Shift+Z 的 e.key 是 'Z'：先归一，否则 Ctrl+Shift+Z 永远匹配不到 */
+      const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
       if (k === 'F3') { e.preventDefault(); setSearchOpen(true); return; }
+      if ((e.ctrlKey || e.metaKey) && k === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) animRedo(); else animUndo();
+        return;
+      }
       if (k === ' ') { e.preventDefault(); setPlayingSafe(!playingRef.current); return; }
       if (k === 'ArrowLeft') { setFrame(frameRef.current - (e.shiftKey ? 10 : 1)); return; }
       if (k === 'ArrowRight') { setFrame(frameRef.current + (e.shiftKey ? 10 : 1)); return; }
@@ -538,7 +574,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [beginModal, exportMp4, exportPng, keyAll, unkeyAll, patchUi, runOp, setFrame, setPlayingSafe]);
+  }, [beginModal, exportMp4, exportPng, keyAll, unkeyAll, patchUi, runOp, setFrame, setPlayingSafe, animUndo, animRedo]);
 
   /* Ctrl+Space 最大化 */
   useEffect(() => {
@@ -589,6 +625,7 @@ export default function App() {
     window.__play = (on) => setPlayingSafe(!!on);
     window.__playing = () => playingRef.current;
     window.__seam = () => seamRef.current;
+    window.__animHist = () => ({ undo: animHist.current.stack.length, redo: animHist.current.redo.length });
     window.__perf = () => engine.perf;
     window.__ops = () => opsRef.current.map(({ id, label, menu, key, checked }) => ({ id, label, menu, key, checked: !!checked }));
     window.__op = (id) => { const o = opsRef.current.find((x) => x.id === id); if (o) o.run(); return !!o; };
@@ -670,30 +707,31 @@ export default function App() {
     setAnim: setAnimState,
     /* 选动作要同时落到两处：ui.animAction 给下拉显示，anim.action 给姿态求值。
      * 只改前者的话 poseFor 还在按旧动作算，画面上什么都不会变（踩过）。 */
-    animPick: (id) => { patchUi({ animAction: id }); setAnimState((a) => ({ ...dropTrack(a), action: id })); },
+    animPick: (id) => { patchUi({ animAction: id }); applyAnim((a) => ({ ...dropTrack(a), action: id })); },
     /* 复制完把「正在编辑哪一帧」直接落到当前时间最近的那一帧，
      * 否则一复制就显示第 1 帧、拖滑杆改的是 t=0，画面纹丝不动 */
-    animCopy: () => setAnimState((a) => {
+    animCopy: () => applyAnim((a) => {
       const next = copyAction(a, uiRef.current.animAction);
       return next.track ? { ...next, sel: Math.max(0, nearestKey(next.track, frameRef.current / FPS)) } : next;
     }),
-    animDrop: () => setAnimState(dropTrack),
-    animKey: () => setAnimState((a) => keyAt(a, frameRef.current / FPS)),
-    animSetBone: (b, ax, v) => setAnimState((a) => setBone(a, b, ax, v)),
+    animDrop: () => applyAnim(dropTrack),
+    animKey: () => applyAnim((a) => keyAt(a, frameRef.current / FPS)),
+    animSetBone: (b, ax, v) => applyAnim((a) => setBone(a, b, ax, v), 'bone-field'),
     /* 曲线视图：按帧号写值 / 写切线（拖方块、拖手柄） */
-    animSetValue: (b, ax, i, v) => setAnimState((a) => setValueAt(a, i, b, ax, v)),
-    animSetTangent: (b, ax, i, m, side) => setAnimState((a) => setTangentAt(a, i, b, ax, m, side)),
+    animSetValue: (b, ax, i, v, gid) => applyAnim((a) => setValueAt(a, i, b, ax, v), `curve-value:${gid ?? 0}`),
+    animSetTangent: (b, ax, i, m, side, gid) => applyAnim((a) => setTangentAt(a, i, b, ax, m, side), `curve-tan:${gid ?? 0}`),
     animPickKey: (i) => setAnimState((a) => ({ ...a, sel: i })),
-    animInsertKey: (b, ax, t, v) => setAnimState((a) => insertAt(a, b, ax, t, v)),
-    animDeleteKey: (i) => setAnimState((a) => deleteAt(a, i)),
+    animInsertKey: (b, ax, t, v) => applyAnim((a) => insertAt(a, b, ax, t, v)),
+    animDeleteKey: (i) => applyAnim((a) => deleteAt(a, i)),
     /* 面部通道：写进当前选中帧，和骨骼滑杆同一个落点 */
-    animSetFace: (ch, v) => setAnimState((a) => setValueAt(a, a.sel, 'face', ch, v)),
+    animSetFace: (ch, v) => applyAnim((a) => setValueAt(a, a.sel, 'face', ch, v), 'face-field'),
     /* 时间轴点通道行 → 曲线跟着切过去 */
     animPickChannel: (b, ax) => setAnimState((a) => pickChannel(a, b, ax)),
     /* 把当前下拉里的动作接在轨道末尾（过渡秒数由面板给） */
-    animAppend: (id, blend, trim) => setAnimState((a) => appendAction(a, id, blend, trim)),
-    animRetimeSeam: (t, gap) => setAnimState((a) => setSeamGap(a, t, gap)),
-    animMoveKey: (i, t) => setAnimState((a) => moveAnimKey(a, i, t)),
+    animAppend: (id, blend, trim) => applyAnim((a) => appendAction(a, id, blend, trim)),
+    animRetimeSeam: (t, gap) => applyAnim((a) => setSeamGap(a, t, gap), 'seam-drag'),
+    animMoveKey: (i, t) => applyAnim((a) => moveAnimKey(a, i, t), 'char-drag'),
+    animEndGesture, animUndo, animRedo,
     animBone: (b, ax) => boneValue(animRef.current, b, ax),
     ...areaCtx,
   };

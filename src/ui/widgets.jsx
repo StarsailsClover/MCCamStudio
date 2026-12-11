@@ -22,7 +22,7 @@ export function IconButton({ icon: Icon, title, on, disabled, onClick, className
 }
 
 /* ── 数字字段 ── */
-export function NumberField({ value, onChange, step = 0.05, min = -Infinity, max = Infinity, digits = 2, unit, style }) {
+export function NumberField({ value, onChange, onEnd, step = 0.05, min = -Infinity, max = Infinity, digits = 2, unit, style }) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState('');
   const drag = useRef(null);
@@ -48,6 +48,8 @@ export function NumberField({ value, onChange, step = 0.05, min = -Infinity, max
     const d = drag.current;
     drag.current = null;
     if (d && !d.moved) { setText(fmt(value)); setEditing(true); }
+    /* 一次拖动/输入结束：调用方用这个断撤销组 */
+    if (d) onEnd?.();
   };
   const commit = (ok = true) => {
     if (ok) {
@@ -55,6 +57,7 @@ export function NumberField({ value, onChange, step = 0.05, min = -Infinity, max
       if (Number.isFinite(n)) onChange(clamp(n));
     }
     setEditing(false);
+    onEnd?.();
   };
 
   return (

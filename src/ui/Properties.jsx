@@ -215,7 +215,7 @@ function WorldTab({ ctx }) {
 
 /* 骨骼轨道：Blender 的折叠树 + 数字字段，而不是浏览器原生 details/range。
  * 每个轴一行 20px 高；拖动数字就能改选中帧，和属性列其他控件同一手感。 */
-function BoneTree({ anim, onSet }) {
+function BoneTree({ anim, onSet, onEnd }) {
   return (
     <details className="anim-bones">
       <summary className="anim-bone-hd">
@@ -243,6 +243,7 @@ function BoneTree({ anim, onSet }) {
                       <NumberField
                         value={animBoneSafe(anim, b, ax)}
                         onChange={(v) => onSet(b, ax, v)}
+                        onEnd={onEnd}
                         min={-lim} max={lim} step={0.01} digits={2}
                         unit={ax === 'bend' ? '×' : 'rad'}
                       />
@@ -260,7 +261,7 @@ function BoneTree({ anim, onSet }) {
 
 /* 面部通道：和骨骼同一套折叠树与数字字段。八个通道都是连续量，
  * 拖数字比拖滑杆更接近「调表情」而不是「拉一个量」。 */
-function FaceTree({ anim, onSet }) {
+function FaceTree({ anim, onSet, onEnd }) {
   return (
     <details className="anim-bones anim-face">
       <summary className="anim-bone-hd">
@@ -373,14 +374,15 @@ function ObjectTab({ ctx, fileRef }) {
             ch={anim.ch}
             onCh={ctx.animPickChannel}
             onPick={ctx.animPickKey}
-            onValue={ctx.animSetValue}
-            onTangent={ctx.animSetTangent}
+            onValue={(b, ax, i, v, gid) => ctx.animSetValue(b, ax, i, v, gid)}
+            onTangent={(b, ax, i, v, side, gid) => ctx.animSetTangent(b, ax, i, v, side, gid)}
             onInsert={ctx.animInsertKey}
             onDelete={ctx.animDeleteKey}
+            /* 曲线的每步撤销按「按下次数」的 gid 分组，不用 endGesture 断组 */
           />
         )}
-        {anim.track && <BoneTree anim={anim} onSet={animSetBone} />}
-        {anim.track && <FaceTree anim={anim} onSet={ctx.animSetFace} />}
+        {anim.track && <BoneTree anim={anim} onSet={animSetBone} onEnd={ctx.animEndGesture} />}
+        {anim.track && <FaceTree anim={anim} onSet={ctx.animSetFace} onEnd={ctx.animEndGesture} />}
       </Panel>
       <Panel title="头部动作" icon={Box}>
         <div className="row">

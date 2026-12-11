@@ -446,6 +446,62 @@ ok('换一帧手臂角度不一样', Math.abs(f30.pose.rarm.rz - wave.pose.rarm.
   await page.evaluate(() => { const b = document.querySelector('.props .body'); if (b) b.scrollTop = 0; });
   await new Promise((r) => setTimeout(r, 300));
   await page.screenshot({ path: 'out/shell-stitch.png' });
+
+  /* ── 撤销 / 重做 ── */
+  const histBefore = await page.evaluate(() => window.__animHist());
+  ok('编辑之后有可撤销的步骤', histBefore.undo > 0, JSON.stringify(histBefore));
+  await page.keyboard.down('Control'); await page.keyboard.press('z'); await page.keyboard.up('Control');
+  await new Promise((r) => setTimeout(r, 350));
+  const undone = await page.evaluate(() => ({ dur: window.__anim().track.duration, seams: window.__anim().track.keys.filter((k) => k.seam).length }));
+  const histUndo = await page.evaluate(() => window.__animHist());
+  ok('Ctrl+Z 撤掉第二次拼接', undone.seams === 1 && undone.dur < trimmed.dur, `${trimmed.dur.toFixed(2)} → ${undone.dur.toFixed(2)} seams ${undone.seams}`);
+  ok('撤销栈少了一步', histUndo.undo === histBefore.undo - 1 && histUndo.redo === histBefore.redo + 1, JSON.stringify({ a: histBefore, b: histUndo }));
+  await page.keyboard.down('Control'); await page.keyboard.down('Shift'); await page.keyboard.press('z');
+  await page.keyboard.up('Shift'); await page.keyboard.up('Control');
+  await new Promise((r) => setTimeout(r, 350));
+  const redone = await page.evaluate(() => ({ dur: window.__anim().track.duration, seams: window.__anim().track.keys.filter((k) => k.seam).length }));
+  ok('Ctrl+Shift+Z 重做回来', redone.seams === trimmed.seams && Math.abs(redone.dur - trimmed.dur) < 0.01, `${redone.seams} ${redone.dur.toFixed(2)}`);
+
+  /* 曲线拖动 = 恰好一步撤销（不能被 pointermove 拆成多步） */
+  await page.evaluate(() => document.querySelector('.tl-name.anim-row[data-ch="rarm.rz"]')?.click());
+  await new Promise((r) => setTimeout(r, 250));
+  const cvD = await page.evaluate(() => window.__curve());
+  const readCh = (i) => page.evaluate(({ i, chId }) => {
+    const k = window.__anim().track.keys[i];
+    const [b, ax] = chId.split('.');
+    return k.pose?.[b]?.[ax] || 0;
+  }, { i, chId: cvD.ch });
+  const pick = await page.evaluate(() => {
+    const c = window.__curve();
+    return c.keys.find((k, idx) => Math.abs(k.v) > 0.4
+      && (idx === 0 || k.x - c.keys[idx - 1].x > 12)
+      && (idx === c.keys.length - 1 || c.keys[idx + 1].x - k.x > 12)) || c.keys[Math.floor(c.keys.length / 2)];
+  });
+  const boxD = await page.evaluate(() => {
+    const c = document.querySelector('canvas.curve');
+    c.scrollIntoView({ block: 'center' });
+    const b = c.getBoundingClientRect();
+    return { x: b.left, y: b.top };
+  });
+  const histD = await page.evaluate(() => window.__animHist());
+  await page.mouse.move(boxD.x + pick.x, boxD.y + pick.y);
+  await page.mouse.down();
+  const grabbed = await page.evaluate(() => {
+    const a = window.__anim();
+    const k = window.__curve().keys.find((q) => q.i === a.sel);
+    return { i: a.sel, v: k ? k.v : 0 };
+  });
+  await page.mouse.move(boxD.x + pick.x, boxD.y + pick.y - 18, { steps: 4 });
+  await page.mouse.up();
+  await new Promise((r) => setTimeout(r, 300));
+  const vDragged = await readCh(grabbed.i);
+  ok('曲线拖动改了值', Math.abs(vDragged - grabbed.v) > 0.05, `${grabbed.i} ${grabbed.v.toFixed(3)} → ${vDragged.toFixed(3)}`);
+  await page.keyboard.down('Control'); await page.keyboard.press('z'); await page.keyboard.up('Control');
+  await new Promise((r) => setTimeout(r, 300));
+  const histD2 = await page.evaluate(() => window.__animHist());
+  const vBack = await readCh(grabbed.i);
+  ok('拖动一次 = 一步撤销', Math.abs(vBack - grabbed.v) < 0.002, `${grabbed.v.toFixed(3)} → ${vDragged.toFixed(3)} → ${vBack.toFixed(3)}`);
+  ok('拖动只消耗一步', histD2.undo === histD.undo, JSON.stringify({ a: histD, b: histD2 }));
 }
 
 const shot = async (name) => {

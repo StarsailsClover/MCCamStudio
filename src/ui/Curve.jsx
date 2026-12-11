@@ -11,7 +11,8 @@ import { Spline, MousePointer2, Plus, Trash2 } from './icons.jsx';
 
 const H = 110;
 
-export default function Curve({ track, sel, ch: chProp, onCh, onValue, onTangent, onPick, onInsert, onDelete, height = H }) {
+export default function Curve({ track, sel, ch: chProp, onCh, onValue, onTangent, onPick, onInsert, onDelete, onGestureStart, onGestureEnd, height = H }) {
+  const gid = useRef(0);
   const cvRef = useRef(null);
   const [w, setW] = useState(280);
   const [localCh, setLocalCh] = useState(null);
@@ -133,8 +134,10 @@ export default function Curve({ track, sel, ch: chProp, onCh, onValue, onTangent
     const hit = hitTest(lay, x, y);
     if (!hit) return;
     cvRef.current.focus?.();
+    onGestureStart?.();
     cvRef.current.setPointerCapture?.(e.pointerId);
     drag.current = { ...hit, x0: x };
+    gid.current += 1;   /* 每次按下算一次手势：撤销栈按 gid 分组 */
     if (hit.kind === 'key') onPick?.(hit.i);
   };
 
@@ -142,11 +145,11 @@ export default function Curve({ track, sel, ch: chProp, onCh, onValue, onTangent
     const d = drag.current, lay = layRef.current;
     if (!d || !lay || !ch) return;
     const { x, y } = at(e);
-    if (d.kind === 'key') onValue?.(ch.bone, ch.axis, d.i, dragKeyValue(lay, y));
-    else onTangent?.(ch.bone, ch.axis, d.i, dragTangent(lay, d.i, d.side, x, y), d.side);
+    if (d.kind === 'key') onValue?.(ch.bone, ch.axis, d.i, dragKeyValue(lay, y), gid.current);
+    else onTangent?.(ch.bone, ch.axis, d.i, dragTangent(lay, d.i, d.side, x, y), d.side, gid.current);
   };
 
-  const up = () => { drag.current = null; };
+  const up = () => { if (drag.current) onGestureEnd?.(); drag.current = null; };
 
   /* 双击空白：在那一刻打一帧，值取点了多高。落在已有帧/手柄上不插，
      否则双击方块会莫名其妙多出一帧贴在上面 */
