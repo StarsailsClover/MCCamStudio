@@ -23,7 +23,8 @@
 | 资源包导出 | `src/item/pack.js` | 完整编辑器右栏 + 原预览顶栏 | ✅ |
 | 物品编辑器主题 token | `src/item/item-embed.css` | `.mccs-studio` 的 `--bg/--panel/--line/--ink/--dim/--accent` 已映射外壳 `--c-*/--line-2/--tx*` | ✅ 深色控件/选中态/文本域已换灰阶，独立页不受影响 |
 | F3 操作搜索 | `src/ui/SearchMenu.jsx` | 全局 F3 / 顶栏“搜索” | ✅ Blender 式分组、类别 Lucide 图标、↑↓/Enter/Esc、最近操作；选中行/高亮色走 token |
-| 动画曲线 / 时间线 token | `Graph.jsx` / `Timeline.jsx` | 动画工作区 | ✅ 网格、零线、播放头、框选、自动关键帧红点改走 `--graph-*` / `--red` / `--tx-3`，不在 UI 里散落十六进制 |
+| 世界嵌入皮肤 | `WorldHost.jsx` + `src/world.css` 的 `.app.embedded` | 世界工作区 | ✅ iframe 不能继承外壳变量，`.app.embedded` 显式对齐 `--c-0 / --c-1 / --line-2 / --tx-*`；旧 WorldApp 仍保留自己的变量名，避免整页重写 |
+ `Graph.jsx` / `Timeline.jsx` | 动画工作区 | ✅ 网格、零线、播放头、框选、自动关键帧红点改走 `--graph-*` / `--red` / `--tx-3`，不在 UI 里散落十六进制 |
 | 大纲漏斗与搜索 | `src/ui/Outliner.jsx` | 大纲区域头 | ✅ 相机/物体漏斗真过滤（不再只调暗）、行内清除搜索、空态图标 |
 | StructStudio 独立页 | `src/struct/StructStudio.jsx`（209 行） | 结构工作区 `src/ui/Struct.jsx`（365 行） | ✅ 外壳为超集：样本轨、分组、批量图、生成器 |
 | EntityStudio 独立页（盔甲/纹饰/染皮） | `src/entity/EntityStudio.js`（496 行，非 React） | 实体工作区 `src/ui/Entity.jsx` + 时间线 | ◐ 模型/片段/骨骼/贴图/AI 已原生；盔甲、纹饰、皮革染色、盔甲架仍只在独立页，`EntityView` 没有 `setGear` |

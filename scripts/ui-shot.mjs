@@ -35,6 +35,7 @@ const GLINT = argv.includes('--glint'); // 打开附魔光效
 const CUBE = argv.includes('--cube');   // 用方块编辑（CubeStudio）而不是 ItemStudio
 const EVAL = kv('eval');              // 截图前执行一段页面脚本，用于设置调试钩子
 const ANIM_TRACK = argv.includes('--anim-track'); // 打开动作轨道并展开骨骼树
+const LOAD_WORLD = argv.includes('--load-world'); // 世界工作区里点「载入/重载」，截真实场景
 /* 默认拍统一外壳；--world 回到旧世界页（动画/皮肤线自己的验收仍用那个入口） */
 const WORLD = argv.includes('--world') || argv.includes('--entry=world');
 
@@ -83,6 +84,17 @@ if (WS && !WORLD) {
   await new Promise((r) => setTimeout(r, 900));
 }
 await new Promise((r) => setTimeout(r, 1200));
+if (LOAD_WORLD && !WORLD) {
+  const frame = page.frames().find((f) => f.url().includes('world.html'));
+  if (!frame) throw new Error('世界工作区没有 iframe');
+  await frame.waitForFunction(() => [...document.querySelectorAll('button')].some((b) => b.textContent.includes('载入')), { timeout: 60000 });
+  await frame.evaluate(() => {
+    const b = [...document.querySelectorAll('button')].find((x) => x.textContent.includes('载入'));
+    b?.click();
+  });
+  await frame.waitForFunction(() => !!window.__world?.().stats, { timeout: 180000 });
+  await new Promise((r) => setTimeout(r, 1600));
+}
 /* 想拍弹出层就点一下；选择器不存在时直接报错，免得拍出一张「看着正常其实没打开」的图 */
 if (ITEM) {
   if (WS !== '物品') {

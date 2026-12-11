@@ -1,6 +1,6 @@
-# 项目完成度审计 · `26.2.0-alpha.21`
+# 项目完成度审计 · `26.2.0-alpha.22`
 
-审计时间：2026-12-11 · 分支 `v26.1`（新外壳已合并）· 基线 `cad2aa4`（盔甲架 / 盔甲染色）· 版本 `26.2.0-alpha.21`
+审计时间：2026-12-11 · 分支 `v26.1`（新外壳已合并）· 基线 `cad2aa4`（盔甲架 / 盔甲染色）· 版本 `26.2.0-alpha.22`
 
 ## 结论
 
@@ -17,7 +17,7 @@
 | 结构工作区 | 95% | 6 样本、缩略图、分组、批量图；无编辑能力（按设计） |
 | 动画工作区 | 90% | 曲线 / 时间线 / 小地图 / 导出闭环 |
 | 验收链 | 96% | 14 区断言（含动作轨道、盔甲纹饰）+ 尺寸审计；动画居中 / 导出 RMSE 仍是 alpha.17 基线 |
-| 发布 / 分支收口 | 90% | 已并入 `v26.1`（26.2.0-alpha.21），旧世界页保留 `/world.html` |
+| 发布 / 分支收口 | 90% | 已并入 `v26.1`（26.2.0-alpha.22），旧世界页保留 `/world.html` |
 
 ## 本轮 UI 跟进：其他线新增界面
 
@@ -30,7 +30,8 @@
 - **alpha.17 增量**：`c02aac5` 悬挂牌文字随 16 档 22.5° 旋转；`29da302` 完整编辑器加附魔光效脉冲（UI 右栏开关，断言检查）；`4662eb0` 世界页改画原版太阳与八相月盘（iframe 内自动生效）；`ea32829` 骨架回到六根骨，动画 UI 的通道表仍是 Camera/Character，不受影响。
 - **动作预览 / 动作轨道**：`4d12cc2` 给统一外壳加“动作预览”，`7384625` 让内置动作可复制成可编辑轨道。UI 用 `BoneTree` 取代浏览器原生 `<details>/<input type=range>`：6 组骨骼、每轴 20px、`NumberField` 拖动改选中帧；`ui:assert` 新增“动作轨道”，验证复制 `wave` 后 9 帧、6 组、曲线视图和状态行。截图 `docs/assets/anim-track.png`。
 - **曲线视图**：`b0d613c` 给动作预览下方加按通道曲线，`28ea677` 支持双击空白插帧、选中后 Delete 删帧。UI 把 canvas 的硬编码蓝灰换成 `--c-*/--line/--sel-hi/--warn` token，`curve-wrap/curve-head` 采用 20px 行高；`ui:assert` 同时检查 `.curve` 与 `window.__curve().keys`。
-- **曲线/图表规范**：曲线头部补 `Spline` Lucide 图标、通道计数和图标化操作提示；`Graph` 的网格/零线/播放头/框选、`Timeline` 自动关键帧红点收进 `--graph-* / --red / --tx-3` token，避免同一套深色界面里再出现散落色值。
+- **上游 L4/L5 跟进**：`b64f8fe` 加入贴图帧动画与自发光，目前是渲染层能力、没有新增面板/控件；UI 侧只把版本对齐到 `alpha.22`，并把世界嵌入态变量显式对齐外壳 token，避免 iframe 里出现另一套灰阶。`ui-shot` 新增 `--load-world`，世界工作区截图会先在 iframe 里点「载入/重载」再拍真实场景。
+曲线头部补 `Spline` Lucide 图标、通道计数和图标化操作提示；`Graph` 的网格/零线/播放头/框选、`Timeline` 自动关键帧红点收进 `--graph-* / --red / --tx-3` token，避免同一套深色界面里再出现散落色值。
 - **盔甲纹饰（物品）**：`ce1cf76` 的纹饰控件随完整 ItemStudio 自动进入外壳；`b485651` 把材料色收到 `shared/trim.js`，同材质走 darker 色板。断言选 `diamond_chestplate`，确认“盔甲纹饰”两个下拉与 `gold/coast`；截图 `docs/assets/armor-trim.png`。
 - **旗帜图案回归**：`ce1cf76` 给 `Sampler.compose()` 插入了未定义的 `pal / LEVELS`，任何图案合成都会 `ReferenceError`，表现是状态行不再更新、布面仍白/灰。已恢复 `compose()` 只做 tint；8 段调色板只走 `overlay()`。这是 UI 跟进里必须修的引擎回归，否则纹饰提交会连带打坏旗帜/陶罐。
 - **实体盔甲仍缺统一 UI**：`b1ada25` / `b485651` / `cad2aa4` 的盔甲、纹饰、皮革染色、盔甲架只在 `EntityStudio.js` + `entity.html`；`EntityView` 没有 `setGear`，统一实体工作区仍是裸人形。没有只加空控件；接它需要搬 `armorFaces` / `overlayTex`，属于引擎工作。
@@ -85,7 +86,7 @@
 6. **实体 AI 成本**：`simulate(mob, t)` 每帧从 0 重算到 `aiT`（最长 24s × 30Hz），属于演示级实现；应换 `advance()` 增量推进。
 7. **实体状态同步**：右栏 180ms 轮询 `setState`；AI 切片段已同步，但没有逐帧性能钩子 / URL 状态回写。
 8. ✅ **WebGPU 真机已复验**：`e4498c6` 记录了 Iris Xe 的第一次真机通过（21/21）；云端 SwiftShader 的回归仍保留。
-9. ✅ `package-lock.json` 已同步到 `26.2.0-alpha.21`（含 `lucide-react` 与 `pngjs`）。
+9. ✅ `package-lock.json` 已同步到 `26.2.0-alpha.22`（含 `lucide-react` 与 `pngjs`）。
 10. **`public/entity/atlas.json` 不在仓库**：远端说明从 client.jar 解出、不入库；本分支的 `EntityView` 不依赖它，但文档仍提到。
 
 ### P2 · 体验/整洁

@@ -184,7 +184,9 @@ main { display: flex; align-items: center; justify-content: center; padding: 16p
 
 /* 嵌进统一外壳：宽度、圆角、控件密度向 Blender 皮肤靠，但保留旧页自己的布局 */
 .app.embedded {
-  --bg: #191919; --panel: #202020; --line: #3a3a3a;
+  /* iframe 拿不到外壳的 :root 变量，这里显式对齐 --c-0 / --c-1 / --line-2 / --tx-* */
+  --bg: #191919; --panel: #222222; --line: #3f3f3f;
+  --ink: #e2e2e2; --dim: #8b8b8b; --accent: #4772b3;
   --ink: #e2e2e2; --dim: #8b8b8b; --accent: #5c8ad4;
   grid-template-columns: 300px 1fr;
   font: 12px/1.45 Inter, system-ui, sans-serif;
