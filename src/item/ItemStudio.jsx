@@ -1062,10 +1062,6 @@ export default function ItemStudio({ mode = 'item' } = {}) {
           )}
           {catalog && itemId && /_sign$/.test(itemId) && (
             <>
-              {/_hanging_sign$/.test(itemId) && /rotation=[1-9]/.test(variant) ? (
-                <p className="dim">悬挂牌旋转姿态暂不画文字（上游只接 pose 0）；切回 rotation=0 可编辑正/背面。</p>
-              ) : (
-                <>
               <label className="dim">文字（最多 4 行）</label>
               <textarea value={signText} rows={4} style={{ width: '100%' }}
                 onChange={(e) => { signTextRef.current = e.target.value; setSignText(e.target.value); load(itemId); }} />
@@ -1092,8 +1088,6 @@ export default function ItemStudio({ mode = 'item' } = {}) {
               </div>
               <label className="dim"><input type="checkbox" checked={signBackGlow}
                 onChange={(e) => { signBackGlowRef.current = e.target.checked; setSignBackGlow(e.target.checked); load(itemId); }} /> 背面发光</label>
-                </>
-              )}
             </>
           )}
           {catalog && itemId && catalog.blocks[itemId]?.shapes && (
