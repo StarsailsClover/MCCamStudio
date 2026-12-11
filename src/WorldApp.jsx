@@ -28,6 +28,7 @@ import { speakPitch, bakeSpeak } from './lib/speak.js';
 import { findOnsets, speakFromOnsets } from './lib/voice.js';
 import { gazeAt } from './lib/gaze.js';
 import { attachPlayerController } from './world/controller.js';
+import AtlasPicker from './components/AtlasPicker.jsx';
 import { ghostTimes, ONION_PARTS, partsOf, ONION_STEPS_FRAMES, ONION_DEFAULT_FRAMES, onionStepSec } from './lib/onion.js';
 import {
   channelsOf, channelsOfBone, sampleChannel, fitRange, normalizeSeries, handleAt,
@@ -223,8 +224,14 @@ export default function App() {
    * 这样调眼位时不会把正在编辑的关键帧改脏。 */
   const faceTuneRef = useRef({ on: false, gazeX: 0, gazeY: 0, blinkL: 0, blinkR: 0 });
   const [faceTune, setFaceTune] = useState({ on: false, gazeX: 0, gazeY: 0, blinkL: 0, blinkR: 0 });
-  const faceStyleRef = useRef({ lashMode: 'brow', lidHex: '#e8cdba', lidOn: false, irisMode: 'skin', irisDark: 0, irisAlign: 0 });
-  const [faceStyle, setFaceStyle] = useState({ lashMode: 'brow', lidHex: '#e8cdba', lidOn: false, irisMode: 'skin', irisDark: 0, irisAlign: 0 });
+  const faceStyleRef = useRef({ lashMode: 'brow', lidHex: '#e8cdba', lidOn: false, irisMode: 'skin', irisDark: 0, irisAlign: 0, irisLock: true, irisGap: 0 });
+  const [faceStyle, setFaceStyle] = useState({ lashMode: 'brow', lidHex: '#e8cdba', lidOn: false, irisMode: 'skin', irisDark: 0, irisAlign: 0, irisLock: true, irisGap: 0 });
+  /* TNPmeme AtlasPicker：原始 64×64 皮肤 + 当前眼带/虹膜选区 */
+  const [faceAtlas, setFaceAtlas] = useState(null);
+  const faceAtlasRef = useRef(null);
+  const [faceRects, setFaceRects] = useState(null);
+  const faceRectsRef = useRef(null);
+  const [atlasActive, setAtlasActive] = useState('iris');
   const facePrevRef = useRef(null);
   const facePrevTmpRef = useRef(null);
   const faceRawTmpRef = useRef(null);
@@ -1032,7 +1039,7 @@ export default function App() {
     }
     if (faceRef.current.on) {
       const st = faceStyleRef.current;
-      face = { ...face, lashMode: st.lashMode, irisMode: st.irisMode, irisDark: st.irisDark, irisAlign: st.irisAlign || 0 };
+      face = { ...face, lashMode: st.lashMode, irisMode: st.irisMode, irisDark: st.irisDark, irisAlign: st.irisAlign || 0, irisLock: st.irisLock !== false, irisGap: st.irisGap || 0 };
       if (st.lidOn) {
         const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(st.lidHex);
         if (m) face.lidColor = [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)];
@@ -1062,10 +1069,20 @@ export default function App() {
       const sc = sceneRef.current, cv = facePrevRef.current;
       if (!sc || !sc.faceRig || !cv) return;
       const rig = sc.faceRig;
-      const sig = `${rig.row}|${rig.iris.x}|${rig.iris.y}|${rig.iris.w}|${rig.iris.h}`;
+      const sig = `${rig.eye.x}|${rig.eye.y}|${rig.eye.w}|${rig.eye.h}|${rig.row}|${rig.iris.x}|${rig.iris.y}|${rig.iris.w}|${rig.iris.h}`;
       if (rigInfoRef.current !== sig) {
         rigInfoRef.current = sig;
         setRigInfo({ row: rig.row, iris: { ...rig.iris }, eye: { ...rig.eye }, lid: rig.lid && [...rig.lid] });
+      }
+      /* 皮肤换了一张才重置图集；拖选区只改 rig，不重铺底图，避免每拖一下闪一下。 */
+      if (!faceAtlasRef.current || faceAtlasRef.current.base !== rig.base) {
+        const eye = { x: 8, y: rig.iris.y, w: 8, h: rig.iris.h };
+        const iris = { ...rig.iris };
+        const a = { base: new Uint8Array(rig.base), eye, iris };
+        faceAtlasRef.current = a;
+        faceRectsRef.current = { eye, iris };
+        setFaceAtlas(a);
+        setFaceRects({ eye, iris });
       }
       const f = sc.lastFace || { gaze: { x: 0, y: 0 }, blinkL: 0, blinkR: 0 };
       const st = faceStyleRef.current;
@@ -1098,16 +1115,26 @@ export default function App() {
       const gy = Math.max(-0.275, Math.min(0.275, (f.gaze?.y || 0) * 0.5));
       const mirror = st.irisMode === 'mirror';
       const darkK = 1 - 0.45 * Math.max(0, Math.min(1, Number(st.irisDark) || 0));
+      const irisW = Math.max(1, rig.iris.w || 1);
+      const eyeW = Math.max(irisW + 1, 2);
+      const leftEyeX = Math.max(8, Math.min(15, rig.iris.x - 1));
+      const rightEyeX = Math.max(8, Math.min(15, 23 - (leftEyeX + eyeW - 1)));
+      const offL = rig.iris.x - leftEyeX;
+      const offR = eyeW - irisW - offL;
+      const rightIrisX = rightEyeX + offR;
+      const gap = st.irisLock === false ? Math.max(0, Math.min(2, Number(st.irisGap) || 0)) : 0;
+      const align = Number(st.irisAlign) || 0;
       c.imageSmoothingEnabled = true;
       if (darkK < 0.999) c.filter = `brightness(${darkK})`;
       for (let i = 0; i < 2; i++) {
-        const socketX = i === 0 ? 9 : 13;
-        const baseX = (i === 0 ? 10 : 14) + (Number(st.irisAlign) || 0);
-        const srcX = (i === 1 && mirror) ? 10 : baseX;
-        const destX = baseX + gx;
+        const socketX = i === 0 ? leftEyeX : rightEyeX;
+        const homeIris = i === 0 ? rig.iris.x : rightIrisX;
+        const baseX = homeIris + align + gx + (i === 0 ? -gap / 2 : gap / 2);
+        /* 镜像只影响“采样哪一只眼的虹膜”，不影响它在眼窝里的位置。 */
+        const srcX = (i === 1 && mirror) ? rig.iris.x : baseX;
         const destY = rig.iris.y + gy;
-        c.drawImage(raw, srcX, rig.iris.y, 1, rig.iris.h,
-          u(destX), v(destY), cv.width / 8, (cv.height / 8) * rig.iris.h);
+        c.drawImage(raw, srcX, rig.iris.y, irisW, rig.iris.h,
+          u(baseX), v(destY), u(baseX + irisW) - u(baseX), (cv.height / 8) * rig.iris.h);
         const p = Math.max(0, Math.min(1, i === 0 ? (f.blinkL || 0) : (f.blinkR || 0)));
         if (p > 0.02) {
           c.filter = 'none';
@@ -1115,13 +1142,14 @@ export default function App() {
           const lashY = Math.max(8, rig.row - 1);
           /* TNPmeme 的 brow 模式：睫毛行就是眉毛行，眼皮必须从原行
            * 实心盖到新睫毛位；用半透明会透出旧眉，看起来像两条眉毛。 */
-          const home = st.lashMode === 'merged' ? 13 : lashY;
-          const lashTop = home + (14 - home) * p;
+          const home = st.lashMode === 'merged' ? rig.iris.y : lashY;
+          const vEnd = rig.iris.y + rig.iris.h - 1;
+          const lashTop = home + (vEnd - home) * p;
           c.fillStyle = `rgb(${lid.map((q) => Math.round(q)).join(',')})`;
-          c.fillRect(u(socketX), v(home), u(socketX + 2) - u(socketX), v(lashTop) - v(home));
+          c.fillRect(u(socketX), v(home), u(socketX + eyeW) - u(socketX), v(lashTop) - v(home));
           c.imageSmoothingEnabled = false;
-          c.drawImage(raw, socketX, lashY, 2, 1,
-            u(socketX), v(lashTop), u(socketX + 2) - u(socketX), v(lashTop + 1) - v(lashTop));
+          c.drawImage(raw, socketX, lashY, eyeW, 1,
+            u(socketX), v(lashTop), u(socketX + eyeW) - u(socketX), v(lashTop + 1) - v(lashTop));
           c.imageSmoothingEnabled = true;
         }
       }
@@ -1141,6 +1169,16 @@ export default function App() {
     const next = { ...faceStyleRef.current, ...patch };
     faceStyleRef.current = next;
     setFaceStyle(next);
+  };
+  /* AtlasPicker 拖完就热更新：选区进 rig，3D 眼层下一帧按新孔/新虹膜绘制。
+   * 不做镜像，左右眼各自从皮肤原位置取；镜像只是 ④ 的手动选项。 */
+  const onAtlasChange = (kind, r) => {
+    const cur = faceRectsRef.current;
+    if (!cur || !sceneRef.current) return;
+    const next = { ...cur, [kind]: { ...r } };
+    faceRectsRef.current = next;
+    setFaceRects(next);
+    sceneRef.current.setFaceRects(next.eye, next.iris);
   };
   /* 把面板当前眼动/眨眼写进选中关键帧。TNPmeme 面板是「调完直接生效」，
    * 工作台需要能落盘，所以这里显式写当前帧，不偷偷改整条轨。 */
@@ -1818,10 +1856,44 @@ export default function App() {
           </label>
           <section className="face-panel">
             <h2>面部 / 眼动</h2>
+
+            {/* 直接照 TNPmeme：64×64 原皮肤图集，不是另画眼睛。
+                蓝框选整条眼带，红框选一只虹膜；拖完就热更新三层眼。 */}
+            <div className="atlas-block">
+              <div className="face-seg">
+                <button aria-pressed={atlasActive === 'eye'} className={atlasActive === 'eye' ? 'on' : ''}
+                  onClick={() => setAtlasActive('eye')}>眼睛区域</button>
+                <button aria-pressed={atlasActive === 'iris'} className={atlasActive === 'iris' ? 'on' : ''}
+                  onClick={() => setAtlasActive('iris')}>虹膜区域</button>
+              </div>
+              {faceAtlas
+                ? <AtlasPicker base={faceAtlas.base} eyeRect={faceRects?.eye} irisRect={faceRects?.iris}
+                    active={atlasActive} onChange={onAtlasChange} />
+                : <p className="mono dim">载入皮肤后显示 64×64 图集</p>}
+              <div className="face-seg" style={{ marginTop: 6 }}>
+                <button aria-pressed={faceStyle.irisLock !== false} className={faceStyle.irisLock !== false ? 'on' : ''}
+                  onClick={() => applyFaceStyle({ irisLock: true })}>虹膜间距锁定</button>
+                <button aria-pressed={faceStyle.irisLock === false} className={faceStyle.irisLock === false ? 'on' : ''}
+                  onClick={() => applyFaceStyle({ irisLock: false })}>间距可调</button>
+              </div>
+              {faceStyle.irisLock === false && (
+                <div className="face-sl"><b>间距</b>
+                  <input type="range" min="0" max="2" step="0.1" value={faceStyle.irisGap}
+                    onChange={(e) => applyFaceStyle({ irisGap: +e.target.value })} />
+                  <output>+{faceStyle.irisGap.toFixed(1)}</output>
+                </div>
+              )}
+              <p className="mono dim">
+                {faceRects
+                  ? `眼 ${faceRects.eye.w}×${faceRects.eye.h} · 虹膜 ${faceRects.iris.w}×${faceRects.iris.h}　拖动框选`
+                  : '拖动框选；虹膜决定位移与眼球颜色'}
+              </p>
+            </div>
+
             <div className="face-preview">
               <canvas ref={facePrevRef} width="168" height="168" aria-label="面部放大预览" />
-              <p className="mono dim">8×8 · 真实皮肤像素合成</p>
-              {rigInfo && <p className="mono dim">眼带 y{rigInfo.row} · 虹膜 ({rigInfo.iris.x},{rigInfo.iris.y}) {rigInfo.iris.w}×{rigInfo.iris.h} · 眼窝 2×2</p>}
+              <p className="mono dim">实时眼层 · 8×8 真实皮肤像素</p>
+              {rigInfo && <p className="mono dim">眼带 y{rigInfo.row} · 虹膜 ({rigInfo.iris.x},{rigInfo.iris.y}) {rigInfo.iris.w}×{rigInfo.iris.h}</p>}
             </div>
 
             <div className="face-block">

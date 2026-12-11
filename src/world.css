@@ -233,6 +233,9 @@ main { display: flex; align-items: center; justify-content: center; padding: 16p
 /* 面部 / 眼动面板：预览靠右浮，滑杆占左边，窄面板也能一眼看到眼睛 */
 .panel section.face-panel { margin: 8px 0 10px; border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; background: #0f1319; }
 .face-panel h2 { margin: 0 0 8px; font-size: 12px; letter-spacing: .08em; }
+.atlas-block { margin: 0 0 8px; }
+.atlas-picker { width: 100%; max-width: 244px; height: auto; display: block; border-radius: 6px; background: #f7f7f5; cursor: crosshair; touch-action: none; border: 1px solid var(--line); image-rendering: pixelated; }
+.atlas-block .face-seg { margin: 4px 0; }
 .face-preview { margin: 0 0 8px; }
 .face-preview canvas { width: 100%; max-width: 190px; aspect-ratio: 1; image-rendering: pixelated; background: #111; border: 1px solid var(--line); border-radius: 4px; display: block; }
 .face-preview p { font-size: 10px; margin: 3px 0 0; line-height: 1.35; }

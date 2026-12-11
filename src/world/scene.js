@@ -470,6 +470,17 @@ export class WorldScene {
     }
   }
 
+  /* AtlasPicker 改选区后热更新 rig：不重建角色几何，只换眼层选区和挖孔。
+   * base 不动，所以脸色/头发/嘴都保持原样。 */
+  setFaceRects(eye, iris) {
+    if (!this.faceRig || !iris) return;
+    if (eye) this.faceRig.eye = { ...eye };
+    this.faceRig.iris = { ...iris };
+    this.faceRig.row = iris.y;
+    this.faceRig.canShiftY = iris.h >= 2;
+    this.skinKey = '';
+  }
+
   /* ── 天空 / 雾 / 云 ──
    * 全部来自 biomes.min.json（群系属性）+ timelines.min.json（时间曲线），
    * 基色缺省取 dimension_type/overworld.json 的值，没有任何手挑常数。
@@ -686,7 +697,7 @@ export class WorldScene {
         this.backend.updateSkin(this.lastSkin);
         this.lastFaceLayers = buildFaceLayers(
           this.faceRig, face.gaze, face.blinkL || 0, face.blinkR || 0,
-          { mode: face.lashMode || 'brow', irisMode: face.irisMode || 'skin', irisDark: face.irisDark || 0, irisAlign: face.irisAlign || 0 },
+          { mode: face.lashMode || 'brow', irisMode: face.irisMode || 'skin', irisDark: face.irisDark || 0, irisAlign: face.irisAlign || 0, irisLock: face.irisLock !== false, irisGap: face.irisGap || 0 },
         );
         this.backend.setFaceDecalGeometry(this.lastFaceLayers);
         const lid = face.lidColor || this.faceRig.lid || [220, 220, 220];

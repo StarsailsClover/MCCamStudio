@@ -81,6 +81,15 @@ const gazeM = buildFaceLayers(rig, { x: -1, y: 0 }, 0, 0, { irisMode: 'mirror' }
 ok('左右眼同向：左看时两只虹膜都向左', gazeL[12 * 8] < skinLayers[12 * 8] && gazeL[18 * 8] < skinLayers[18 * 8], `${gazeL[12 * 8]} / ${gazeL[18 * 8]}`);
 ok('镜像只翻 UV，不反转眼动方向', Math.abs(gazeM[12 * 8] - gazeL[12 * 8]) < 1e-6 && Math.abs(gazeM[18 * 8] - gazeL[18 * 8]) < 1e-6);
 ok('decal 加深后 iris shade 变小', darkLayers[12 * 8 + 5] < skinLayers[12 * 8 + 5] - 0.1, `${darkLayers[12 * 8 + 5]} / ${skinLayers[12 * 8 + 5]}`);
+/* 间距锁定：默认同向；解锁后左眼往左、右眼往右各让 gap/2，不能改变眼窝孔 */
+const gapLayers = buildFaceLayers(rig, { x: 0, y: 0 }, 0, 0, { irisLock: false, irisGap: 1 });
+ok('解锁虹膜间距后左眼外移', gapLayers[12 * 8] < skinLayers[12 * 8] - 0.4, `${gapLayers[12 * 8]} / ${skinLayers[12 * 8]}`);
+ok('解锁虹膜间距后右眼外移', gapLayers[18 * 8] > skinLayers[18 * 8] + 0.4, `${gapLayers[18 * 8]} / ${skinLayers[18 * 8]}`);
+ok('间距锁定默认不改变虹膜位置', Math.abs(buildFaceLayers(rig, { x: 0, y: 0 }, 0, 0, { irisLock: true, irisGap: 1 })[12 * 8] - skinLayers[12 * 8]) < 1e-6);
+/* AtlasPicker 把虹膜拖成 2 宽时，眼窝自动变成 3 宽，不能只画 2 宽 */
+const wide = { ...rig, iris: { ...rig.iris, w: 2 } };
+const wideLayers = buildFaceLayers(wide, { x: 0, y: 0 }, 0, 0);
+ok('虹膜 2 texel 时眼层仍是四块 quad', wideLayers.length === 192, String(wideLayers.length));
 
 /* 3D 眼屏是可选实验，不再进主脸；这里只钉住它的落点，防止以后误接 */
 const pair = buildEyePair({ sclera: rig.sclera, lid: rig.lid, iris: [181, 133, 152], eyeRect: rig.eye, irisRect: rig.iris });
