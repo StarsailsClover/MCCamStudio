@@ -16,16 +16,16 @@ const b = await puppeteer.launch({ executablePath: '/usr/local/bin/chromium', he
 const pg = await b.newPage();
 await pg.setViewport({ width: 1100, height: 720 });
 const errs = []; pg.on('pageerror', (e) => errs.push(String(e)));
-await pg.goto('http://127.0.0.1:4191/index.html', { waitUntil: 'domcontentloaded' });
+await pg.goto('http://127.0.0.1:4191/index.html?light=off', { waitUntil: 'domcontentloaded' });
 await new Promise((r) => setTimeout(r, 1500));
 await pg.evaluate(() => [...document.querySelectorAll('button')].find((x) => x.textContent.includes('载入'))?.click());
 await new Promise((r) => setTimeout(r, 9000));
 const out = await pg.evaluate(async () => {
   const before = window.__world().scene.stats.quads;
-  const r = await window.__paste('watchtower', 0, 72, 0);
+  const r = await window.__paste('watchtower', 0, 72, 0, 1);
   r.before = before; r.after = window.__world().scene.stats.quads;
-  window.__char(18, 73, 2, 4.4);
-  window.__cam(1.2, 0.2, 20);
+  window.__char(-5, 75, 7, 1.6);
+  window.__cam(1.6, 0.12, 13);
   /* 证据：贴进来的楼梯在世界里确实带 facing，且朝向不止一种 */
   const w = window.__world().scene.world;
   const facings = {};
@@ -37,6 +37,8 @@ const out = await pg.evaluate(async () => {
     facings[k] = (facings[k] || 0) + 1;
   }
   r.facings = facings;
+  const L = window.__world().scene.world.lightPacked.bind(window.__world().scene.world);
+  r.light = [7, 6, 4, 1, -1, -3, -6].reduce((o, dx) => (o['dx' + dx] = L(dx, 78, 7), o), {});
   return r;
 });
 await new Promise((r) => setTimeout(r, 2500));

@@ -118,11 +118,13 @@ export class WorldScene {
    * 粘贴是低频操作，直接整批重建网格——按区块增量替换要维护「旧缓冲清理 +
    * 邻接区块边界重算」，收益不抵复杂度。
    */
-  async paste(name, ox, oy, oz) {
+  async paste(name, ox, oy, oz, yawK = 0) {
     const res = await fetch(`struct/${name}.nbt`);
     if (!res.ok) throw new Error(`no struct ${name} (${res.status})`);
     const st = await parseStructure(await res.arrayBuffer());
-    const touched = this.world.stamp(st, ox, oy, oz);
+    const { touched, size, k } = this.world.stamp(st, ox, oy, oz, yawK);
+    /* 贴进来的火把、灯笼要发光：光照是全局量，重新烘一遍最简单也最不容易漏 */
+    buildLight(this.world);
     for (const h of this.chunks) this.backend.freeChunk?.(h);
     for (const h of this.water) this.backend.freeChunk?.(h);
     this.chunks = [];
@@ -138,7 +140,7 @@ export class WorldScene {
     }
     this.quads = q;
     this.stats = { ...this.stats, quads: q, waterQuads: wq, chunks: this.chunks.length };
-    return { touched: touched.length, size: st.size, blocks: st.blocks.length };
+    return { touched: touched.length, size, yaw: k, blocks: st.blocks.length };
   }
 
   uploadChunk(data, isWater = false) {

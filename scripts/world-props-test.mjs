@@ -83,5 +83,31 @@ function slabWorld(type) {
 const dbl = slabWorld('double'), sgl = slabWorld('bottom');
 ok(dbl.m.quads < sgl.m.quads, `double slab culls the neighbour face (${dbl.m.quads} < ${sgl.m.quads})`);
 
+/* ── 结构旋转：2×1×3 的单块，转 90° 后应落在 (sz-1-z, x) ── */
+{
+  const { WorldModel } = await import('../src/world/world.js');
+  const st = { size: [2, 1, 3], palette: [{ name: 'minecraft:stone', props: null }], blocks: new Uint16Array(6) };
+  st.blocks[(0 * 3 + 2) * 2 + 1] = 1;        // (x=1, z=2)
+  const w0 = new WorldModel(new Map());
+  const r0 = w0.stamp(st, 0, 0, 0, 0);
+  ok(!!w0.blockNameAtWorld(1, 0, 2), 'yaw 0 keeps the block at (1,2)');
+  const w1 = new WorldModel(new Map());
+  const r1 = w1.stamp(st, 0, 0, 0, 1);
+  ok(!!w1.blockNameAtWorld(0, 0, 1), 'yaw 90 moves it to (sz-1-z, x) = (0,1)');
+  const w2 = new WorldModel(new Map());
+  w2.stamp(st, 0, 0, 0, 2);
+  ok(!!w2.blockNameAtWorld(0, 0, 0), 'yaw 180 maps (1,2) to (sx-1-x, sz-1-z) = (0,0)');
+  const w3 = new WorldModel(new Map());
+  w3.stamp(st, 0, 0, 0, 3);
+  ok(!!w3.blockNameAtWorld(2, 0, 0), 'yaw 270 maps (1,2) to (2,0)');
+  ok(r1.size[0] === 3 && r1.size[2] === 2, 'rotated bounding box swaps width and depth');
+  ok(r0.size[0] === 2 && r0.size[2] === 3, 'unrotated bounding box is unchanged');
+  /* 状态也要跟着转：朝北的楼梯转 90° 之后朝东 */
+  const st2 = { size: [1, 1, 1], palette: [{ name: 'minecraft:oak_stairs', props: { facing: 'north', half: 'bottom', shape: 'straight' } }], blocks: new Uint16Array([1]) };
+  const w4 = new WorldModel(new Map());
+  w4.stamp(st2, 0, 0, 0, 1);
+  ok(w4.propsAtWorld(0, 0, 0)?.facing === 'east', 'facing rotates north -> east');
+}
+
 console.log(fail ? `\n${fail} 项失败` : '\n全部通过');
 process.exit(fail ? 1 : 0);

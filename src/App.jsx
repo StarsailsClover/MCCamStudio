@@ -78,6 +78,7 @@ export default function App() {
   const [tp, setTp] = useState({ x: 0, y: 70, z: 0 });
   /* 粘贴结构：存档里没有楼梯，靠这一步把带属性的方块摆进世界做真实验证 */
   const [pasteName, setPasteName] = useState('plains_house');
+  const [pasteYaw, setPasteYaw] = useState(0);
   const [head, setHead] = useState(0.08);
   const [dayCycle, setDayCycle] = useState(false);
   const [hour, setHour] = useState(() => {
@@ -1325,7 +1326,7 @@ export default function App() {
 
   useEffect(() => {
     window.__cam = (az, el, dist) => { pinRef.current.cam = true; camRef.current.az = az; camRef.current.el = el; camRef.current.dist = dist; };
-    window.__paste = (n, x, y, z) => sceneRef.current?.paste(n, x, y, z);
+    window.__paste = (n, x, y, z, k = 0) => sceneRef.current?.paste(n, x, y, z, k);
     window.__char = (x, y, z, yaw) => { pinRef.current.char = true; charRef.current.pos = [x, y, z]; charRef.current.yaw = yaw; };
     window.__charState = () => ({ ...charRef.current, cam: { ...camRef.current } });
     window.__world = () => ({ stats, scene: sceneRef.current });
@@ -1513,11 +1514,16 @@ export default function App() {
                 <option key={n} value={n}>{n}</option>
               ))}
             </select>
+            <select value={pasteYaw} onChange={(e) => setPasteYaw(+e.target.value)} aria-label="旋转">
+              {[0, 90, 180, 270].map((d) => (
+                <option key={d} value={d / 90}>{d}°</option>
+              ))}
+            </select>
             <button onClick={async () => {
               const c = charRef.current;
               if (!c) return;
               const [x, y, z] = c.pos;
-              await sceneRef.current?.paste(pasteName, Math.round(x) + 4, Math.round(y), Math.round(z) + 4);
+              await sceneRef.current?.paste(pasteName, Math.round(x) + 4, Math.round(y), Math.round(z) + 4, pasteYaw);
             }}>贴到面前</button>
           </div>
           <label className="check">

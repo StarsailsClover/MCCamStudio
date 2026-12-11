@@ -54,8 +54,26 @@ export class WorldModel {
    * 只写非空气格；section 不存在就建，palette 逐格复用同名同属性条目。
    * 返回被改动的区块键，调用方据此重算网格。
    */
-  stamp({ palette, blocks, size }, ox, oy, oz) {
+  stamp({ palette, blocks, size }, ox, oy, oz, yawK = 0) {
     const [sx, sy, sz] = size;
+    /* 结构旋转：k 次 90°（绕 y，顺时针看俯视图）。旋转后包围盒的长宽互换 */
+    const k = ((yawK % 4) + 4) % 4;
+    /* 连续转四次是恒等，所以每次都要用「当前」的长宽，不能一直拿原始 sz 算 */
+    const rx = (x, z) => {
+      let X = x, Z = z, W = sx, D = sz;
+      for (let i = 0; i < k; i++) { const nX = D - 1 - Z, nZ = X; X = nX; Z = nZ; const t = W; W = D; D = t; }
+      return [X, Z, W, D];
+    };
+    const [, , ex, ez] = rx(0, 0);
+    /* 方块状态也要跟着转：楼梯朝北，整体转 90° 之后它朝东 */
+    const CW = ['north', 'east', 'south', 'west'];
+    const rotProps = (pr) => {
+      if (!pr || !pr.facing || !k) return pr || null;
+      const i = CW.indexOf(pr.facing);
+      if (i < 0) return pr;
+      return { ...pr, facing: CW[(i + k) % 4] };
+    };
+    const propCache = palette.map((e) => rotProps(e.props));
     const touched = new Set();
     for (let y = 0; y < sy; y++) {
       for (let z = 0; z < sz; z++) {
@@ -64,7 +82,9 @@ export class WorldModel {
           if (!v) continue;
           const e = palette[v - 1];
           if (!e) continue;
-          const wx = ox + x, wy = oy + y, wz = oz + z;
+          const pr = propCache[v - 1];
+          const [lx, lz] = rx(x, z);
+          const wx = ox + lx, wy = oy + y, wz = oz + lz;
           const cx = Math.floor(wx / 16), cz = Math.floor(wz / 16), cy = wy >> 4;
           const key = `${cx},${cz}`;
           let c = this.chunks.get(key);
@@ -73,15 +93,16 @@ export class WorldModel {
           if (!sec) { sec = { Y: cy, pal: ['minecraft:air'], props: [null], ids: new Uint16Array(4096) }; c.secs.set(cy, sec); }
           let idx = -1;
           for (let i = 0; i < sec.pal.length; i++) {
-            if (sec.pal[i] === e.name && JSON.stringify(sec.props[i] || null) === JSON.stringify(e.props || null)) { idx = i; break; }
+            if (sec.pal[i] === e.name && JSON.stringify(sec.props[i] || null) === JSON.stringify(pr)) { idx = i; break; }
           }
-          if (idx < 0) { idx = sec.pal.length; sec.pal.push(e.name); sec.props.push(e.props || null); }
+          if (idx < 0) { idx = sec.pal.length; sec.pal.push(e.name); sec.props.push(pr); }
           sec.ids[(((wy & 15) * 16) + (((wz % 16) + 16) % 16)) * 16 + (((wx % 16) + 16) % 16)] = idx;
           touched.add(key);
         }
       }
     }
-    return [...touched];
+    /* bounds 是从 chunks 现算的 getter，新开的区块会自动算进去，不用手动撑 */
+    return { touched: [...touched], size: [ex, sy, ez], k };
   }
 
   /* 该格的 palette 属性（楼梯朝向、门上下半）；没有就是 null */
