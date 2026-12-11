@@ -580,6 +580,68 @@ ok('换一帧手臂角度不一样', Math.abs(f30.pose.rarm.rz - wave.pose.rarm.
   const restored = await page.evaluate(() => window.__anim().track.keys.length);
   ok('批量删也能一步撤销', restored === beforeDel, `${restored} vs ${beforeDel}`);
 
+  /* ── 复制 / 粘贴整组关键帧 ── */
+  /* 先精确选两帧：点一帧清空，再 Shift 加一帧 */
+  await page.evaluate(() => document.querySelector('.tl-name.anim-row[data-ch="rarm.rz"]')?.click());
+  await new Promise((r) => setTimeout(r, 250));
+  const cbox2 = await page.evaluate(() => {
+    const c = document.querySelector('canvas.curve');
+    if (!c) return null;
+    c.scrollIntoView({ block: 'center' });
+    const r = c.getBoundingClientRect();
+    return { x: r.x, y: r.y };
+  });
+  await new Promise((r) => setTimeout(r, 350));
+  const cbox3 = await page.evaluate(() => {
+    const c = document.querySelector('canvas.curve');
+    const r = c.getBoundingClientRect();
+    return { x: r.x, y: r.y };
+  });
+  const ckeys = cbox3 ? await page.evaluate(() => window.__curve().keys.filter((k) => k.visible)) : [];
+  if (ckeys.length > 3) {
+    /* 先点空白清空上一组框选，否则点到已选帧会直接开始整组拖动 */
+    await page.mouse.click(cbox3.x + empty.x, cbox3.y + empty.y);
+    await new Promise((r) => setTimeout(r, 150));
+    await page.mouse.click(cbox3.x + ckeys[1].x, cbox3.y + ckeys[1].y);
+    await new Promise((r) => setTimeout(r, 150));
+    await page.keyboard.down('Shift');
+    await page.mouse.click(cbox3.x + ckeys[3].x, cbox3.y + ckeys[3].y);
+    await page.keyboard.up('Shift');
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  const clipSel = await page.evaluate(() => window.__anim());
+  const clipIds = (clipSel.multi || []).slice(0, Math.min(2, clipSel.multi?.length || 0));
+  if (clipIds.length) {
+    const clipT = await page.evaluate((ids) => ids.map((i) => window.__anim().track.keys[i]?.t), clipIds);
+    const clipV = await page.evaluate((ids) => ids.map((i) => window.__anim().track.keys[i]?.pose?.rarm?.rz || 0), clipIds);
+    await page.keyboard.down('Control'); await page.keyboard.press('c'); await page.keyboard.up('Control');
+    await new Promise((r) => setTimeout(r, 150));
+    const clipN = await page.evaluate(() => window.__clip());
+    ok('Ctrl+C 复制选中帧', clipN === clipIds.length, `${clipN} / ${clipIds.length}`);
+    await page.evaluate(() => window.__frame(180));
+    await new Promise((r) => setTimeout(r, 150));
+    const prePaste = await page.evaluate((t) => {
+      const k = window.__anim().track.keys.find((x) => Math.abs(x.t - t) < 0.02);
+      return k ? (k.pose?.rarm?.rz || 0) : null;
+    }, 6);
+    await page.keyboard.down('Control'); await page.keyboard.press('v'); await page.keyboard.up('Control');
+    await new Promise((r) => setTimeout(r, 300));
+    const pasted = await page.evaluate(({ t0, ids, vals }) => {
+      const a = window.__anim();
+      const at = 6, dt0 = t0[0];
+      const hits = ids.map((_, n) => a.track.keys.find((k) => Math.abs(k.t - (at + t0[n] - dt0)) < 0.02));
+      return { n: a.multi?.length || 0, ok: hits.every((k, n) => k && Math.abs((k.pose?.rarm?.rz || 0) - vals[n]) < 0.002) };
+    }, { t0: clipT, ids: clipIds, vals: clipV });
+    ok('Ctrl+V 粘到播放头并选中', pasted.n === clipIds.length && pasted.ok, JSON.stringify(pasted));
+    await page.keyboard.down('Control'); await page.keyboard.press('z'); await page.keyboard.up('Control');
+    await new Promise((r) => setTimeout(r, 250));
+    const afterUndo = await page.evaluate((t) => {
+      const k = window.__anim().track.keys.find((x) => Math.abs(x.t - t) < 0.02);
+      return k ? (k.pose?.rarm?.rz || 0) : null;
+    }, 6);
+    ok('粘贴一步撤销', Math.abs((afterUndo ?? 0) - (prePaste ?? 0)) < 0.002, `${prePaste} → ${afterUndo}`);
+  }
+
   /* ── 撤销 / 重做 ── */
   const histBefore = await page.evaluate(() => window.__animHist());
   ok('编辑之后有可撤销的步骤', histBefore.undo > 0, JSON.stringify(histBefore));

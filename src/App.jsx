@@ -7,7 +7,7 @@ import { useEngine, W, H } from './app/useEngine.js';
 import { camPose } from './lib/camPath.js';
 import { previewAt, ACTION_OPTIONS, actionDuration } from './lib/preview.js';
 import { createHistory, record, endGesture, undo, redo, canUndo, canRedo } from './lib/history.js';
-import { initialAnim, poseFor, copyAction, dropTrack, appendAction, keyAt, setBone, setValueAt, setTangentAt, insertAt, deleteAt, pickKey, pickKeys, deleteKeys, setValueMany, pickChannel, setSeamGap, moveAnimKey, moveAnimKeys, nearestKey, selectedKey, boneValue } from './state/anim.js';
+import { initialAnim, poseFor, copyAction, dropTrack, appendAction, keyAt, setBone, setValueAt, setTangentAt, insertAt, deleteAt, pickKey, pickKeys, deleteKeys, setValueMany, copyAnimKeys, pasteAnimKeys, pickChannel, setSeamGap, moveAnimKey, moveAnimKeys, nearestKey, selectedKey, boneValue } from './state/anim.js';
 import { initialShot, evalShot, setKey, removeKey, moveKey, editKey, moveKeys, setHandle, hasKey, FPS, shotSeconds } from './state/shot.js';
 import { workspaceTree, setKind, splitArea, joinArea, findArea, resizeSplit, countKind } from './state/layout.js';
 import { encodeCanvas } from './lib/encode.js';
@@ -43,6 +43,8 @@ export default function App() {
    * 同一手势里的连续写入用同一个 key 合并：数值框靠 endGesture 断组，
    * 曲线拖动靠每次按下自增的 gid（见 Curve.jsx），不依赖 pointerup。 */
   const animHist = useRef(createHistory());
+  /* 动画帧剪贴板：只活在这一次会话里，不写系统剪贴板（JSON 结构没法直接粘到别处） */
+  const animClip = useRef(null);
 
   const applyAnim = useCallback((fn, key = null) => {
     setAnimState((prev) => {
@@ -54,6 +56,19 @@ export default function App() {
     });
   }, []);
   const animEndGesture = useCallback(() => endGesture(animHist.current), []);
+  const animCopyKeys = useCallback(() => {
+    const clip = copyAnimKeys(animRef.current);
+    if (!clip) return 0;
+    animClip.current = clip;
+    return clip.items.length;
+  }, []);
+  const animPasteKeys = useCallback((at) => {
+    if (!animClip.current) return 0;
+    const next = pasteAnimKeys(animRef.current, animClip.current, at ?? frameRef.current / FPS);
+    if (next === animRef.current) return 0;
+    applyAnim(() => next);
+    return next.multi.length;
+  }, [applyAnim]);
   const animUndo = useCallback(() => {
     const r = undo(animHist.current, animRef.current);
     if (!r) return false;
@@ -561,6 +576,14 @@ export default function App() {
       /* Shift+Z 的 e.key 是 'Z'：先归一，否则 Ctrl+Shift+Z 永远匹配不到 */
       const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
       if (k === 'F3') { e.preventDefault(); setSearchOpen(true); return; }
+      if ((e.ctrlKey || e.metaKey) && k === 'c') {
+        if (animCopyKeys()) e.preventDefault();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && k === 'v') {
+        if (animPasteKeys()) e.preventDefault();
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && k === 'z') {
         e.preventDefault();
         if (e.shiftKey) animRedo(); else animUndo();
@@ -589,7 +612,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [beginModal, exportMp4, exportPng, keyAll, unkeyAll, patchUi, runOp, setFrame, setPlayingSafe, animUndo, animRedo, animDeleteSelected]);
+  }, [beginModal, exportMp4, exportPng, keyAll, unkeyAll, patchUi, runOp, setFrame, setPlayingSafe, animUndo, animRedo, animDeleteSelected, animCopyKeys, animPasteKeys]);
 
   /* Ctrl+Space 最大化 */
   useEffect(() => {
@@ -641,6 +664,7 @@ export default function App() {
     window.__playing = () => playingRef.current;
     window.__seam = () => seamRef.current;
     window.__animHist = () => ({ undo: animHist.current.stack.length, redo: animHist.current.redo.length, topT: animHist.current.stack.at(-1)?.track?.track?.keys?.[0]?.t ?? null, nowT: animRef.current.track?.keys?.[0]?.t ?? null, entries: animHist.current.stack.map((e) => ({ t: e.track?.track?.keys?.[0]?.t ?? null, key: e.key })) });
+    window.__clip = () => animClip.current?.items?.length || 0;
     window.__perf = () => engine.perf;
     window.__ops = () => opsRef.current.map(({ id, label, menu, key, checked, disabled }) => ({ id, label, menu, key, checked: !!checked, disabled: !!disabled }));
     window.__op = (id) => { const o = opsRef.current.find((x) => x.id === id); if (o) o.run(); return !!o; };
@@ -749,7 +773,7 @@ export default function App() {
     animRetimeSeam: (t, gap) => applyAnim((a) => setSeamGap(a, t, gap), 'seam-drag'),
     animMoveKey: (i, t, gid = 0) => applyAnim((a) => moveAnimKey(a, i, t), `char-drag:${gid}`),
     animMoveKeys: (ids, dt, gid = 0) => applyAnim((a) => moveAnimKeys(a, ids, dt), `char-drag:${gid}`),
-    animEndGesture, animUndo, animRedo,
+    animEndGesture, animUndo, animRedo, animCopyKeys, animPasteKeys,
     animCanUndo, animCanRedo,
     animBone: (b, ax) => boneValue(animRef.current, b, ax),
     ...areaCtx,

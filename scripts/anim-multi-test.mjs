@@ -1,7 +1,7 @@
 /* 动画多选：选择集合、批量删、批量改值
  * 索引是「第几帧」，删一帧后面全错位 —— 批量删必须一次 removeKeys([...])。
  */
-import { initialAnim, pickKey, pickKeys, deleteKeys, setValueMany, moveAnimKeys, copyAction } from '../src/state/anim.js';
+import { initialAnim, pickKey, pickKeys, deleteKeys, setValueMany, moveAnimKeys, copyAnimKeys, pasteAnimKeys, copyAction } from '../src/state/anim.js';
 
 let pass = 0, fail = 0;
 const ok = (n, c, extra = '') => { if (c) { pass++; console.log('  ✓ ' + n); } else { fail++; console.log('  ✗ ' + n + (extra ? '  ' + extra : '')); } };
@@ -25,7 +25,8 @@ const boxed = pickKeys(base, [3, 1, 2]);
 ok('框选按索引排序', boxed.multi.join(',') === '1,2,3');
 const boxedAdd = pickKeys(boxed, [4], true);
 ok('Shift 框选 = 并集', boxedAdd.multi.join(',') === '1,2,3,4');
-ok('框选没命中就原样', pickKeys(base, [99]) === base);
+ok('空框选清空选择', pickKeys(base, [99]).multi.length === 0);
+ok('Shift 空框选不变', pickKeys(base, [99], true) === base);
 
 console.log('批量删');
 const del = deleteKeys(base, [1, 3]);
@@ -56,6 +57,25 @@ ok('左侧被 0 和邻居挡住', pushLeft.track.keys[1].t === 0.01 && pushLeft.
 const spread = moveAnimKeys({ ...base, track: { ...track, duration: 6 } }, [0, 2, 4], 0.3);
 ok('不连续也能整组移', times(spread).join(',') === '0.3,1,2.3,3,4.3', times(spread).join(','));
 ok('Δ=0 返回原对象', moveAnimKeys(base, [1, 2], 0) === base);
+
+console.log('复制 / 粘贴');
+const clip = copyAnimKeys({ ...base, multi: [1, 2] });
+ok('复制整组带相对时间', clip.items.length === 2 && clip.span === 1 && clip.items[1].dt === 1, JSON.stringify(clip));
+ok('复制的是整帧姿态', clip.items[0].pose.rarm.rz === 1 && clip.items[1].pose.rarm.rz === 2);
+const pasted = pasteAnimKeys(base, clip, 2.5);
+ok('粘到空位会插帧', pasted.track.keys.length === 7, String(pasted.track.keys.length));
+ok('落点 = 播放头 + 相对时间', pasted.track.keys.slice(0, 7).map((k) => +k.t.toFixed(2)).join(',') === '0,1,2,2.5,3,3.5,4',
+  pasted.track.keys.map((k) => +k.t.toFixed(2)).join(','));
+ok('粘完选中新落的一组', pasted.multi.length === 2, JSON.stringify(pasted.multi));
+ok('新帧的值来自剪贴板', pasted.multi.every((i, n) => pasted.track.keys[i].pose.rarm.rz === n + 1),
+  JSON.stringify(pasted.multi.map((i) => pasted.track.keys[i].pose.rarm.rz)));
+const over = pasteAnimKeys(base, clip, 100);
+ok('超出轨道时整组前移贴上末尾', over.track.keys[3].pose.rarm.rz === 1 && over.track.keys[4].pose.rarm.rz === 2,
+  JSON.stringify({ t4: over.track.keys[4].t, v4: over.track.keys[4].pose.rarm.rz }));
+const seamTrack = { ...base, track: { ...base.track, keys: base.track.keys.map((k, i) => (i === 3 ? { ...k, seam: true } : k)) } };
+const seamPaste = pasteAnimKeys(seamTrack, clip, 2);
+ok('覆盖已有帧时保留接缝标记', seamPaste.track.keys[3].seam === true && seamPaste.track.keys[3].pose.rarm.rz === 2);
+ok('没有轨道复制返回 null', copyAnimKeys({ ...base, track: null }) === null);
 
 console.log('复制动作重置选择');
 const copied = copyAction({ ...base, multi: [1, 2, 3] }, 'wave');

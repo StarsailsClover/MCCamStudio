@@ -360,6 +360,12 @@ function ObjectTab({ ctx, fileRef }) {
             title="把选中的动作接在轨道末尾；接缝是可编辑的一段过渡"
           >拼到末尾</button>
         </div>
+        <div className="row tight">
+          <button className="btn fill" onClick={() => ctx.animCopyKeys?.()} disabled={!anim.track}
+            title="复制选中的帧（多选就是整组），相对时间保留">复制帧</button>
+          <button className="btn fill" onClick={() => ctx.animPasteKeys?.()} disabled={!anim.track}
+            title="粘到播放头；落在已有帧上会整帧覆盖">粘贴帧</button>
+        </div>
         <div className="hint">
           {anim.track
             ? `${anim.track.keys.length} 帧 · 正在编辑第 ${anim.sel + 1} 帧（${anim.track.keys[anim.sel]?.t.toFixed(2)}s）`

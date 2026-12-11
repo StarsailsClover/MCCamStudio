@@ -5,7 +5,7 @@
  * 外壳这边不需要第二套轨道实现，只是把「谁在改」从 ref 换成 React state。
  */
 import { ACTION_BY_ID } from '../lib/actions.js';
-import { cloneTrack, insertKey, removeKeys, moveKeyTime, setChannel, setFace } from '../lib/editor.js';
+import { cloneTrack, insertKey, removeKeys, moveKeyTime, setChannel, setFace, copyKeys, pasteKeys } from '../lib/editor.js';
 import { faceValue } from '../lib/curve.js';
 import { setTangent, clearTangent } from '../lib/curve.js';
 import { applyTrack } from '../lib/timeline.js';
@@ -58,6 +58,22 @@ export function moveAnimKey(anim, i, t) {
   if (!anim.track) return anim;
   const track = moveKeyTime(anim.track, i, t);
   return { ...anim, track, sel: i, multi: [i] };
+}
+
+/** 复制当前选择（没有多选就是主帧）；返回剪贴板对象，由调用方保存 */
+export function copyAnimKeys(anim) {
+  if (!anim.track) return null;
+  const ids = anim.multi && anim.multi.length ? anim.multi : [anim.sel];
+  return copyKeys(anim.track, ids);
+}
+
+/** 把剪贴板粘到 at 秒：落点夹在轨道内，粘完选中新落的这一组 */
+export function pasteAnimKeys(anim, clip, at) {
+  if (!anim.track || !clip) return anim;
+  const { track, ids } = pasteKeys(anim.track, clip, at);
+  if (!ids.length) return anim;
+  const multi = [...ids].sort((a, b) => a - b);
+  return { ...anim, track, sel: multi[0], multi };
 }
 
 /** 拖时间轴上的一组关键帧：整体平移 dt 秒，间距不变。
@@ -145,7 +161,8 @@ export function pickKey(anim, i, additive = false) {
 export function pickKeys(anim, idxs, additive = false) {
   if (!anim.track) return anim;
   const list = [...new Set(idxs)].filter((i) => anim.track.keys[i]).sort((a, b) => a - b);
-  if (!list.length) return anim;
+  /* 空框（点一下空白）不算「追加」，它表示清空选择 */
+  if (!list.length) return additive ? anim : { ...anim, multi: [] };
   const multi = additive ? [...new Set([...(anim.multi || []), ...list])].sort((a, b) => a - b) : list;
   return { ...anim, sel: multi.includes(anim.sel) ? anim.sel : multi[0], multi };
 }
