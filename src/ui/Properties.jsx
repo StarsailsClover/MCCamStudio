@@ -4,9 +4,10 @@
 import React, { useRef } from 'react';
 import { AreaHeader } from './AreaTree.jsx';
 import { Panel, NumberField, Slider, Toggle, Popover, MenuItem, IconButton } from './widgets.jsx';
-import { Aperture, FileVideo, Layers, Sun, Box, Camera, Download, Upload, RefreshCw, Info, Cpu, Film, Lock, Play, ChevronRight, Bone } from './icons.jsx';
+import { Aperture, FileVideo, Layers, Sun, Box, Camera, Download, Upload, RefreshCw, Info, Cpu, Film, Lock, Play, ChevronRight, Bone, Eye } from './icons.jsx';
 import { ACTION_OPTIONS, actionDuration } from '../lib/preview.js';
-import { EDIT_BONES, EDIT_AXES, BEND_BONES } from '../lib/editor.js';
+import { EDIT_BONES, EDIT_AXES, BEND_BONES, FACE_CHANNELS } from '../lib/editor.js';
+import { channelAt } from '../state/anim.js';
 import Curve from './Curve.jsx';
 import { shotSeconds } from '../state/shot.js';
 
@@ -257,6 +258,33 @@ function BoneTree({ anim, onSet }) {
   );
 }
 
+/* 面部通道：和骨骼同一套折叠树与数字字段。八个通道都是连续量，
+ * 拖数字比拖滑杆更接近「调表情」而不是「拉一个量」。 */
+function FaceTree({ anim, onSet }) {
+  return (
+    <details className="anim-bones anim-face">
+      <summary className="anim-bone-hd">
+        <ChevronRight className="tw" size={11} strokeWidth={2} />
+        <Eye size={12} strokeWidth={1.7} />
+        <span>面部</span>
+        <span className="meta">{FACE_CHANNELS.length} 通道</span>
+      </summary>
+      <div className="anim-bone-body">
+        {FACE_CHANNELS.map((f) => (
+          <div className="row" key={f.id}>
+            <label>{f.name}</label>
+            <NumberField
+              value={channelAt(anim, anim.sel || 0, 'face', f.id)}
+              onChange={(v) => onSet(f.id, v)}
+              min={f.min} max={f.max} step={f.step} digits={2}
+            />
+          </div>
+        ))}
+      </div>
+    </details>
+  );
+}
+
 /* 只在有轨道时挂载；这里再兜一层，避免动画帧切换的瞬间读到空轨道 */
 const animBoneSafe = (anim, b, ax) => {
   const k = anim?.track?.keys?.[anim.sel];
@@ -321,6 +349,7 @@ function ObjectTab({ ctx, fileRef }) {
           />
         )}
         {anim.track && <BoneTree anim={anim} onSet={animSetBone} />}
+        {anim.track && <FaceTree anim={anim} onSet={ctx.animSetFace} />}
       </Panel>
       <Panel title="头部动作" icon={Box}>
         <div className="row">

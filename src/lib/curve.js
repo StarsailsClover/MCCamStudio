@@ -16,6 +16,22 @@ export const AXIS_NAME = { rx: 'X', ry: 'Y', rz: 'Z', tx: 'TX', ty: 'TY', tz: 'T
 
 /* 总览时每条轴一个颜色。固定表而不是按顺序取色：同一根骨骼今天多了条轴，
  * 别的轴不该换颜色 —— 眼睛是靠颜色认轴的。 */
+/* 面部通道也走同一套曲线：统一用 bone='face'，axis 是下面的 id。
+ * 眨眼是 0/1 的台阶、视线是连续量 —— 台阶画出来一眼就能看出「这一秒闭着眼」。 */
+export const FACE_AXES = ['blinkL', 'blinkR', 'gazeX', 'gazeY', 'mouth', 'open', 'brow', 'browH'];
+export const FACE_NAME = {
+  blinkL: '闭眼 L', blinkR: '闭眼 R', gazeX: '视线 X', gazeY: '视线 Y',
+  mouth: '嘴形', open: '张嘴', brow: '眉毛', browH: '眉高',
+};
+
+/** 从一帧的 face 里读一个通道：gazeX/gazeY 藏在 gaze.x/y 里，其余是平铺字段 */
+export function faceValue(face, axis) {
+  if (!face) return 0;
+  if (axis === 'gazeX') return face.gaze?.x || 0;
+  if (axis === 'gazeY') return face.gaze?.y || 0;
+  return face[axis] || 0;
+}
+
 export const AXIS_COLOR = {
   rx: '#79a9f7', ry: '#8fd694', rz: '#f0a86b',
   tx: '#c58ff0', ty: '#68d6cf', tz: '#f08fa8', bend: '#e3d76a',
@@ -36,13 +52,19 @@ export function channelsOf(track) {
         if (Math.abs(v) > 1e-6) live.set(`${bone}.${axis}`, { bone, axis });
       }
     }
+    for (const axis of FACE_AXES) {
+      if (Math.abs(faceValue(k.face, axis)) > 1e-6) live.set(`face.${axis}`, { bone: 'face', axis });
+    }
   }
   const order = (bone) => {
     const i = CURVE_BONES.indexOf(bone);
     return i < 0 ? 99 : i;
   };
   return [...live.entries()]
-    .map(([id, { bone, axis }]) => ({ id, bone, axis, label: `${BONE_NAME[bone] || bone} ${AXIS_NAME[axis] || axis}` }))
+    .map(([id, { bone, axis }]) => ({
+      id, bone, axis,
+      label: bone === 'face' ? `面部 ${FACE_NAME[axis] || axis}` : `${BONE_NAME[bone] || bone} ${AXIS_NAME[axis] || axis}`,
+    }))
     .sort((a, b) => order(a.bone) - order(b.bone)
       || BONE_KEYS.indexOf(a.axis) - BONE_KEYS.indexOf(b.axis));
 }
@@ -67,8 +89,9 @@ export function sampleChannel(track, bone, axis, n = 96) {
   const out = [];
   for (let i = 0; i <= n; i++) {
     const t = Math.min((i / n) * dur, end);
-    const pose = evaluateTrack(track, t).pose || {};
-    out.push({ t, v: (pose[bone] && pose[bone][axis]) || 0 });
+    const ev = evaluateTrack(track, t);
+    const v = bone === 'face' ? faceValue(ev.face, axis) : (ev.pose?.[bone]?.[axis] || 0);
+    out.push({ t, v });
   }
   return out;
 }
@@ -93,7 +116,7 @@ export function fitRange(samples) {
 export function keyValue(track, i, bone, axis) {
   const k = track.keys[i];
   if (!k) return 0;
-  return (k.pose && k.pose[bone] && k.pose[bone][axis]) || 0;
+  return bone === 'face' ? faceValue(k.face, axis) : (k.pose?.[bone]?.[axis] || 0);
 }
 
 /**
@@ -119,7 +142,10 @@ export function handleAt(track, i, bone, axis) {
   const h = 1e-3;
   const lo = Math.max(0, k.t - h);
   const hi = Math.min(dur === k.t ? dur : dur - 1e-4, k.t + h);
-  const at = (t) => (evaluateTrack(track, t).pose[bone] || {})[axis] || 0;
+  const at = (t) => {
+    const ev = evaluateTrack(track, t);
+    return bone === 'face' ? faceValue(ev.face, axis) : (ev.pose?.[bone]?.[axis] || 0);
+  };
   const a = at(lo), b = at(hi);
   const dIn = k.t - lo > 1e-9 ? (v - a) / (k.t - lo) : 0;
   const dOut = hi - k.t > 1e-9 ? (b - v) / (hi - k.t) : 0;

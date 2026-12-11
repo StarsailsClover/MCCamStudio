@@ -2,7 +2,7 @@
  * 这一层错了，手感就是「拖不到、拖反了」，而画面上只表现为一根线乱动。
  */
 import { layoutChannel, hitTest, dragKeyValue, dragTangent, yOf, xToT, PAD } from '../src/lib/curveView.js';
-import { setTangent } from '../src/lib/curve.js';
+import { setTangent, channelsOf, faceValue } from '../src/lib/curve.js';
 
 let pass = 0, fail = 0;
 const ok = (n, c, extra = '') => { if (c) { pass++; console.log('  ✓ ' + n); } else { fail++; console.log('  ✗ ' + n + (extra ? '  ' + extra : '')); } };
@@ -56,6 +56,28 @@ console.log('钉住的切线');
   ok('两侧都钉且不同 = 分叉', layoutChannel(both, 'rarm', 'rz', 300, 110).keys[1].split === true);
   ok('拖右臂换算出的斜率接近钉住值', Math.abs(dragTangent(L2, 1, 'out', L2.keys[1].hOut.x, L2.keys[1].hOut.y) - 2.5) < 0.6,
     String(dragTangent(L2, 1, 'out', L2.keys[1].hOut.x, L2.keys[1].hOut.y)));
+}
+
+console.log('面部通道');
+{
+  const ft = {
+    duration: 2,
+    keys: [
+      { t: 0, pose: {}, face: { blinkL: 0, gaze: { x: -1, y: 0 }, mouth: 0 } },
+      { t: 1, pose: {}, face: { blinkL: 1, gaze: { x: 0, y: 0 }, mouth: 0.5 } },
+      { t: 2, pose: {}, face: { blinkL: 0, gaze: { x: 1, y: 0 }, mouth: 0 } },
+    ],
+  };
+  const ids = channelsOf(ft).map((c) => c.id);
+  ok('面部通道被列出来', ids.includes('face.blinkL') && ids.includes('face.gazeX') && ids.includes('face.mouth'), ids.join(','));
+  ok('gazeX 从 gaze.x 读', faceValue(ft.keys[2].face, 'gazeX') === 1);
+  ok('零值通道不占位', !ids.includes('face.gazeY'));
+  const Fl = layoutChannel(ft, 'face', 'gazeX', 300, 110);
+  ok('面部曲线也能铺开', Fl.keys.length === 3 && Fl.pts.length === 121);
+  ok('面部关键帧高度对应值', Fl.keys[0].y > Fl.keys[2].y, `${Fl.keys[0].y} > ${Fl.keys[2].y}`);
+  ok('面部通道标签带「面部」', channelsOf(ft).find((c) => c.id === 'face.mouth').label.startsWith('面部 嘴形'));
+  const sel = setTangent(ft, 1, 'face', 'gazeX', 2.0, 'out');
+  ok('面部切线也能钉住', layoutChannel(sel, 'face', 'gazeX', 300, 110).keys[1].pinnedOut === true);
 }
 
 console.log('空轨道');

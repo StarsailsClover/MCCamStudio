@@ -5,7 +5,8 @@
  * 外壳这边不需要第二套轨道实现，只是把「谁在改」从 ref 换成 React state。
  */
 import { ACTION_BY_ID } from '../lib/actions.js';
-import { cloneTrack, insertKey, removeKeys, setChannel } from '../lib/editor.js';
+import { cloneTrack, insertKey, removeKeys, setChannel, setFace } from '../lib/editor.js';
+import { faceValue } from '../lib/curve.js';
 import { setTangent, clearTangent } from '../lib/curve.js';
 import { applyTrack } from '../lib/timeline.js';
 import { idlePose } from '../lib/pose.js';
@@ -52,7 +53,15 @@ export function setBone(anim, bone, axis, v) {
 /** 直接改第 i 帧的某个骨/轴（曲线视图拖方块用） */
 export function setValueAt(anim, i, bone, axis, v) {
   if (!anim.track || !anim.track.keys[i]) return anim;
-  return { ...anim, track: setChannel(anim.track, i, bone, axis, v), sel: i };
+  const track = bone === 'face' ? setFace(anim.track, i, axis, v) : setChannel(anim.track, i, bone, axis, v);
+  return { ...anim, track, sel: i };
+}
+
+/** 读选中帧上的一个通道（骨骼或面部），给滑杆回显 */
+export function channelAt(anim, i, bone, axis) {
+  const k = anim.track?.keys?.[i];
+  if (!k) return 0;
+  return bone === 'face' ? faceValue(k.face, axis) : (k.pose?.[bone]?.[axis] || 0);
 }
 
 /** 改第 i 帧某通道的切线；side = 'in' | 'out' | 'both' */
@@ -72,7 +81,8 @@ export function insertAt(anim, bone, axis, t, v) {
   if (!anim.track) return anim;
   const { track, index } = insertKey(anim.track, t);
   if (index < 0) return anim;           /* 这个时间点上已经有一帧，不重复插 */
-  return { ...anim, track: setChannel(track, index, bone, axis, v), sel: index };
+  const withV = bone === 'face' ? setFace(track, index, axis, v) : setChannel(track, index, bone, axis, v);
+  return { ...anim, track: withV, sel: index };
 }
 
 /** 删掉第 i 帧（曲线视图里选中后按 Delete） */

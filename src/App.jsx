@@ -664,6 +664,8 @@ export default function App() {
     animPickKey: (i) => setAnimState((a) => ({ ...a, sel: i })),
     animInsertKey: (b, ax, t, v) => setAnimState((a) => insertAt(a, b, ax, t, v)),
     animDeleteKey: (i) => setAnimState((a) => deleteAt(a, i)),
+    /* 面部通道：写进当前选中帧，和骨骼滑杆同一个落点 */
+    animSetFace: (ch, v) => setAnimState((a) => setValueAt(a, a.sel, 'face', ch, v)),
     animBone: (b, ax) => boneValue(animRef.current, b, ax),
     ...areaCtx,
   };

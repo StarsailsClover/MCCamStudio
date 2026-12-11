@@ -97,14 +97,31 @@ ok('换一帧手臂角度不一样', Math.abs(f30.pose.rarm.rz - wave.pose.rarm.
   ok('复制之后动作名还是挥手', a1.action === 'wave', a1.action);
 
   const before = await page.evaluate(() => window.__pose().pose.rarm.rz);
-  /* 找到 rarm.rz 那根滑杆（面板里 data-bone 标了骨.轴） */
-  const hasSlider = await page.evaluate(() => !!document.querySelector('input[data-bone="rarm.rz"]'));
-  ok('面板里有骨骼滑杆', hasSlider);
-  await page.evaluate(() => {
-    const el = document.querySelector('input[data-bone="rarm.rz"]');
-    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
-    set.call(el, '0.90'); el.dispatchEvent(new Event('input', { bubbles: true }));
+  /* 骨骼树是 NumberField：合成指针按下/抬起进入输入态。
+     点坐标不可靠——面板会滚、底部时间轴还会盖住下半截。 */
+  const opened = await page.evaluate(() => {
+    const root = document.querySelector('.anim-bones:not(.anim-face)');
+    if (root) root.open = true;   /* 根 details 关着时里面的输入框拿不到焦点 */
+    const g = [...document.querySelectorAll('.anim-bones .bone-group')].find((x) => x.querySelector('.bone-name')?.textContent === 'rarm');
+    if (!g) return false;
+    g.open = true;
+    const row = [...g.querySelectorAll('.row')].find((r) => r.querySelector('label')?.textContent === 'rz');
+    const nf = row?.querySelector('.nf');
+    if (!nf) return false;
+    nf.setPointerCapture = () => {};
+    const ev = (type) => new PointerEvent(type, { bubbles: true, pointerId: 1, clientX: 10, clientY: 10, button: 0 });
+    nf.dispatchEvent(ev('pointerdown'));
+    nf.dispatchEvent(ev('pointerup'));
+    return true;
   });
+  await new Promise((r) => setTimeout(r, 300));
+  const isEditing = await page.evaluate(() => !!document.querySelector('.nf.editing input'));
+  ok('骨骼数字字段进入输入态', opened && isEditing, String(isEditing));
+  await page.keyboard.down('Control');
+  await page.keyboard.press('KeyA');
+  await page.keyboard.up('Control');
+  await page.keyboard.type('0.90');
+  await page.keyboard.press('Enter');
   await new Promise((r) => setTimeout(r, 500));
   const after = await page.evaluate(() => window.__pose().pose.rarm.rz);
   ok('拖滑杆确实改了画面', Math.abs(after - before) > 0.8, `${before} → ${after}`);
@@ -140,8 +157,11 @@ ok('换一帧手臂角度不一样', Math.abs(f30.pose.rarm.rz - wave.pose.rarm.
 {
   const cv = await page.evaluate(() => window.__curve?.());
   ok('曲线视图挂出来了', !!cv && cv.keys.length >= 3, JSON.stringify({ ch: cv?.ch, n: cv?.keys.length }));
+  /* 打开骨骼树后输入框会把属性栏滚下去，量画布前先把它滚回视野 */
   const box = await page.evaluate(() => {
     const c = document.querySelector('canvas.curve');
+    const body = c.closest('.props')?.querySelector('.body');
+    if (body) body.scrollTop += c.getBoundingClientRect().top - body.getBoundingClientRect().top - 80;
     const r = c.getBoundingClientRect();
     return { x: r.x, y: r.y, w: r.width, h: r.height };
   });
@@ -197,6 +217,74 @@ ok('换一帧手臂角度不一样', Math.abs(f30.pose.rarm.rz - wave.pose.rarm.
   const after2 = await page.evaluate(() => ({ n: window.__anim().track.keys.length, ts: window.__anim().track.keys.map((k) => k.t) }));
   ok('Delete 删掉选中的那一帧', after2.n === pre.n, `${post.n} → ${after2.n}`);
   ok('删掉的正是刚打的那一帧', !after2.ts.some((t) => Math.abs(t - mt) < 0.005), `t=${mt}`);
+
+  /* ── 面部通道：数字字段写入 → 曲线下拉里出现 → 拖它能改回去 ── */
+  await page.evaluate(() => { const d = document.querySelector('.anim-face'); if (d) d.open = true; });
+  await new Promise((r) => setTimeout(r, 200));
+  const fr = await page.evaluate(() => {
+    const d = document.querySelector('.anim-face');
+    if (d) d.open = true;
+    const row = [...document.querySelectorAll('.anim-face .row')].find((r) => r.textContent.includes('嘴形'));
+    const nf = row?.querySelector('.nf');
+    if (!nf) return null;
+    nf.setPointerCapture = () => {};
+    const ev = (type) => new PointerEvent(type, { bubbles: true, pointerId: 1, clientX: 10, clientY: 10, button: 0 });
+    nf.dispatchEvent(ev('pointerdown'));
+    nf.dispatchEvent(ev('pointerup'));
+    return true;
+  });
+  await new Promise((r) => setTimeout(r, 300));
+  ok('面部数字字段进入输入态', fr === true && await page.evaluate(() => !!document.querySelector('.nf.editing input')));
+  await page.keyboard.down('Control');
+  await page.keyboard.press('KeyA');
+  await page.keyboard.up('Control');
+  await page.keyboard.type('0.6');
+  await page.keyboard.press('Enter');
+  await new Promise((r) => setTimeout(r, 400));
+  const fa = await page.evaluate(() => {
+    const a = window.__anim();
+    return { mouth: a.track.keys[a.sel]?.face?.mouth || 0, sel: a.sel };
+  });
+  ok('面部数字字段写进了当前帧', Math.abs(fa.mouth - 0.6) < 1e-6, String(fa.mouth));
+
+  const opts = await page.evaluate(() => [...document.querySelectorAll('.curve-head select option')].map((o) => o.textContent));
+  ok('曲线下拉列出面部通道', opts.some((t) => t.includes('面部 嘴形')), opts.join(' | '));
+
+  const mouthVal = await page.evaluate(() => [...document.querySelectorAll('.curve-head select option')].find((o) => o.textContent.includes('面部 嘴形'))?.value);
+  await page.select('.curve-head select', mouthVal);
+  await new Promise((r) => setTimeout(r, 300));
+  const fc = await page.evaluate(() => window.__curve());
+  ok('切到面部后画布有曲线', fc.ch === 'face.mouth' && fc.keys.length >= 2, JSON.stringify({ ch: fc.ch, n: fc.keys?.length }));
+  const fk = fc.keys[fc.keys.length - 1];
+  const fbox = await page.evaluate(() => {
+    const c = document.querySelector('canvas.curve');
+    const body = c.closest('.props')?.querySelector('.body');
+    if (body) body.scrollTop += c.getBoundingClientRect().top - body.getBoundingClientRect().top - 80;
+    const r = c.getBoundingClientRect();
+    return { x: r.x, y: r.y };
+  });
+  await page.mouse.move(fbox.x + fk.x, fbox.y + fk.y);
+  await page.mouse.down();
+  await page.mouse.move(fbox.x + fk.x, fbox.y + fk.y + 20, { steps: 6 });
+  await page.mouse.up();
+  await new Promise((r) => setTimeout(r, 400));
+  const fpost = await page.evaluate((i) => {
+    const a = window.__anim();
+    return { mouth: a.track.keys[i]?.face?.mouth || 0, ch: window.__curve().ch };
+  }, fk.i);
+  ok('拖面部关键帧改了嘴形', Math.abs(fpost.mouth - 0.6) > 0.05, String(fpost.mouth));
+  await page.evaluate(() => {
+    const d = document.querySelector('.anim-face');
+    if (!d) return;
+    d.open = true;
+    const body = d.closest('.props')?.querySelector('.body');
+    if (body) body.scrollTop += d.getBoundingClientRect().top - body.getBoundingClientRect().top - 90;
+  });
+  await new Promise((r) => setTimeout(r, 200));
+  await page.screenshot({ path: 'out/shell-face-tree.png' });
+  await page.screenshot({ path: 'out/shell-curve-face.png' });
+  const firstVal = await page.evaluate(() => document.querySelector('.curve-head select option')?.value);
+  await page.select('.curve-head select', firstVal);
 
   await page.screenshot({ path: 'out/shell-curve.png' });
 }

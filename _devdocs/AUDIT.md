@@ -335,3 +335,22 @@
 - gpu 断言里两条一开始是假绿（`sel === n-1 || n > 0`、`typeof t === 'number'` 恒真），
   已换成「新帧时间落在空档中间」「删掉的正是那个 t」。
 - 全量 **40 组 / 385s 全绿**（node 25 + gpu 15）；shell-anim 32 条。
+
+
+## 2026-12-12 第九批：面部通道也进曲线
+
+- `curve.js` 里面部通道统一编成 `bone='face'` + `axis='blinkL'|'gazeX'|'mouth'|…`，
+  `sampleChannel / keyValue / handleAt` 三处都按这个分支读；`gazeX/gazeY` 藏在 `face.gaze.x/y`，
+  其余是平铺字段，读写口径收在 `faceValue()` 一处。
+- 写入侧：`state/anim.js` 的 `setValueAt / insertAt` 遇到 `face` 走 `editor.setFace`，
+  和骨骼的 `setChannel` 分开——两者结构不同，混用会把 `gaze` 写成一个叫 gazeX 的平铺字段。
+- 面板加「面部」折叠段（8 条：闭眼 L/R、视线 X/Y、嘴形、张嘴、眉毛、眉高），写在当前帧。
+  赶上远端把骨骼列表重构成 `BoneTree`（NumberField 折叠树），面部按同一套标记写成 `FaceTree`，
+  冲突解决时以 `BoneTree` 为准，没有退回旧的 details/range。
+- **坑**：`NumberField` 是「按下-抬起进入输入态」的 div，用坐标点会被属性栏滚动和底部时间轴挡住；
+  测试改成合成 `PointerEvent`（并把 `setPointerCapture` 打空）进入输入态，再走真实键盘输入。
+  另外打开子级 `<details>` 不够，根 details 关着时 input 拿不到焦点，必须先开根。
+- **坑**：这个仓库的浏览器库是 puppeteer-core 的老接口，没有 `page.selectOption`，
+  下拉要用 `page.select(selector, value)`；`page.mouse` 也没有 `dblclick`，双击用 `click(..., {clickCount:2})`。
+- 单测 curve-view 30 条（面部通道列出、gaze 读取、零值不占位、面部切线可钉）；
+  shell-anim 37 条（滑杆写帧、下拉出现「面部 嘴形」、拖面部关键帧改嘴形）。
