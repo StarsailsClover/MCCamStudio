@@ -53,6 +53,20 @@ export class Sampler {
         data[i + 3] = Math.max(cb[3], co[3]);
       }
     }
+    /* 侧面贴图是给「一整面」画的，四周留了透明圆角；贴到方块的四个独立侧面后，
+     * 这些透明像素会在体素化时被丢掉，四个墙就互不相连（看起来像散架）。
+     * 方块面不该有洞：透明像素用底图的主色补上。 */
+    let ar = 0, ag = 0, ab = 0, n = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] > 200) { ar += data[i]; ag += data[i + 1]; ab += data[i + 2]; n++; }
+    }
+    if (n) {
+      ar /= n; ag /= n; ab /= n;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i + 3] >= 8) continue;
+        data[i] = ar; data[i + 1] = ag; data[i + 2] = ab; data[i + 3] = 255;
+      }
+    }
     this.raw[name] = { data, W: 16, H: 16, uv: [0, 0, 1, 1] };
     return name;
   }

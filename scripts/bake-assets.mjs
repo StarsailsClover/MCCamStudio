@@ -297,10 +297,15 @@ function synthBlock(name) {
     const SIDE = 'entity/decorated_pot/decorated_pot_side';
     const BASE = 'entity/decorated_pot/decorated_pot_base';
     const side = (f) => ({ ...f, tex: SIDE, uv: [0, 0, 16, 16] });
-    const cap = (f) => ({ ...f, tex: BASE, uv: f.dir === 'up' ? [0, 0, 8, 4] : [8, 12, 16, 16] });
+    /* 顶/底用整块陶土：base 图里那两处有小块透明，体素化会当成洞，
+     * 罐口的沿就碎成一片，看起来像散架。 */
+    const cap = (f) => ({ ...f, tex: 'block/terracotta', uv: [0, 0, 16, 16] });
+    /* 罐体只到 y=14，罐口再叠上去：两段不重叠，且口是封住的。
+     * 之前罐体做到 16、罐口又盖在上面，重叠处 z-fighting，口又是通的，
+     * 从外面能看进空壳里，看起来像四面墙散了。 */
     return {
       faces: [
-        ...boxFaces([1, 0, 1], [15, 16, 15], SIDE).map((f) => (f.dir === 'up' || f.dir === 'down' ? cap(f) : side(f))),
+        ...boxFaces([1, 0, 1], [15, 14, 15], SIDE).map((f) => (f.dir === 'up' || f.dir === 'down' ? cap(f) : side(f))),
         ...boxFaces([4, 14, 4], [12, 16, 12], SIDE).map((f) => (f.dir === 'up' || f.dir === 'down' ? cap(f) : side(f))),
       ],
       synth: 1,
