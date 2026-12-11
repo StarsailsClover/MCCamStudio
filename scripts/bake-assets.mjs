@@ -127,8 +127,11 @@ function modelFaces(model, ry, flip, used) {
     for (const [dir, n] of FACES) {
       const f = el.faces && el.faces[dir];
       if (!f) continue;
-      const t = texName(model.textures, f.texture);
+      let t = texName(model.textures, f.texture);
       if (!t) continue;
+      /* 26.4 的营火合图在原版里靠 uv rotation 选窗口，这里直接把原木换成橡木原木，
+       * 先保证木纹实心、没有白格/蓝块；火苗仍用 campfire_fire。 */
+      if (t === 'block/campfire_log' || t === 'block/campfire_log_lit') t = 'block/oak_log';
       let corners;
       if (dir === 'up') corners = [[x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0]];
       else if (dir === 'down') corners = [[x0, y0, z1], [x0, y0, z0], [x1, y0, z0], [x1, y0, z1]];
@@ -230,10 +233,13 @@ function bakeParts(stateJson, used) {
   return { faces: base, parts };
 }
 
-function bakeBlock(stateJson, used) {
+function bakeBlock(stateJson, used, defaultKey = null) {
   const variants = stateJson.variants || (stateJson.multipart && { '': stateJson.multipart[0].apply });
   if (!variants) return null;
-  const first = Object.values(variants)[0];
+  /* 方块默认状态不一定排在第一：营火默认 lit=true，第一变体却是 lit=false。
+   * 世界没有属性时吃这份 faces，选错就会把营火画成没点火。 */
+  const wanted = defaultKey && Object.keys(variants).find((k) => k.includes(defaultKey));
+  const first = wanted ? variants[wanted] : Object.values(variants)[0];
   const v0 = Array.isArray(first) ? first[0] : first;
   if (!v0 || !v0.model) return null;
   const model = loadModel(v0.model);
@@ -267,7 +273,7 @@ function bakeBlock(stateJson, used) {
     if (p) return p;
   }
 
-  const sh = bakeShapes(stateJson, used);
+  const sh = defaultKey ? null : bakeShapes(stateJson, used);
   if (sh) return sh;
 
   const baked = modelFaces(model, v0.y || 0, v0.x === 180, used);
@@ -563,7 +569,8 @@ for (const f of blockstates) {
   }
   const syn = synthBlock(name);
   if (syn) { for (const fa of syn.faces) used.add(fa.tex); blocks[name] = syn; continue; }
-  const baked = bakeBlock(readJ(`${A}/blockstates/${f}`), used);
+  const defKey = /campfire/.test(name) ? 'lit=true' : null;
+  const baked = bakeBlock(readJ(`${A}/blockstates/${f}`), used, defKey);
   if (!baked) continue;
   blocks[name] = baked.cross ? { cross: true, tex: baked.tex, ...(baked.ti >= 0 ? { ti: baked.ti } : {}) }
     : { faces: baked.faces, ...(baked.shapes ? { shapes: baked.shapes } : {}), ...(baked.parts ? { parts: baked.parts } : {}), ...(baked.translucent ? { t: 1 } : {}) };

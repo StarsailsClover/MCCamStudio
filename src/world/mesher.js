@@ -132,42 +132,44 @@ export function meshChunk(chunk, world) {
             /* 只有实心整块才挡邻面：花草、栅栏、楼梯都不是 */
             if (nb && (world.occludesAt ? world.occludesAt(wx + d.n[0], wy + d.n[1], wz + d.n[2]) : world.occludes(nb))) continue;
             if (nb === nm) continue;
-            const face = mat.faces.find((x) => x.dir === NEI[f]);
-            if (!face) continue;
+            /* 一个方向可能有多片：营火的 5 根木头 + 2 张火苗都落在同样的 dir 上。
+             * 以前 find() 只取第一片，营火永远只剩一块板。 */
+            const dirFaces = mat.faces.filter((x) => x.dir === NEI[f]);
+            for (const face of dirFaces) {
+              const [u0, v0, u1, v1, tw = 16, th = 16] = world.palette.uv(face.tex);
+              const uvs = face.uv;
+              const cuv = (u, v) => [u0 + (u / tw) * (u1 - u0), v0 + (v / th) * (v1 - v0)];
+              const cs = face.corners.map((q) => [wx + q[0] / 16, wy + q[1] / 16, wz + q[2] / 16]);
+              const tuv = [cuv(uvs[0], uvs[3]), cuv(uvs[0], uvs[1]), cuv(uvs[2], uvs[1]), cuv(uvs[2], uvs[3])];
 
-            const [u0, v0, u1, v1, tw = 16, th = 16] = world.palette.uv(face.tex);
-            const uvs = face.uv;
-            const cuv = (u, v) => [u0 + (u / tw) * (u1 - u0), v0 + (v / th) * (v1 - v0)];
-            const cs = face.corners.map((q) => [wx + q[0] / 16, wy + q[1] / 16, wz + q[2] / 16]);
-            const tuv = [cuv(uvs[0], uvs[3]), cuv(uvs[0], uvs[1]), cuv(uvs[2], uvs[1]), cuv(uvs[2], uvs[3])];
+              const alpha = mat.transparent ? 0.85 : 1;
+              /* 面吃哪一层的色由 tintindex 决定；没有 tintindex 的面不着色 */
+              const bt = btint && face.ti >= 0 ? btint[face.ti] : null;
+              const tint = bt || (mat.tint && NEI[f] === 'up' && mat.tint.top ? mat.tint.top : [1, 1, 1]);
 
-            const alpha = mat.transparent ? 0.85 : 1;
-            /* 面吃哪一层的色由 tintindex 决定；没有 tintindex 的面不着色 */
-            const bt = btint && face.ti >= 0 ? btint[face.ti] : null;
-            const tint = bt || (mat.tint && NEI[f] === 'up' && mat.tint.top ? mat.tint.top : [1, 1, 1]);
+              const na = d.n[0] ? 0 : (d.n[1] ? 1 : 2);
+              const ax = [0, 1, 2].filter((a) => a !== na);
+              const aoOf = (q) => {
+                const s1 = (q[ax[0]] / 16 >= 0.5 ? 1 : -1);
+                const s2 = (q[ax[1]] / 16 >= 0.5 ? 1 : -1);
+                const b1 = [wx + d.n[0], wy + d.n[1], wz + d.n[2]]; b1[ax[0]] += s1;
+                const b2 = [wx + d.n[0], wy + d.n[1], wz + d.n[2]]; b2[ax[1]] += s2;
+                const bc = [wx + d.n[0], wy + d.n[1], wz + d.n[2]]; bc[ax[0]] += s1; bc[ax[1]] += s2;
+                const A = world.solid(world.blockNameAtWorld(b1[0], b1[1], b1[2]));
+                const B = world.solid(world.blockNameAtWorld(b2[0], b2[1], b2[2]));
+                const C = world.solid(world.blockNameAtWorld(bc[0], bc[1], bc[2]));
+                const occ = (A && B) ? 0 : 3 - (A + B + C);
+                return 0.55 + 0.45 * (occ / 3);
+              };
+              const ao = [aoOf(face.corners[0]), aoOf(face.corners[1]), aoOf(face.corners[2]), aoOf(face.corners[3])];
+              /* 光照按「面朝的那格」取一次；AO 仍然逐角，两者相乘就是烘焙结果 */
+              const lit = em ? 1000 : world.lightPacked(wx + d.n[0], wy + d.n[1], wz + d.n[2]);
 
-            const na = d.n[0] ? 0 : (d.n[1] ? 1 : 2);
-            const ax = [0, 1, 2].filter((a) => a !== na);
-            const aoOf = (q) => {
-              const s1 = (q[ax[0]] / 16 >= 0.5 ? 1 : -1);
-              const s2 = (q[ax[1]] / 16 >= 0.5 ? 1 : -1);
-              const b1 = [wx + d.n[0], wy + d.n[1], wz + d.n[2]]; b1[ax[0]] += s1;
-              const b2 = [wx + d.n[0], wy + d.n[1], wz + d.n[2]]; b2[ax[1]] += s2;
-              const bc = [wx + d.n[0], wy + d.n[1], wz + d.n[2]]; bc[ax[0]] += s1; bc[ax[1]] += s2;
-              const A = world.solid(world.blockNameAtWorld(b1[0], b1[1], b1[2]));
-              const B = world.solid(world.blockNameAtWorld(b2[0], b2[1], b2[2]));
-              const C = world.solid(world.blockNameAtWorld(bc[0], bc[1], bc[2]));
-              const occ = (A && B) ? 0 : 3 - (A + B + C);
-              return 0.55 + 0.45 * (occ / 3);
-            };
-            const ao = [aoOf(face.corners[0]), aoOf(face.corners[1]), aoOf(face.corners[2]), aoOf(face.corners[3])];
-            /* 光照按「面朝的那格」取一次；AO 仍然逐角，两者相乘就是烘焙结果 */
-            const lit = em ? 1000 : world.lightPacked(wx + d.n[0], wy + d.n[1], wz + d.n[2]);
-
-            for (const k of [0, 1, 2, 0, 2, 3]) {
-              out.push(cs[k][0], cs[k][1], cs[k][2], tuv[k][0], tuv[k][1], em ? 1 : d.shade * ao[k], alpha, tint[0], tint[1], tint[2], lit);
+              for (const k of [0, 1, 2, 0, 2, 3]) {
+                out.push(cs[k][0], cs[k][1], cs[k][2], tuv[k][0], tuv[k][1], em ? 1 : d.shade * ao[k], alpha, tint[0], tint[1], tint[2], lit);
+              }
+              quads++;
             }
-            quads++;
           }
         }
       }
