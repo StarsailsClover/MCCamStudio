@@ -38,7 +38,8 @@ export function buildRig(parts, angles = {}) {
     const [u, v] = p.tex;
     const [x, y, z, w, h, d] = p.box;
     const [px, py, pz] = p.pose;
-    const uv = boxUV({ u, v, w, h, d });
+    /* 盔甲盒子只放大几何、不改 UV：uvBox 保留原始 8×12×4 的展开尺寸 */
+    const uv = boxUV({ u, v, w, h, d, ...(p.uvBox || {}) });
     for (const dir of DIRS) {
       const rot = angles[p.name];
       const corners = FACES[dir](x, y, z, w, h, d).map(([cx, cy, cz]) => {

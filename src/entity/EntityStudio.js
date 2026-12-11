@@ -1,12 +1,15 @@
 /* EntityStudio · WebGL2 版：真 3D 骨架 + boxUV 贴图 + 片段/行为机驱动
  * 贴图放在 public/entity/<kind>.png（从 client.jar 解出来，不进仓库）
+ * 盔甲：equipment 资产（humanoid / humanoid_leggings）+ 纹饰蒙版运行时调色，
+ *       见 scripts/bake-armor.mjs 与 _devdocs/research/2026-12-11-armor-entity.md
  */
 //    GitHub@StarsailsClover
-import { rigFor } from './parts.js';
+import { rigFor, HUMANOID } from './parts.js';
 import { buildRig, RIG_ROOT } from './rig.js';
 import { poseAt, blendPose } from './anim.js';
 import { CLIPS } from './clips.js';
 import { simulate, MOBS } from './ai.js';
+import { TRIM_HEX, TRIM_PATTERNS } from '../shared/trim.js';
 
 const cv = document.getElementById('cv');
 const gl = cv.getContext('webgl2', { preserveDrawingBuffer: true, antialias: true, alpha: false });
@@ -15,6 +18,9 @@ const slider = document.getElementById('time');
 const hud = document.getElementById('hud');
 const aiBox = document.getElementById('ai');
 const mobSel = document.getElementById('mob');
+const armorSel = document.getElementById('armor');
+const trimMatSel = document.getElementById('trim');
+const trimPatSel = document.getElementById('trimpat');
 
 for (const [k, m] of Object.entries(MOBS)) {
   const o = document.createElement('option');
@@ -26,14 +32,33 @@ for (const k of Object.keys(CLIPS)) {
   o.value = k; o.textContent = k;
   sel.appendChild(o);
 }
+/* 26.4 equipment/humanoid 里的材质（leather_overlay 不是独立材质，跳过） */
+const ARMOR_MATS = ['leather', 'chainmail', 'copper', 'diamond', 'gold', 'iron', 'netherite', 'turtle_scute'];
+/* 26.4 里只有人形怪挂 HumanoidArmorLayer；村民/苦力怕没有盔甲层 */
+const ARMOR_MOBS = new Set(['zombie', 'husk', 'drowned', 'skeleton', 'stray', 'wither_skeleton']);
+for (const k of ARMOR_MATS) {
+  const o = document.createElement('option');
+  o.value = k; o.textContent = k;
+  armorSel.appendChild(o);
+}
+for (const k of Object.keys(TRIM_HEX)) {
+  const o = document.createElement('option');
+  o.value = k; o.textContent = k;
+  trimMatSel.appendChild(o);
+}
+for (const k of TRIM_PATTERNS) {
+  const o = document.createElement('option');
+  o.value = k; o.textContent = k;
+  trimPatSel.appendChild(o);
+}
 
 /* ---------- 管线 ---------- */
 const VS = `#version 300 es
 in vec3 aPos; in vec2 aUV; uniform mat4 uMVP; out vec2 vUV;
 void main(){ vUV = aUV; gl_Position = uMVP * vec4(aPos, 1.0); }`;
 const FS = `#version 300 es
-precision mediump float; in vec2 vUV; out vec4 o; uniform sampler2D uTex;
-void main(){ vec4 c = texture(uTex, vUV); if (c.a < 0.1) discard; o = c; }`;
+precision mediump float; in vec2 vUV; out vec4 o; uniform sampler2D uTex; uniform vec4 uTint;
+void main(){ vec4 c = texture(uTex, vUV); if (c.a < 0.1) discard; o = vec4(c.rgb * uTint.rgb, c.a * uTint.a); }`;
 const mk = (t, src) => { const s = gl.createShader(t); gl.shaderSource(s, src); gl.compileShader(s); return s; };
 const prog = gl.createProgram();
 gl.attachShader(prog, mk(gl.VERTEX_SHADER, VS));
@@ -41,6 +66,7 @@ gl.attachShader(prog, mk(gl.FRAGMENT_SHADER, FS));
 gl.linkProgram(prog); gl.useProgram(prog);
 
 const uMVP = gl.getUniformLocation(prog, 'uMVP');
+const uTint = gl.getUniformLocation(prog, 'uTint');
 const vao = gl.createVertexArray();
 gl.bindVertexArray(vao);
 const vbo = gl.createBuffer();
@@ -48,11 +74,25 @@ gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
 gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 20, 0);
 gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 20, 12);
 
-const tex = gl.createTexture();
-gl.bindTexture(gl.TEXTURE_2D, tex);
-gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([90, 90, 120, 255]));
-const NP = () => { gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST); };
-NP();
+const NP = () => {
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+};
+const newTex = () => {
+  const t = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([90, 90, 120, 255]));
+  NP();
+  return t;
+};
+const tex = newTex();
+const putImage = (t, img) => {
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+  NP();
+};
 
 /* ---------- 相机 ---------- */
 const cam = { yaw: Math.PI, pitch: -0.08, dist: 4.0, target: [0, 0.95, 0] };
@@ -92,9 +132,10 @@ const norm = (a) => { const l = Math.hypot(...a) || 1; return [a[0] / l, a[1] / 
 const S = RIG_ROOT.scale, TY = RIG_ROOT.translate[1];
 let faces = 0;
 let vbuf = new Float32Array(42 * 30);
-function upload(pose) {
-  const rig = buildRig(rigFor(mobSel.value), pose);
-  if (vbuf.length < rig.length * 30) vbuf = new Float32Array(rig.length * 30);   // 复用，别每帧新建
+
+/* 把面列表打成一串顶点；tw/th 是这张贴图的尺寸（盔甲 64×32，人形贴图可能 64×64） */
+function packFaces(rig, tw, th) {
+  if (vbuf.length < rig.length * 30) vbuf = new Float32Array(rig.length * 30);
   const data = vbuf;
   let o = 0;
   for (const f of rig) {
@@ -116,7 +157,7 @@ function upload(pose) {
         case 'up': un = (x - mnx) / (mxx - mnx || 1); vn = (z - mnz) / (mxz - mnz || 1); break;
         case 'down': un = (x - mnx) / (mxx - mnx || 1); vn = (mxz - z) / (mxz - mnz || 1); break;
       }
-      return [u0 + un * (u1 - u0), v0 + vn * (v1 - v0)].map((v, i) => (i ? v / texH : v / texW));
+      return [u0 + un * (u1 - u0), v0 + vn * (v1 - v0)].map((v, i) => (i ? v / th : v / tw));
     };
     const q = cs.map(uvOf);
     for (const k of [0, 1, 2, 0, 2, 3]) {
@@ -125,18 +166,103 @@ function upload(pose) {
       data[o++] = q[k][0]; data[o++] = q[k][1];
     }
   }
+  return data.subarray(0, o);
+}
+
+function upload(pose) {
+  const rig = buildRig(rigFor(mobSel.value), pose);
+  const buf = packFaces(rig, texW, texH);
   gl.bindVertexArray(vao);
   gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
-  gl.bufferData(gl.ARRAY_BUFFER, data.subarray(0, o), gl.DYNAMIC_DRAW);
+  gl.bufferData(gl.ARRAY_BUFFER, buf, gl.DYNAMIC_DRAW);
   faces = rig.length;
   return rig.length * 6;
 }
 
+/* ---------- 盔甲 ---------- */
+/* 26.4 的盔甲模型是给 humanoid 盒子整体外扩：头/胸/靴 +1 texel，护腿 +0.5。
+ * 骨骼和姿势直接复用 HUMANOID，只把盒子长胖，UV 仍在 64×32 的老布局上。 */
+const ARMOR_PIECES = [
+  { key: 'helmet', parts: ['head'], grow: 1, leggings: false },
+  { key: 'chest', parts: ['body', 'right_arm', 'left_arm'], grow: 1, leggings: false },
+  { key: 'leggings', parts: ['body', 'right_leg', 'left_leg'], grow: 0.5, leggings: true },
+  { key: 'boots', parts: ['right_leg', 'left_leg'], grow: 1, leggings: false },
+];
+function armorFaces(piece, pose, extra = 0) {
+  const g = piece.grow + extra;
+  const parts = HUMANOID.filter((p) => piece.parts.includes(p.name)).map((p) => {
+    const [x, y, z, w, h, d] = p.box;
+    return { ...p, box: [x - g, y - g, z - g, w + 2 * g, h + 2 * g, d + 2 * g], uvBox: { w, h, d } };
+  });
+  return buildRig(parts, pose);
+}
+
+const armorTex = {};       // material -> WebGLTexture（64×32）
+const armorLegsTex = {};
+const trimTex = {};        // "<pattern>__<material>" -> WebGLTexture
+const imgCache = {};
+const loadImg = (src) => new Promise((res, rej) => {
+  const img = new Image();
+  img.onload = () => res(img);
+  img.onerror = rej;
+  img.src = src;
+});
+const ensureImage = (src) => (imgCache[src] ||= loadImg(src).then((img) => img).catch(() => null));
+
+/* 纹饰蒙版是 8 级灰，按 trim_material 的 8 色调色板逐像素上色 */
+const MASK_LEVELS = [224, 192, 160, 128, 96, 64, 32, 0];
+function tintMask(img, material) {
+  const c = document.createElement('canvas');
+  c.width = img.naturalWidth; c.height = img.naturalHeight;
+  const g = c.getContext('2d');
+  g.drawImage(img, 0, 0);
+  const d = g.getImageData(0, 0, c.width, c.height);
+  const pal = TRIM_HEX[material].map((h) => [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)]);
+  for (let i = 0; i < d.data.length; i += 4) {
+    if (!d.data[i + 3]) continue;
+    const v = d.data[i];
+    let best = 0, bd = 1e9;
+    for (let k = 0; k < MASK_LEVELS.length; k++) {
+      const dd = Math.abs(v - MASK_LEVELS[k]);
+      if (dd < bd) { bd = dd; best = k; }
+    }
+    d.data[i] = pal[best][0]; d.data[i + 1] = pal[best][1]; d.data[i + 2] = pal[best][2];
+  }
+  g.putImageData(d, 0, 0);
+  return c;
+}
+
+const gear = { mat: '', trim: '', pattern: '' };
+async function prepareGear() {
+  const jobs = [];
+  if (gear.mat) {
+    if (!armorTex[gear.mat]) jobs.push(ensureImage(`/entity/armor/${gear.mat}.png`).then((img) => {
+      if (img) { const t = newTex(); putImage(t, img); armorTex[gear.mat] = t; }
+    }));
+    if (!armorLegsTex[gear.mat]) jobs.push(ensureImage(`/entity/armor/${gear.mat}_leggings.png`).then((img) => {
+      if (img) { const t = newTex(); putImage(t, img); armorLegsTex[gear.mat] = t; }
+    }));
+  }
+  if (gear.trim && gear.pattern) {
+    for (const leggings of [false, true]) {
+      const key = `${gear.pattern}__${gear.trim}${leggings ? '_l' : ''}`;
+      if (trimTex[key]) continue;
+      const src = `/entity/trim/${gear.pattern}${leggings ? '_leggings' : ''}.png`;
+      jobs.push(ensureImage(src).then((img) => {
+        if (img) { const t = newTex(); putImage(t, tintMask(img, gear.trim)); trimTex[key] = t; }
+      }));
+    }
+  }
+  if (jobs.length) { await Promise.all(jobs); if (!dragging) draw(); }
+}
+
+/* ---------- 绘制 ---------- */
 let texW = 64, texH = 64;
 let cur = CLIPS.idle, curT = 0, aiT = 0, last = performance.now();
 /* 换片段时从上一姿势淡入 0.15s，避免硬切 */
 const FADE = 0.15;
 let fromPose = null, fadeT = FADE;
+let dragging = false;
 function setClip(c) {
   if (!c || c === cur) return;
   fromPose = poseAt(cur, curT);
@@ -144,7 +270,23 @@ function setClip(c) {
   fadeT = 0;
 }
 
+function drawMesh(rig, texture, tw, th, blend, tint = WHITE) {
+  const buf = packFaces(rig, tw, th);
+  gl.bindVertexArray(vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+  gl.bufferData(gl.ARRAY_BUFFER, buf, gl.DYNAMIC_DRAW);
+  gl.bindTexture(gl.TEXTURE_2D, texture);
+  gl.uniform4f(uTint, tint[0], tint[1], tint[2], tint[3]);
+  if (blend) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); }
+  gl.drawArrays(gl.TRIANGLES, 0, rig.length * 6);
+  if (blend) gl.disable(gl.BLEND);
+}
+
+const WHITE = [1, 1, 1, 1];
+/* 皮革盔甲在 26.4 是可染色层，未染色时的 color_when_undyed = -6265536 = #a06540 */
+const LEATHER_UNDYED = [0xa0 / 255, 0x65 / 255, 0x40 / 255, 1];
 function draw() {
+  dragging = true;
   let pose = poseAt(cur, curT);
   if (fromPose && fadeT < FADE) { pose = blendPose(fromPose, pose, Math.min(1, fadeT / FADE)); fadeT += 1 / 60; }
   const n = upload(pose);
@@ -154,7 +296,27 @@ function draw() {
   gl.enable(gl.DEPTH_TEST);
   gl.clearColor(0.07, 0.08, 0.11, 1);
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-  gl.drawArrays(gl.TRIANGLES, 0, n);
+  gl.bindVertexArray(vao);
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  if (!NOBASE) gl.drawArrays(gl.TRIANGLES, 0, n);
+
+  /* 盔甲：先装备本体，再叠纹饰；纹饰比本体再外扩 0.2 texel，避免共面 z-fighting。
+   * 苦力怕不是人形骨架，不穿盔甲。 */
+  if (ARMOR_MOBS.has(mobSel.value) && gear.mat) {
+    for (const piece of ARMOR_PIECES) {
+      const t = piece.leggings ? armorLegsTex[gear.mat] : armorTex[gear.mat];
+      if (!t) continue;
+      const pieced = piece.leggings || piece.key === 'boots' ? -0.1 : 0;   // 腿部盒子比人形瘦 0.1
+      const tint = gear.mat === 'leather' ? LEATHER_UNDYED : WHITE;
+      drawMesh(armorFaces(piece, pose, pieced), t, 64, 32, false, tint);
+      if (gear.trim && gear.pattern) {
+        const tt = trimTex[`${gear.pattern}__${gear.trim}${piece.leggings ? '_l' : ''}`];
+        if (tt) drawMesh(armorFaces(piece, pose, 0.2), tt, 64, 32, true);
+      }
+    }
+  }
+  dragging = false;
+  return n;
 }
 
 function labelSheet() {                 // 自检用：在 64x64 上把 F/E/U 画进对应 UV 区
@@ -178,39 +340,65 @@ function loadTex(kind) {
   if (kind === 'label') {
     const c = labelSheet();
     texW = 64; texH = 64;
-    gl.bindTexture(gl.TEXTURE_2D, tex);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
-    NP();
+    putImage(tex, c);
     draw();
     return;
   }
   const i = new Image();
   i.onload = () => {
     texW = i.naturalWidth || 64; texH = i.naturalHeight || 64;   // 骷髅是 64x32
-    gl.bindTexture(gl.TEXTURE_2D, tex);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, i);
-    NP();
+    putImage(tex, i);
     draw();
   };
   i.onerror = () => { hud.textContent = `缺 public/entity/${kind}.png`; draw(); };
   i.src = `/entity/${kind}.png`;
 }
-/* URL 参数：?mob=skeleton&clip=wave&yaw=3.4 —— 方便截图和分享某个视角 */
+/* URL 参数：?mob=skeleton&clip=wave&yaw=3.4&armor=diamond&trim=gold&pattern=coast */
 const q = new URLSearchParams(location.search);
 if (q.get('mob') && MOBS[q.get('mob')]) mobSel.value = q.get('mob');
 if (q.get('clip') && CLIPS[q.get('clip')]) { cur = CLIPS[q.get('clip')]; sel.value = q.get('clip'); }
+const NOBASE = q.get('nobase') === '1';
 if (q.get('yaw')) cam.yaw = +q.get('yaw');
 if (q.get('pitch')) cam.pitch = +q.get('pitch');
+if (q.get('t')) { curT = Math.max(0, +q.get('t')); slider.value = curT; }
+if (ARMOR_MATS.includes(q.get('armor'))) { gear.mat = q.get('armor'); armorSel.value = gear.mat; }
+if (TRIM_HEX[q.get('trim')]) { gear.trim = q.get('trim'); trimMatSel.value = gear.trim; }
+if (TRIM_PATTERNS.includes(q.get('pattern'))) { gear.pattern = q.get('pattern'); trimPatSel.value = gear.pattern; }
 loadTex(q.get('tex') || q.get('mob') || 'zombie');
+prepareGear();
 
 const label = (extra = '') => {
   const m = MOBS[mobSel.value] || MOBS.zombie;
-  hud.textContent = `${m.name} · ${faces} 面 · ${cur.length}s · t=${curT.toFixed(2)}${extra}`;
+  const g = gear.mat ? ` · ${gear.mat}${gear.trim ? `/${gear.pattern}/${gear.trim}` : ''}` : '';
+  hud.textContent = `${m.name} · ${faces} 面 · ${cur.length}s · t=${curT.toFixed(2)}${g}${extra}`;
 };
 
 mobSel.onchange = () => { loadTex(mobSel.value); };
 sel.onchange = () => { setClip(CLIPS[sel.value]); slider.max = cur.length; slider.value = 0; curT = 0; };
 slider.oninput = () => { curT = +slider.value; };
+
+const gearChanged = async () => {
+  gear.mat = armorSel.value;
+  gear.trim = trimMatSel.value;
+  gear.pattern = trimPatSel.value;
+  await prepareGear();
+  draw(); label();
+};
+armorSel.onchange = gearChanged;
+trimMatSel.onchange = gearChanged;
+trimPatSel.onchange = gearChanged;
+
+/* 无头脚本钩子：window.__armor('diamond','gold','coast')，空串表示卸下 */
+window.__armor = async (mat = '', trim = '', pattern = '') => {
+  gear.mat = ARMOR_MATS.includes(mat) ? mat : '';
+  gear.trim = TRIM_HEX[trim] ? trim : '';
+  gear.pattern = TRIM_PATTERNS.includes(pattern) ? pattern : '';
+  armorSel.value = gear.mat; trimMatSel.value = gear.trim; trimPatSel.value = gear.pattern;
+  await prepareGear();
+  draw(); label();
+  return { ...gear };
+};
+window.__gear = () => ({ ...gear, humanoid: ARMOR_MOBS.has(mobSel.value) });
 
 /* AI 演示：每帧推进行为机，姿势与贴图都跟着状态走 */
 const perf = { n: 0, sum: 0, worst: 0, min: 1e9 };
