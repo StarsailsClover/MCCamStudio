@@ -184,6 +184,16 @@ for (const c of CASES) {
       worldHostW: document.querySelector('.world-host')?.getBoundingClientRect().width || 0,
       worldTiers: [...(document.querySelector('.world-host iframe')?.contentDocument?.querySelectorAll('.seg button') || [])].map((b) => b.textContent.trim()),
       worldAlign: [...(document.querySelector('.world-host iframe')?.contentDocument?.querySelectorAll('button') || [])].some((b) => b.textContent.includes('对齐整循环')),
+      worldFileBtn: (() => {
+        const d = document.querySelector('.world-host iframe')?.contentDocument;
+        const i = d?.querySelector('input[type=file]');
+        return i ? getComputedStyle(i, '::file-selector-button').backgroundColor : '';
+      })(),
+      worldVoiceWrap: (() => {
+        const d = document.querySelector('.world-host iframe')?.contentDocument;
+        const s = d?.querySelector('.row.voice .mono');
+        return s ? getComputedStyle(s).whiteSpace : '';
+      })(),
       frameCount: document.querySelectorAll('.vp-frame').length,
       glPixels: await glPixels(),
     };
@@ -239,6 +249,8 @@ for (const c of CASES) {
     if (!(res.worldViewW + res.worldPanelW >= res.worldHostW * 0.95)) fails.push(`世界视口 ${res.worldViewW}+${res.worldPanelW}/${res.worldHostW} 没铺满`);
     if (res.worldTiers.length < 2) fails.push(`世界页没有追踪精度档（${res.worldTiers.join('/')}）`);
     if (!res.worldAlign) fails.push('世界页没有对齐整循环按钮');
+    if (res.worldFileBtn !== 'rgb(56, 56, 56)') fails.push(`世界页文件按钮没换皮肤（${res.worldFileBtn}）`);
+    if (res.worldVoiceWrap !== 'normal') fails.push(`世界页语音行没换行（${res.worldVoiceWrap}）`);
   }
 
   rows.push({ ws: c.ws, fails });

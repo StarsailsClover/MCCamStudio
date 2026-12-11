@@ -199,6 +199,25 @@ main { display: flex; align-items: center; justify-content: center; padding: 16p
 .app.embedded button:hover { border-color: var(--accent); }
 .app.embedded select,
 .app.embedded input:not([type=range]):not([type=file]) { background: #2b2b2b; border-color: #454545; padding: 4px 6px; }
+/* 300px 面板里不再用系统原生控件：文件选择、复选、语音行都压到 Blender 密度 */
+.app.embedded input[type=file] { width: 100%; margin: 4px 0; color: var(--dim); font-size: 10.5px; }
+.app.embedded input[type=file]::file-selector-button {
+  height: 20px; margin-right: 6px; padding: 0 7px;
+  background: #383838; color: var(--ink); border: 1px solid #4a4a4a; border-radius: 3px;
+  font: inherit; font-size: 10.5px; cursor: pointer;
+}
+.app.embedded input[type=file]::file-selector-button:hover { border-color: var(--accent); }
+.app.embedded input[type=checkbox] { width: 12px; height: 12px; margin: 0 4px 0 0; accent-color: var(--accent); vertical-align: -2px; }
+.app.embedded label.check { display: flex; align-items: center; gap: 2px; min-height: 18px; margin: 5px 0; }
+.app.embedded .row.voice { flex-wrap: wrap; align-items: center; }
+.app.embedded .row.voice input[type=file] { flex: 1 1 100%; margin: 2px 0; }
+.app.embedded .row.voice .mono { flex: 1 1 100%; white-space: normal; line-height: 1.35; }
+.app.embedded select {
+  appearance: none; padding-right: 20px;
+  background-image: linear-gradient(45deg, transparent 50%, #9a9a9a 50%), linear-gradient(135deg, #9a9a9a 50%, transparent 50%);
+  background-position: calc(100% - 10px) 9px, calc(100% - 6px) 9px;
+  background-size: 4px 4px, 4px 4px; background-repeat: no-repeat;
+}
 .app.embedded .status { font-size: 11px; }
 .app.embedded main { padding: 0; background: #0f0f10; overflow: hidden; }
 .app.embedded .view {
