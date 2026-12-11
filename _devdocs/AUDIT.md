@@ -565,3 +565,22 @@
   深色竖瞳 + 高光，无白框；gaze 侧移、blink 闭合都正常。
 - 待办：本地 WebGPU 实机复核（云端 headless 报 device lost）；WebGPU 空 socket 路径
   需要在真实设备上确认 `bgEye0` 正常创建。
+
+
+## 2026-12-11 第二十三批：主脸改回 TNPmeme 的贴图眼睛
+
+- 第二十二批把 TNPmeme 的 `buildEyePair()` 当成了主脸方案，实际它只是独立小场景的
+  演示网格（8.6×12.6 的大眼白 + 黑瞳孔）。搬到 8×8 脸上就是两颗放大的黑眼珠，
+  用户再次指出「眼睛还是自画」。
+- 复核 TNPmeme `out_face.png` 与 `App.jsx`：主脸走的是 `eraseIris` + `paintFace` /
+  `irisQuads`，虹膜是**皮肤原始像素**，睫毛行保留。`buildEyePair` 不在主脸路径。
+- 修复：`scene.setSkin()` 不再建 `eyePair`，只建 `createFaceRig()`；`render()` 删除
+  3D 眼屏绘制与 `eyes` 字段，脸部始终走 `paintFace`。`eyePair.js` 降级为可选实验，
+  不再进主路径。
+- 顺手修了一个真 bug：`paintFace` 的眨眼 `sweep()` 只盖 `row` 一行，Dissociate
+  两行眼带会留下 y14 的虹膜；现在盖满 `row..row+eye.h-1`。
+- 回归：`eye-rig-test` 16 条（+静帧逐像素一致、+闭眼无虹膜残留）；
+  `test-all --node` 33/33。WebGL2 近景确认：无黑条、无白方块、睫毛行保留，
+  闭眼整段眼带变眼皮色。
+- 取舍：贴图路线只有整 texel 位移，gaze 会一格一格跳；亚像素要等后续把
+  `irisQuads` 的纹理面板接进双后端，不能再拿 `buildEyePair` 顶。

@@ -25,8 +25,7 @@ import { buildMobGeometry, mobBones, mobAnimPose, MOBS_SAMPLE, mobClipPose, clip
 import { BRAIN_SAMPLE, brainHit } from './brain.js';
 import { mat } from '../lib/mat4.js';
 import { buildBoneMatrices, poseFromHead } from '../lib/pose.js';
-import { createFaceRig, paintFace, paintMouthInto, paintBrowsInto } from '../lib/face.js';
-import { buildEyePair, irisOffset } from '../lib/eyePair.js';
+import { createFaceRig, paintFace } from '../lib/face.js';
 import { buildStudio } from '../lib/studio.js';
 import { createBackend } from './backends/index.js';
 import { AnimAtlas } from './animtex.js';
@@ -315,22 +314,18 @@ export class WorldScene {
     const geom = buildCharGeometry(pixels, 0.02);
     this.backend.setCharGeometry(geom);
     this.charCount = geom.length / 8;
-    /* 眼部 rig 跟着皮肤走：换了皮肤就重新找眼睛在哪一行 */
+    /* 眼部 rig 跟着皮肤走：换了皮肤就重新找眼睛在哪一行。
+     *
+     * 这里**不建 3D 眼屏**。TNPmeme 的主脸（out_face.png）用的就是贴图层：
+     * eraseIris 把原虹膜擦成眼白，paintFace 每帧把**原始虹膜像素**按 gaze
+     * 挪回去；眼睛始终是皮肤自己的 1×2 texel，不是另画一颗眼珠。
+     * 我们上一版把 TNPmeme 的 buildEyePair（独立小场景里的演示网格）搬了过来，
+     * 结果在 8×8 的脸上变成两颗放大的黑瞳孔——用户看到的「手画眼」就是它。 */
     this.faceRig = null;
     this.eyePair = null;
     this.skinKey = '';
     try {
       this.faceRig = createFaceRig(bytes);
-      const rig = this.faceRig;
-      /* 眼屏的三种颜色都从这张皮肤上采：眼白 / 眼皮 / 虹膜均值 */
-      const n = rig.irises.length || 1;
-      const iris = rig.irises.reduce((a, c) => [a[0] + c.r, a[1] + c.g, a[2] + c.b], [0, 0, 0])
-        .map((v) => v / n);
-      this.eyePair = buildEyePair({
-        sclera: rig.sclera, lid: rig.lid, iris,
-        eyeRect: rig.eye, irisRect: rig.iris,
-      });
-      this.backend.setEyeGeometry(this.eyePair);
     } catch (e) {
       console.warn('[face] rig 建立失败，本张皮肤只做静态脸：', e.message);
     }
@@ -494,30 +489,15 @@ export class WorldScene {
       p.rarm?.bend || 0, p.larm?.bend || 0, p.rleg?.bend || 0, p.lleg?.bend || 0,
     ];
 
-    /* 脸部贴图：
-     * - 有 3D 眼屏时，脸上只留眼白（blank），虹膜和眼皮都交给眼屏，
-     *   否则皮肤上会再多画一份虹膜，和眼屏打架。只在切换时传一次。
-     * - 没有眼屏（皮肤检测失败）才回落到逐帧重烘的 2D 表情贴图。 */
+    /* 脸部贴图：始终走 TNPmeme 的贴图路线。
+     * face 有值时每帧重烘 64×64（虹膜从原始像素搬位、眨眼盖眼皮色），
+     * face 为空时回到原皮肤。没有 3D 眼屏，就不会有「贴上去的眼睛」。 */
     if (this.faceRig) {
       const mouth = face ? (face.mouth || 0) : 0;
       const open = face ? (face.open || 0) : 0;
       const brow = face ? (face.brow || 0) : 0;
       const browH = face ? (face.browH || 0) : 0;
-      const wantBlank = !!(face && this.eyePair);
-      if (wantBlank) {
-        /* 眼屏模式下脸上只有眼白 + 嘴：嘴不是每帧都在变，参数没动就不用重传
-         * （16 KB 上传不贵，但一帧一次是白给的） */
-        const key = `b|${mouth.toFixed(2)}|${open.toFixed(2)}|${brow.toFixed(2)}|${browH.toFixed(2)}`;
-        if (key !== this.skinKey) {
-          /* lastSkin 只给无头验证看：贴图内容不能靠截图猜，直接读像素 */
-          this.lastSkin = paintBrowsInto(
-            paintMouthInto(new Uint8Array(this.faceRig.blank), this.faceRig, mouth, open),
-            this.faceRig, brow, browH,
-          );
-          this.backend.updateSkin(this.lastSkin);
-          this.skinKey = key;
-        }
-      } else if (face) {
+      if (face) {
         this.lastSkin = paintFace(this.faceRig, face.gaze, face.blinkL || 0, face.blinkR || 0, mouth, open, brow, browH);
         this.backend.updateSkin(this.lastSkin);
         this.skinKey = 'paint';
@@ -526,36 +506,6 @@ export class WorldScene {
         this.backend.updateSkin(this.faceRig.base);
         this.skinKey = 'base';
       }
-    }
-
-    /* 眼屏：顶点在头的模型空间，所以基矩阵是 model × headBone。
-     * 虹膜和眼睑各自再乘一个「平移 + 缩放」——每帧只算矩阵，不动顶点缓冲。 */
-    let eyes = null;
-    if (face && this.eyePair) {
-      const P = this.eyePair;
-      const hi = BONE_INDEX.head * 16;
-      const base = mat.mul(model, bones.subarray(hi, hi + 16));
-      const off = irisOffset(P, face.gaze ? face.gaze.x : 0, face.gaze ? face.gaze.y : 0);
-      /* 列主序：对角缩放 + 平移 */
-      const A = (sx, sy, sz, tx, ty, tz) => new Float32Array([
-        sx, 0, 0, 0, 0, sy, 0, 0, 0, 0, sz, 0, tx, ty, tz, 1,
-      ]);
-      const side = (cx, icx, blink) => {
-        const a = Math.max(0, Math.min(1, blink || 0));
-        return {
-          blink: a,
-          iris: mat.mul(base, A(1, 1, 1, icx + off.x, P.eyeY + off.y, 0)),
-          /* 快门的 y 从 -1 到 0；按 a 缩放后正好从上边缘压到 a 处 */
-          shutter: mat.mul(base, A(1, Math.max(0.001, a) * P.cell.h, 1, cx, P.eyeY + P.cell.h / 2, 0)),
-        };
-      };
-      eyes = {
-        mat: base,
-        sides: [
-          side(P.centers[0], P.irisCenters[0], face.blinkL),
-          side(P.centers[1], P.irisCenters[1], face.blinkR),
-        ],
-      };
     }
 
     /* 生物：每只一份 model × 骨矩阵，光照取脚下 +1 格（和角色同一条曲线） */
@@ -715,7 +665,6 @@ export class WorldScene {
       cloudColor: atm.cloud, cloudAlpha: atm.cloudA,
       /* AtmosphericFogEnvironment.setupFog：cloudEnd = min(cloudRange*16, CLOUD_FOG_END_DISTANCE=2048) */
       cloudEnd: Math.min(this.cloudRange * 16, 2048),
-      eyes,
       ghosts: ghostList,
       mobs,
       /* 太阳落下去就把这一项平滑退掉，免得月亮位置还在给方块打方向光 */

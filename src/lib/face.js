@@ -312,7 +312,7 @@ export function paintMouthInto(buf, rig, mouth = 0, open = 0) {
 }
 
 export function paintFace(rig, gaze, blinkL, blinkR, mouth = 0, open = 0, brow = 0, browH = 0) {
-  const { blank, buf, row, irises, midX, lid } = rig;
+  const { blank, buf, row, eye, irises, midX, lid } = rig;
   buf.set(blank);   /* 底图本来就不含虹膜，不用再补白 */
 
   const g = gaze || { x: 0, y: 0 };
@@ -345,11 +345,15 @@ export function paintFace(rig, gaze, blinkL, blinkR, mouth = 0, open = 0, brow =
     if (p <= 0.02) return;
     const a = Math.max(8, Math.min(x0, x0 + dx));
     const b = Math.min(15, Math.max(x1, x1 + dx));
-    for (let x = a; x <= b; x++) {
-      const i = px(x, row);
-      buf[i] = Math.round(lerp(buf[i], lid[0], p));
-      buf[i + 1] = Math.round(lerp(buf[i + 1], lid[1], p));
-      buf[i + 2] = Math.round(lerp(buf[i + 2], lid[2], p));
+    /* 眼带可能是 2 行（Dissociate 13..14）：只盖 row 会留下下面一行的虹膜，
+     * 闭眼时看起来像“眼睛还在”。整段眼带一起盖。 */
+    for (let y = row; y < row + Math.max(1, eye.h); y++) {
+      for (let x = a; x <= b; x++) {
+        const i = px(x, y);
+        buf[i] = Math.round(lerp(buf[i], lid[0], p));
+        buf[i + 1] = Math.round(lerp(buf[i + 1], lid[1], p));
+        buf[i + 2] = Math.round(lerp(buf[i + 2], lid[2], p));
+      }
     }
   };
   sweep(rig.spanL[0], rig.spanL[1], dxL, blinkL);
