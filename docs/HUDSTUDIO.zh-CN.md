@@ -263,12 +263,12 @@ drawHotbar(ctx, { assets, guiWidth: 320, guiHeight: 240, selectedSlot: 2 });
 ## 9. 已落地的 UI 切片
 
 - 第八工作区「界面」：`src/ui/HudStudio.jsx`，左栏全量 572 项资产（HUD 84 / 容器 155 / 控件 135 / 其他 198），带搜索；中间像素预览（棋盘/深/浅底、1–8×）；容器 `screen` 资产可切「裁可见区 / 全景」，裁切只取左上 blit 区，尺寸按布局自适应（176×166、176×222、176×167、230×219、276×166 等）。
-- 槽位蒙版直接消费 `inventoryLayout()` / `containerLayout()`：物品栏 46、工作台 46、熔炉 39、箱子 54 90、潜影盒 63、漏斗 41、信标 37、村民交易 39；`18×18` 底框 + `16×16` 物品区，不再维护第二套坐标。布局层 28 个 id 全有坐标；UI 的资产清单只覆盖有独立 PNG 的容器（含 horse / nautilus），`chest_1..chest_5` / `dropper` 还需要一个布局选择器才能直接预览，这是下一步。
-- 右栏属性、九宫格/动画元数据、快捷栏组合与使用约定；`__hudStudio.select(id)` 可跨分类选资产，`layout()` 返回当前容器的 `w/h/slots`。
+- 槽位蒙版直接消费 `inventoryLayout()` / `containerLayout()`：物品栏 46、工作台 46、熔炉 39、箱子 54 90、潜影盒 63、漏斗 41、信标 37、村民交易 39；`18×18` 底框 + `16×16` 物品区，不再维护第二套坐标。布局层 28 个 id 全有坐标；UI 已补「布局」选择器：generic_54 可切 `chest_1..chest_6`，dispenser 可切 `dropper`，villager 映射 `merchant`。箱子少于 6 行时按 Screen 两段 blit（顶段 `rows*18+17` + 玩家区），不再直接裁整张 generic_54。
+- 右栏属性、九宫格/动画元数据、快捷栏组合与使用约定；`__hudStudio.select(id)` 可跨分类选资产，`selectLayout(id)` 可切箱子行数/投掷器，`layout()` 返回当前容器的 `w/h/slots`。
 - 29 条人工命名在 `src/hud/catalog.js`，按 jar 内 `source` 对齐全量 manifest；其余资产回退到文件名。
 - 入口接线：`src/state/layout.js`（`界面` → `hud`）、`TopBar`、`AreaTree`、`App.jsx`。
 - 回归：`scripts/ui-assert.mjs` 新增「界面」用例（4 分类、≥80 行、236/286 双栏、364px 预览、画布高）。
-- 截图：`docs/assets/hud.png`（HUD 资产浏览器）、`docs/assets/hud-container.png`（箱子 54，176×222 + 90 槽位）、`docs/assets/hud-villager.png`（村民交易，276×166 + 39 槽位），均 1440×900、alpha.54；alpha.50 旧图归档在 `docs/assets/archive/alpha.50/`。
+- 截图：`docs/assets/hud.png`（HUD 资产浏览器）、`docs/assets/hud-container.png`（箱子 54，176×222 + 90 槽位）、`docs/assets/hud-villager.png`（村民交易，276×166 + 39 槽位）、`docs/assets/hud-chest3.png`（箱子 3 行，176×168 + 63 槽位，两段 blit），均 1440×900、alpha.54；alpha.50 旧图归档在 `docs/assets/archive/alpha.50/`。
 - 资产清单：`public/hud/assets.json`（`npm run hud:assets`）；精选清单 `public/hud/curated.json`（`npm run hud:curated`）。
 
 ## 10. 交接给 UI 线

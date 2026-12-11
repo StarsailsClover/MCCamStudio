@@ -457,6 +457,25 @@ for (const c of CASES) {
       if (c.got?.slots !== c.n) fails.push(`HUD ${c.id} 槽位 ${c.got?.slots}≠${c.n}`);
       if (c.got?.w !== c.w || c.got?.h !== c.h) fails.push(`HUD ${c.id} 尺寸 ${c.got?.w}×${c.got?.h}≠${c.w}×${c.h}`);
     }
+    const hudLayoutPick = await page.evaluate(async () => {
+      const out = {};
+      window.__hudStudio?.select('mccs:gui/container/generic_54');
+      await new Promise((r) => setTimeout(r, 120));
+      out.chest3 = window.__hudStudio?.selectLayout('chest_3');
+      await new Promise((r) => setTimeout(r, 120));
+      out.chest3Layout = window.__hudStudio?.layout();
+      window.__hudStudio?.select('mccs:gui/container/dispenser');
+      await new Promise((r) => setTimeout(r, 120));
+      out.dropper = window.__hudStudio?.selectLayout('dropper');
+      await new Promise((r) => setTimeout(r, 120));
+      out.dropperLayout = window.__hudStudio?.layout();
+      return out;
+    });
+    if (!hudLayoutPick.chest3) fails.push('HUD 布局选择器选不中 chest_3');
+    if (hudLayoutPick.chest3Layout?.slots !== 63) fails.push(`HUD chest_3 槽位 ${hudLayoutPick.chest3Layout?.slots}≠63`);
+    if (hudLayoutPick.chest3Layout?.h !== 168) fails.push(`HUD chest_3 高 ${hudLayoutPick.chest3Layout?.h}≠168`);
+    if (!hudLayoutPick.dropper) fails.push('HUD 布局选择器选不中 dropper');
+    if (hudLayoutPick.dropperLayout?.slots !== 45) fails.push(`HUD dropper 槽位 ${hudLayoutPick.dropperLayout?.slots}≠45`);
     const hudNine = await page.evaluate(async () => {
       const ok = window.__hudStudio?.select('minecraft:widget/button');
       await new Promise((r) => setTimeout(r, 450));

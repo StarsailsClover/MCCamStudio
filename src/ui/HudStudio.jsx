@@ -11,6 +11,12 @@ import {
   Check, Copy, Grid3x3, Image as ImageIcon, Layers, Maximize2, Search, SlidersHorizontal, ZoomIn,
 } from './icons.jsx';
 
+const LAYOUT_LABELS = {
+  chest_1: '箱子 1 行', chest_2: '箱子 2 行', chest_3: '箱子 3 行',
+  chest_4: '箱子 4 行', chest_5: '箱子 5 行', chest_6: '箱子 6 行',
+  dropper: '投掷器', merchant: '村民交易',
+};
+
 const CATS = [
   { id: 'hud', name: 'HUD', hint: '快捷栏 / 状态 / 准星' },
   { id: 'container', name: '容器', hint: '物品栏 / 箱子 / 工作台' },
@@ -82,6 +88,36 @@ function HotbarComposite() {
 }
 
 
+function ContainerImage({ asset, layout, screenKey, scale }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const cv = ref.current;
+    if (!cv) return undefined;
+    let alive = true;
+    const img = new Image();
+    img.onload = () => {
+      if (!alive) return;
+      cv.width = layout.w * scale;
+      cv.height = layout.h * scale;
+      const g = cv.getContext('2d');
+      g.imageSmoothingEnabled = false;
+      g.clearRect(0, 0, cv.width, cv.height);
+      if (screenKey.startsWith('chest_') && screenKey !== 'chest_6') {
+        /* generic_54 是 6 行整图；少于 6 行时按 Screen 两段 blit，不能直接裁整图。 */
+        const topH = layout.rows * 18 + 17;
+        const bottomH = layout.h - topH;
+        g.drawImage(img, 0, 0, layout.w, topH, 0, 0, layout.w * scale, topH * scale);
+        g.drawImage(img, 0, 126, layout.w, bottomH, 0, topH * scale, layout.w * scale, bottomH * scale);
+      } else {
+        g.drawImage(img, 0, 0, layout.w, layout.h, 0, 0, layout.w * scale, layout.h * scale);
+      }
+    };
+    img.src = `./${asset.path}`;
+    return () => { alive = false; };
+  }, [asset.path, layout.w, layout.h, layout.rows, screenKey, scale]);
+  return <canvas ref={ref} className="hud-container-canvas" />;
+}
+
 function NineSlice({ asset, w, h, border }) {
   const ref = useRef(null);
   useEffect(() => {
@@ -126,6 +162,7 @@ export default function HudStudio({ node, ctx }) {
   const [bg, setBg] = useState('checker');
   const [crop, setCrop] = useState(true);
   const [showSlots, setShowSlots] = useState(true);
+  const [layoutId, setLayoutId] = useState('');
   const [nineW, setNineW] = useState(140);
   const [nineH, setNineH] = useState(40);
   const [copied, setCopied] = useState(false);
@@ -160,7 +197,7 @@ export default function HudStudio({ node, ctx }) {
   }, [all, cat, q]);
 
   const selected = all.find((a) => a.path === selPath) || all[0] || FALLBACK[0];
-  const pick = (a) => { setSelPath(a.path); setScale(a.scale || 2); setBg('checker'); setCrop(true); setShowSlots(true); };
+  const pick = (a) => { setSelPath(a.path); setLayoutId(''); setScale(a.scale || 2); setBg('checker'); setCrop(true); setShowSlots(true); };
   const chooseCat = (id) => {
     setCat(id);
     const first = all.find((a) => a.cat === id);
@@ -178,6 +215,11 @@ export default function HudStudio({ node, ctx }) {
       selected: () => selected.path,
       slots: () => document.querySelectorAll('.hud-slot').length,
       layout: () => (layout ? { w: layout.w, h: layout.h, slots: layout.all.length } : null),
+      selectLayout: (id) => {
+        if (!layoutOptions.includes(id)) return false;
+        setLayoutId(id);
+        return true;
+      },
       select: (id) => {
         const a = all.find((x) => x.id === id);
         if (!a) return false;
@@ -186,7 +228,7 @@ export default function HudStudio({ node, ctx }) {
       },
     };
     return () => { delete window.__hudStudio; };
-  }, [all, selected.path]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [all, selected.path, layoutId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const total = manifest?.count || all.length;
   const nine = selected.meta?.gui?.scaling;
@@ -196,13 +238,24 @@ export default function HudStudio({ node, ctx }) {
     setNineW(Math.max(nine.border * 2 + 2, Math.min(140, selected.size[0] + 24)));
     setNineH(Math.max(nine.border * 2 + 2, Math.min(64, selected.size[1] + 18)));
   }, [selected.id, nine?.border, selected.size[0], selected.size[1]]);
-  const isScreen = selected.kind === 'screen' && selected.size[0] === 256 && selected.size[1] === 256;
   const rawKey = selected.id.startsWith('mccs:gui/container/') ? selected.id.slice('mccs:gui/container/'.length) : '';
   const screenKey = rawKey === 'villager' ? 'merchant' : rawKey;
-  const size = CONTAINER_IDS.includes(screenKey) ? containerSize(screenKey) : null;
-  const layout = screenKey === 'inventory'
+  const layoutOptions = useMemo(() => {
+    if (rawKey === 'inventory') return ['inventory'];
+    if (rawKey === 'generic_54') return CONTAINER_IDS.filter((id) => id.startsWith('chest_'));
+    if (rawKey === 'dispenser') return ['dispenser', 'dropper'];
+    if (rawKey === 'villager') return ['merchant'];
+    return CONTAINER_IDS.includes(screenKey) ? [screenKey] : [];
+  }, [rawKey, screenKey]);
+  const fallbackKey = screenKey === 'generic_54' ? 'chest_6' : screenKey;
+  const activeKey = layoutOptions.includes(layoutId)
+    ? layoutId
+    : (layoutOptions.includes(fallbackKey) ? fallbackKey : layoutOptions[0] || screenKey);
+  const size = CONTAINER_IDS.includes(activeKey) ? containerSize(activeKey) : null;
+  const layout = activeKey === 'inventory'
     ? inventoryLayout(176, 166)
-    : (size ? containerLayout(screenKey, size.w, size.h) : null);
+    : (size ? containerLayout(activeKey, size.w, size.h) : null);
+  const isScreen = selected.kind === 'screen' && (!!layout || (selected.size[0] === 256 && selected.size[1] === 256));
   const cropW = layout?.w || 176;
   const cropH = layout?.h || 166;
   const shotW = (isScreen && crop ? cropW : selected.size[0]) * scale;
@@ -300,12 +353,16 @@ export default function HudStudio({ node, ctx }) {
           <Checker mode={bg}>
             <div className="hud-preview">
               <div className="hud-shot" style={{ width: px(shotW), height: px(shotH) }}>
-                <img
-                  src={`./${selected.path}`}
-                  alt={label(selected)}
-                  draggable={false}
-                  style={{ width: px(selected.size[0] * scale), height: px(selected.size[1] * scale), imageRendering: 'pixelated' }}
-                />
+                {isScreen && crop && activeKey.startsWith('chest_') && layout ? (
+                  <ContainerImage asset={selected} layout={layout} screenKey={activeKey} scale={scale} />
+                ) : (
+                  <img
+                    src={`./${selected.path}`}
+                    alt={label(selected)}
+                    draggable={false}
+                    style={{ width: px(selected.size[0] * scale), height: px(selected.size[1] * scale), imageRendering: 'pixelated' }}
+                  />
+                )}
                 {layout && showSlots && crop ? (
                   <div className="hud-slots" aria-hidden="true">
                     {layout.all.map((sl) => (
@@ -347,7 +404,14 @@ export default function HudStudio({ node, ctx }) {
             <div className="hud-kv"><span>九宫格</span><code>{nine ? `${nine.border}px` : '—'}</code></div>
             <div className="hud-kv"><span>动画</span><code>{anim ? `${anim.frames?.length || '?'} 帧` : '单帧'}</code></div>
             <div className="hud-kv"><span>槽位</span><code>{layout ? `${layout.all.length} 个` : '—'}</code></div>
-            <div className="hud-note">{selected.note || (selected.kind === 'screen' ? `256×256 图集；原版只 blit 左上 ${cropW}×${cropH} 可见区` : '来自 26.4 client.jar，未重绘、未换色。')}</div>
+            {layoutOptions.length > 1 ? (
+              <div className="hud-kv"><span>布局</span>
+                <select className="hud-select" value={activeKey} onChange={(e) => setLayoutId(e.target.value)}>
+                  {layoutOptions.map((id) => <option key={id} value={id}>{LAYOUT_LABELS[id] || id}</option>)}
+                </select>
+              </div>
+            ) : null}
+            <div className="hud-note">{selected.note || (selected.kind === 'screen' ? `${selected.size[0]}×${selected.size[1]} 图集；原版只 blit 左上 ${cropW}×${cropH} 可见区` : '来自 26.4 client.jar，未重绘、未换色。')}</div>
           </section>
 
           {nine ? (
