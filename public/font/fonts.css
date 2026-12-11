@@ -1,0 +1,17 @@
+/* //    GitHub@StarsailsClover */
+/* 位图字体（拉丁/希腊/西里尔…）与 Unifont（中日韩）分两个家族，靠字体栈回退。 */
+@font-face {
+  font-family: 'MC Bitmap';
+  src: url('./mc-ascii.ttf') format('truetype');
+  font-display: block;
+}
+@font-face {
+  font-family: 'MC Unifont';
+  src: url('./mc-unifont.woff2') format('woff2');
+  font-display: block;
+}
+.mc-text {
+  font-family: 'MC Bitmap', 'MC Unifont', monospace;
+  font-variant-ligatures: none;
+  -webkit-font-smoothing: none;
+}
