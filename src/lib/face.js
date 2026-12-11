@@ -331,26 +331,10 @@ export function paintFaceBase(rig, mouth = 0, open = 0, brow = 0, browH = 0, opt
   buf.set(blank);
   paintMouthInto(buf, rig, mouth, open);
   paintBrowsInto(buf, rig, brow, browH);
-  /* 三层脸：把脸皮的眼窝挖成 alpha=0，后面的眼白/虹膜 decal 才露出来。
-   * 孔按 TNPmeme 的 eyesOf 算：眼窝至少比虹膜宽 1 texel，右孔按脸中线镜像。
-   * 默认 Dissociate 是 2×2；AtlasPicker 把虹膜拖宽时孔也跟着变宽。 */
-  if (opts.holeEyes && rig.iris) {
-    const irisW = Math.max(1, rig.iris.w || 1);
-    const ew = Math.max(irisW + 1, 2);
-    const centerX = (rig.eye?.x ?? 8) + (rig.eye?.w ?? 8) / 2 - 0.5;
-    const x0 = Math.max(8, Math.min(15, rig.iris.x + irisW - ew));
-    const x1 = Math.max(8, Math.min(15, 2 * centerX - (x0 + ew - 1)));
-    const y0 = rig.iris.y;
-    const y1 = y0 + rig.iris.h;
-    for (const x of [x0, x1]) {
-      for (let y = y0; y < y1; y++) {
-        for (let dx = 0; dx < ew; dx++) {
-          const i = ((y * 64) + x + dx) * 4;
-          buf[i + 3] = 0;
-        }
-      }
-    }
-  }
+  /* TNPmeme 的真实脸做法：底图保留眼白，只有虹膜列在 createFaceRig 里
+   * 被换成 sampleSclera 的亮色；虹膜由 irisQuads 单独叠在脸前。
+   * 这里不再把眼窝挖成 alpha=0——那会多出一层自造的眼白 quad，
+   * 也会让刘海/头发后面的孔洞透出黑底。 */
   return buf;
 }
 

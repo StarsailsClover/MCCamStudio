@@ -648,3 +648,14 @@
 - 适配细节：虹膜/睫毛在 TNPmeme 里是独立小贴图，UV 0..0.5/0.5..1；MCCS 统一用 64×64 decal，所以 `remapIris/remapLash` 把 UV 换到原皮肤 atlas。睁眼那只眼不重复画 `lidQuads` 的 lash（底图已有原睫毛），闭眼才出现。
 - 回归：`eye-rig-test` 33 pass / 0 fail；`test-all --node` 37/38，唯一 `hole-test` 失败仍是本地缺 `ffmpeg`；`npm run build` 通过。
 - 仍需：真机/本地 WebGPU 的睁眼/闭眼近景需按新实现重截并让用户验收；`eyeModel.js` 的 3D 眼珠/肌肉仍未接主路径。
+
+## 2026-12-12 第三十批：删除高光瞳孔，TNPmeme 真实虹膜回到主路径
+
+- 删除上一版遗留的 `holeEyes` 挖孔、独立眼白 quad、瞳孔/高光 quad 与 4 像素 decal 写入；这些是用户反复否决的“手画眼/黑瞳孔”。
+- `createFaceRig` 的 `eraseIris` 负责把虹膜列填成 `sampleSclera`；虹膜改由 decal `x=4` 起的真实皮肤像素块提供，`remapIris` 采这块，不再采已被擦掉的底图。
+- `buildFaceLayers` 睁眼 12 顶点（2 个 `irisQuads`），半闭 36 顶点（虹膜 + lid + lash），全部来自 `tnpLid.js`；MCCS 只重映射 UV/z/骨索引。
+- z 层级：`Z_IRIS=4.440`、`Z_LID=4.450`、`Z_LASH=4.460`，位于脸面后、头发壳 4.52 前；`4.6` 会让眼层压住刘海，已废弃。
+- `updateDecalIris` 改为整张 64×64 上传（避免小块 `bytesPerRow` 对齐丢像素），并用 `irisKey` 缓存，换皮肤/改选区才重传；`updateDecalLid` 仍在 `(0,0)` 写 1×1 眼皮色。
+- 回归：`eye-rig-test` 35 pass / 0 fail；`test-all --node` 38/39（`hole-test` 本地缺 `ffmpeg`）。
+- 视觉：`face-zoom.png` 能看到皮肤自带的 1×2 虹膜（左 u10 / 右 u13），闭眼 `three-blink.png` 眼皮在刘海下；不再有高光/黑瞳孔。
+

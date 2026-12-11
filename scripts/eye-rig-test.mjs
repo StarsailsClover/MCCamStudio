@@ -66,30 +66,35 @@ ok('左看时右眼虹膜不越进鼻梁 u12', same(at(gl, 12, 13), at(base, 12,
 ok('右看时右眼虹膜能到 u14（外眼角）', !same(at(gr, 14, 13), at(rig.blank, 14, 13)), JSON.stringify(at(gr, 14, 13)));
 ok('左看时左眼虹膜能到 u9（外眼角）', !same(at(gl, 9, 13), at(rig.blank, 9, 13)), JSON.stringify(at(gl, 9, 13)));
 
-/* decal 眼层：镜像模式换右眼 UV，加深模式压 iris 的 shade */
+/* decal 眼层：几何由 TNPmeme lidQuads/irisQuads 生成，顶点 8 float。
+ * 默认只叠两只虹膜（睁眼），半闭才加眼皮/睫毛。 */
 const skinLayers = buildFaceLayers(rig, { x: 0, y: 0 }, 0, 0);
 const mirrorLayers = buildFaceLayers(rig, { x: 0, y: 0 }, 0, 0, { irisMode: 'mirror' });
 const darkLayers = buildFaceLayers(rig, { x: 0, y: 0 }, 0, 0, { irisDark: 1 });
-ok('decal 默认右眼虹膜采 u13', Math.abs(skinLayers[18 * 8 + 3] - (13 + 0.06) / 64) < 1e-6, String(skinLayers[18 * 8 + 3]));
-const mu0 = mirrorLayers[18 * 8 + 3], mu1 = mirrorLayers[20 * 8 + 3];
-ok('decal 镜像后右眼虹膜 UV 水平翻转', mu0 > mu1 && Math.abs(mu1 - (10 - 0.06) / 64) < 1e-6, `${mu0} > ${mu1}`);
-ok('睁眼没有眼皮 quad（不能盖刘海）', skinLayers.length === 192, String(skinLayers.length));
+const vAt = (arr, i) => Array.from(arr.slice(i * 8, i * 8 + 8));
+const vCount = (arr) => arr.length / 8;
+ok('睁眼只叠两只虹膜（6 顶点/眼，不含眼皮）', vCount(skinLayers) === 12, String(vCount(skinLayers)));
+ok('虹膜层落在脸面后、头发壳前（z=4.44）', vAt(skinLayers, 0)[2] > 4.3 && vAt(skinLayers, 0)[2] < 4.52, String(vAt(skinLayers, 0)[2]));
+ok('decal 默认右眼虹膜采 x=5 的像素块', Math.abs(vAt(skinLayers, 6)[3] - (5.06 / 64)) < 1e-6, String(vAt(skinLayers, 6)[3]));
+ok('decal 镜像后右眼虹膜采样翻到左眼块', vAt(mirrorLayers, 6)[3] < vAt(skinLayers, 6)[3] - 1e-4, `${vAt(mirrorLayers, 6)[3]} < ${vAt(skinLayers, 6)[3]}`);
 const halfLayers = buildFaceLayers(rig, { x: 0, y: 0 }, 0.5, 0.5);
-ok('半闭时眼皮从原睫毛行 12 起压（盖住旧眉）', halfLayers[24 * 8 + 1] > 27.5, String(halfLayers[24 * 8 + 1]));
+ok('半闭时加眼皮与睫毛（虹膜 12 + 眼皮 12 + 睫毛 12 顶点）', vCount(halfLayers) === 36, String(vCount(halfLayers)));
+const lidFirst = Array.from({ length: vCount(halfLayers) }, (_, i) => vAt(halfLayers, i)).find((v) => Math.abs(v[2] - 4.45) < 1e-6);
+ok('半闭眼皮从原睫毛行 12 起压（盖住旧眉）', lidFirst && Math.abs(lidFirst[1] - 28) < 1e-6, String(lidFirst && lidFirst[1]));
 const gazeL = buildFaceLayers(rig, { x: -1, y: 0 }, 0, 0);
 const gazeM = buildFaceLayers(rig, { x: -1, y: 0 }, 0, 0, { irisMode: 'mirror' });
-ok('左右眼同向：左看时两只虹膜都向左', gazeL[12 * 8] < skinLayers[12 * 8] && gazeL[18 * 8] < skinLayers[18 * 8], `${gazeL[12 * 8]} / ${gazeL[18 * 8]}`);
-ok('镜像只翻 UV，不反转眼动方向', Math.abs(gazeM[12 * 8] - gazeL[12 * 8]) < 1e-6 && Math.abs(gazeM[18 * 8] - gazeL[18 * 8]) < 1e-6);
-ok('decal 加深后 iris shade 变小', darkLayers[12 * 8 + 5] < skinLayers[12 * 8 + 5] - 0.1, `${darkLayers[12 * 8 + 5]} / ${skinLayers[12 * 8 + 5]}`);
+ok('左右眼同向：左看时两只虹膜都向左', vAt(gazeL, 0)[0] < vAt(skinLayers, 0)[0] && vAt(gazeL, 6)[0] < vAt(skinLayers, 6)[0], `${vAt(gazeL, 0)[0]} / ${vAt(gazeL, 6)[0]}`);
+ok('镜像只翻 UV，不反转眼动方向', Math.abs(vAt(gazeM, 0)[0] - vAt(gazeL, 0)[0]) < 1e-6 && Math.abs(vAt(gazeM, 6)[0] - vAt(gazeL, 6)[0]) < 1e-6);
+ok('decal 加深后 iris shade 变小', vAt(darkLayers, 0)[5] < vAt(skinLayers, 0)[5] - 0.1, `${vAt(darkLayers, 0)[5]} / ${vAt(skinLayers, 0)[5]}`);
 /* 间距锁定：默认同向；解锁后左眼往左、右眼往右各让 gap/2，不能改变眼窝孔 */
 const gapLayers = buildFaceLayers(rig, { x: 0, y: 0 }, 0, 0, { irisLock: false, irisGap: 1 });
-ok('解锁虹膜间距后左眼外移', gapLayers[12 * 8] < skinLayers[12 * 8] - 0.4, `${gapLayers[12 * 8]} / ${skinLayers[12 * 8]}`);
-ok('解锁虹膜间距后右眼外移', gapLayers[18 * 8] > skinLayers[18 * 8] + 0.4, `${gapLayers[18 * 8]} / ${skinLayers[18 * 8]}`);
-ok('间距锁定默认不改变虹膜位置', Math.abs(buildFaceLayers(rig, { x: 0, y: 0 }, 0, 0, { irisLock: true, irisGap: 1 })[12 * 8] - skinLayers[12 * 8]) < 1e-6);
+ok('解锁虹膜间距后左眼外移', vAt(gapLayers, 0)[0] < vAt(skinLayers, 0)[0] - 0.4, `${vAt(gapLayers, 0)[0]} / ${vAt(skinLayers, 0)[0]}`);
+ok('解锁虹膜间距后右眼外移', vAt(gapLayers, 6)[0] > vAt(skinLayers, 6)[0] + 0.4, `${vAt(gapLayers, 6)[0]} / ${vAt(skinLayers, 6)[0]}`);
+ok('间距锁定默认不改变虹膜位置', Math.abs(vAt(buildFaceLayers(rig, { x: 0, y: 0 }, 0, 0, { irisLock: true, irisGap: 1 }), 0)[0] - vAt(skinLayers, 0)[0]) < 1e-6);
 /* AtlasPicker 把虹膜拖成 2 宽时，眼窝自动变成 3 宽，不能只画 2 宽 */
 const wide = { ...rig, iris: { ...rig.iris, w: 2 } };
 const wideLayers = buildFaceLayers(wide, { x: 0, y: 0 }, 0, 0);
-ok('虹膜 2 texel 时眼层仍是四块 quad', wideLayers.length === 192, String(wideLayers.length));
+ok('虹膜 2 texel 时眼层仍是两只虹膜 quad', vCount(wideLayers) === 12, String(vCount(wideLayers)));
 
 /* 3D 眼屏是可选实验，不再进主脸；这里只钉住它的落点，防止以后误接 */
 const pair = buildEyePair({ sclera: rig.sclera, lid: rig.lid, iris: [181, 133, 152], eyeRect: rig.eye, irisRect: rig.iris });
