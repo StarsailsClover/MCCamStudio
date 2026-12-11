@@ -191,7 +191,7 @@ drawHotbar(ctx, { assets, guiWidth: 320, guiHeight: 240, selectedSlot: 2 });
 - `hud.html` 新增「状态 HUD」预览和生命/吸收/护甲/饥饿/氧气/经验/等级滑杆；`out/hud-status.png` 是样例截图。
 - XP 等级数字按 26.4 `ContextualBar.extractExperienceLevel` 居中；MC Bitmap 当前数字 advance 异常，
   这里用 MC Unifont 画等级数字，避免数字挤成问号。
-### H3.6 全部标准容器 + 熔炉进度（已完成，alpha.54）
+### H3.6 全部标准容器 + 熔炉进度（已完成，alpha.55）
 
 - `containerLayout(screenId, guiWidth, guiHeight)` 覆盖 **26 个标准容器 id**，全部来自 26.4 的 Menu/Screen：
   - 工作台 `crafting_table`：176×166，result `(124,35)`，3×3 craft `(30,17)`，标题 x=29。
@@ -268,7 +268,7 @@ drawHotbar(ctx, { assets, guiWidth: 320, guiHeight: 240, selectedSlot: 2 });
 - 29 条人工命名在 `src/hud/catalog.js`，按 jar 内 `source` 对齐全量 manifest；其余资产回退到文件名。
 - 入口接线：`src/state/layout.js`（`界面` → `hud`）、`TopBar`、`AreaTree`、`App.jsx`。
 - 回归：`scripts/ui-assert.mjs` 新增「界面」用例（4 分类、≥80 行、236/286 双栏、364px 预览、画布高）。
-- 截图：`docs/assets/hud.png`（HUD 资产浏览器）、`docs/assets/hud-container.png`（箱子 54，176×222 + 90 槽位）、`docs/assets/hud-villager.png`（村民交易，276×166 + 39 槽位）、`docs/assets/hud-chest3.png`（箱子 3 行，176×168 + 63 槽位，两段 blit），均 1440×900、alpha.54；alpha.50 旧图归档在 `docs/assets/archive/alpha.50/`。
+- 截图：`docs/assets/hud.png`（HUD 资产浏览器）、`docs/assets/hud-container.png`（箱子 54，176×222 + 90 槽位）、`docs/assets/hud-villager.png`（村民交易，276×166 + 39 槽位）、`docs/assets/hud-chest3.png`（箱子 3 行，176×168 + 63 槽位，两段 blit），均 1440×900、alpha.55；alpha.50 旧图归档在 `docs/assets/archive/alpha.50/`。
 - 资产清单：`public/hud/assets.json`（`npm run hud:assets`）；精选清单 `public/hud/curated.json`（`npm run hud:curated`）。
 
 ## 10. 交接给 UI 线
