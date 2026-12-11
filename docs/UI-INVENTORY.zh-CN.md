@@ -38,4 +38,4 @@
 - **WorldApp 原生化**：旧页 2,039 行里有贴结构、60fps 导出、语音驱动等外壳没有的工具面板。现在有“世界”过渡宿主，下一步按“面板”逐个搬成原生区域（先渲染后端 / 世界传送 / 贴结构），搬一个删一个；不要为了 UI 重写引擎。过渡期旧页的 `?embed=1` 还会请求可选的 `/entity/atlas.png`，断言已忽略这条资源 404。
 - **两套 ItemStudio 去留**：现在外壳通过宿主复用独立页，代码仍有两套入口（`src/ui/ItemStudio.jsx` 预览版、`src/item/ItemStudio.jsx` 完整版）。UI 线先保证两套视觉与入口一致；是否合并组件由后续架构决定。
 - **样式 token 深化**：目前完整编辑器用独立变量（`--bg/--panel/--line`），外壳用 `--c-* / --tx-*`；世界页仍用它自己的 `world.css`。已做作用域/文档隔离，下一步把三套变量映射到外壳 token。
-- **截图**：`docs/assets/item-editor.png`、`docs/assets/cube-editor.png` 为当前内嵌效果；独立页截图仍在 `out/page-*.png`。
+- **截图**：`docs/assets/item-editor.png`、`docs/assets/cube-editor.png` 为当前内嵌效果；`docs/assets/world-workspace.png` 是第七工作区；独立页截图仍在 `out/page-*.png`。
