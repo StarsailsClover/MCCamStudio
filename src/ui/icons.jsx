@@ -10,4 +10,5 @@ export {
   FileVideo, AudioLines, CameraOff, Lock, Rows3, ZoomIn, SplitSquareHorizontal, SplitSquareVertical, ClipboardPaste,
   Activity, Repeat, TimerReset, TreePine, Boxes as BoxesIcon, Bone, PersonStanding, Globe,
   Pencil, History, ArrowUp, ArrowDown, CornerDownLeft, SearchX, FileText, Undo2, Redo2, Spline,
+  PanelRight, Wrench,
 } from 'lucide-react';

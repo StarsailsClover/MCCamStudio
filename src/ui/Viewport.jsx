@@ -3,13 +3,28 @@
  */
 import React, { useEffect, useRef, useState } from 'react';
 import { AreaHeader } from './AreaTree.jsx';
-import { Popover, MenuItem, MenuSep, MenuCat, NumberField, IconButton, Segmented, AxisGizmo } from './widgets.jsx';
+import { Popover, MenuItem, MenuSep, MenuCat, NumberField, IconButton, Segmented, AxisGizmo, Panel, Toggle } from './widgets.jsx';
 import { ChevronDown, Grid3x3, Magnet, Maximize2, MousePointer2, Move, RotateCw, Search, Crosshair,
-  Camera, Move3d, Eye, CircleDot, Ruler, Hand, ZoomIn, Rotate3d } from './icons.jsx';
+  Camera, Move3d, Eye, EyeOff, CircleDot, Ruler, Hand, ZoomIn, Rotate3d, Box, Settings, PanelRight, Wrench, X,
+  Layers, PersonStanding } from './icons.jsx';
 import { mat } from '../world/scene.js';
 import CamPath from './CamPath.jsx';
 
 const MODES = ['物体模式', '姿态模式'];
+
+/* N 侧栏的页签，和 Blender 一样按「活动对象 / 活动工具 / 视图」分组 */
+const NP_TABS = [
+  { k: 'item', label: '条目', icon: Box },
+  { k: 'tool', label: '工具', icon: Wrench },
+  { k: 'view', label: '视图', icon: Eye },
+];
+
+const NP_TOOLS = [
+  { k: 'select', label: '选择', icon: MousePointer2, key: 'W' },
+  { k: 'move', label: '移动', icon: Move3d, key: 'G' },
+  { k: 'rotate', label: '旋转', icon: Rotate3d, key: 'R' },
+  { k: 'zoom', label: '缩放视图', icon: ZoomIn, key: '滚轮' },
+];
 
 /* 画布铺满区域，所以投影矩形就是画布自己的外框 */
 function drawRect(el) {
@@ -33,6 +48,25 @@ export default function Viewport({ node, ctx }) {
   const wrapRef = useRef(null);
   const drag = useRef(null);
   const [cursor, setCursor] = useState('');
+  const [npTab, setNpTab] = useState('item');
+  const [npW, setNpW] = useState(252);
+  const npDrag = useRef(null);
+
+  const npDown = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    npDrag.current = { x: e.clientX, w: npW };
+  };
+  const npMove = (e) => {
+    const d = npDrag.current;
+    if (!d) return;
+    setNpW(Math.max(208, Math.min(420, d.w + d.x - e.clientX)));
+  };
+  const npUp = (e) => {
+    npDrag.current = null;
+    if (e.currentTarget.hasPointerCapture?.(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+  };
 
   /* 滚轮要非 passive 才能挡住页面滚动 */
   useEffect(() => {
@@ -167,7 +201,7 @@ export default function Viewport({ node, ctx }) {
         <span className="divider" />
         <IconButton icon={Camera} title="相机视图（数字键盘 0）" on={ui.cameraView} onClick={() => ctx.runOp('view.cam')} size={14} />
         <IconButton icon={Maximize2} title="框选全部（Home）" onClick={() => ctx.runOp('view.frame')} size={14} />
-        <IconButton icon={Hand} title="侧栏（N）" on={ui.sidebar} onClick={() => patchUi({ sidebar: !ui.sidebar })} size={14} />
+        <IconButton icon={PanelRight} title="侧栏（N）" on={ui.sidebar} onClick={() => patchUi({ sidebar: !ui.sidebar })} size={14} />
       </AreaHeader>
 
       <div
@@ -230,32 +264,206 @@ export default function Viewport({ node, ctx }) {
         ) : null}
 
         {ui.sidebar ? (
-          <div className="vp-npanel">
-            <h4>条目</h4>
-            <div className="panel-body">
-              <div className="row"><label>位置</label></div>
-              <div className="row tight">
-                <span className="ax x">X</span>
-                <NumberField value={engine.pose.pos[0]} onChange={(v) => engine.setCharPos([v, engine.pose.pos[1], engine.pose.pos[2]])} digits={2} step={0.1} />
-                <span className="ax y">Y</span>
-                <NumberField value={engine.pose.pos[1]} onChange={(v) => engine.setCharPos([engine.pose.pos[0], v, engine.pose.pos[2]])} digits={2} step={0.1} />
-                <span className="ax z">Z</span>
-                <NumberField value={engine.pose.pos[2]} onChange={(v) => engine.setCharPos([engine.pose.pos[0], engine.pose.pos[1], v])} digits={2} step={0.1} />
+          <aside className="vp-npanel" style={{ width: npW }}>
+            <div className="np-rail">
+              {NP_TABS.map((t) => (
+                <button
+                  key={t.k}
+                  type="button"
+                  className={`np-tab ${npTab === t.k ? 'on' : ''}`}
+                  title={t.label}
+                  onClick={() => setNpTab(t.k)}
+                >
+                  <t.icon size={15} strokeWidth={1.7} />
+                  <span>{t.label}</span>
+                </button>
+              ))}
+              <span className="grow" />
+              <button type="button" className="np-close" title="关闭侧栏（N）" onClick={() => patchUi({ sidebar: false })}>
+                <X size={12} strokeWidth={2} />
+              </button>
+            </div>
+            <div className="np-main">
+              <div className="np-title">{NP_TABS.find((t) => t.k === npTab)?.label}<span>侧栏</span></div>
+              <div className="np-body">
+                {npTab === 'item' ? <NpItem ctx={ctx} /> : null}
+                {npTab === 'tool' ? <NpTool ctx={ctx} /> : null}
+                {npTab === 'view' ? <NpView ctx={ctx} /> : null}
               </div>
-              <div className="row"><label>朝向</label><span className="mono">{(ctx.live.yaw * 180 / Math.PI).toFixed(1)}°</span></div>
-              <div className="row"><label>镜头</label><span className="mono">{ui.lens}mm · f/{ui.lens}</span></div>
             </div>
-            <h4>视图</h4>
-            <div className="panel-body">
-              <div className="row"><label>焦距</label><NumberField value={ui.lens} onChange={(v) => patchUi({ lens: v })} min={12} max={120} digits={0} step={0.5} unit="mm" /></div>
-              <div className="row"><label>视距</label><NumberField value={ctx.live.dist} onChange={(v) => ctx.view.setDist(v)} min={1.5} max={60} digits={1} step={0.2} /></div>
-              <div className="hint">中键环绕 · Shift+中键平移 · 滚轮缩放</div>
-            </div>
-          </div>
+            <div
+              className="np-grip"
+              title="拖动调侧栏宽度"
+              onPointerDown={npDown}
+              onPointerMove={npMove}
+              onPointerUp={npUp}
+              onPointerCancel={npUp}
+            />
+          </aside>
         ) : null}
 
         <div className="vp-hint">{ctx.modal ? ctx.modal.hint : (ui.mode === '姿态模式' ? '拖拽角色头部调整朝向' : '左键选择 · 中键环绕 · F3 搜索操作')}</div>
       </div>
+    </>
+  );
+}
+
+/* ── N 侧栏：条目 ─────────────────────────────────────────────── */
+function NpItem({ ctx }) {
+  const { engine, ui, live, patchUi } = ctx;
+  const isWorld = ui.selection === 'world';
+  const st = engine.stats;
+  return (
+    <>
+      <Panel title="活动对象" icon={Box}>
+        <div className="np-object">
+          <span className="np-obj-icon">{isWorld ? <Grid3x3 size={15} /> : <PersonStandingIcon />}</span>
+          <div className="np-obj-name">
+            <b>{isWorld ? '世界 · v26.1 存档' : '角色 · Dissociate'}</b>
+            <span>{isWorld ? '世界集合' : '网格 / 骨架'}</span>
+          </div>
+          {isWorld ? null : (
+            <IconButton
+              icon={ui.hidden.character ? EyeOff : Eye}
+              title={ui.hidden.character ? '显示角色' : '隐藏角色'}
+              on={!!ui.hidden.character}
+              onClick={() => ctx.toggleHidden('character')}
+              size={13}
+            />
+          )}
+        </div>
+        <div className="np-seg">
+          <Segmented
+            value={isWorld ? 'world' : 'character'}
+            options={[{ value: 'character', label: '角色' }, { value: 'world', label: '世界' }]}
+            onChange={(v) => ctx.setSelection(v)}
+          />
+        </div>
+        {isWorld ? (
+          <div className="kv">
+            <span>区块</span><b>{st?.chunks ?? '—'}</b>
+            <span>面数</span><b>{st?.quads?.toLocaleString() ?? '—'}</b>
+            <span>载入</span><b>{st ? st.mb.toFixed(1) + ' MB' : '—'}</b>
+          </div>
+        ) : (
+          <>
+            <div className="row"><label>位置</label><span className="mono" style={{ color: 'var(--tx-3)' }}>米</span></div>
+            <div className="row tight">
+              <span className="ax x">X</span>
+              <NumberField value={engine.pose.pos[0]} onChange={(v) => engine.setCharPos([v, engine.pose.pos[1], engine.pose.pos[2]])} digits={2} step={0.1} />
+              <span className="ax y">Y</span>
+              <NumberField value={engine.pose.pos[1]} onChange={(v) => engine.setCharPos([engine.pose.pos[0], v, engine.pose.pos[2]])} digits={2} step={0.1} />
+              <span className="ax z">Z</span>
+              <NumberField value={engine.pose.pos[2]} onChange={(v) => engine.setCharPos([engine.pose.pos[0], engine.pose.pos[1], v])} digits={2} step={0.1} />
+            </div>
+            <div className="row">
+              <label>朝向</label>
+              <NumberField
+                value={live.yaw * 180 / Math.PI}
+                onChange={(v) => ctx.setKeyAt('yaw', v * Math.PI / 180)}
+                digits={1}
+                step={1}
+                unit="°"
+              />
+            </div>
+            <div className="hint">拖动数字改值 · 单击输入 · 朝向改值即落当前帧</div>
+          </>
+        )}
+      </Panel>
+
+      <Panel title="相机" icon={Camera} defaultOpen={false}>
+        <div className="row">
+          <label>方位</label>
+          <NumberField value={live.az} onChange={(v) => ctx.setKeyAt('az', v)} digits={2} step={0.01} />
+        </div>
+        <div className="row">
+          <label>俯仰</label>
+          <NumberField value={live.el} onChange={(v) => ctx.setKeyAt('el', v)} digits={2} step={0.01} />
+        </div>
+        <div className="row">
+          <label>距离</label>
+          <NumberField value={live.dist} onChange={(v) => ctx.setKeyAt('dist', v)} digits={1} step={0.1} min={1.5} max={60} />
+        </div>
+        <div className="hint">第 {Math.round(ctx.frame)} 帧 · 改值会写入关键帧</div>
+      </Panel>
+    </>
+  );
+}
+
+/* 本地小图标：和实体工作区同一套人形，不额外引一个包 */
+function PersonStandingIcon() {
+  return <PersonStanding size={15} strokeWidth={1.7} />;
+}
+
+/* ── N 侧栏：工具 ─────────────────────────────────────────────── */
+function NpTool({ ctx }) {
+  const { ui, patchUi } = ctx;
+  return (
+    <>
+      <Panel title="活动工具" icon={Wrench}>
+        <div className="np-tool-grid">
+          {NP_TOOLS.map((t) => (
+            <button
+              key={t.k}
+              type="button"
+              className={`np-tool ${ui.tool === t.k ? 'on' : ''}`}
+              onClick={() => patchUi({ tool: t.k })}
+              title={`${t.label}（${t.key}）`}
+            >
+              <t.icon size={15} strokeWidth={1.7} />
+              <span>{t.label}</span>
+              <kbd>{t.key}</kbd>
+            </button>
+          ))}
+        </div>
+      </Panel>
+
+      <Panel title="选项" icon={Settings}>
+        <div className="row">
+          <label>方向</label>
+          <Segmented
+            value={ui.orient === '局部' ? 'local' : 'global'}
+            options={[{ value: 'global', label: '全局' }, { value: 'local', label: '局部' }]}
+            onChange={(v) => patchUi({ orient: v === 'local' ? '局部' : '全局' })}
+          />
+        </div>
+        <Toggle value={ui.snap} onChange={(v) => patchUi({ snap: v })} label="吸附（Shift+Tab）" />
+        <div className="row"><label>吸附基准</label><span className="mono" style={{ color: 'var(--tx-3)' }}>增量</span></div>
+        <div className="hint">W 选择 · G 移动 · R 旋转；工具只改操作模式，不改相机关键帧。</div>
+      </Panel>
+    </>
+  );
+}
+
+/* ── N 侧栏：视图 ─────────────────────────────────────────────── */
+function NpView({ ctx }) {
+  const { ui, patchUi, live } = ctx;
+  const setOverlay = (k, v) => patchUi({ overlay: { ...ui.overlay, [k]: v } });
+  return (
+    <>
+      <Panel title="视图" icon={Eye}>
+        <div className="row">
+          <label>焦距</label>
+          <NumberField value={ui.lens} onChange={(v) => patchUi({ lens: v })} min={12} max={120} digits={0} step={0.5} unit="mm" />
+        </div>
+        <div className="row">
+          <label>视距</label>
+          <NumberField value={live.dist} onChange={(v) => ctx.view.setDist(v)} min={1.5} max={60} digits={1} step={0.2} />
+        </div>
+        <div className="row tight">
+          <button className="btn wide" type="button" onClick={() => ctx.runOp('view.cam')}>相机视图</button>
+          <button className="btn wide" type="button" onClick={() => ctx.runOp('view.frame')}>框选全部</button>
+        </div>
+      </Panel>
+
+      <Panel title="叠加层" icon={Layers} defaultOpen={false}>
+        <Toggle value={!!ui.overlay.stats} onChange={(v) => setOverlay('stats', v)} label="统计信息" />
+        <Toggle value={!!ui.overlay.axes} onChange={(v) => setOverlay('axes', v)} label="方位球" />
+        <Toggle value={!!ui.overlay.third} onChange={(v) => setOverlay('third', v)} label="三分线" />
+        <Toggle value={ui.overlay.frame !== false} onChange={(v) => setOverlay('frame', v)} label="相机遮幅" />
+        <Toggle value={!!ui.overlay.safe} onChange={(v) => setOverlay('safe', v)} label="安全框 90%" />
+        <Toggle value={!!ui.overlay.center} onChange={(v) => setOverlay('center', v)} label="中心点" />
+      </Panel>
     </>
   );
 }

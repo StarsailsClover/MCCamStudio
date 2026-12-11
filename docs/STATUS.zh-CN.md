@@ -208,6 +208,8 @@
 
    这台 Iris Xe 在该机位下的帧率：GL2 52–54 fps，WebGPU 137 fps。
 
+   **视频追踪也在这台机器上验了。** `stand.mp4`（H.264 / avc1，2.5s）在 Edge 里加载后生成 50 帧 / 2.45s 的动作轨道。第一版卡在“读视频…”不是模型问题：脱离文档的 `<video>` 在 Edge 里不会派 `loadeddata`；现在把它以 1px 透明层挂进 DOM，`load()` 后等 `loadeddata` / `canplay`，抽完帧在 `finally` 里移除并释放 object URL。验证脚本还把“取消”按钮误当失败条件，已改成只认轨道或真正的错误文案。
+
 ## 五、光照贴图移植（这一轮）
 
 着色器原文见 `docs/LIGHTMAP.md`，这里只说改了什么：

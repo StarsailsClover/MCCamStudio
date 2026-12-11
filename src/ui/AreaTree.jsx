@@ -3,7 +3,7 @@
  */
 import React, { useRef } from 'react';
 import { Box, ListTree, SlidersHorizontal, Clapperboard, Package, Activity, Boxes, ChevronDown, Maximize2, SplitSquareHorizontal,
-  SplitSquareVertical, X, PersonStanding, Globe } from './icons.jsx';
+  SplitSquareVertical, X, PersonStanding, Globe, Plus } from './icons.jsx';
 import { Popover, MenuItem, MenuSep, IconButton } from './widgets.jsx';
 import { countKind } from '../state/layout.js';
 
@@ -117,6 +117,44 @@ function Handle({ dir, onDrag, hidden }) {
 
 const paneStyle = (node) => (node.px ? { flex: `0 0 ${node.px}px` } : { flex: '1 1 0' });
 
+/* Blender 的区域角：从右下角往外拖就切一刀，Ctrl/⌘ 拖动改成合并。
+ * 角只有悬停才亮，平时不抢视口的点击。 */
+function AreaCorner({ node, ctx }) {
+  const drag = useRef(null);
+  return (
+    <div
+      className="area-corner"
+      title="拖动分割区域 · Ctrl 拖动合并"
+      onPointerDown={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        drag.current = { x: e.clientX, y: e.clientY, join: e.ctrlKey || e.metaKey };
+      }}
+      onPointerMove={(e) => {
+        const d = drag.current;
+        if (!d) return;
+        const dx = e.clientX - d.x;
+        const dy = e.clientY - d.y;
+        if (Math.hypot(dx, dy) < 18) return;
+        drag.current = null;
+        if (d.join) ctx.onJoin(node.id);
+        else ctx.onSplit(node.id, Math.abs(dx) >= Math.abs(dy) ? 'h' : 'v');
+      }}
+      onPointerUp={(e) => {
+        drag.current = null;
+        if (e.currentTarget.hasPointerCapture?.(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+      }}
+      onPointerCancel={(e) => {
+        drag.current = null;
+        if (e.currentTarget.hasPointerCapture?.(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+      }}
+    >
+      <Plus size={10} strokeWidth={2} />
+    </div>
+  );
+}
+
 const contains = (node, id) => (node.type === 'area' ? node.id === id : contains(node.a, id) || contains(node.b, id));
 
 export function AreaTree({ root, ctx, editors }) {
@@ -125,6 +163,7 @@ export function AreaTree({ root, ctx, editors }) {
     return (
       <div className={`area ${ctx.maxId === root.id ? 'max' : ''}`} style={{ flex: '1 1 0' }}>
         <Editor node={root} ctx={ctx} />
+        {ctx.maxId === root.id ? null : <AreaCorner node={root} ctx={ctx} />}
       </div>
     );
   }

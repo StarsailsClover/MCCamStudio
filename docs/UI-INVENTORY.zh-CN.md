@@ -26,7 +26,9 @@
 | 物品编辑器主题 token | `src/item/item-embed.css` | `.mccs-studio` 的 `--bg/--panel/--line/--ink/--dim/--accent` 已映射外壳 `--c-*/--line-2/--tx*` | ✅ 深色控件/选中态/文本域已换灰阶，独立页不受影响 |
 | F3 操作搜索 | `src/ui/SearchMenu.jsx` | 全局 F3 / 顶栏“搜索” | ✅ Blender 式分组、类别 Lucide 图标、↑↓/Enter/Esc、最近操作；选中行/高亮色走 token |
 | 原生世界舞台皮肤 | `WorldNative.jsx` + `.wn-*` | 世界工作区 | ✅ 舞台/右栏直接继承外壳 token，不再加载 `world.css`；只保留完整页 `world.html` 的独立皮肤 |
-| 动画曲线 / 时间线 token | `Graph.jsx` / `Timeline.jsx` | 动画工作区 | ✅ 网格、零线、播放头、框选、自动关键帧红点改走 `--graph-*` / `--red` / `--tx-3`，不在 UI 里散落十六进制 |
+| 3D 视口 N 侧栏 | `Viewport.jsx` 的 `.vp-npanel` | 布局 / 动画 / 渲染工作区 | ✅ Blender 式条目 / 工具 / 视图三页；角色位置与朝向、世界对象、相机关键帧、工具模式、叠加层都接真实状态；252px，可拖 208–420 |
+| 区域角分割 / 合并 | `AreaTree.jsx` 的 `.area-corner` | 所有区域 | ✅ 右下角悬停显形；拖出 18px 分割（横向 / 纵向），`Ctrl` / `⌘` 拖动合并；与区域菜单共用 `splitArea` / `joinArea` |
+| 视频追踪 DOM 修复 | `src/lib/videoTrack.js` | 世界工作区 → 动作 | ✅ 离屏 `<video>` 挂进 DOM 后才派 `loadeddata`；`stand.mp4` 真机 50 帧 / 2.45s，超时和 object URL 都在 finally 清理 |
 | 大纲漏斗与搜索 | `src/ui/Outliner.jsx` | 大纲区域头 | ✅ 相机/物体漏斗真过滤（不再只调暗）、行内清除搜索、空态图标 |
 | StructStudio 独立页 | `src/struct/StructStudio.jsx`（209 行） | 结构工作区 `src/ui/Struct.jsx`（365 行） | ✅ 外壳为超集：样本轨、分组、批量图、生成器 |
 | EntityStudio 独立页（盔甲/纹饰/染皮） | `src/entity/EntityStudio.js`（496 行，非 React） | 实体工作区 `src/ui/Entity.jsx` + 时间线 | ✅ 模型/片段/骨骼/贴图/AI 已原生；`EntityView` 已移植 `setGear` / `armorFaces` / `tintMask` / 皮革 overlay，右栏 8 材质、18 图案、染皮；盔甲架、苦力怕、细臂玩家已列 |
@@ -54,13 +56,17 @@
 17. **实体盔甲/纹饰/染皮**：把独立 EntityStudio 的 `ARMOR_PIECES`、`armorFaces`、`tintMask`、皮革 `overlay` 和 8 级灰纹饰蒙版移植进 `EntityView`；`uTint` 统一处理皮革染色，纹饰层比本体外扩 0.2 texel 防共面。实体右栏新增“装备 · 盔甲”区：8 材质、18 图案、皮革染色；僵尸/骷髅/玩家可穿，村民不显示。`?armor=diamond&trim=gold&pattern=coast` 可深链；截图 `docs/assets/entity-armor.png`。
 18. **撤销/重做 UI**：`80fa2c3` 的动画历史栈已接进外壳；时间线头加 Lucide `Undo2 / Redo2`，无历史时禁用；编辑菜单同步加“撤销动画编辑 / 重做动画编辑”及快捷键，`ui:assert` 真实拖动后点按钮验证时间回退/恢复，再点重做恢复。角色关键帧拖动按每次 pointerdown 的 gid 合并，pointerup 不再提前清组，一次拖动只产生一步撤销；曲线视图补“滚轮缩放 / Shift 滚轮平移 / 全览”断言；时间线 Shift 多选、整组同 Δ 平移、Delete 批量删帧和撤销恢复都有真实 DOM 断言。
 19. **时间线框选 / 复制粘贴**：`de435ee` 的空白拖框选走 `.tl-lanes`，`Shift` 并集、空点清空，帧尺擦洗与轨道框选分开；`e34fa41` 的 Ctrl+C/V 与右栏“复制帧/粘贴帧”接进 `animClip`，时间线头新增 Lucide Copy/ClipboardPaste。`ui:assert` 增补复制/粘贴按钮和初始剪贴板检查；上游 `shell-anim` 覆盖框选、批量删和粘贴计数。
-19. **上游 UI 跟进**：`c449b60` 的时间线角色通道（角色动作/相机分组、点击行切曲线通道）、`ba6dc20` 的“接”动作 + “过渡” + “拼到末尾”已随 rebase 进入外壳；`anim-track.png`、`anim.png`、`face-channels.png` 已按 alpha.24 重拍。
+- **上游 UI 跟进**：`c449b60` 的时间线角色通道（角色动作/相机分组、点击行切曲线通道）、`ba6dc20` 的“接”动作 + “过渡” + “拼到末尾”已随 rebase 进入外壳；`anim-track.png`、`anim.png`、`face-channels.png` 已按 alpha.24 重拍。
+
+20. **N 侧栏**：3D 视口补上 Blender 的 N 侧栏，三个页签都接 `ctx`：条目页可切角色 / 世界、改位置与朝向（朝向落当前帧），工具页与左侧工具栏共享 `ui.tool`、方向、吸附，视图页有焦距 / 视距 / 相机视图 / 全部叠加层开关。宽度默认 252px，拖动左边缘 208–420px，`N` 或区域头按钮关闭。`ui:assert` 检查三页、4 个工具格、移动工具生效、统计叠加层可关、侧栏可关。
+21. **区域角**：每块区域右下角新增悬停角标；横向拖出左右分割、纵向拖出上下分割，`Ctrl` / `⌘` 拖动合并。它和区域菜单共用同一套区域树操作，`ui:assert` 真实拖拽后断言区域数量增加。
+22. **视频追踪真机闭环**：`stand.mp4` 在 Edge / WebGPU 下生成 50 帧 / 2.45 秒轨道；根因不是模型，而是脱离文档的 `<video>` 在 Edge 里不派 `loadeddata`，现在隐藏挂进 DOM 并在 `finally` 移除，加载超时也会清定时器和 object URL。
 
 ## 未跟进 / 下一步
 
-- **WorldApp 深度工具**：原生舞台已覆盖渲染后端 / 世界传送 / 时刻 / 皮肤 / 相机 / 当前帧 / 结构粘贴 / MP4 导出 / 视频追踪 / 语音驱动；曲线/轨道编辑、BVH、60fps 仍在 `world.html`，视频追踪的重模型推理待本地真机验证。
+- **WorldApp 深度工具**：原生舞台已覆盖渲染后端 / 世界传送 / 时刻 / 皮肤 / 相机 / 当前帧 / 结构粘贴 / MP4 导出 / 视频追踪 / 语音驱动；视频追踪已在真实 Edge / WebGPU 下验过，曲线/轨道编辑、BVH、60fps 仍留在 `world.html`。
 - **两套 ItemStudio 去留**：现在外壳通过宿主复用独立页，代码仍有两套入口（`src/ui/ItemStudio.jsx` 预览版、`src/item/ItemStudio.jsx` 完整版）。UI 线先保证两套视觉与入口一致；是否合并组件由后续架构决定。
 - **实体盔甲架**：`80632c7` 已入库 `public/entity/armorstand.png`；统一实体下拉已列，可穿盔甲。
 - **实体扩充**：新增苦力怕、流浪者、凋灵骷髅、尸壳、溺尸、细臂玩家；苦力怕有真骨架，盔甲架走 `HumanoidArmorModel` 枢轴。
 - **样式 token 深化**：物品/方块编辑器已把 `--bg/--panel/--line/--ink/--dim/--accent` 映射到外壳 `--c-* / --line-2 / --tx*`；原生世界舞台全部走 `.wn-*` + 外壳 token，不再加载 `world.css`。下一步只清完整页残留硬编码。
-- **截图**：`docs/assets/` 的 10 张主界面截图已刷新到 `alpha.34`：`ui.png`、`anim.png`、`anim-track.png`、`face-channels.png`、`item-editor.png`、`cube-editor.png`、`entity.png`、`entity-armor.png`、`struct.png`、`world-workspace.png`。`banner-editor.png`、`sign-editor.png`、`hanging-sign.png`、`glint-editor.png`、`armor-trim.png`、`command-search.png`、`outliner-filter.png` 仍是 `alpha.25` 基线，待下一轮 ItemStudio 状态图统一刷新。旧的 UI 截图归档在 `docs/assets/archive/pre-alpha22/`、`alpha.22`、`alpha.23`、`alpha.24`、`alpha.25`、`alpha.26`、`alpha.28`、`alpha.29`、`alpha.31`、`alpha.32`、`alpha.33`，只作对照，文档不引用；独立页截图仍在 `out/page-*.png`。
+- **截图**：`docs/assets/` 当前 17 张界面截图全部刷新到 `alpha.36`。10 张主图：`ui.png`、`anim.png`、`anim-track.png`、`face-channels.png`、`item-editor.png`、`cube-editor.png`、`entity.png`、`entity-armor.png`、`struct.png`、`world-workspace.png`；7 张状态图：`banner-editor.png`（红染 creeper 旗）、`sign-editor.png`、`hanging-sign.png`（`rotation=0` 才看得到正面文字）、`glint-editor.png`、`armor-trim.png`（金 / coast）、`command-search.png`（F3 搜“遮幅”）、`outliner-filter.png`（只显示相机）。旧的 UI 截图归档在 `docs/assets/archive/pre-alpha22/`、`alpha.22`、`alpha.23`、`alpha.24`、`alpha.25`、`alpha.26`、`alpha.28`、`alpha.29`、`alpha.31`、`alpha.32`、`alpha.33`、`alpha.34`，只作对照，文档不引用；独立页截图仍在 `out/page-*.png`。

@@ -252,6 +252,65 @@ for (const c of CASES) {
   if (c.ws === '布局') {
     if (res.olRowH !== 20) fails.push(`大纲行高 ${res.olRowH}≠20`);
     if (res.panelHdH !== 23) fails.push(`面板头 ${res.panelHdH}≠23`);
+
+    /* N 侧栏：条目 / 工具 / 视图三页，工具和叠加层都要真接线 */
+    const np = await page.evaluate(async () => {
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const hdBtn = [...document.querySelectorAll('.area-hd button')].find((b) => (b.title || '').includes('侧栏'));
+      hdBtn?.click();
+      await sleep(180);
+      const panel = document.querySelector('.vp-npanel');
+      const w = panel ? Math.round(panel.getBoundingClientRect().width) : -1;
+      const tabs = [...document.querySelectorAll('.np-tab')].map((e) => e.textContent.trim());
+      [...document.querySelectorAll('.np-tab')].find((e) => e.textContent.includes('工具'))?.click();
+      await sleep(160);
+      const tools = [...document.querySelectorAll('.np-tool')];
+      tools.find((e) => e.textContent.includes('移动'))?.click();
+      await sleep(120);
+      const toolOn = document.querySelector('.vp-tools .area-icon.on')?.title || '';
+      [...document.querySelectorAll('.np-tab')].find((e) => e.textContent.includes('视图'))?.click();
+      await sleep(160);
+      const panels = document.querySelectorAll('.np-body .panel').length;
+      const statsBefore = !!document.querySelector('.vp-stats');
+      const firstToggle = document.querySelector('.np-body .panel:nth-of-type(2) label.row span');
+      firstToggle?.click();
+      await sleep(140);
+      const statsAfter = !!document.querySelector('.vp-stats');
+      firstToggle?.click();
+      await sleep(100);
+      document.querySelector('.np-close')?.click();
+      await sleep(120);
+      return { w, tabs, tools: tools.length, toolOn, panels, statsBefore, statsAfter, closed: !document.querySelector('.vp-npanel') };
+    });
+    if (np.w !== 252) fails.push(`N 侧栏宽 ${np.w}≠252`);
+    if (np.tabs.join('/') !== '条目/工具/视图') fails.push(`N 侧栏页签 ${np.tabs.join('/')}`);
+    if (np.tools !== 4) fails.push(`N 工具格 ${np.tools}≠4`);
+    if (!np.toolOn.includes('移动')) fails.push(`N 工具未切到移动（${np.toolOn}）`);
+    if (np.panels < 2) fails.push(`N 视图面板 ${np.panels}<2`);
+    if (!np.statsBefore || np.statsAfter) fails.push(`N 叠加层未关掉统计（${np.statsBefore}/${np.statsAfter}）`);
+    if (!np.closed) fails.push('N 侧栏关不掉');
+
+    /* 区域角：拖出去分割，新的区域应该出现；Ctrl 拖合并不在这里重复测 */
+    const beforeAreas = await page.evaluate(() => document.querySelectorAll('.area').length);
+    const corner = await page.evaluate(() => {
+      const area = document.querySelector('.vp')?.closest('.area');
+      const c = area?.querySelector('.area-corner');
+      if (!c) return null;
+      const r = c.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    });
+    if (!corner) fails.push('视口没有区域角');
+    else {
+      await page.mouse.move(corner.x, corner.y);
+      await page.mouse.down();
+      await page.mouse.move(corner.x - 90, corner.y, { steps: 12 });
+      await page.mouse.up();
+      await new Promise((r) => setTimeout(r, 300));
+      const afterAreas = await page.evaluate(() => document.querySelectorAll('.area').length);
+      if (afterAreas <= beforeAreas) fails.push(`区域角未分割 ${beforeAreas}→${afterAreas}`);
+      await page.evaluate(() => window.__ws('布局'));
+      await new Promise((r) => setTimeout(r, 500));
+    }
   }
   if (c.ws === '动画') {
     if (res.graphPaths < 4) fails.push(`曲线路径 ${res.graphPaths}<4`);
