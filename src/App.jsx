@@ -1498,7 +1498,7 @@ export default function App() {
           <label>时刻 {hour.toFixed(1)} 时
             <input type="range" min="0" max="24" step="0.1" value={hour} onChange={(e) => setTimeOfDay(+e.target.value)} />
           </label>
-          <div className="tp">
+          <div className="row tp">
             {['x', 'y', 'z'].map((k) => (
               <input key={k} type="number" value={tp[k]} aria-label={k}
                 onChange={(e) => setTp({ ...tp, [k]: +e.target.value })} />
@@ -1508,13 +1508,13 @@ export default function App() {
               if (c) c.pos = [tp.x, tp.y, tp.z];
             }}>传送</button>
           </div>
-          <div className="tp">
+          <div className="row tp">
             <select value={pasteName} onChange={(e) => setPasteName(e.target.value)} aria-label="结构">
               {['plains_house', 'campsite', 'desert_well', 'end_tower', 'watchtower', 'accessory'].map((n) => (
                 <option key={n} value={n}>{n}</option>
               ))}
             </select>
-            <select value={pasteYaw} onChange={(e) => setPasteYaw(+e.target.value)} aria-label="旋转">
+            <select className="yaw" value={pasteYaw} onChange={(e) => setPasteYaw(+e.target.value)} aria-label="旋转">
               {[0, 90, 180, 270].map((d) => (
                 <option key={d} value={d / 90}>{d}°</option>
               ))}

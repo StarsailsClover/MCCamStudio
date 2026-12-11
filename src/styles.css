@@ -33,6 +33,12 @@ button:hover { border-color: var(--accent); }
 button:disabled { opacity: .45; cursor: default; }
 .row { display: flex; gap: 8px; margin: 8px 0; }
 .row input { flex: 1; }
+/* 传送 / 贴结构这两行：三个数字框挤在一行，按钮不许被挤掉 */
+.row.tp { align-items: center; gap: 6px; }
+.row.tp input { flex: 1 1 0; min-width: 0; padding: 5px 6px; }
+.row.tp select { flex: 1 1 auto; min-width: 0; background: #11141a; border: 1px solid var(--line); color: var(--ink); padding: 6px; border-radius: 6px; }
+.row.tp button { flex: 0 0 auto; }
+.row.tp select.yaw { flex: 0 0 62px; }
 /* 本地库那两行：名字框吃掉剩余宽度，下拉不许把「载入 / 删」挤出面板 */
 .row.lib input { min-width: 0; }
 /* 表情预设：五个两字按钮挤在 287 px 里，默认 padding 会换行 */
