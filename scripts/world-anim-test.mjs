@@ -87,19 +87,24 @@ if (lava) {
 {
   const uv = (n) => (n === 'entity/enchantment/enchanting_table_book' ? [0, 0, 1, 1, 64, 32] : [0.7, 0.9, 0.73, 0.93, 16, 16]);
   const book = buildBookData([{ x: 0, y: 64, z: 0 }], 5, uv);
-  ok(book.length / 11 === 216, `书本 5 个盒子 × 36 顶点（${book.length / 11}）`);
+  ok(book.length / 11 === 252, `书本 7 个盒子 × 36 顶点（${book.length / 11}）`);
   ok([...book].every(Number.isFinite), '书本顶点全部有限');
-  /* 6 个盒子按顺序：封面 L/R、书脊、页 L/R、翻页纸。页底必须高于封面顶，翻页纸必须高于页顶。 */
-  const ys = [];
-  for (let b = 0; b < 6; b++) {
-    let lo = 1e9, hi = -1e9;
-    for (let i = b * 36 * 11; i < (b + 1) * 36 * 11; i += 11) { lo = Math.min(lo, book[i + 1]); hi = Math.max(hi, book[i + 1]); }
-    ys.push([lo, hi]);
+  let lo = 1e9, hi = -1e9, wx0 = 1e9, wx1 = -1e9;
+  const zs = [];
+  for (let i = 0; i < book.length; i += 11) { lo = Math.min(lo, book[i + 1]); hi = Math.max(hi, book[i + 1]); wx0 = Math.min(wx0, book[i]); wx1 = Math.max(wx1, book[i]); }
+  for (let b = 0; b < 7; b++) {
+    let z0 = 1e9, z1 = -1e9;
+    for (let i = b * 36 * 11; i < (b + 1) * 36 * 11; i += 11) { z0 = Math.min(z0, book[i + 2]); z1 = Math.max(z1, book[i + 2]); }
+    zs.push([z0, z1]);
   }
-  ok(ys[3][0] >= ys[0][1] && ys[4][0] >= ys[1][1], `封面/页面分层不重叠（页底 ${ys[3][0].toFixed(3)} ≥ 封面顶 ${ys[0][1].toFixed(3)}）`);
-  ok(ys[5][0] >= ys[3][1] && ys[5][0] >= ys[4][1], `翻页纸高于页面（${ys[5][0].toFixed(3)} ≥ ${ys[3][1].toFixed(3)}）`);
-  const badPage = [BOOK_PAGE_RECTS.PAGE_L, BOOK_PAGE_RECTS.PAGE_R].some((r) => r.up[3] > 18 || r.down[3] > 18 || r.west[3] > 18 || r.east[3] > 18);
-  ok(!badPage, '书页 UV 避开 y18 以下的黑色留白');
+  ok(hi - lo > 0.5 && hi - lo < 0.8, `书立起来后高度 ${(hi - lo).toFixed(3)} 在 0.5..0.8 格`);
+  ok(wx1 - wx0 > 1.0 && wx1 - wx0 < 1.4, `书横向占用 ${(wx1 - wx0).toFixed(3)} 在 1.0..1.4 格`);
+  /* 封面、页、翻页纸在 Z 上必须分开；原版 7 盒姿态不是平摊共面 */
+  ok(zs[3][1] < zs[5][0] || zs[5][1] < zs[3][0] || Math.abs(zs[3][0] - zs[5][0]) > 0.02, '页面与翻页纸不在同一 Z 层');
+  /* 页面可见的纸叠顶/底边 UV 不能采到 y19 以下的黑色 */
+  const pageTops = [BOOK_PAGE_RECTS.PAGE_L, BOOK_PAGE_RECTS.PAGE_R, BOOK_PAGE_RECTS.FLIP]
+    .flatMap((r) => [r.up, r.down]);
+  ok(pageTops.every((r) => Math.max(r[1], r[3]) <= 13), '页面顶/底 UV 停在纸面区域，不采黑色留白');
   const glyph = buildGlyphData([{ x: 0, y: 64, z: 0 }], 5, uv, [3, 66, 3]);
   ok(glyph.length / 11 === 120, `20 个符文 × 6 顶点（${glyph.length / 11}）`);
   ok([...glyph].every(Number.isFinite), '符文顶点全部有限');

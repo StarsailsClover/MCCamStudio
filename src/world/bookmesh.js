@@ -1,16 +1,14 @@
 /* L4 附魔台几何动画：书 + 环绕符文。
- * 书参考 26.4 BookModel 的 7 个盒子，当前实现是平摊的 5 个盒子；符文用 spell_0..7 的 billboard，
- * 几何都写进地形顶点格式（11 float），走同一个图集和后端，不另开管线。
+ * 书严格照 26.4 `BookModel`：7 个盒子、原版 texOffs/尺寸/枢轴，再套渲染器的
+ * translate(0.5,0.75+bob,0.5) · rotateZ(80°) · rotateY(-yRot) 与 1/16 模型缩放。
+ * 早先的“平摊 5 盒”会把 14×7 的页面区域硬贴到桌面，纹路和比例都不对。
  */
 //    GitHub@StarsailsClover
 import { faceUV } from '../entity/boxUV.js';
-import { mat } from '../lib/mat4.js';
 
 const BOOK_TEX = 'entity/enchantment/enchanting_table_book';
 
-/* 说明：26.4 的 BookModel 是竖着摆的 7 个盒子，再用 Z 轴 80° 倾斜；
- * 我们把它改写成「平摊在桌面上的书」——两片封面 + 两叠书页 + 书脊，
- * 仍然用原版 enchanting_table_book 贴图的 cover/page 区域。 */
+/* ModelPart.Cube 的六个面；顺序与 boxUV.faceUV 的方向名一致 */
 const CUBE_FACES = {
   up: (x0, y0, z0, x1, y1, z1) => [[x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0]],
   down: (x0, y0, z0, x1, y1, z1) => [[x0, y0, z1], [x0, y0, z0], [x1, y0, z0], [x1, y0, z1]],
@@ -20,36 +18,105 @@ const CUBE_FACES = {
   east: (x0, y0, z0, x1, y1, z1) => [[x1, y0, z1], [x1, y1, z1], [x1, y1, z0], [x1, y0, z0]],
 };
 
-const COVER_L = { up: [0, 0, 14, 10], down: [0, 0, 14, 10], north: [0, 0, 14, 1], south: [0, 0, 14, 1], west: [0, 0, 1, 10], east: [0, 0, 1, 10] };
-const COVER_R = { up: [14, 0, 28, 10], down: [14, 0, 28, 10], north: [14, 0, 28, 1], south: [14, 0, 28, 1], west: [27, 0, 28, 10], east: [27, 0, 28, 10] };
-/* 书页贴图 y18-20 是黑色留白，采样进去会变成书页上的黑带；只取 y11-18 的纸面 */
-const PAGE_L = { up: [1, 11, 15, 18], down: [1, 11, 15, 18], north: [1, 11, 15, 12], south: [1, 11, 15, 12], west: [1, 11, 2, 18], east: [14, 11, 15, 18] };
-const PAGE_R = { up: [17, 11, 31, 18], down: [17, 11, 31, 18], north: [17, 11, 31, 12], south: [17, 11, 31, 12], west: [17, 11, 18, 18], east: [30, 11, 31, 18] };
-/* 暴露给回归测试：页面 UV 不能采到 y18 以下的黑色留白 */
-export const BOOK_PAGE_RECTS = { PAGE_L, PAGE_R };
-const SPINE = { up: [12, 0, 16, 10], down: [12, 0, 16, 10], north: [12, 0, 16, 1], south: [12, 0, 16, 1], west: [12, 0, 13, 10], east: [15, 0, 16, 10] };
+/* CubeListBuilder.addBox 的 UV 展开（与 Java ModelPart.Cube 相同）：
+ *   u1=u+dz, u2=u1+dx, u3=u2+dx, u4=u3+dz, u5=u4+dx
+ *   v1=v+dz, v2=v1+dy, v3=v2+dy
+ * 面：down(u1,v..u2,v1) up(u2,v..u3,v1) north(u1,v1..u2,v2)
+ *     south(u4,v1..u5,v2) west(u,v1..u1,v2) east(u3,v1..u4,v2)
+ */
+function boxRects(u, v, dx, dy, dz) {
+  const u1 = u + dz, u2 = u1 + dx, u3 = u2 + dx, u4 = u3 + dz, u5 = u4 + dx;
+  const v1 = v + dz, v2 = v1 + dy, v3 = v2 + dy;
+  return {
+    down: [u1, v, u2, v1],
+    up: [u2, v, u3, v1],
+    north: [u1, v1, u2, v2],
+    south: [u4, v1, u5, v2],
+    west: [u, v1, u1, v2],
+    east: [u3, v1, u4, v2],
+  };
+}
 
-/* 一个平放盒子：中心 + 尺寸（方块单位），面 UV 从 64×32 书贴图取 */
-function box(out, cx, cy, cz, sx, sy, sz, rects, atlas, m, light) {
-  const x0 = cx - sx / 2, x1 = cx + sx / 2;
-  const y0 = cy - sy / 2, y1 = cy + sy / 2;
-  const z0 = cz - sz / 2, z1 = cz + sz / 2;
+/* 7 个盒子；坐标全部是 26.4 BookModel 的模型单位（1/16 方块） */
+const BOXES = [
+  { name: 'left_lid', tex: [0, 0], box: [-6, -5, -0.005, 12, 15, 0.01], pose: { x: 0, y: 0, z: -1, yaw: 0 } },
+  { name: 'right_lid', tex: [16, 0], box: [0, -5, -0.005, 6, 15, 0.01], pose: { x: 0, y: 0, z: 1, yaw: 0 } },
+  { name: 'seam', tex: [12, 0], box: [-1, -5, 0, 3, 15, 0.005], pose: { x: 0, y: 0, z: 0, yaw: Math.PI / 2, fixed: true } },
+  { name: 'left_pages', tex: [0, 10], box: [0, -4, -0.99, 5, 8, 0.99], pose: { x: 0, y: 0, z: 0, yaw: 0 } },
+  { name: 'right_pages', tex: [12, 10], box: [0, -4, -0.01, 5, 8, 0.99], pose: { x: 0, y: 0, z: 0, yaw: 0 } },
+  { name: 'flip_page1', tex: [24, 10], box: [0, -4, 0, 5, 8, 0.005], pose: { x: 0, y: 0, z: 0, yaw: 0 }, flip: true },
+  { name: 'flip_page2', tex: [24, 10], box: [0, -4, 0, 5, 8, 0.005], pose: { x: 0, y: 0, z: 0, yaw: 0 }, flip: true },
+];
+
+/* 给回归测试导出页面实际 UV：页面盒子的 north/south 是纸面，up/down 是纸叠顶边 */
+/* 翻页纸是双面纸片：原版 texOffs(24,10) 的展开会把背面 UV 推到 x34..39 的黑区，
+ * 这里两面都锁在 24..29 的纸面，避免翻页时出现整片黑。 */
+export const FLIP_RECTS = {
+  up: [24, 10, 29, 10.01], down: [24, 10, 29, 10.01],
+  north: [24, 10, 29, 18], south: [24, 10, 29, 18],
+  west: [24, 10, 24.01, 18], east: [28.99, 10, 29, 18],
+};
+export const BOOK_PAGE_RECTS = {
+  PAGE_L: boxRects(0, 10, 5, 8, 0.99),
+  PAGE_R: boxRects(12, 10, 5, 8, 0.99),
+  FLIP: FLIP_RECTS,
+};
+
+function rotY(x, z, a) {
+  const c = Math.cos(a), s = Math.sin(a);
+  return [c * x + s * z, -s * x + c * z];
+}
+
+/* 把一个模型盒写进地形顶点格式；part 是 BookModel 的 PartPose 运行时值 */
+function addBox(out, def, part, base, atlas, light) {
+  const [bx, by, bz, dx, dy, dz] = def.box;
+  const x0 = bx, x1 = bx + dx, y0 = by, y1 = by + dy, z0 = bz, z1 = bz + dz;
+  const rects = def.flip ? FLIP_RECTS : boxRects(def.tex[0], def.tex[1], dx, dy, dz);
+  /* 封面外侧（south）在原版 UV 展开里落到 x34..40 的纯黑区；原版靠开合角度把它藏起来，
+   * 这里显式锁到封面色块，避免任何角度出现黑面。 */
+  if (def.name === 'left_lid' || def.name === 'right_lid') rects.south = rects.north;
+  const yaw = part.yaw;
   for (const dir of Object.keys(CUBE_FACES)) {
     const corners = CUBE_FACES[dir](x0, y0, z0, x1, y1, z1);
     const uvs = faceUV(dir, corners, rects[dir]);
     for (const k of [0, 1, 2, 0, 2, 3]) {
       const c = corners[k];
-      const q = [
-        m[0] * c[0] + m[4] * c[1] + m[8] * c[2] + m[12],
-        m[1] * c[0] + m[5] * c[1] + m[9] * c[2] + m[13],
-        m[2] * c[0] + m[6] * c[1] + m[10] * c[2] + m[14],
-      ];
-      out.push(q[0], q[1], q[2],
+      /* PartPose：先绕 Y 局部旋转，再平移到 (x,y,z) */
+      let [rx, rz] = rotY(c[0], c[2], yaw);
+      let px = rx + part.x;
+      let py = c[1] + part.y;
+      let pz = rz + part.z;
+      /* 模型单位 → 方块，再套 base = R_y(-yRot) · R_z(80°) · translate */
+      px *= 1 / 16; py *= 1 / 16; pz *= 1 / 16;
+      let [qx, qy] = base.rotZ(px, py);
+      let [wx, wz] = base.rotY(qx, pz);
+      out.push(
+        wx + base.tx, qy + base.ty, wz + base.tz,
         atlas[0] + (uvs[k][0] / 64) * (atlas[2] - atlas[0]),
         atlas[1] + (uvs[k][1] / 32) * (atlas[3] - atlas[1]),
-        1, 1, 1, 1, 1, light);
+        1, 1, 1, 1, 1, light,
+      );
     }
   }
+}
+
+/* 26.4 BookModel.State.forAnimation + setupAnim 的完整口径 */
+function bookState(time, open, flip) {
+  const openness = (Math.sin(time * 0.02) * 0.1 + 1.25) * open;
+  const p1 = Math.min(1, Math.max(0, (((flip + 0.25) % 1 + 1) % 1) * 1.6 - 0.3));
+  const p2 = Math.min(1, Math.max(0, (((flip + 0.75) % 1 + 1) % 1) * 1.6 - 0.3));
+  return {
+    openness,
+    pageFlip1: p1,
+    pageFlip2: p2,
+    leftLid: Math.PI + openness,
+    rightLid: -openness,
+    leftPages: openness,
+    rightPages: -openness,
+    page1: openness - 2 * openness * p1,
+    page2: openness - 2 * openness * p2,
+    slide: Math.sin(openness),
+  };
 }
 
 export function buildBookData(tables, time, uvOf, lightOf) {
@@ -59,20 +126,30 @@ export function buildBookData(tables, time, uvOf, lightOf) {
   if (!atlas) return new Float32Array(0);
   const yRot = time * 0.18;
   const bob = Math.sin(time * 0.1) * 0.01;
+  const state = bookState(time, 0.8, (time * 0.07) % 1);
+  const base = {
+    tx: 0.5, ty: 0.78 + bob, tz: 0.5,
+    rotZ: (x, y) => {
+      const c = Math.cos(80 * Math.PI / 180), s = Math.sin(80 * Math.PI / 180);
+      return [c * x - s * y, s * x + c * y];
+    },
+    rotY: (x, z) => rotY(x, z, -yRot),
+  };
   for (const tb of tables) {
-    const m = mat.trs([tb.x + 0.5, tb.y + 0.82 + bob, tb.z + 0.5], yRot, 1);
-    /* 分层要留真实间隙：封面顶 0.02、书页底 0.035、翻页纸底 0.073。
-     * 之前页面压进封面、翻页纸又贴着页顶，深度接近时会出现“材质重合”的暗纹。 */
     const light = lightOf ? lightOf(tb) : 15 * 16;
-    box(out, -0.245, 0.0, 0, 0.43, 0.04, 0.62, COVER_L, atlas, m, light);
-    box(out, 0.245, 0.0, 0, 0.43, 0.04, 0.62, COVER_R, atlas, m, light);
-    box(out, 0, 0.01, 0, 0.05, 0.04, 0.64, SPINE, atlas, m, light);
-    box(out, -0.225, 0.05, 0, 0.38, 0.03, 0.54, PAGE_L, atlas, m, light);
-    box(out, 0.225, 0.05, 0, 0.38, 0.03, 0.54, PAGE_R, atlas, m, light);
-    /* 翻页纸：单独抬高，不再和左右页共面 */
-    const flip = (time * 0.18) % 1;
-    const fy = 0.075 + Math.sin(flip * Math.PI) * 0.045;
-    box(out, -0.06 + flip * 0.12, fy, 0, 0.32, 0.004, 0.46, PAGE_L, atlas, m, light);
+    const parts = {
+      left_lid: { x: 0, y: 0, z: -1, yaw: state.leftLid },
+      right_lid: { x: 0, y: 0, z: 1, yaw: state.rightLid },
+      seam: { x: 0, y: 0, z: 0, yaw: Math.PI / 2 },
+      left_pages: { x: state.slide, y: 0, z: 0, yaw: state.leftPages },
+      right_pages: { x: state.slide, y: 0, z: 0, yaw: state.rightPages },
+      flip_page1: { x: state.slide, y: 0, z: 0, yaw: state.page1 },
+      flip_page2: { x: state.slide, y: 0, z: 0, yaw: state.page2 },
+    };
+    for (const def of BOXES) {
+      const p = parts[def.name];
+      addBox(out, def, p, { ...base, tx: base.tx + tb.x, ty: base.ty + tb.y, tz: base.tz + tb.z }, atlas, light);
+    }
   }
   return new Float32Array(out);
 }

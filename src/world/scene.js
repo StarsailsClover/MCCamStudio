@@ -25,6 +25,8 @@ import { createBackend } from './backends/index.js';
 import { AnimAtlas } from './animtex.js';
 import { buildBookData, buildGlyphData } from './bookmesh.js';
 
+/* TEMP DEBUG: 暴露网格函数，定位岩浆 UV */
+
 /* ── 矩阵 ──
  * mat 已抽到 ../lib/mat4.js，pose.js 与这里共用；场景仍从这里 re-export，
  * 老调用点（任何 import { mat } from scene.js 的地方）不用改。
