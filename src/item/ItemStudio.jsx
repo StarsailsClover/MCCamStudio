@@ -829,7 +829,7 @@ export default function ItemStudio({ mode = 'item' } = {}) {
           onContextMenu={(e) => e.preventDefault()}
         />
         <div className="hud">
-          <span>{stats ? `${stats.size} · ${stats.texels} texel · ${stats.quads} quad · ${stats.ms} ms` : ''}</span>
+          <span>{stats ? (cardMode ? `全分辨率 · ${stats.quads} quad · ${stats.ms} ms` : `${stats.size} · ${stats.texels} texel · ${stats.quads} quad · ${stats.ms} ms`) : ''}</span>
           <span>{hover ? `[${hover.x}, ${hover.y}, ${hover.z}] ${hover.face >= 0 ? FACE[hover.face].name : ''}` : ''}</span>
         </div>
         <div className="statusline">{status}</div>
