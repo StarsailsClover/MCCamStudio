@@ -113,3 +113,33 @@ portal travel), but for "same place, two dimensions" comparisons, divide by 8 by
 - **Fog too thick**: reusing the overworld fog formula makes the distance mush; end at 64 first, then tune per shot.
 - **Opaque portal**: a portal treated as opaque shows a solid purple slab in the doorway and will be
   mistaken for a texture bug.
+
+### Status, 2026-12-12
+
+The vanilla 26.4 server has produced a real `the_nether` area and it is staged in the repo:
+
+- `public/world/nether/region/r.{0,-1}.{0,-1}.mca`, four region files, 18 MB, chunks `-16..15` (1024 chunks).
+- Generated with `execute in minecraft:the_nether run forceload add <box>` in four 256-chunk boxes,
+  because `ForceLoadCommand` caps one command at 256 chunks (`maximum 256, but specified 1089` when asked for 33×33).
+- `forceload` takes **block** coordinates, not chunk coordinates — `-256 -256 256 256` is 32×32 chunks, `-16 -16 16 16` is only 3×3.
+
+`data/minecraft/dimension_type/the_nether.json` (26.4) gives the values the renderer must honour:
+
+| field | value | what it changes here |
+| --- | --- | --- |
+| `ambient_light` | `0.1` | no sky light; keep a floor on block light |
+| `has_skylight` | `false` | `buildLight` must run with `sky:false` |
+| `has_ceiling` | `true` | no sky dome, no sun/moon/stars |
+| `skybox` | `"none"` | celestial + stars off |
+| `has_fixed_time` | `true` | no day/night curve |
+| `height` / `min_y` / `logical_height` | `256` / `0` / `128` | section range 0..15 |
+| `visual/fog_start_distance` / `fog_end_distance` | `10` / `96` | fog range |
+| `visual/sky_light_color` / `sky_light_factor` | `#7a7aff` / `0.0` | sky light contributes nothing |
+| `visual/ambient_light_color` | `#302821` | ambient tint |
+
+The nether fog **colour** is not in the dimension type — it is per biome: `worldgen/biome/nether_wastes.json` carries
+`minecraft:visual/fog_color: "#330808"`. Our `world.biomes.fogColor(id)` already reads biome fog colours, so the nether
+only needs a nether biome bake; nothing in the shader has to change.
+
+Still to do for `?dim=nether`: a dimension parameter for `scene.load` (base `world/nether`, regions from the four files),
+celestial/stars off, `buildLight(..., { sky: false })`, the two fog distances above, and a nether biome table.

@@ -84,3 +84,33 @@ stop
 - **顶板穿模**：`topSolid` 撞基岩，角色会站到天花板；先加封顶再测出生点。
 - **雾过浓**：下界雾距如果照主世界公式给，远景会糊成一片；先用 64 收尾再按镜头调。
 - **传送门**当不透明块会在门口出现一整块实心紫色，很容易被当成「贴图错了」。
+
+### 2026-12-12 现状
+
+原版 26.4 服务端已经真的生成出一片 `the_nether`，并放进仓库：
+
+- `public/world/nether/region/r.{0,-1}.{0,-1}.mca` 四个区段文件，18 MB，区块 `-16..15`（1024 个）。
+- 用 `execute in minecraft:the_nether run forceload add <box>` 分四次 256 区块的框生成——`ForceLoadCommand`
+  单条命令上限 256 区块（要 33×33 会直接报 `maximum 256, but specified 1089`）。
+- `forceload` 收的是**方块**坐标不是区块坐标：`-256 -256 256 256` 才是 32×32 区块，`-16 -16 16 16` 只有 3×3。
+
+`data/minecraft/dimension_type/the_nether.json`（26.4）里必须照着做的字段：
+
+| 字段 | 值 | 在这里影响什么 |
+| --- | --- | --- |
+| `ambient_light` | `0.1` | 没有天光，方块光要留底 |
+| `has_skylight` | `false` | `buildLight` 要按 `sky:false` 跑 |
+| `has_ceiling` | `true` | 不要天空穹顶、太阳月亮星星 |
+| `skybox` | `"none"` | 天体与星野关掉 |
+| `has_fixed_time` | `true` | 没有日夜曲线 |
+| `height` / `min_y` / `logical_height` | `256` / `0` / `128` | 区段范围 0..15 |
+| `visual/fog_start_distance` / `fog_end_distance` | `10` / `96` | 雾的起止 |
+| `visual/sky_light_color` / `sky_light_factor` | `#7a7aff` / `0.0` | 天光不贡献亮度 |
+| `visual/ambient_light_color` | `#302821` | 环境光染色 |
+
+下界的雾**颜色**不在 dimension_type 里，是按群系给的：`worldgen/biome/nether_wastes.json` 带
+`minecraft:visual/fog_color: "#330808"`。我们的 `world.biomes.fogColor(id)` 本来就是读群系雾色，
+所以下界只差一份下界群系表，着色器一行都不用改。
+
+`?dim=nether` 还差：`scene.load` 支持维度参数（base 指 `world/nether`、区段用这四个文件）、天体与星野关掉、
+`buildLight(..., { sky: false })`、上面那两条雾距离、以及下界群系表。
