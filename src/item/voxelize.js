@@ -28,6 +28,33 @@ export function voxelizeItem(item, sampler) {
 
 const AXIS = { east: 'x', west: 'x', up: 'y', down: 'y', south: 'z', north: 'z' };
 
+/* 纸片资产：面表按贴图分组转成三角形，uv 用「贴图内部 0..1」。
+ * 每组配一张裁出来的独立图，画的时候不用再算图集偏移。 */
+const FACE_SHADE = { up: 1, down: 0.5, north: 0.8, south: 0.8, east: 0.6, west: 0.6 };
+export function quadsFromFaces(faces, sampler) {
+  const groups = new Map();
+  const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+  for (const f of faces) {
+    const [tw, th] = sampler.sizeOf ? sampler.sizeOf(f.tex) : [16, 16];
+    const [u0, v0, u1, v1] = f.uv;
+    const uvs = [[u0 / tw, v1 / th], [u0 / tw, v0 / th], [u1 / tw, v0 / th], [u1 / tw, v1 / th]];
+    const sh = FACE_SHADE[f.dir] ?? 1;
+    let g = groups.get(f.tex);
+    if (!g) { g = []; groups.set(f.tex, g); }
+    for (const i of [0, 1, 2, 0, 2, 3]) {
+      const p = f.corners[i];
+      g.push(p[0], p[1], p[2], uvs[i][0], uvs[i][1], sh);
+    }
+    for (const p of f.corners) {
+      for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], p[k]); hi[k] = Math.max(hi[k], p[k]); }
+    }
+  }
+  const center = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2];
+  const span = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) + 1;
+  const layers = [...groups.entries()].map(([tex, arr]) => ({ tex, data: new Float32Array(arr) }));
+  return { data: layers[0]?.data || new Float32Array(0), layers, center, span };
+}
+
 /* 方块：把面表栅格化到 16³ 网格，每个面上色
  * 草方块这类贴图是灰度的（原版靠生物群系染色），这里用 blocks.js 的 tint 规则补色；
  * `_overlay` 面按 alpha 合成到已有颜色上，别把整面糊掉。 */

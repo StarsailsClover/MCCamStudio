@@ -81,6 +81,19 @@ precision highp float;
 in vec3 vCol; out vec4 o;
 void main(){ o = vec4(vCol, 1.0); }`;
 
+const VS_TEX = `#version 300 es
+in vec3 aPos; in vec2 aUv; in float aShade;
+uniform mat4 uVP; uniform float uFlat;
+out vec2 vUv; out float vShade;
+void main(){ vUv = aUv; vShade = mix(aShade, 1.0, uFlat); gl_Position = uVP * vec4(aPos, 1.0); }`;
+
+const FS_TEX = `#version 300 es
+precision highp float;
+in vec2 vUv; in float vShade;
+uniform sampler2D uTex;
+out vec4 o;
+void main(){ vec4 c = texture(uTex, vUv); if (c.a < 0.02) discard; o = vec4(c.rgb * vShade, c.a); }`;
+
 const VS_LINE = `#version 300 es
 in vec3 aPos; uniform mat4 uVP;
 void main(){ gl_Position = uVP * vec4(aPos, 1.0); }`;
@@ -100,6 +113,7 @@ export class ItemRenderer {
     this.gl = gl;
     this.progM = this.program(VS_MODEL, FS_MODEL);
     this.progL = this.program(VS_LINE, FS_LINE);
+    this.progT = this.program(VS_TEX, FS_TEX);
     this.loc = new WeakMap();      // program → Map(name → location)，不能按名字全局缓存
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -147,6 +161,51 @@ export class ItemRenderer {
     gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
     gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
     this.count = data.length / 7;
+    this.quadCount = 0;
+  }
+
+  /* 纸片资产：每层一张独立贴图（图集里裁出来），后面的层关深度写入盖上去。
+   * layers = [{ data: Float32Array, tex: {W,H,data} }, ...] */
+  setQuads(layers) {
+    const gl = this.gl;
+    const list = Array.isArray(layers) ? layers : [];
+    if (!list.length) { this.qsets = []; this.count = 0; return; }
+    if (!this.qsets) this.qsets = [];
+    list.forEach((L, i) => {
+      let q = this.qsets[i];
+      if (!q) {
+        const vao = gl.createVertexArray();
+        const vbo = gl.createBuffer();
+        gl.bindVertexArray(vao);
+        gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+        const S = 24;
+        [['aPos', 3, 0], ['aUv', 2, 12], ['aShade', 1, 20]].forEach(([n, sz, off]) => {
+          const loc = gl.getAttribLocation(this.progT, n);
+          gl.enableVertexAttribArray(loc);
+          gl.vertexAttribPointer(loc, sz, gl.FLOAT, false, S, off);
+        });
+        gl.bindVertexArray(null);
+        q = { vao, vbo, tex: null, texImg: null, count: 0 };
+        this.qsets[i] = q;
+      }
+      gl.bindBuffer(gl.ARRAY_BUFFER, q.vbo);
+      gl.bufferData(gl.ARRAY_BUFFER, L.data, gl.DYNAMIC_DRAW);
+      q.count = L.data.length / 6;
+      if (L.tex && L.tex !== q.texImg) {
+        if (!q.tex) q.tex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, q.tex);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, L.tex.W, L.tex.H, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(L.tex.data));
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+        q.texImg = L.tex;
+      }
+    });
+    this.qsets.length = list.length;
+    this.count = 0;
   }
 
   /* 线框：传 Float32Array([x,y,z, ...])，按 LINES 画 */
@@ -213,6 +272,22 @@ export class ItemRenderer {
       gl.uniform1f(this.u(this.progM, 'uFlat'), o.flat ? 1 : 0);
       gl.bindVertexArray(this.vao);
       gl.drawArrays(gl.TRIANGLES, 0, this.count);
+      gl.bindVertexArray(null);
+    }
+    if (this.qsets && this.qsets.length) {
+      gl.useProgram(this.progT);
+      gl.uniformMatrix4fv(this.u(this.progT, 'uVP'), false, vp);
+      gl.uniform1f(this.u(this.progT, 'uFlat'), o.flat ? 1 : 0);
+      gl.uniform1i(this.u(this.progT, 'uTex'), 0);
+      this.qsets.forEach((q, i) => {
+        if (!q.count) return;
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, q.tex);
+        if (i > 0) gl.depthMask(false);
+        gl.bindVertexArray(q.vao);
+        gl.drawArrays(gl.TRIANGLES, 0, q.count);
+      });
+      gl.depthMask(true);
       gl.bindVertexArray(null);
     }
     if (this.lineCount) {

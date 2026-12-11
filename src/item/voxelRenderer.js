@@ -81,6 +81,19 @@ precision highp float;
 in vec3 vCol; out vec4 o;
 void main(){ o = vec4(vCol, 1.0); }`;
 
+const VS_TEX = `#version 300 es
+in vec3 aPos; in vec2 aUv; in float aShade;
+uniform mat4 uVP; uniform float uFlat;
+out vec2 vUv; out float vShade;
+void main(){ vUv = aUv; vShade = mix(aShade, 1.0, uFlat); gl_Position = uVP * vec4(aPos, 1.0); }`;
+
+const FS_TEX = `#version 300 es
+precision highp float;
+in vec2 vUv; in float vShade;
+uniform sampler2D uTex;
+out vec4 o;
+void main(){ vec4 c = texture(uTex, vUv); if (c.a < 0.02) discard; o = vec4(c.rgb * vShade, c.a); }`;
+
 const VS_LINE = `#version 300 es
 in vec3 aPos; uniform mat4 uVP;
 void main(){ gl_Position = uVP * vec4(aPos, 1.0); }`;
@@ -100,6 +113,7 @@ export class ItemRenderer {
     this.gl = gl;
     this.progM = this.program(VS_MODEL, FS_MODEL);
     this.progL = this.program(VS_LINE, FS_LINE);
+    this.progT = this.program(VS_TEX, FS_TEX);   // 纸片资产：整张纹理直接贴，不体素化
     this.loc = new WeakMap();      // program → Map(name → location)，不能按名字全局缓存
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -147,6 +161,44 @@ export class ItemRenderer {
     gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
     gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
     this.count = data.length / 7;
+    this.quadCount = 0;
+  }
+
+  /* 纸片资产：pos3 + uv2 + shade1 的三角形流，配一张整图纹理。
+   * 旗帜/告示牌这种 20×40、32×32 的贴图，一旦压进 16³ 体素就把图案磨平了。 */
+  setQuads(data, tex) {
+    const gl = this.gl;
+    if (!data || !data.length) { this.quadCount = 0; this.count = 0; return; }
+    if (!this.qvao) {
+      this.qvao = gl.createVertexArray();
+      this.qvbo = gl.createBuffer();
+      gl.bindVertexArray(this.qvao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.qvbo);
+      const S = 24;
+      [['aPos', 3, 0], ['aUv', 2, 12], ['aShade', 1, 20]].forEach(([n, sz, off]) => {
+        const l = gl.getAttribLocation(this.progT, n);
+        gl.enableVertexAttribArray(l);
+        gl.vertexAttribPointer(l, sz, gl.FLOAT, false, S, off);
+      });
+      gl.bindVertexArray(null);
+      this.tex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, this.tex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    }
+    if (tex && !this.texUp) {
+      gl.bindTexture(gl.TEXTURE_2D, this.tex);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, tex.W, tex.H, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(tex.data));
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      this.texUp = true;
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.qvbo);
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
+    this.quadCount = data.length / 6;
+    this.count = 0;
   }
 
   /* 线框：传 Float32Array([x,y,z, ...])，按 LINES 画 */
@@ -212,6 +264,17 @@ export class ItemRenderer {
       gl.uniform1f(this.u(this.progM, 'uFlat'), o.flat ? 1 : 0);
       gl.bindVertexArray(this.vao);
       gl.drawArrays(gl.TRIANGLES, 0, this.count);
+      gl.bindVertexArray(null);
+    }
+    if (this.quadCount) {
+      gl.useProgram(this.progT);
+      gl.uniformMatrix4fv(this.u(this.progT, 'uVP'), false, vp);
+      gl.uniform1f(this.u(this.progT, 'uFlat'), o.flat ? 1 : 0);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.tex);
+      gl.uniform1i(this.u(this.progT, 'uTex'), 0);
+      gl.bindVertexArray(this.qvao);
+      gl.drawArrays(gl.TRIANGLES, 0, this.quadCount);
       gl.bindVertexArray(null);
     }
     if (this.lineCount) {

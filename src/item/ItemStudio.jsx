@@ -5,7 +5,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { loadCatalog, EDITABLE, KIND_LABEL } from './catalog.js';
 import { FACE, Grid, b64encode } from './grid.js';
-import { voxelizeItem, voxelizeBlock } from './voxelize.js';
+import { voxelizeItem, voxelizeBlock, quadsFromFaces } from './voxelize.js';
 import { spinFaces } from '../assets/blocks.js';
 import { buildMesh } from './mesh.js';
 import { ItemRenderer } from './render.js';
@@ -17,6 +17,17 @@ const ROW = 30;
 
 const hex2rgb = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16), 255];
 const rgb2hex = (c) => '#' + c.slice(0, 3).map((v) => v.toString(16).padStart(2, '0')).join('');
+
+/* 纸片资产的全分辨率通路：渲染器和取图已经就位，但图集裁剪的 uv 还没对准，先关掉 */
+const CARD_QUADS = false;
+
+/* 16 种染料色：旗帜图案在原版里是白色蒙版 × 染料色 */
+const BANNER_DYE = {
+  white: 0xf9fffe, orange: 0xf07613, magenta: 0xbd44b3, light_blue: 0x3aafd9,
+  yellow: 0xf8c627, lime: 0x70b919, pink: 0xed8dac, gray: 0x3e4447,
+  light_gray: 0x8e8e86, cyan: 0x158991, purple: 0x792aac, blue: 0x35399d,
+  brown: 0x724728, green: 0x546d1b, red: 0xa12722, black: 0x141519,
+};
 
 export default function ItemStudio({ mode = 'item' } = {}) {
   const isCube = mode === 'cube';
@@ -47,6 +58,8 @@ export default function ItemStudio({ mode = 'item' } = {}) {
   const patternRef = useRef('');
   const [bannerPattern, setBannerPattern] = useState('');
   const bannerPatternRef = useRef('');
+  const [bannerTint, setBannerTint] = useState('white');
+  const bannerTintRef = useRef('white');
   const variantRef = useRef('');
   const facingRef = useRef(0);
   const [ver, setVer] = useState(0);          // 网格变了就 +1，触发 React 重绘 2D 层片
@@ -55,6 +68,7 @@ export default function ItemStudio({ mode = 'item' } = {}) {
   const colorRef = useRef('#8a8f98');
   const itemIdRef = useRef(null);
   const drawRef = useRef(null);
+  const quadsRef = useRef(null);   // 纸片资产：全分辨率面表
 
   const saveTimer = useRef(null);
   /* 物品和方块各存各的草稿：同一外壳里来回切模式，不能把石头的草稿带进物品 */
@@ -145,7 +159,15 @@ export default function ItemStudio({ mode = 'item' } = {}) {
   }, [ver, layer]);
 
   const draw = useCallback(() => {
-    const r = rendererRef.current, g = gridRef.current;
+    const r = rendererRef.current;
+    const q = quadsRef.current;
+    if (r && q) {
+      const cam = camRef.current;
+      r.setLines(new Float32Array(0));
+      r.draw({ ...cam, flat: cam.flat || cam.ortho, target: q.center, span: q.span, bg: [0.078, 0.086, 0.102, 1] });
+      return;
+    }
+    const g = gridRef.current;
     if (!r || !g) return;
     const t = [g.w / 2, g.h / 2, g.d / 2];
     const cam = camRef.current;
@@ -161,6 +183,8 @@ export default function ItemStudio({ mode = 'item' } = {}) {
   const rebuild = useCallback((g, push = false) => {
     const t0 = performance.now();
     const m = buildMesh(g, { ao });
+    quadsRef.current = null;
+    rendererRef.current?.setQuads(new Float32Array(0));
     rendererRef.current?.setMesh(m.data);
     gridRef.current = g;
     setStats({ texels: g.count(), quads: m.quads, ms: +(performance.now() - t0).toFixed(2), size: `${g.w}×${g.h}×${g.d}` });
@@ -192,10 +216,13 @@ export default function ItemStudio({ mode = 'item' } = {}) {
         if (/_wall?_?banner$|_banner$/.test(rec.b || id) && bannerPatternRef.current) {
           const cloth = faces.find((f) => /^entity\/banner\/cloth_/.test(f.tex));
           if (cloth) {
+            const hex = BANNER_DYE[bannerTintRef.current] || BANNER_DYE.white;
+            const tint = [((hex >> 16) & 255) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255];
             const tex = c.sampler.compose(
-              `banner__${bannerPatternRef.current}__${cloth.tex}`,
+              `banner__${bannerPatternRef.current}__${bannerTintRef.current}__${cloth.tex}`,
               cloth.tex,
               `entity/banner/${bannerPatternRef.current}`,
+              tint,
             );
             if (tex) {
               faces = faces.map((f) => (f.tex === cloth.tex ? { ...f, tex } : f));
@@ -222,6 +249,36 @@ export default function ItemStudio({ mode = 'item' } = {}) {
             note += ` · ${patternRef.current}`;
           }
         }
+        /* 纸片资产（旗帜、告示牌、画）：走全分辨率纹理，不体素化，图案才不被 16³ 磨平 */
+        if (CARD_QUADS && /(_wall_banner|_banner|_sign|_hanging_sign|painting|item_frame)$/.test(rec.b || id)) {
+          /* 纸片模式走图集直采，所以图案不能再用 compose 的虚拟贴图（它不在图集里）：
+           * 布面一层、图案一层，两层共用同一张图集纹理，后画的关深度写入盖上去。 */
+          const strip = (t) => (t && t.startsWith('banner__') ? t.split('__').pop() : t);
+          const baseFaces = faces.map((f) => (strip(f.tex) !== f.tex ? { ...f, tex: strip(f.tex) } : f));
+          const q0 = quadsFromFaces(baseFaces, c.sampler);
+          const layers = q0.layers.map((L) => ({ data: L.data, tex: c.sampler.crop(L.tex) }));
+          if (bannerPatternRef.current) {
+            const pf = baseFaces
+              .filter((f) => /^entity\/banner\/cloth_/.test(f.tex))
+              .map((f) => ({ ...f, tex: `entity/banner/${bannerPatternRef.current}` }));
+            const q1 = quadsFromFaces(pf, c.sampler);
+            for (const L of q1.layers) layers.push({ data: L.data, tex: c.sampler.crop(L.tex) });
+          }
+          const q = q0;
+          quadsRef.current = q;
+          rendererRef.current?.setQuads(layers, c.sampler.b);
+          undoRef.current = [];
+          itemIdRef.current = id;
+          setItemId(id);
+          setStats({ texels: 0, quads: q.data.length / 18, ms: 0, size: '全分辨率' });
+          setStatus(`${id} · 纸片资产 · 全分辨率（体素编辑不可用）${note}`);
+          setVer((v) => v + 1);
+          drawRef.current?.();
+          return null;
+        }
+        let over = false;
+        for (const f of faces) for (const q of f.corners) if (q[0] < -0.01 || q[0] > 16.01 || q[1] < -0.01 || q[1] > 16.01) over = true;
+        if (over) note += ' · 超出 16³（编辑器会裁切）';
         g = voxelizeBlock(rec.b || id, faces, c.sampler, tintOf(rec.b || id));
       }
     }
@@ -256,6 +313,7 @@ export default function ItemStudio({ mode = 'item' } = {}) {
   useEffect(() => { window.__itemLoad = load; }, [load]);
   useEffect(() => {
     window.__itemPattern = (p) => { patternRef.current = p; setPattern(p); return load(itemIdRef.current); };
+    window.__itemBannerTint = (t) => { bannerTintRef.current = t; setBannerTint(t); return load(itemIdRef.current); };
     window.__itemBannerPattern = (p) => { bannerPatternRef.current = p; setBannerPattern(p); return load(itemIdRef.current); };
     window.__itemState = (vk, k = 0) => {
       variantRef.current = vk; facingRef.current = k;
@@ -796,6 +854,16 @@ export default function ItemStudio({ mode = 'item' } = {}) {
           )}
           {catalog && itemId && /_banner$/.test(itemId) && (
             <>
+              <label className="dim">图案颜色 · {bannerTint}</label>
+              <div className="row2">
+                <select value={bannerTint} onChange={(e) => {
+                  bannerTintRef.current = e.target.value;
+                  setBannerTint(e.target.value);
+                  load(itemId);
+                }}>
+                  {Object.keys(BANNER_DYE).map((n) => <option key={n} value={n}>{n}</option>)}
+                </select>
+              </div>
               <label className="dim">旗帜图案 {bannerPattern ? `· ${bannerPattern}` : '· 素色'}</label>
               <div className="row2">
                 <select value={bannerPattern} onChange={(e) => {
