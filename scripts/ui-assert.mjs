@@ -528,7 +528,19 @@ try {
     await new Promise((r) => setTimeout(r, 700));
     const bs = await page.evaluate(() => document.querySelector('.mccs-studio .statusline')?.textContent || '');
     if (!bs.includes('creeper')) embedFails.push(`旗帜图案没换（${bs}）`);
-    if (!bs.includes('超出 16³')) embedFails.push(`横幅裁切提示没出现（${bs}）`);
+    if (!bs.includes('全分辨率')) embedFails.push(`横幅没有走全分辨率（${bs}）`);
+    const ro = await page.evaluate(() => {
+      const tools = [...document.querySelectorAll('.mccs-studio .tools button')];
+      const note = [...document.querySelectorAll('.mccs-studio .is-right .dim')].map((x) => x.textContent).join(' ');
+      return {
+        note: note.includes('体素工具已停用'),
+        disabled: tools.filter((b) => b.disabled).length,
+        range: !!document.querySelector('.mccs-studio .is-right input[type=range]:disabled'),
+      };
+    });
+    if (!ro.note) embedFails.push('全分辨率没有停用提示');
+    if (!ro.range) embedFails.push('全分辨率厚度滑杆没禁用');
+    if (ro.disabled < 5) embedFails.push(`全分辨率体素按钮只禁用 ${ro.disabled} 个`);
   }
 
   await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent.includes('返回预览'))?.click());

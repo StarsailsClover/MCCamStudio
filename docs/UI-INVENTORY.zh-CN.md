@@ -10,7 +10,7 @@
 | CubeStudio | 同一内核 `mode="cube"`；`src/cube/main.jsx` | 物品工作区 → “方块编辑” | ✅ 已原生挂载 |
 | 方块状态选择 | `ItemStudio` 右栏 `variant / facing` | 随 CubeStudio 一起接入 | ✅ |
 | 陶罐花纹 / cube compose | `bad7d41` 起的 `shapes` / 花纹控制 | 随 CubeStudio 一起接入 | ✅ |
-| 旗帜图案 / 图案颜色 / 20×40 布面 | `bf61e05` + `bc52582` 的 `bannerPattern` / `bannerTint` / `compose` | 随完整编辑器接入 | ✅ 控件可用；状态行提示「超出 16³（编辑器会裁切）」 |
+| 旗帜图案 / 图案颜色 / 20×40 布面 | `bf61e05` / `bc52582` / `456eca0` 的 `bannerPattern` / `bannerTint` / 全分辨率 quad | 随完整编辑器接入 | ✅ 全分辨率；20×40 布面不再被 16³ 裁切，状态行标记「全分辨率（体素编辑不可用）」 |
 | 画笔 / 层片 / 取色 / 撤销 / 作品库 | `ItemStudio` 的 `tool / layer / library` | 随完整编辑器接入 | ✅ |
 | 物品目录（1,686 条） | `src/item/catalog.js` + `catalog.json` | 完整编辑器左栏 | ✅ |
 | MC 26.4 字体（MC Bitmap / Unifont） | `public/font/fonts.css`、`mc-ascii.ttf`、`mc-unifont.woff2` | 已挂到全部 HTML 入口，供 `.mc-text` 使用 | — 暂无调用点，不硬造界面 |
@@ -30,13 +30,13 @@
 5. **陶罐花纹入口**：`decorated_pot` 在目录里是 `special`，但有方块面；方块筛选不再只认 `k==='block'`，否则新加的花纹 UI 搜不到。花纹下拉也补了深色控件样式，并在断言里真的切到 `blade`。
 6. **命令表接入**：`物品` 菜单和 F3 可搜“完整 ItemStudio”“CubeStudio”“返回物品预览”，不用记按钮位置。
 7. **旧世界页入口**：`帮助 → 打开旧世界页`，保留其他线的世界工具，不把功能线的工作丢掉。
-8. **旗帜图案 / 图案颜色**：`bf61e05` 增加“旗帜图案”下拉，`bc52582` 又补了 16 色染料“图案颜色”和超尺寸提示；嵌入后两个下拉都由 `item-embed.css` 统一成深色 select，断言切到 `red + creeper` 并检查「超出 16³」提示。
+8. **旗帜图案 / 图案颜色**：`bf61e05` 增加“旗帜图案”下拉，`bc52582` 补了 16 色染料“图案颜色”，`456eca0` 把旗帜切到全分辨率 quad 通路；嵌入后两个下拉都由 `item-embed.css` 统一成深色 select，断言切到 `red + creeper` 并检查状态行「全分辨率」；全分辨率时体素工具置灰并显示「体素工具已停用」。
 9. **世界工作区（过渡）**：顶栏第七页签“世界”把旧 WorldApp 装进同源 iframe；`?embed=1` 隐藏旧页标题和跨页链接，外壳保留区域头和“新窗口打开”。嵌入态把旧页面板压到 300px、圆角和控件密度对齐 Blender 皮肤，视口改为满幅。
-10. **验收**：`ui:assert` 检查内嵌编辑器（宿主、目录行数、标题、自动选中、画布宽/像素、右栏宽、返回预览卸载、陶罐花纹 `blade`、旗帜 `red + creeper`、超尺寸提示）和世界 iframe 面板；现在 12 个区域全绿。
+10. **验收**：`ui:assert` 检查内嵌编辑器（宿主、目录行数、标题、自动选中、画布宽/像素、右栏宽、返回预览卸载、陶罐花纹 `blade`、旗帜 `red + creeper`、全分辨率状态）和世界 iframe 面板；现在 12 个区域全绿。
 
 ## 未跟进 / 下一步
 
 - **WorldApp 原生化**：旧页 2,039 行里有贴结构、60fps 导出、语音驱动等外壳没有的工具面板。现在有“世界”过渡宿主，下一步按“面板”逐个搬成原生区域（先渲染后端 / 世界传送 / 贴结构），搬一个删一个；不要为了 UI 重写引擎。过渡期旧页的 `?embed=1` 还会请求可选的 `/entity/atlas.png`，断言已忽略这条资源 404。
 - **两套 ItemStudio 去留**：现在外壳通过宿主复用独立页，代码仍有两套入口（`src/ui/ItemStudio.jsx` 预览版、`src/item/ItemStudio.jsx` 完整版）。UI 线先保证两套视觉与入口一致；是否合并组件由后续架构决定。
 - **样式 token 深化**：目前完整编辑器用独立变量（`--bg/--panel/--line`），外壳用 `--c-* / --tx-*`；世界页仍用它自己的 `world.css`。已做作用域/文档隔离，下一步把三套变量映射到外壳 token。
-- **截图**：`docs/assets/item-editor.png`、`docs/assets/cube-editor.png` 为当前内嵌效果；`docs/assets/world-workspace.png` 是第七工作区；独立页截图仍在 `out/page-*.png`。
+- **截图**：`docs/assets/item-editor.png`、`docs/assets/cube-editor.png`、`docs/assets/banner-editor.png` 为当前内嵌效果；`docs/assets/world-workspace.png` 是第七工作区；独立页截图仍在 `out/page-*.png`。

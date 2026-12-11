@@ -272,6 +272,7 @@ export default function ItemStudio({ mode = 'item' } = {}) {
           itemIdRef.current = id;
           setItemId(id);
           setStats({ texels: 0, quads: q.data.length / 6, ms: 0, size: '全分辨率' });
+          setTool('orbit');
           setStatus(`${id} · 纸片资产 · 全分辨率（体素编辑不可用）${note}`);
           setVer((v) => v + 1);
           drawRef.current?.();
@@ -403,6 +404,7 @@ export default function ItemStudio({ mode = 'item' } = {}) {
 
   /* ── 指针 ── */
   const hitAt = (ev) => {
+    if (stats?.size === '全分辨率') return null;
     const r = rendererRef.current, g = gridRef.current;
     if (!r || !g) return null;
     const rect = r.canvas.getBoundingClientRect();
@@ -776,8 +778,9 @@ export default function ItemStudio({ mode = 'item' } = {}) {
   const rec = catalog && itemId ? catalog.items[itemId] : null;
   const readOnly = rec && rec.k === 'block' && catalog?.blocks?.[rec.b]?.cross;
 
+  const cardMode = stats?.size === '全分辨率';
   return (
-    <div className="is">
+    <div className={'is' + (cardMode ? ' is-card' : '')}>
       <aside className="is-left">
         <header>
           <h1>{isCube ? 'CubeStudio' : 'ItemStudio'}</h1>
@@ -904,15 +907,16 @@ export default function ItemStudio({ mode = 'item' } = {}) {
           )}
           <div className="tools">
             {[['orbit', '旋转'], ['paint', '上色'], ['face', '面刷'], ['add', '加 TC'], ['erase', '删 TC'], ['pick', '取色'], ['unface', '清面']].map(([k, label]) => (
-              <button key={k} className={tool === k ? 'on' : ''} disabled={readOnly && k !== 'orbit'} onClick={() => setTool(k)}>{label}</button>
+              <button key={k} className={tool === k ? 'on' : ''} disabled={(readOnly || cardMode) && k !== 'orbit'} onClick={() => setTool(k)}>{label}</button>
             ))}
           </div>
+          {cardMode && <p className="dim">全分辨率纸片 · 体素工具已停用</p>}
           <div className="row2">
-            <input type="color" value={color} onChange={(e) => { colorRef.current = e.target.value; setColor(e.target.value); }} />
+            <input type="color" value={color} disabled={cardMode} onChange={(e) => { colorRef.current = e.target.value; setColor(e.target.value); }} />
             <span className="mono">{color}</span>
           </div>
           <div className="row2">
-            <label className="chk"><input type="checkbox" checked={ao} onChange={(e) => setAo(e.target.checked)} />体素 AO</label>
+            <label className="chk"><input type="checkbox" checked={ao} disabled={cardMode} onChange={(e) => setAo(e.target.checked)} />体素 AO</label>
             <label className="chk"><input type="checkbox" checked={cam.ortho} onChange={(e) => { camRef.current.ortho = e.target.checked; draw(); }} />正交</label>
           </div>
           <div className="tools">
@@ -924,16 +928,16 @@ export default function ItemStudio({ mode = 'item' } = {}) {
 
         <section>
           <h2>厚度（层）</h2>
-          <input type="range" min={0} max={Math.max(0, (gridRef.current?.d || 1) - 1)} value={layer} onChange={(e) => setLayer(+e.target.value)} />
+          <input type="range" min={0} max={Math.max(0, (gridRef.current?.d || 1) - 1)} value={layer} disabled={cardMode} onChange={(e) => setLayer(+e.target.value)} />
           <div className="row2">
-            <button onClick={thicken}>加厚 +1</button>
-            <button onClick={thin} disabled={(gridRef.current?.d || 1) <= 1}>削薄 −1</button>
+            <button onClick={thicken} disabled={cardMode}>加厚 +1</button>
+            <button onClick={thin} disabled={cardMode || (gridRef.current?.d || 1) <= 1}>削薄 −1</button>
           </div>
           <div className="row2">
-            <button onClick={() => mirror('x')}>镜像 X</button>
-            <button onClick={() => mirror('y')}>镜像 Y</button>
-            <button onClick={() => mirror('z')}>镜像 Z</button>
-            <button onClick={undo}>撤销</button>
+            <button onClick={() => mirror('x')} disabled={cardMode}>镜像 X</button>
+            <button onClick={() => mirror('y')} disabled={cardMode}>镜像 Y</button>
+            <button onClick={() => mirror('z')} disabled={cardMode}>镜像 Z</button>
+            <button onClick={undo} disabled={cardMode}>撤销</button>
           </div>
         </section>
 
