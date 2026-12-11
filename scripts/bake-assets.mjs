@@ -381,12 +381,22 @@ function synthBlock(name) {
     return { faces: [...boxFaces([1, 0, 1], [15, 10, 15], t), ...boxFaces([1, 10, 1], [15, 14, 15], t, ['down'])], synth: 1 };
   }
   if (/_wall_banner$/.test(name)) {
+    /* 墙旗：布贴着墙面（z=1 一侧），杆横在上沿 */
     const color = name.replace(/^.*:/, '').replace(/_wall_banner$/, '');
-    return { faces: boxFaces([7, 2, 0], [15, 14, 1], `block/${color}_wool`), synth: 1 };
+    return {
+      faces: [...boxFaces([1, 1, 1], [15, 15, 2], `block/${color}_wool`),
+        ...boxFaces([1, 14, 0], [15, 16, 1], 'block/oak_planks')],
+      synth: 1,
+    };
   }
   if (/_banner$/.test(name)) {
+    /* 立旗：布 14x14x1 + 中轴木杆，杆比方块高一点（16） */
     const color = name.replace(/^.*:/, '').replace(/_banner$/, '');
-    return { faces: boxFaces([7, 2, 7], [15, 14, 9], `block/${color}_wool`), synth: 1 };
+    return {
+      faces: [...boxFaces([1, 1, 8], [15, 15, 9], `block/${color}_wool`),
+        ...boxFaces([7, 0, 6], [9, 16, 8], 'block/oak_planks')],
+      synth: 1,
+    };
   }
   if (/_golem_statue$/.test(name)) {
     return { faces: boxFaces([3, 0, 3], [13, 12, 13], 'block/copper_block'), synth: 1 };
