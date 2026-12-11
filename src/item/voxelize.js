@@ -37,7 +37,8 @@ export function quadsFromFaces(faces, sampler) {
   for (const f of faces) {
     const [tw, th] = sampler.sizeOf ? sampler.sizeOf(f.tex) : [16, 16];
     const [u0, v0, u1, v1] = f.uv;
-    const uvs = [[u0 / tw, v1 / th], [u0 / tw, v0 / th], [u1 / tw, v0 / th], [u1 / tw, v1 / th]];
+    /* 纹理上传时做了 UNPACK_FLIP_Y，这里把 v 反过来对回去 */
+    const uvs = [[u0 / tw, 1 - v1 / th], [u0 / tw, 1 - v0 / th], [u1 / tw, 1 - v0 / th], [u1 / tw, 1 - v1 / th]];
     const sh = FACE_SHADE[f.dir] ?? 1;
     let g = groups.get(f.tex);
     if (!g) { g = []; groups.set(f.tex, g); }
