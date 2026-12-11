@@ -12,6 +12,7 @@ import { poseAt } from './anim.js';
 import { CLIPS } from './clips.js';
 import { MOBS, simulate } from './ai.js';
 import { TRIM_HEX, TRIM_PATTERNS, trimHex } from '../shared/trim.js';
+import { backRig, backTexture, isPlayer } from './back.js';
 
 const VS = `#version 300 es
 in vec3 aPos; in vec2 aUV; uniform mat4 uMVP; out vec2 vUV;
@@ -91,6 +92,9 @@ export class EntityView {
     this.aiT = 0;
     this.clipDef = CLIPS[clip] || CLIPS.idle;
     this.gear = { mat: '', trim: '', pattern: '', dye: '#a06540' };
+    /* 背部装备是独立层：不改玩家皮肤/骨架，只按 PlayerCapeModel / ElytraModel 叠几何。 */
+    this.back = { item: '', cape: 'migrator', open: false };
+    this.backTex = new Map();
     this.villager = { ...VILLAGER_DEFAULT };
     this.armorMain = new Map();
     this.armorLegs = new Map();
@@ -274,6 +278,47 @@ export class EntityView {
     return this.gear;
   }
 
+  /* 背部装备：披风（4 个官方样式）/ 鞘翅。贴图按 item+capeStyle 缓存，切换不重载。 */
+  _backKey() {
+    return this.back.item === 'cape' ? `cape:${this.back.cape}` : this.back.item;
+  }
+
+  _prepareBack() {
+    const item = this.back.item;
+    if (!item) return Promise.resolve();
+    const key = this._backKey();
+    if (this.backTex.has(key)) return Promise.resolve();
+    const src = backTexture(item, this.back.cape);
+    return this._loadImage(src).then((img) => {
+      if (!img || this._backKey() !== key) return;
+      this.backTex.set(key, this._makeTexture(img));
+      this._draw();
+    });
+  }
+
+  setBack(patch = {}) {
+    this.back = { ...this.back, ...patch };
+    this._prepareBack();
+    return this.back;
+  }
+
+  _backFaces(pose) {
+    if (!this.back.item || !isPlayer(this.state.mob)) return null;
+    return backRig(this.back.item, {
+      bodyPose: pose.body,
+      time: this.state.time,
+      open: !!this.back.open,
+    });
+  }
+
+  _drawBack(pose) {
+    if (!this.back.item || !isPlayer(this.state.mob)) return;
+    const tex = this.backTex.get(this._backKey());
+    const r = this._backFaces(pose);
+    if (!tex || !r) return;
+    this._drawMesh(r.faces, tex, r.tw, r.th, false);
+  }
+
   _mobTexture(id) {
     if (id === 'villager' && this.villager.baby) return '/entity/villager_baby.png';
     return ENTITY_TEXTURES[id] || ENTITY_TEXTURES.zombie;
@@ -341,7 +386,8 @@ export class EntityView {
       texOk: !!this.texOk, texW: this.texW, texH: this.texH,
       ai: this.state.ai, aiState: this.aiState || '', aiDist: this.aiDist ?? null,
       angles: this._angles || {},
-      gear: { ...this.gear }, canArmor: ARMOR_MOBS.has(this.state.mob), villager: { ...this.villager },
+      gear: { ...this.gear }, back: { ...this.back }, backFaces: (this._backFaces(this._angles || {})?.faces.length || 0),
+      canBack: isPlayer(this.state.mob), canArmor: ARMOR_MOBS.has(this.state.mob), villager: { ...this.villager },
     };
   }
 
@@ -504,6 +550,7 @@ export class EntityView {
       this._drawMesh(ov, layer.tex, layer.info.tw, layer.info.th, false);
     }
     this._drawGear(pose);
+    this._drawBack(pose);
   }
 
   _loop(now) {
@@ -533,7 +580,7 @@ export class EntityView {
     cv.removeEventListener('pointerup', this._up);
     cv.removeEventListener('pointermove', this._move);
     cv.removeEventListener('wheel', this._wheel);
-    const extra = new Set([...this.armorMain.values(), ...this.armorLegs.values(), ...this.overlayMain.values(), ...this.overlayLegs.values(), ...this.trimTex.values()]);
+    const extra = new Set([...this.armorMain.values(), ...this.armorLegs.values(), ...this.overlayMain.values(), ...this.overlayLegs.values(), ...this.trimTex.values(), ...this.backTex.values()]);
     for (const t of extra) this.gl.deleteTexture(t);
     for (const layer of this.overlayLayers) this.gl.deleteTexture(layer.tex);
     this.gl.deleteTexture(this.tex);

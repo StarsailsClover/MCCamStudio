@@ -72,6 +72,8 @@ export function buildRig(parts, angles = {}) {
           /* 原版是 Rz·Ry·Rx 依次绕枢轴，静态 rot 先转，动画角再转一次 */
           if (stat) wc = rotateAboutPivot(wc, [px, py, pz], stat);
           if (rot) wc = rotateAboutPivot(wc, [px, py, pz], rot);
+          /* 子部件挂在父骨骼上：披风/鞘翅挂在 body，父骨骼摆动要一起带走。 */
+          if (p.parentRot) wc = rotateAboutPivot(wc, p.parentPivot || [0, 0, 0], p.parentRot);
           return wc;
         });
         out.push({ part: p.name, dir, corners, uv: rect, uvs, cellKind: p.cellKind || null });

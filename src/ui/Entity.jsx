@@ -9,6 +9,7 @@ import { AreaHeader } from './AreaTree.jsx';
 import { IconButton } from './widgets.jsx';
 import { Bone, Image as ImageIcon, PersonStanding, Play, Pause, RotateCw, Palette, Shapes, Layers } from './icons.jsx';
 import { EntityView, ENTITY_MOBS, ENTITY_TEXTURES, ARMOR_MATS, ARMOR_MOBS, AI_MOBS } from '../entity/EntityView.js';
+import { BACK_ITEMS, CAPE_STYLES, isPlayer } from '../entity/back.js';
 import { CLIPS } from '../entity/clips.js';
 import { TRIM_HEX, TRIM_PATTERNS } from '../shared/trim.js';
 import { VILLAGER_TYPES, VILLAGER_PROFESSIONS, VILLAGER_LEVELS, VILLAGER_DEFAULT } from '../entity/villager.js';
@@ -35,7 +36,10 @@ function fromQuery() {
   const vprof = VILLAGER_PROFESSIONS.some((v) => v.id === q.get('vprof')) ? q.get('vprof') : VILLAGER_DEFAULT.profession;
   const vlevel = VILLAGER_LEVELS.some((v) => v.n === +q.get('vlevel')) ? +q.get('vlevel') : VILLAGER_DEFAULT.level;
   const vbaby = q.get('baby') === '1';
+  const backItem = BACK_ITEMS.some((b) => b.id === q.get('back')) ? q.get('back') : '';
+  const cape = CAPE_STYLES.some((c) => c.id === q.get('cape')) ? q.get('cape') : 'migrator';
   return { mob, clip, ai: q.get('ai') === '1', yaw: q.get('yaw') != null ? +q.get('yaw') : undefined, pitch: q.get('pitch') != null ? +q.get('pitch') : undefined, gear,
+    back: { item: backItem, cape, open: q.get('backopen') === '1' },
     villager: { type: vtype, profession: vprof, level: vlevel, baby: vbaby } };
 }
 
@@ -51,6 +55,7 @@ export default function Entity({ node, ctx }) {
   const [stats, setStats] = useState(null);
   const [status, setStatus] = useState('准备中…');
   const [gear, setGear] = useState(init.current.gear);
+  const [back, setBack] = useState(init.current.back);
 
   useEffect(() => {
     const cv = canvasRef.current;
@@ -62,6 +67,7 @@ export default function Entity({ node, ctx }) {
       setStatus('');
       v.setVillager(init.current.villager);
       if (init.current.gear.mat) v.setGear(init.current.gear);
+      if (init.current.back.item) v.setBack(init.current.back);
       /* 调试钩子：断言与截图脚本只读这里 */
       window.__entity = () => ({ ...v.stats(), view: v });
       window.__entitySet = (o = {}) => {
@@ -70,6 +76,7 @@ export default function Entity({ node, ctx }) {
         if (o.time != null) { setTime(o.time); v.setTime(o.time); }
         if (o.ai != null) { setAi(o.ai); v.setAi(o.ai); }
         if (o.gear) { setGear((g) => ({ ...g, ...o.gear })); v.setGear(o.gear); }
+        if (o.back) { setBack((b) => ({ ...b, ...o.back })); v.setBack(o.back); }
         if (o.villager) { setVillager((x) => ({ ...x, ...o.villager })); v.setVillager(o.villager); }
       };
     } catch (e) {
@@ -121,7 +128,13 @@ export default function Entity({ node, ctx }) {
     setGear(next);
     viewRef.current?.setGear(next);
   };
+  const applyBack = (patch) => {
+    const next = { ...back, ...patch };
+    setBack(next);
+    viewRef.current?.setBack(next);
+  };
   const canArmor = ARMOR_MOBS.has(mob);
+  const canBack = isPlayer(mob);
   const armorLabel = gear.mat ? ` · ${ARMOR_NAMES[gear.mat] || gear.mat}${gear.trim ? `/${TRIM_NAMES[gear.pattern] || gear.pattern}/${gear.trim}` : ''}` : '';
 
   const angles = Object.entries(stats?.angles || {});
@@ -135,7 +148,7 @@ export default function Entity({ node, ctx }) {
         right={
           <>
             <span className="mono" style={{ color: 'var(--tx-3)' }}>
-              {stats ? `${stats.faces} 面${stats.armorFaces ? `（含盔甲 ${stats.armorFaces}）` : ''} · ${fmt(stats.length, 2)}s` : status}
+              {stats ? `${stats.faces} 面${stats.armorFaces ? `（含盔甲 ${stats.armorFaces}）` : ''}${stats.backFaces ? `（含背部 ${stats.backFaces}）` : ''} · ${fmt(stats.length, 2)}s` : status}
             </span>
             {warn ? <span className="entity-warn">{warn}</span> : null}
           </>
@@ -159,7 +172,7 @@ export default function Entity({ node, ctx }) {
           <canvas ref={canvasRef} />
           <div className="entity-ovl">
             <span className="mono">{ENTITY_MOBS.find((m) => m.id === mob)?.name} · {CLIP_NAMES[clip] || clip}</span>
-            <span className="mono dim">{ai ? `AI · ${STATE_NAMES[stats?.aiState] || stats?.aiState || '演示'}${stats?.aiDist != null ? ` · ${fmt(stats.aiDist, 1)} 格` : ''}` : '手动'}{armorLabel}</span>
+            <span className="mono dim">{ai ? `AI · ${STATE_NAMES[stats?.aiState] || stats?.aiState || '演示'}${stats?.aiDist != null ? ` · ${fmt(stats.aiDist, 1)} 格` : ''}` : '手动'}{armorLabel}{canBack && back.item ? ` · ${back.item === 'cape' ? '披风' : '鞘翅'}` : ''}</span>
           </div>
           {status ? <div className="entity-empty">{status}</div> : null}
         </div>
@@ -198,6 +211,36 @@ export default function Entity({ node, ctx }) {
             </div>
             <div className="entity-hint">public/entity/&lt;kind&gt;.png · 箱式 UV</div>
           </section>
+          {canBack ? (
+            <section className="entity-sec entity-gear">
+              <h4><Layers size={12} /> 装备 · 背部</h4>
+              <label className="entity-field">
+                <span>背饰</span>
+                <select className="sel" value={back.item} onChange={(e) => applyBack({ item: e.target.value })} title="独立装备层：PlayerCapeModel / ElytraModel">
+                  <option value="">无</option>
+                  {BACK_ITEMS.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                </select>
+              </label>
+              {back.item === 'cape' ? (
+                <label className="entity-field">
+                  <span>样式</span>
+                  <select className="sel" value={back.cape} onChange={(e) => applyBack({ cape: e.target.value })} title="官方披风纹理">
+                    {CAPE_STYLES.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  </select>
+                </label>
+              ) : null}
+              {back.item === 'elytra' ? (
+                <label className="entity-field">
+                  <span>姿态</span>
+                  <select className="sel" value={back.open ? 'glide' : 'rest'} onChange={(e) => applyBack({ open: e.target.value === 'glide' })} title="ElytraAnimationState：静止 15°/15°，滑翔 20°/90°">
+                    <option value="rest">静止</option>
+                    <option value="glide">滑翔展开</option>
+                  </select>
+                </label>
+              ) : null}
+              <div className="entity-hint">body 子节点 · 不改玩家皮肤 / 专用 UV · 披风 10×16×1，鞘翅 2×(10×20×2 +1 texel)</div>
+            </section>
+          ) : null}
           {canArmor ? (
             <section className="entity-sec entity-gear">
               <h4><Palette size={12} /> 装备 · 盔甲</h4>

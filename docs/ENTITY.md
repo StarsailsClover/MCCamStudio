@@ -119,8 +119,25 @@ Still open:
    0..15 rotation and four wall facings. Other block entities still use `synth` boxes.
 2. The world mesher has no block properties, so stairs in a world are always `straight`
    and doors always `bottom`. The structure viewer does not have this limit.
-3. Player cape and elytra are handled as separate equipment assets (cape/elytra model
-   plus 26.4 textures); they must not modify the player base model, skin, or dedicated UVs.
-   Leather horse armor is still missing.
+3. Leather horse armor is still missing.
 4. `player_head` and `piglin_head` still use the `synth` box: the former needs a player
    skin source, the latter needs `PiglinHeadModel` (ears and snout).
+
+## Back equipment: cape and elytra (alpha.46)
+
+`src/entity/back.js` treats the two back items as separate equipment assets without changing
+the player base rig, skin, or dedicated UVs:
+
+- **Cape** — `PlayerCapeModel.createCapeLayer()` box `[-5,0,-1,10,16,1]`, `texOffs(0,0)`,
+  pivot `(0,0,2)`, initial `rotateY(180°)`; the default `6°` X lean and the flap are applied
+  in `backRig()`. `buildRig()` gained `parentRot` so the cape follows the `body` animation.
+- **Elytra** — `ElytraModel.createLayer()` wings `[-10,0,0,10,20,2]` with
+  `CubeDeformation(1)` (geometry only; UV stays `10×20×2`), pivots `±5`, rest
+  `xRot=15° / yRot=∓15°`, glide `20° / ±90°`. `/entity/elytra.png` is the raw 26.4 jar
+  texture, SHA-256 `6adbbc0f7d39cd233083f672a6624141d3de47885efdd1f387d50e92c75eeb2d`.
+- **Official cape textures** — the 26.4 jar has no default cape; `public/entity/cape_*.png`
+  are 64×32 official cape textures from the Minecraft Wiki (Migrator / One Vanilla /
+  Mojang Office / Birthday), not hand-drawn placeholders.
+- **UI** — player (classic/slim) right rail has “Back equipment”: none / cape / elytra,
+  four cape styles, and rest/glide elytra poses. Deep links:
+  `?mob=player&back=cape&cape=migrator&yaw=0` and `?mob=player&back=elytra&backopen=1`.

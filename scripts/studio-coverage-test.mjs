@@ -12,6 +12,7 @@ import { ENTITY_MOBS, ENTITY_TEXTURES, ARMOR_MOBS, AI_MOBS, ENTITY_OVERLAYS } fr
 import { VILLAGER, BABY_VILLAGER } from '../src/entity/parts.js';
 import { buildRig } from '../src/entity/rig.js';
 import { skullFor } from '../src/item/skulls.js';
+import { backRig, BACK_ITEMS, CAPE_STYLES } from '../src/entity/back.js';
 
 let fail = 0;
 const ok = (cond, msg) => { console.log((cond ? '  ok   ' : '  FAIL ') + msg); if (!cond) fail++; };
@@ -112,6 +113,13 @@ const skullSkel = skullFor('minecraft:skeleton_skull');
 const skullDragon = skullFor('minecraft:dragon_head');
 ok(skullSkel && skullSkel.faces.length === 6, '骷髅头 SkullModel 6 面');
 ok(skullDragon && skullDragon.faces.length === 42, '龙首 DragonHeadModel 42 面');
+const cape = backRig('cape', {});
+const elytra = backRig('elytra', {});
+ok(BACK_ITEMS.length === 2 && CAPE_STYLES.length === 4, '背部装备 2 类、官方披风样式 4 种');
+ok(cape.faces.length === 6, 'PlayerCapeModel 6 面');
+ok(elytra.faces.length === 12, 'ElytraModel 2×6 面');
+ok(fs.existsSync('public/entity/elytra.png') && fs.existsSync('public/entity/cape_mojang.png'), '披风/鞘翅贴图已入库');
+ok(CAPE_STYLES.every((x) => fs.existsSync(path.resolve('public', x.src.replace(/^\//, '')))), '四种披风纹理都存在');
 
 console.log(`\nstudio coverage: ${fail ? fail + ' fail' : '全部通过'}`);
 process.exit(fail ? 1 : 0);

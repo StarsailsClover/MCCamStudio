@@ -54,6 +54,7 @@ const TESTS = [
   { name: 'cloud', kind: 'node', file: 'scripts/cloud-test.mjs' },
   { name: 'weather', kind: 'node', file: 'scripts/weather-test.mjs' },
   { name: 'entities', kind: 'node', file: 'scripts/entity-test.mjs' },
+  { name: 'entity-back', kind: 'node', file: 'scripts/entity-back-test.mjs' },
   { name: 'blockents', kind: 'node', file: 'scripts/blockent-test.mjs' },
   { name: 'world-skull', kind: 'node', file: 'scripts/world-skull-test.mjs' },
   { name: 'biome-tint', kind: 'node', file: 'scripts/biome-tint-test.mjs' },

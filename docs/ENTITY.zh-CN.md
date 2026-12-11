@@ -146,7 +146,26 @@ profession / profession_level 两层，所以幼年只有 `base + baby/type`，�
 1. 世界端 mesher 没有方块属性，所以世界里的楼梯永远是 `straight`、门永远只有下半截。
    结构查看器没有这个限制。头颅例外：`mesher` 已有 skull 分支，按 `rotation` / `facing`
    调 `skullFor()` 生成真实 `SkullModel` / `DragonHeadModel` 几何。
-2. 玩家披风、鞘翅作为独立装备资产接入（cape/elytra 模型 + 26.4 贴图）；
-   不修改玩家基础模型、皮肤或专用 UV。皮革马铠仍是缺口。
+2. 皮革马铠仍是缺口。
 3. `player_head` / `piglin_head` 还没有独立模型：前者需要玩家皮肤来源，后者需要
    `PiglinHeadModel`（耳朵/猪鼻），仍暂时走 `synth` 盒子。
+
+## 背部装备：披风与鞘翅（alpha.46）
+
+`src/entity/back.js` 把两件背部装备做成独立资产，不改玩家基础骨架、皮肤或专用 UV：
+
+- **披风**：`PlayerCapeModel.createCapeLayer()` 的 `cape` 盒 `[-5,0,-1,10,16,1]`，
+  `texOffs(0,0)`，挂点 `(0,0,2)`，初始绕 Y 180°；`setupAnim` 的默认 X 倾斜 6° 和
+  呼吸摆动在 `backRig()` 里实现。`body` 摆动通过 `buildRig` 的 `parentRot` 带走子节点。
+- **鞘翅**：`ElytraModel.createLayer()` 的左右翼 `[-10,0,0,10,20,2]`，
+  `CubeDeformation(1)` 只放大几何、UV 仍按 10×20×2；pivot `±5`，静止
+  `xRot=15° / yRot=∓15°`，滑翔展开目标 `20° / ±90°`。贴图
+  `/entity/elytra.png` 是 26.4 jar 原始字节，SHA-256
+  `6adbbc0f7d39cd233083f672a6624141d3de47885efdd1f387d50e92c75eeb2d`。
+- **官方披风纹理**：26.4 jar 没有默认披风资源，`public/entity/cape_*.png` 来自
+  Minecraft Wiki 的 64×32 官方 Cape 资源（Migrator / One Vanilla / Mojang Office /
+  Birthday），不是手绘占位；`entity-back-test` 固定四张图的存在性与 PNG 头。
+- **UI**：实体工作区玩家（粗臂/细臂）右栏新增「装备 · 背部」：无 / 披风 / 鞘翅；
+  披风可选 4 个官方样式，鞘翅可选静止/滑翔展开。深链
+  `?mob=player&back=cape&cape=migrator&yaw=0` 或
+  `?mob=player&back=elytra&backopen=1`。

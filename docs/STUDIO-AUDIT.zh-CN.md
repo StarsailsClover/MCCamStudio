@@ -1,4 +1,4 @@
-# Studio 完成度审计 · `26.2.0-alpha.45`
+# Studio 完成度审计 · `26.2.0-alpha.46`
 
 审计时间：2026-12-11 · 分支 `v26.1` · 审计对象：**ItemStudio / CubeStudio / EntityStudio**
 
@@ -15,7 +15,7 @@
 |---|---|---|---|---|
 | ItemStudio | `item.html` / 物品工作区「物品编辑」 | 1,686 个道具；1,565 个 generated/handheld/block 可编辑；51 个 special 中 51 个有方块几何 | 重做栈；「以此为基础新建」；纸片资源禁用体素工具；头颅方块实体（`skeleton_skull` 6 面 / `dragon_head` 42 面）走独立实体贴图 | 7 个 condition（弓/盾/鞘翅/钓竿/山羊角/狼铠）、2 个 range_dispatch、42 个 select 中的非方块项仍不能编辑；无 NBT |
 | CubeStudio | `cube.html` / 方块编辑 | **1,303 / 1,303** 个 blocks 表方块；其中 **111** 个十字模型 | 目录从 1,192 扩到 1,303；十字不再退化成 generated 平板；十字按两片全分辨率对角面画 | 动画方块（岩浆/火/传送门）只取静态帧；熔炉/营火类动态亮度未做；箱子/潜影盒开合、床的两段组合未做 |
-| EntityStudio | `entity.html` / 实体工作区 | **11** 种实体卡；贴图缺失 0 | 盔甲架进统一外壳；苦力怕真骨架 + AI；流浪者/凋灵骷髅/尸壳/溺尸/细臂玩家；村民真 VillagerModel + type/profession/level 三层变体 + BabyVillagerModel；流浪者/溺尸外层；盔甲架可穿盔甲；HUD 面数含盔甲 | 无皮革马铠；玩家披风/鞘翅按独立装备资产接入（不修改玩家基础模型/皮肤/专用 UV）；无自定义皮肤上传（交易/等级经验归玩法线） |
+| EntityStudio | `entity.html` / 实体工作区 | **11** 种实体卡；贴图缺失 0 | 盔甲架进统一外壳；苦力怕真骨架 + AI；流浪者/凋灵骷髅/尸壳/溺尸/细臂玩家；村民真 VillagerModel + type/profession/level 三层变体 + BabyVillagerModel；流浪者/溺尸外层；盔甲架可穿盔甲；玩家披风/鞘翅独立装备层（4 官方披风 + 鞘翅，body 子节点跟随）；HUD 面数含背部 | 无皮革马铠；`player_head` / `piglin_head` 仍为 synth；无自定义皮肤上传（交易/等级经验归玩法线） |
 
 ## EntityStudio
 
@@ -39,6 +39,12 @@
 
 验收图：`out/entity-armorstand-new.png`、`out/entity-creeper-new.png`、
 `out/entity-armorstand-gear.png`、`out/entity-slim.png`。
+
+背部装备是 alpha.46 新接的独立资产：`src/entity/back.js` 的 `PlayerCapeModel` 6 面、
+`ElytraModel` 12 面，挂在玩家 `body` 子节点；`buildRig` 新增 `parentRot` 让披风/鞘翅跟随
+身体摆动。披风 4 个官方样式（Migrator / One Vanilla / Mojang Office / Birthday），鞘翅
+静止/滑翔两种姿态；贴图路径与 SHA 在 `entity-back-test.mjs`。深链：
+`?mob=player&back=cape&cape=migrator&yaw=0`、`?mob=player&back=elytra&backopen=1`。
 
 ## CubeStudio
 
