@@ -397,3 +397,26 @@ the EntityStudio in `entity.html` share that one table.
 
 Shadows went from 0.52 to 0.66 alpha with the edge tightened from `smoothstep(0.05, 0.98, r)` to
 `(0.28, 1.0)`: enough contrast to read on grass without turning into a black disc.
+
+## Calibrated against 26.4
+
+Decompiled `client.jar` (26.4, unobfuscated) and compared every constant — see `docs/AUDIT-26.4.md`.
+This pass only touched numbers, not structure:
+
+- **Scale**: only the player has `0.9375` (`AvatarRenderer.scale()`); zombies/skeletons/creepers are
+  plain 1/16. `mobs.js` now uses `S = 1/16`, the character scales by `0.9375/16` in `scene.js`.
+  This also fixed a hidden one: `LIFT`'s `1.5` is exactly the foot at `24/16`, so with 0.9375 mobs
+  were floating 0.094 blocks.
+- **Shadows**: vanilla uses `super(..., 0.5F)` for player, zombie, skeleton and creeper — all 0.5 now.
+- **Gait**: `targetSpeed = min(4d, 1)`, `position += speed`, legs `cos(pos·0.6662)·1.4·speed` —
+  2.665 rad per block, amplitude scales with speed and only saturates at 0.25 blocks/tick.
+  Vanilla has no body/head side sway, so those two tracks are gone.
+- **Zombie arms**: `-π/2.25` = -80° (was baked at -90°); skeleton hangs at 0°.
+- **Death**: `fall = sqrt((deathTime-1)/20*1.6)` clamped to 1, rotate 90° about **Z** (side axis),
+  flat in 0.675 s. We used to tip backwards about X by 88° with bone tracks — vanilla keeps the
+  skeleton still while dying.
+- **Hurt flash**: vanilla does `mix(overlayColor.rgb, color.rgb, 0.7)` = 0.7 base + 0.3 pure red,
+  keeping detail. The red atlas is now baked with that formula. Dying is red too (`hasRedOverlay`).
+
+Gotcha: `__mob(kind,x,y,z,yaw,pose,anim)` takes seven args — `__mob('zombie',0,1,0,0,{}, {walk:...})`.
+An extra `0` shifts `pose` into `anim` and the legs simply never move.

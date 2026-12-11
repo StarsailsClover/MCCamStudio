@@ -678,9 +678,11 @@ export class WebGpuBackend {
     /* 受伤红闪：另烘一张偏红的图集，闪的时候换 bind group 里的贴图 */
     const red = new Uint8Array(bytes.length);
     for (let i = 0; i < bytes.length; i += 4) {
-      red[i] = Math.min(255, bytes[i] * 0.8 + 92);
-      red[i + 1] = bytes[i + 1] * 0.55;
-      red[i + 2] = bytes[i + 2] * 0.55;
+      /* 原版 entity.fsh：color.rgb = mix(overlayColor.rgb, color.rgb, 0.7)，
+       * overlay 是纯红，所以红闪 = 0.7·本色 + 0.3·纯红——细节全留，不会糊成一块红。 */
+      red[i] = Math.min(255, bytes[i] * 0.7 + 76.5);
+      red[i + 1] = bytes[i + 1] * 0.7;
+      red[i + 2] = bytes[i + 2] * 0.7;
       red[i + 3] = bytes[i + 3];
     }
     const texRed = device.createTexture({

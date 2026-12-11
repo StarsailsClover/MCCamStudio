@@ -14,13 +14,13 @@ import { rigFor } from '../entity/parts.js';
 import { BONE_INDEX } from '../lib/charGeom.js';
 import { mat } from '../lib/mat4.js';
 
-/* 每种生物：骨架表、手臂静止角（僵尸/尸壳/溺尸手臂平举 -90°，骷髅几乎垂下）。
+/* 每种生物：骨架表、手臂静止角（26.4 原版：僵尸 -π/2.25 = -80°，骷髅垂手 0°）。
  * 贴图格子由 public/entity/atlas.json 给出，几何 UV 在这里加上格子偏移。 */
 export const MOB_KINDS = {
-  zombie: { rig: 'zombie', arms: -90 },
-  husk: { rig: 'zombie', arms: -90 },
-  drowned: { rig: 'zombie', arms: -90 },
-  skeleton: { rig: 'skeleton', arms: -5 },
+  zombie: { rig: 'zombie', arms: -80 },
+  husk: { rig: 'zombie', arms: -80 },
+  drowned: { rig: 'zombie', arms: -80 },
+  skeleton: { rig: 'skeleton', arms: 0 },
   /* 苦力怕：四条腿各有自己的枢轴，正好借用 rarm/larm/rleg/lleg 四个骨槽
    * （骨索引本来就没有语义，只要枢轴对得上）。 */
   creeper: {
@@ -97,7 +97,9 @@ export function buildMobGeometry(kind, meta) {
 
 /* 骨矩阵：六根骨各 16 float。piv 用原版 pivot，角用「度」。
  * A 在模型空间（y 向下）里绕枢轴转；B 再把它翻成世界方向：T(0,1.5,0)·P·A。 */
-const S = 0.9375 / 16;
+/* 26.4：只有玩家有 0.9375（AvatarRenderer.scale），怪物一律 1/16。
+ * LIFT 的 1.5 正好等于脚底 24/16，改回 1/16 后脚才真正贴地。 */
+const S = 1 / 16;
 const P = new Float32Array([S, 0, 0, 0, 0, -S, 0, 0, 0, 0, S, 0, 0, 0, 0, 1]);
 const LIFT = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1.5, 0, 1]);
 
@@ -134,31 +136,39 @@ export function mobBones(kind, pose = {}) {
   return out;
 }
 
-/* 走路循环：只动腿（髋部前后摆），僵尸那种前伸手臂不摆，骷髅垂手才跟着摆一点。
- * anim = { walk: 每秒走多少格, phase: 起始相位 }；角度仍是「相对静止姿态的增量」。 */
+/* 走路循环 —— 照 26.4 的公式，不额外加戏：
+ *   LivingEntity.updateWalkAnimation: targetSpeed = min(distance_per_tick * 4, 1)
+ *                                    walkAnimation.update(targetSpeed, 0.4, 1) → position += speed
+ *   HumanoidModel: 腿 = cos(pos * 0.6662) * 1.4 * speed，臂 = cos(pos * 0.6662 + π) * 2.0 * speed * 0.5
+ * speed 对距离是线性的，饱和于 0.25 格/tick（= 5 格/秒），所以慢走时腿摆很小。
+ * 相位：每 tick 前进 min(4d,1)，乘 0.6662 后 = 2.665 rad/格（不到饱和区）。
+ * 原版没有 body/head 的左右摆，这里也不加。
+ * anim = { walk: 每秒走多少格, phase: 起始相位 }；返回的角是「相对静止姿态的增量」（度）。 */
 export function mobAnimPose(kind, anim, t) {
   if (!anim || !anim.walk) return null;
-  const p = (anim.phase || 0) + t * anim.walk * 4.2;
+  const speed = Math.min(anim.walk / 5, 1);          /* min(4·d, 1)，d = walk/20 */
+  const p = (anim.phase || 0) + t * anim.walk * 2.665;
   const s = Math.sin(p), c = Math.cos(p);
-  const swing = 34;
+  const leg = 1.4 * speed / D;                        /* 1.4 rad → 度 */
+  const arm = 1.0 * speed / D;                        /* 2.0 * speed * 0.5 */
   const pose = {
-    rleg: [s * swing, 0, 0],
-    lleg: [-s * swing, 0, 0],
-    body: [0, 0, s * 1.6],
-    head: [c * 1.8, 0, 0],
+    rleg: [s * leg, 0, 0],
+    lleg: [-s * leg, 0, 0],
   };
   if (kind === 'creeper') {
-    /* 四腿：对角同相。rleg=前左、larm=后右；lleg=前右、rarm=后左 */
-    pose.rleg = [s * 40, 0, 0];
-    pose.larm = [s * 40, 0, 0];
-    pose.lleg = [-s * 40, 0, 0];
-    pose.rarm = [-s * 40, 0, 0];
+    /* 四腿：对角同相（CreeperModel 同样是 1.4·speed，没有加粗） */
+    pose.rleg = [s * leg, 0, 0];
+    pose.larm = [s * leg, 0, 0];
+    pose.lleg = [-s * leg, 0, 0];
+    pose.rarm = [-s * leg, 0, 0];
   } else if (kind === 'skeleton') {
-    pose.rarm = [-s * 18, 0, 0];
-    pose.larm = [s * 18, 0, 0];
+    /* 骷髅用 HumanoidModel 的臂，和腿反相 */
+    pose.rarm = [-s * arm, 0, 0];
+    pose.larm = [s * arm, 0, 0];
   } else {
-    pose.rarm = [c * 2.4, 0, 0];
-    pose.larm = [c * 2.4, 0, 0];
+    /* 僵尸：animateZombieArms 覆盖了走路臂，只剩 bobModelPart ±0.05 rad 的呼吸 */
+    pose.rarm = [c * 2.9, 0, 0];
+    pose.larm = [c * 2.9, 0, 0];
   }
   return pose;
 }
@@ -231,7 +241,8 @@ export function MOBS_SAMPLE(mobs, t, world) {
 /* ── 世界侧动作片段 ────────────────────────────────────────────────
  * 骨骼名直接用 mobBones 的键（head/body/rarm/larm/rleg/lleg），
  * 角度仍是「相对静止姿态的增量」，所以僵尸的攻击是「从平举再往上一抡」。
- * tip 是整只生物绕脚下原点的 X 轴倾倒角（度），死亡用它躺下。
+ * fall 是整只生物绕脚下原点、绕身体侧轴（Z）的倾倒角，按原版 sqrt 缓动算；
+ * tip 仍是任意倾角轨道（保留给手动摆镜头的场合）。
  */
 export const WORLD_CLIPS = {
   /* 僵尸的手本来就烘成前伸，抬臂反而像投降：攻击做成「整个人往前一顶」，
@@ -270,17 +281,10 @@ export const WORLD_CLIPS = {
       head: [[0, 0, 0, 0], [0.95, -4, 0, 0], [1.4, -4, 0, 0]],
     },
   },
-  death: {
-    length: 0.9, loop: false,
-    tip: [[0, 0], [0.12, -6], [0.35, 12], [0.9, 88]],
-    bones: {
-      head: [[0, 0, 0, 0], [0.35, -10, 0, 0], [0.9, -16, 0, 0]],
-      rarm: [[0, 0, 0, 0], [0.35, -35, 0, 0], [0.9, -20, 0, 0]],
-      larm: [[0, 0, 0, 0], [0.35, -35, 0, 0], [0.9, -20, 0, 0]],
-      rleg: [[0, 0, 0, 0], [0.35, 10, 0, 0], [0.9, 4, 0, 0]],
-      lleg: [[0, 0, 0, 0], [0.35, 10, 0, 0], [0.9, 4, 0, 0]],
-    },
-  },
+  /* 死亡完全交给 fall：26.4 的 LivingEntityRenderer.setupRotations 里
+   * fall = sqrt((deathTime - 1) / 20 * 1.6) clamp 1，再绕 Z 轴转 90°——
+   * 是「侧着栽倒」加 sqrt 缓动，没有骨骼动作、没有预备下沉。 */
+  death: { length: 1.0, loop: false, fall: 90 },
 };
 
 /* 不循环的轨道要「停住」，不能像 walk 那样按末帧取模 */
@@ -311,7 +315,10 @@ export function mobClipPose(name, time) {
   const tt = c.loop === false ? Math.min(len, Math.max(0, time)) : ((time % len) + len) % len;
   const pose = {};
   for (const [bone, track] of Object.entries(c.bones || {})) pose[bone] = sampleHold(track, tt);
-  const tip = c.tip ? sampleHold(c.tip, tt)[0] * D : 0;
+  /* 原版：deathTime 以 tick 计，fall = sqrt((deathTime-1)/20*1.6) clamp 1 */
+  const tip = c.fall
+    ? c.fall * D * Math.min(1, Math.sqrt(Math.max(0, (tt * 20 - 1) / 20 * 1.6)))
+    : (c.tip ? sampleHold(c.tip, tt)[0] * D : 0);
   const push = c.push ? sampleHold(c.push, tt)[0] : 0;
   const flash = c.flash ? sampleHold(c.flash, tt)[0] : 0;
   const scale = c.scale ? sampleHold(c.scale, tt)[0] : 1;

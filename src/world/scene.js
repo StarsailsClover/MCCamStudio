@@ -258,7 +258,8 @@ export class WorldScene {
     /* 天光要跟着时刻走：夜里站在露天也是暗的，火把那份照旧 */
     const atm = skyAt(hour);
     const charLight = [lightFactor(cSky) * atm.skyK, lightFactor(cBlk)];
-    const model = mat.trs(charPos, charYaw, 1 / 16);
+    /* 玩家 0.9375（AvatarRenderer.scale），怪物在 mobs.js 里用 1/16 */
+    const model = mat.trs(charPos, charYaw, 0.9375 / 16);
     /* 骨矩阵：先算模型空间内的关节变换，最后统一乘 model 落到世界 */
     const p = pose || (headPitch === undefined && headYaw === undefined
       ? null
@@ -354,6 +355,8 @@ export class WorldScene {
             m.z += Math.cos(m.yaw) * cp.push;
           }
           if (cp.flash > 0.5) hurt = true;
+          /* 原版 hasRedOverlay = hurtTime > 0 || deathTime > 0：死亡全程也是红的 */
+          if (m.clip.name === 'death') hurt = true;
           if (cp.scale) sc = cp.scale;
         }
       }
@@ -361,7 +364,7 @@ export class WorldScene {
         kind: m.kind,
         hurt,
         model: tip
-          ? mat.mul(mat.trs([m.x, m.y, m.z], m.yaw, sc), mat.pivotTrs([0, 0, 0], tip))
+          ? mat.mul(mat.trs([m.x, m.y, m.z], m.yaw, sc), mat.pivotTrs([0, 0, 0], 0, 0, tip))
           : mat.trs([m.x, m.y, m.z], m.yaw, sc),
         bones: mobBones(m.kind, pose),
         light: [lightFactor(ms) * atm.skyK, lightFactor(mb)],
@@ -428,9 +431,10 @@ export class WorldScene {
     const need = count * 30;
     if (!this.lastShadow || this.lastShadow.length < need) this.lastShadow = new Float32Array(need * 2);
     const data = this.lastShadow;
-    this.writeShadow(data, 0, charPos[0], charPos[1], charPos[2], 0.85);
+    /* 26.4 里玩家、僵尸、骷髅、苦力怕的影子半径全是 0.5 */
+    this.writeShadow(data, 0, charPos[0], charPos[1], charPos[2], 0.5);
     (this.mobFrame || this.mobs).forEach((m, i) => {
-      this.writeShadow(data, (i + 1) * 30, m.x, m.y, m.z, m.kind === 'skeleton' ? 0.42 : 0.55);
+      this.writeShadow(data, (i + 1) * 30, m.x, m.y, m.z, 0.5);
     });
     return data.subarray(0, need);
   }
