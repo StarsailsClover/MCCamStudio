@@ -463,6 +463,7 @@ const animUi = await page.evaluate(() => ({
   curveKeys: window.__curve?.()?.keys?.length ?? -1,
   text: document.querySelector('.props')?.innerText || '',
   keys: window.__animKeyCount?.(),
+  dragHint: [...document.querySelectorAll('.tl-lane .key')].some((k) => (k.title || '').includes('左右拖改时间')),
 }));
 if (!animPicked) animFails.push('动作预览里没有“挥手”');
 if (!animCopied) animFails.push('复制为可编辑按钮没启用');
@@ -476,6 +477,24 @@ if (!animUi.face) animFails.push('动作轨道没有面部通道树');
 if (animUi.faceRows !== 8) animFails.push(`面部通道 ${animUi.faceRows}≠8`);
 if (!(animUi.keys > 0)) animFails.push(`复制后轨道没有关键帧（${animUi.keys}）`);
 if (!animUi.text.includes('正在编辑第')) animFails.push('动作轨道状态行没有“正在编辑第”');
+if (!animUi.dragHint) animFails.push('角色关键帧没有“左右拖改时间”提示');
+/* 角色关键帧拖动：取第一条角色通道的第一个菱形，水平拖 40px，时间必须真的变 */
+const keyDrag = await page.evaluate(() => {
+  const k = document.querySelector('.tl-lane .key');
+  if (!k) return null;
+  const r = k.getBoundingClientRect();
+  return { x: r.x + r.width / 2, y: r.y + r.height / 2, i: +k.dataset.i, t: +window.__anim().track.keys[+k.dataset.i].t };
+});
+if (!keyDrag) animFails.push('时间线没有角色关键帧菱形');
+else {
+  await page.mouse.move(keyDrag.x, keyDrag.y);
+  await page.mouse.down();
+  await page.mouse.move(keyDrag.x + 40, keyDrag.y, { steps: 8 });
+  await page.mouse.up();
+  await new Promise((r) => setTimeout(r, 350));
+  const dragged = await page.evaluate((i) => +window.__anim().track.keys[i].t, keyDrag.i);
+  if (Math.abs(dragged - keyDrag.t) < 0.01) animFails.push(`角色关键帧拖动无效（${keyDrag.t}→${dragged}）`);
+}
 rows.push({ ws: '动作轨道', fails: animFails });
 
 /* 物品选择器：分组、搜索、回车、最近 */

@@ -9,11 +9,20 @@ import { AreaHeader } from './AreaTree.jsx';
 import { WorldScene } from '../world/scene.js';
 import { decodeSkin } from '../lib/skin.js';
 import { idlePose } from '../lib/pose.js';
-import { Globe, Sun, Crosshair, Camera, Image as ImageIcon, RefreshCw, RotateCw, Gauge, Layers } from './icons.jsx';
+import { encodeCanvas } from '../lib/encode.js';
+import { Globe, Sun, Crosshair, Camera, Image as ImageIcon, RefreshCw, RotateCw, Gauge, Layers, Package } from './icons.jsx';
 
 const W = 1280, H = 960;
 const REGIONS = ['r.0.0', 'r.0.-1', 'r.-1.0'];
 const LOCAL_SKINS = { character: 'skins/character.png', steve: 'skins/default.png', default: 'skins/default.png' };
+const STRUCTS = [
+  { id: 'plains_house', name: '平原小屋' },
+  { id: 'campsite', name: '营地' },
+  { id: 'desert_well', name: '沙漠水井' },
+  { id: 'end_tower', name: '末地塔' },
+  { id: 'watchtower', name: '瞭望塔' },
+  { id: 'accessory', name: '构件' },
+];
 
 function blobToImage(blob) {
   return new Promise((res, rej) => {
@@ -43,6 +52,8 @@ export default function WorldNative({ node, ctx }) {
   const hourRef = useRef(9.5);
   const radiusRef = useRef(4);
   const dragRef = useRef(null);
+  const exportAbortRef = useRef(null);
+  const exportingRef = useRef(false);
 
   const [prefer, setPrefer] = useState('auto');
   const [mount, setMount] = useState(0);
@@ -59,6 +70,13 @@ export default function WorldNative({ node, ctx }) {
   const [cam, setCam] = useState({ ...camRef.current });
   const [tp, setTp] = useState({ x: 0, y: 64, z: 0 });
   const [skin, setSkin] = useState('character');
+  const [paste, setPaste] = useState('plains_house');
+  const [pasteYaw, setPasteYaw] = useState(0);
+  const [pasteBusy, setPasteBusy] = useState(false);
+  const [expSec, setExpSec] = useState(4);
+  const [expFps, setExpFps] = useState(30);
+  const [exporting, setExporting] = useState(false);
+  const [expProgress, setExpProgress] = useState(0);
 
   useEffect(() => { radiusRef.current = radius; }, [radius]);
   useEffect(() => { hourRef.current = hour; }, [hour]);
@@ -134,7 +152,7 @@ export default function WorldNative({ node, ctx }) {
           const look = [pos[0], pos[1] + 0.72, pos[2]];
           const eye = [look[0] + Math.sin(az) * Math.cos(el) * dist, look[1] + Math.sin(el) * dist, look[2] + Math.cos(az) * Math.cos(el) * dist];
           try {
-            scene.render({ eye, target: look, charPos: pos, charYaw: yaw, pose: idlePose(t), t });
+            if (!exportingRef.current) scene.render({ eye, target: look, charPos: pos, charYaw: yaw, pose: idlePose(t), t });
           } catch (e) {
             console.error('[world]', e);
             /* WebGPU 在部分机器/远程桌面会被系统回收；换 WebGL2 重开一张 canvas */
@@ -216,6 +234,27 @@ export default function WorldNative({ node, ctx }) {
     charRef.current.pos = [Number(tp.x) || 0, Number(tp.y) || 0, Number(tp.z) || 0];
     setStatus(`传送到 ${fmt(tp.x)} / ${fmt(tp.y)} / ${fmt(tp.z)}`);
   };
+
+  const pasteStructure = async (nameArg = paste, degArg = pasteYaw) => {
+    const scene = sceneRef.current;
+    if (!scene || !stats || pasteBusy) return null;
+    setPasteBusy(true);
+    const id = STRUCTS.some((x) => x.id === nameArg) ? nameArg : paste;
+    const name = STRUCTS.find((x) => x.id === id)?.name || id;
+    setStatus(`粘贴结构 · ${name}…`);
+    try {
+      const [x, y, z] = charRef.current.pos;
+      const r = await scene.paste(id, Math.round(x) + 4, Math.round(y), Math.round(z) + 4, Number(degArg) / 90);
+      setStats({ ...scene.stats });
+      setStatus(`已贴 ${name} · ${r.blocks} 方块 / ${r.touched} 区块`);
+      return r;
+    } catch (e) {
+      setStatus(`贴结构失败：${e.message}`);
+      return null;
+    } finally {
+      setPasteBusy(false);
+    }
+  };
   const applySkin = async () => {
     const scene = sceneRef.current;
     if (!scene) return;
@@ -240,11 +279,53 @@ export default function WorldNative({ node, ctx }) {
     } catch (e) { setStatus('截图失败：' + e.message); }
   };
 
+  const exportMp4 = async () => {
+    const scene = sceneRef.current;
+    if (!scene || !stats || exporting) return;
+    const ac = new AbortController();
+    exportAbortRef.current = ac;
+    exportingRef.current = true;
+    setExporting(true); setExpProgress(0);
+    setStatus(`导出 ${expSec}s @ ${expFps}fps…`);
+    const { pos, yaw } = charRef.current;
+    const camAt = { ...camRef.current };
+    const look = [pos[0], pos[1] + 0.72, pos[2]];
+    try {
+      const { blob } = await encodeCanvas(scene.canvas, {
+        seconds: expSec, fps: expFps, bitrate: expFps >= 60 ? 14e6 : 9e6,
+        blit: scene.backendName === 'webgpu', signal: ac.signal,
+        onProgress: (v) => setExpProgress(v),
+        draw: (t) => {
+          const eye = [
+            look[0] + Math.sin(camAt.az) * Math.cos(camAt.el) * camAt.dist,
+            look[1] + Math.sin(camAt.el) * camAt.dist,
+            look[2] + Math.cos(camAt.az) * Math.cos(camAt.el) * camAt.dist,
+          ];
+          scene.render({ eye, target: look, charPos: pos, charYaw: yaw, pose: idlePose(t), t });
+        },
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `mccam_world_${expSec}s_${expFps}fps.mp4`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      setStatus(`MP4 已导出 · ${expSec}s / ${expFps}fps`);
+    } catch (e) {
+      setStatus(e?.name === 'AbortError' ? '导出已取消' : '导出失败：' + e.message);
+    } finally {
+      exportingRef.current = false;
+      exportAbortRef.current = null;
+      setExporting(false); setExpProgress(0);
+    }
+  };
+  const cancelExport = () => exportAbortRef.current?.abort();
+
   const backendLabel = backend === 'webgpu' ? 'WebGPU' : backend === 'webgl2' ? 'WebGL2' : '…';
 
   /* 无头钩子：断言/截图只读这里，不靠翻 DOM 猜状态 */
   useEffect(() => {
-    window.__worldNative = () => ({ ready, backend, stats, scene: sceneRef.current });
+    window.__worldNative = () => ({ ready, backend, stats, scene: sceneRef.current, paste: pasteStructure });
     return () => { delete window.__worldNative; };
   }, [ready, backend, stats]);
   return (
@@ -332,6 +413,22 @@ export default function WorldNative({ node, ctx }) {
           </section>
 
           <section className="wn-sec">
+            <h4><Package size={12} /> 结构</h4>
+            <div className="wn-two">
+              <select className="sel" value={paste} onChange={(e) => setPaste(e.target.value)} title="结构样本">
+                {STRUCTS.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+              </select>
+              <select className="sel" value={pasteYaw} onChange={(e) => setPasteYaw(+e.target.value)} title="贴入方向">
+                {[0, 90, 180, 270].map((d) => <option key={d} value={d}>{d}°</option>)}
+              </select>
+            </div>
+            <button className="wn-btn" type="button" onClick={() => pasteStructure()} disabled={!stats || pasteBusy}>
+              <Package size={12} /> {pasteBusy ? '贴入中…' : '贴到面前'}
+            </button>
+            <p className="wn-hint">在角色面前 +4 格贴入 NBT 结构，重烘光照与网格；大结构会占用几秒</p>
+          </section>
+
+          <section className="wn-sec">
             <h4><ImageIcon size={12} /> 角色</h4>
             <label className="wn-field"><span>皮肤</span>
               <input className="wn-text" value={skin} onChange={(e) => setSkin(e.target.value)} placeholder="character / Steve" />
@@ -357,8 +454,27 @@ export default function WorldNative({ node, ctx }) {
 
           <section className="wn-sec">
             <h4><Layers size={12} /> 输出</h4>
-            <button className="wn-btn" type="button" onClick={snapshot} disabled={!ready}>当前帧 PNG</button>
-            <p className="wn-hint">MP4 导出、视频动作追踪、语音驱动、贴结构 → 完整 WorldApp</p>
+            <div className="wn-two">
+              <label className="wn-field"><span>时长</span><input className="wn-num" type="number" min={1} max={30} value={expSec} onChange={(e) => setExpSec(Math.max(1, Math.min(30, +e.target.value || 4)))} /></label>
+              <div className="wn-seg">
+                {[30, 60].map((f) => (
+                  <button key={f} type="button" className={expFps === f ? 'on' : ''} onClick={() => setExpFps(f)} disabled={exporting}>{f}</button>
+                ))}
+              </div>
+            </div>
+            <div className="wn-row">
+              <button className="wn-btn" type="button" onClick={snapshot} disabled={!ready || exporting}>当前帧 PNG</button>
+              <button className="wn-btn" type="button" onClick={exportMp4} disabled={!stats || exporting}>
+                <Layers size={12} /> {exporting ? '导出中…' : '导出 MP4'}
+              </button>
+            </div>
+            {exporting ? (
+              <div className="wn-progress">
+                <i><b style={{ width: `${Math.round(expProgress * 100)}%` }} /></i>
+                <button className="wn-link" type="button" onClick={cancelExport}>取消</button>
+              </div>
+            ) : null}
+            <p className="wn-hint">MP4 用当前机位固定拍摄；视频动作追踪、语音驱动 → 完整 WorldApp</p>
           </section>
         </aside>
       </div>

@@ -27,6 +27,8 @@ const RULES = [
   ['.entity-row', 20],
   ['.wn-btn', 23],
   ['.wn-field', 23],
+  ['.wn-two .sel', 20],
+  ['.wn-seg button', 21],
 ];
 
 const MIME = {

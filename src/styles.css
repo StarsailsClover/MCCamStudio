@@ -687,4 +687,19 @@ input[type="range"]:hover::-webkit-slider-thumb { background: #e6e6e6; }
 .wn-tp { display: flex; gap: 5px; }
 .wn-tp label { display: flex; align-items: center; gap: 3px; flex: 1; min-width: 0; color: var(--tx-3); font-size: 9px; }
 .wn-tp .wn-num { width: 100%; min-width: 0; text-align: left; }
+.wn-two { display: flex; gap: 5px; margin-bottom: 6px; }
+.wn-two .sel { flex: 1 1 0; min-width: 0; height: 20px; }
+.wn-two .wn-field { flex: 1 1 0; min-width: 0; }
+.wn-seg { display: inline-flex; border: 1px solid var(--line); border-radius: 2px; overflow: hidden; }
+.wn-seg button { height: 21px; padding: 0 7px; border: 0; border-right: 1px solid var(--line); background: var(--bg); color: var(--tx-3); font: inherit; font-size: 9.5px; cursor: pointer; }
+.wn-seg button:last-child { border-right: 0; }
+.wn-seg button.on { background: var(--sel); color: var(--tx-1); }
+.wn-seg button:disabled { opacity: .45; cursor: default; }
+.wn-progress { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.wn-progress i { flex: 1; height: 3px; background: var(--bg-3); }
+.wn-progress b { display: block; height: 100%; background: var(--ac); }
+.wn-link { border: 0; background: transparent; color: var(--tx-3); font: inherit; font-size: 9px; cursor: pointer; padding: 0; }
+.wn-link:hover { color: var(--tx-1); }
+
+
 .world-legacy { height: 20px; padding: 0 6px; text-decoration: none; display: inline-flex; align-items: center; }
