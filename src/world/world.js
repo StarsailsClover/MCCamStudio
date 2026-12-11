@@ -3,13 +3,16 @@
 import { loadRegion, paletteOf, biomeOfSection } from './region.js';
 import { OPAQUE_SKIP, TRANSPARENT, occludes } from '../assets/blocks.js';
 import { lightAtWorld, lightBothAtWorld } from './light.js';
+import { loadEntities } from './entities.js';
+import { blockEntitiesOf } from './blockents.js';
 
 const AIR = new Set(['minecraft:air', 'minecraft:cave_air', 'minecraft:void_air']);
 
 export async function loadWorld({ base = 'world', regions, radius = 4, onChunk }) {
   const chunks = new Map();
   for (const reg of regions) {
-    const list = await loadRegion(`${base}/region/${reg}.mca`);
+    /* 稀疏存档：没有的 region 文件就跳过，不是致命错误（实体那侧同理） */
+    const list = (await loadRegion(`${base}/region/${reg}.mca`).catch(() => [])) || [];
     for (const ch of list) {
       const cx = ch.xPos, cz = ch.zPos;
       if (Math.abs(cx) > radius || Math.abs(cz) > radius) continue;
@@ -33,13 +36,21 @@ export async function loadWorld({ base = 'world', regions, radius = 4, onChunk }
         if (b) bios.set(s.Y, b);
       }
       if (secs.size) {
-        const c = { cx, cz, secs, bios, light, allSecYs, isLightOn: !!ch.isLightOn };
+        /* 方块实体跟着区块走：牌子文字、熔炉燃烧态都在这里，别等到渲染时再去翻 NBT */
+        const c = { cx, cz, secs, bios, light, allSecYs, isLightOn: !!ch.isLightOn, bes: blockEntitiesOf(ch) };
         chunks.set(`${cx},${cz}`, c);
         onChunk && onChunk(c);
       }
     }
   }
-  return new WorldModel(chunks);
+  /* 实体是单独一份 region（entities/r.x.z.mca）。存档里没有这个目录时就是空数组，
+   * 不是错误——演示存档的 65 个区块本来就没有实体。 */
+  const entities = await loadEntities(base, regions);
+  const w = new WorldModel(chunks);
+  w.entities = entities;
+  /* 扁平一份，渲染层按需索引；没有方块实体的存档就是空数组 */
+  w.blockEntities = [...chunks.values()].flatMap((c) => c.bes || []);
+  return w;
 }
 
 export class WorldModel {

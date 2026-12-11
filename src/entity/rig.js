@@ -30,23 +30,35 @@ export function rotateAboutPivot(c, pivot, [rx, ry, rz]) {
   return [x + pivot[0], y + pivot[1], z + pivot[2]];
 }
 
-/* parts: [{ tex:[u,v], box:[x,y,z,w,h,d], pose:[px,py,pz] }] → 面列表
- * pose（可选）：{ partName: [rx,ry,rz] }，按 pivot 旋转 */
+/* parts: [{ tex:[u,v], box:[x,y,z,w,h,d], pose:[px,py,pz] }]
+ * 或   [{ name, pose, rot?, boxes:[{ tex, box, mirror? }] }] —— 一个部位挂多个盒子
+ *      （牛的头上有吻和两只角），每个盒子各自 texOffs；rot 是 PartPose 的静态旋转（度）。
+ * pose（可选）：{ partName: [rx,ry,rz] }，按 pivot 旋转，叠在静态 rot 之后。
+ * 面的 cellKind 透传出去：羊的毛层在另一格图集里，UV 要按那一格归一。 */
 export function buildRig(parts, angles = {}) {
   const out = [];
   for (const p of parts) {
-    const [u, v] = p.tex;
-    const [x, y, z, w, h, d] = p.box;
     const [px, py, pz] = p.pose;
-    /* 盔甲盒子只放大几何、不改 UV：uvBox 保留原始 8×12×4 的展开尺寸 */
-    const uv = boxUV({ u, v, w, h, d, ...(p.uvBox || {}) });
-    for (const dir of DIRS) {
-      const rot = angles[p.name];
-      const corners = FACES[dir](x, y, z, w, h, d).map(([cx, cy, cz]) => {
-        const wc = [cx + px, cy + py, cz + pz];
-        return rot ? rotateAboutPivot(wc, [px, py, pz], rot) : wc;
-      });
-      out.push({ part: p.name, dir, corners, uv: uv[dir] });
+    const rot = angles[p.name];
+    const stat = p.rot || null;
+    const boxes = p.boxes || [{ tex: p.tex, box: p.box }];
+    for (const b of boxes) {
+      const [u, v] = b.tex;
+      const [x, y, z, w, h, d] = b.box;
+      /* 盔甲盒子只放大几何、不改 UV：uvBox 保留原始 8×12×4 的展开尺寸 */
+      /* CubeDeformation 只放大几何，不改 UV：原版的贴图是按未膨胀的 w/h/d 摊开的
+       * （羊的毛层就是靠这个才落在 64×32 的 wool 贴图里）。盒子可以各带一份 uv 尺寸。 */
+      const uv = boxUV({ u, v, w, h, d, mirror: !!b.mirror, ...(p.uvBox || {}), ...(b.uv || {}) });
+      for (const dir of DIRS) {
+        const corners = FACES[dir](x, y, z, w, h, d).map(([cx, cy, cz]) => {
+          let wc = [cx + px, cy + py, cz + pz];
+          /* 原版是 Rz·Ry·Rx 依次绕枢轴，静态 rot 先转，动画角再转一次 */
+          if (stat) wc = rotateAboutPivot(wc, [px, py, pz], stat);
+          if (rot) wc = rotateAboutPivot(wc, [px, py, pz], rot);
+          return wc;
+        });
+        out.push({ part: p.name, dir, corners, uv: uv[dir], cellKind: p.cellKind || null });
+      }
     }
   }
   return out;

@@ -220,7 +220,47 @@
 故意留着没做的：`blockLightFlicker` 固定 0（那是逐帧随机项，不是时间轴属性）；
 `?weather=` 仍然是唯一入口——没有读 `level.dat` 的 `raining` / `rainTime`，因为随包存档压根没有 level 数据。
 
-## 八、需要拍板的两件事
+## 八、存档实体（这一轮）
+
+存档里的实体一直没读，因为一个模型都没有。这一轮把四种农场动物和盔甲架接上了，并且**换了一份
+真的有实体的存档**来验收。
+
+- **实体单独存一份 region**：`EntityStorage` 写的是 `entities/r.x.z.mca`，里面是 `Position` +
+  `Entities`，**不在区块 NBT 里**。所以 `loadWorld` 现在把同一批 region 名字读两次（一次方块、
+  一次实体），实体 region 不存在就是空数组，不是错误。
+- **朝向**：场景的 mob 矩阵约定「模型正面朝 −Z」，原版 yaw 0 朝 +Z，`LivingEntityRenderer` 是
+  `rotateY(180 − yaw)`。照抄这一行就是全部换算——再用 `atan2` 推一遍只会多出第二套微妙不同的约定。
+- **盒子照抄，不凭感觉**：`entity/animalParts.js` 是 `CowModel` / `PigModel` / `SheepModel` +
+  `SheepFurModel` / `AdultChickenModel` 里每一条 `addBox` 的直译，包括羊身上那两个
+  `CubeDeformation` 和 `QuadrupedModel.createLegs` 按动物挑的镜像腿。牛的头有吻和两只角，一个部位
+  挂多个盒子，所以 `buildRig` 现在收盒子列表和静态 `PartPose.rotation`。
+- **`CubeDeformation` 只放大几何、不放大 UV**：羊毛贴图是按**没膨胀**的 8×16×6 摊开的，
+  用膨胀后的 11.5×19.5×9.5 去算展开就跑到 64×32 贴图外面，羊的毛会出现透明洞。
+  现在每个盒子可以自带 `uv` 尺寸。
+- **一份看得见的存档**：演示存档零实体，所以 `public/world_srv` 里放了一份 26.4 服务端用
+  `/summon` 亲手写出来的 region：一排动物、盔甲架、村民、展示框、画、箱子、写了字的告示牌、
+  点着的熔炉、床。`?base=world_srv` 载入它；资产仍然读 `world/`。
+
+故意留着的缺口：村民、展示框、画直接不进 `SAVE_KINDS`（宁可不画，不画错）；动物是静止的
+（存档只给一个姿态，走路循环是 `setupAnim` 的事）；`NoAI` 存下来了但没解释；气候变体
+（`pig_cold` / `cow_warm` …）一律取 temperate 贴图。
+
+验证：`scripts/entity-test.mjs`（47 条）逐字节读随包 `.mca`，核对数量、坐标、朝向换算、每种模型
+对原版数字的包围盒，以及羊的顶点确实落在两个不同的图集格里。六张定格在 `out/ent_*.png`。
+
+## 九、光影包（只做了研究，没写代码）
+
+`docs/SHADERPACKS.zh-CN.md` 回答这一轮带过来的那个问题。简述：光影包是一整条**管线**、不是一个着色器——
+shadow → gbuffers（MRT）→ deferred → composite → final，带 `colortex0..15`、`mc_Entity` 顶点属性，
+GLSL 是照着 `#version 330 compatibility` 写的。现在的向前渲染器装不下；WebGL2 原则上能承载延迟渲染器，
+但没有 compute 阶段、也没有 `sampler2DShadow`；WebGPU 特性够，但每个程序都得翻成 WGSL。
+
+那份文档里记了建议：保留忠于 26.4 的向前路径；如果光影包变成硬需求，先把子集写成白纸黑字
+（`colortex0..7`、无 compute、无 `shadowcolor`、`RGBA16F`/`RGBA8`），再拿两张真包当验收集。
+最便宜且诚实的下一步是自己做一遍阴影 pass，并标明这是对原版的刻意偏离，而不是包装成「支持光影包」。
+这一轮没有落地任何代码。
+
+## 十、需要拍板的两件事
 
 - 这一轮四个中文提交要不要改写？它们的 hash 与另一台机器的提交交错，改写会连带改别人的 hash。
   当前做法：历史不动，从这次起用英文 conventional commit。

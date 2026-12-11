@@ -20,6 +20,7 @@ import { loadTimelines, tickFromHour, atmosphericFog, renderDistanceFog, rgbOf }
 import { lightmapParams } from './lightmap.js';
 import { sunDir } from './sky.js';
 import { buildStars, buildSunriseFan, placeSunriseFan, starRotation, buildSunQuad, buildMoonQuad, sunAngleOf } from './skymesh.js';
+import { loadEntities } from './entities.js';
 import { buildMobGeometry, mobBones, mobAnimPose, MOBS_SAMPLE, mobClipPose, clipLength, WORLD_CLIPS } from './mobs.js';
 import { BRAIN_SAMPLE, brainHit } from './brain.js';
 import { mat } from '../lib/mat4.js';
@@ -94,17 +95,22 @@ export class WorldScene {
   info() { return this.backend.info(); }
 
   /* ── 载入：资源 → 区块 → 逐区块网格与上传（每块让出主线程） ── */
-  async load({ base = 'world', radius = 4, regions = ['r.0.0', 'r.0.-1', 'r.-1.0'], onProgress } = {}) {
+  async load({ base = null, radius = 4, regions = ['r.0.0', 'r.0.-1', 'r.-1.0'], onProgress } = {}) {
+    /* ?base=world_srv：换一份存档（演示存档零实体，实体那块要另一份才看得见）。
+     * 只换「区块 + 实体」，资产（方块表、图集、时间曲线、日月雨雪）永远读 world/：
+     * 换存档不该顺手换掉一套贴图。 */
+    base = base || new URLSearchParams(location.search).get('base') || 'world';
+    const assetBase = 'world';
     const t0 = performance.now();
-    const assets = await loadAssets(base);
+    const assets = await loadAssets(assetBase);
     /* ?tint=flat：不挂群系表，退回旧的固定近似色 —— 只用来拍「着色前/后」对照 */
     const flatTint = new URLSearchParams(location.search).get('tint') === 'flat';
     const [world, biomes, env, sunImg, moonImg] = await Promise.all([
       loadWorld({ base, regions, radius }),
-      flatTint ? null : loadBiomes(base),
-      loadTimelines(`${base}/timelines.min.json`),
-      loadImage(`${base}/env/sun.png`),
-      loadImage(`${base}/env/moon_phases.png`),
+      flatTint ? null : loadBiomes(assetBase),
+      loadTimelines(`${assetBase}/timelines.min.json`),
+      loadImage(`${assetBase}/env/sun.png`),
+      loadImage(`${assetBase}/env/moon_phases.png`),
     ]);
     world.biomes = biomes;
     /* 天空/雾/云的时间曲线（Timelines.OVERWORLD_DAY 烘出来的） */
@@ -118,8 +124,8 @@ export class WorldScene {
     this.backend.setCelestial({ sun: sunImg, moon: moonImg });
     /* 雨/雪贴图：原版 textures/environment/rain.png / snow.png（64×256） */
     const [rainImg, snowImg] = await Promise.all([
-      loadImage(`${base}/env/rain.png`).catch(() => null),
-      loadImage(`${base}/env/snow.png`).catch(() => null),
+      loadImage(`${assetBase}/env/rain.png`).catch(() => null),
+      loadImage(`${assetBase}/env/snow.png`).catch(() => null),
     ]);
     this.backend.setWeatherTextures?.({ rain: rainImg, snow: snowImg });
     /* 调试闸门：?skyext=off 同时关掉星野和扇形，用来给色差做对照 */
@@ -135,6 +141,11 @@ export class WorldScene {
     buildLight(world, { src: new URLSearchParams(location.search).get('lightsrc') || 'auto' });
     this.world = world;
     this.assets = assets;
+    /* 存档实体：只把图集里有骨架的类型加进场景，别的类型留在 world.entities 里等注册。
+     * 重新载入世界时先清掉上一批（用户手动加的 mob 不动）。 */
+    this.saveMobs = (world.entities || []).filter((e) => this.mobMeta?.kinds?.[e.kind]);
+    this.mobs = this.mobs.filter((m) => !m.fromSave);
+    for (const e of this.saveMobs) this.addMob({ ...e, fromSave: true });
     const loadMs = performance.now() - t0;
 
     const t1 = performance.now();
@@ -173,7 +184,7 @@ export class WorldScene {
     this.animVerts = 0;
     /* 云：原版是 12×4×12 的格子方块，格子在哪儿由 clouds.png 的 alpha 决定（bake 成位图）。
      * 位图只有 11 KB，不管开关都先加载 —— 否则用 ?clouds=off 打开再点开视图菜单的云层，没有数据可建 */
-    this.cloudCells = await loadCloudCells(`${base}/clouds.min.json`);
+    this.cloudCells = await loadCloudCells(`${assetBase}/clouds.min.json`);
     this.cloudMesh = null;
     this.cloudKey = '';
     /* 视距边缘要藏进雾里，否则会看到世界的「切面」。距离按 FogRenderer.setupFog 的
