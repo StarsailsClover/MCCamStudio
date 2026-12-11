@@ -6,7 +6,7 @@
  */
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { channelsOf } from '../lib/curve.js';
-import { layoutChannel, hitTest, dragKeyValue, dragTangent, xToT } from '../lib/curveView.js';
+import { layoutChannel, hitTest, dragKeyValue, dragTangent, xToT, zoomView } from '../lib/curveView.js';
 import { Spline, MousePointer2, Plus, Trash2 } from './icons.jsx';
 
 const H = 110;
@@ -18,6 +18,8 @@ export default function Curve({ track, sel, ch: chProp, onCh, onValue, onTangent
   const [localCh, setLocalCh] = useState(null);
   const drag = useRef(null);
   const layRef = useRef(null);
+  /* null = 整条轨道；[t0,t1] = 放大到这一段（滚轮缩放、Shift 滚轮/中键平移） */
+  const [view, setView] = useState(null);
   const channels = channelsOf(track);
   /* 受控：外部（时间轴/状态）选的通道优先；找不到就落回第一条 */
   const want = chProp ? channels.find((c) => c.bone === chProp.bone && c.axis === chProp.axis) : null;
@@ -42,6 +44,32 @@ export default function Curve({ track, sel, ch: chProp, onCh, onValue, onTangent
     setW(el.clientWidth || 280);
     return () => ro.disconnect();
   }, []);
+
+  /* 换通道就回到全览：上一个通道的缩放窗口对这条曲线没有意义 */
+  useEffect(() => { setView(null); }, [ch && ch.id]);
+
+  useEffect(() => {
+    const el = cvRef.current;
+    if (!el || !track) return undefined;
+    const dur = Math.max(track.duration || 1, 1e-6);
+    const onWheel = (e) => {
+      const lay = layRef.current;
+      e.preventDefault();
+      const cur = lay ? [lay.t0, lay.t1] : [0, dur];
+      if (e.shiftKey) {
+        const span = cur[1] - cur[0];
+        const dt = (e.deltaY / 400) * span;
+        const a = Math.max(0, Math.min(dur - span, cur[0] + dt));
+        setView([a, a + span]);
+        return;
+      }
+      const r = el.getBoundingClientRect();
+      const t = lay ? xToT(lay, e.clientX - r.left) : dur / 2;
+      setView(zoomView(cur, dur, t, e.deltaY > 0 ? 1.25 : 0.8));
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [track]);
 
   useEffect(() => {
     const cv = cvRef.current;
@@ -71,7 +99,7 @@ export default function Curve({ track, sel, ch: chProp, onCh, onValue, onTangent
     layRef.current = null;
     if (!track || !ch) return;
 
-    const lay = layoutChannel(track, ch.bone, ch.axis, w, h);
+    const lay = layoutChannel(track, ch.bone, ch.axis, w, h, view);
     layRef.current = lay;
 
     /* 网格：上下界两条虚线，中间一条零位（有零就画） */
@@ -89,6 +117,7 @@ export default function Curve({ track, sel, ch: chProp, onCh, onValue, onTangent
     g.stroke();
 
     for (const k of lay.keys) {
+      if (!k.visible || k.i !== sel) continue;
       /* 手柄：两条短线 + 两个圈，钉住的实心、自动的空心 */
       if (k.hIn) {
         g.strokeStyle = C.handle;
@@ -106,18 +135,20 @@ export default function Curve({ track, sel, ch: chProp, onCh, onValue, onTangent
       }
     }
     for (const k of lay.keys) {
+      if (!k.visible) continue;
       const on = k.i === sel;
       g.fillStyle = on ? C.keyOn : C.key;
       g.fillRect(k.x - 3.5, k.y - 3.5, 7, 7);
       if (on) { g.strokeStyle = C.curve; g.lineWidth = 2; g.strokeRect(k.x - 5, k.y - 5, 10, 10); }
     }
-  }, [track, ch, w, sel, height]);
+  }, [track, ch, w, sel, height, view]);
 
   /* 无头测试要能点到某个关键帧：把画布坐标系里的落点递出去 */
   useEffect(() => {
     window.__curve = () => ({
       w, ch: ch && ch.id,
       lo: layRef.current?.lo, hi: layRef.current?.hi,
+      t0: layRef.current?.t0, t1: layRef.current?.t1,
       keys: (layRef.current?.keys || []).map((k) => ({ i: k.i, x: k.x, y: k.y, t: k.t, v: k.v, hIn: k.hIn, hOut: k.hOut })),
     });
   }, [w, ch, track, sel]);
@@ -131,7 +162,14 @@ export default function Curve({ track, sel, ch: chProp, onCh, onValue, onTangent
     const lay = layRef.current;
     if (!lay || !ch) return;
     const { x, y } = at(e);
-    const hit = hitTest(lay, x, y);
+    /* 中键 / Alt+左键：平移视窗（不选帧、不改值） */
+    if (e.button === 1 || e.altKey) {
+      e.preventDefault();
+      cvRef.current.setPointerCapture?.(e.pointerId);
+      drag.current = { kind: 'pan', x0: x, t0: lay.t0, t1: lay.t1 };
+      return;
+    }
+    const hit = hitTest(lay, x, y, 7, sel);
     if (!hit) return;
     cvRef.current.focus?.();
     onGestureStart?.();
@@ -145,6 +183,13 @@ export default function Curve({ track, sel, ch: chProp, onCh, onValue, onTangent
     const d = drag.current, lay = layRef.current;
     if (!d || !lay || !ch) return;
     const { x, y } = at(e);
+    if (d.kind === 'pan') {
+      const span = d.t1 - d.t0;
+      const dt = -((x - d.x0) / lay.iw) * span;
+      const a = Math.max(0, Math.min(lay.dur - span, d.t0 + dt));
+      setView([a, a + span]);
+      return;
+    }
     if (d.kind === 'key') onValue?.(ch.bone, ch.axis, d.i, dragKeyValue(lay, y), gid.current);
     else onTangent?.(ch.bone, ch.axis, d.i, dragTangent(lay, d.i, d.side, x, y), d.side, gid.current);
   };
@@ -190,6 +235,8 @@ export default function Curve({ track, sel, ch: chProp, onCh, onValue, onTangent
         <Spline size={9} /> 切线
         <Plus size={9} /> 双击插帧
         <Trash2 size={9} /> Del
+        <span className="curve-zoom">滚轮缩放 · Shift 滚轮平移</span>
+        {view && <button type="button" className="curve-fit" onClick={() => setView(null)}>全览</button>}
       </div>
       <canvas
         ref={cvRef}

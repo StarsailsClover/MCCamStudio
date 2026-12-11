@@ -447,6 +447,36 @@ ok('换一帧手臂角度不一样', Math.abs(f30.pose.rarm.rz - wave.pose.rarm.
   await new Promise((r) => setTimeout(r, 300));
   await page.screenshot({ path: 'out/shell-stitch.png' });
 
+  /* ── 曲线缩放 / 平移 ── */
+  const wheel = async (dx, dy, shift = false) => {
+    return page.evaluate(({ dx, dy, shift }) => {
+      const c = document.querySelector('canvas.curve');
+      const r = c.getBoundingClientRect();
+      c.dispatchEvent(new WheelEvent('wheel', {
+        deltaY: dy, deltaX: dx, shiftKey: shift, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2,
+        bubbles: true, cancelable: true,
+      }));
+      return true;
+    }, { dx, dy, shift });
+  };
+  const full = await page.evaluate(() => ({ ...window.__curve(), dur: window.__anim().track.duration }));
+  for (let i = 0; i < 6; i++) await wheel(0, -120);
+  await new Promise((r) => setTimeout(r, 250));
+  const zoomed = await page.evaluate(() => window.__curve());
+  ok('滚轮放大到局部视窗', zoomed.t0 > 0.05 && zoomed.t1 < full.dur - 0.05 && zoomed.t1 - zoomed.t0 < full.dur * 0.55,
+    `${full.t0?.toFixed(2)}–${full.t1?.toFixed(2)} → ${zoomed.t0?.toFixed(2)}–${zoomed.t1?.toFixed(2)}`);
+  const cvEl = await page.$('.curve-wrap');
+  if (cvEl) await cvEl.screenshot({ path: 'out/shell-curve-zoom.png' });
+  await wheel(0, 80, true);
+  await new Promise((r) => setTimeout(r, 250));
+  const panned = await page.evaluate(() => window.__curve());
+  ok('Shift 滚轮平移视窗', Math.abs(panned.t0 - zoomed.t0) > 0.01 && Math.abs((panned.t1 - panned.t0) - (zoomed.t1 - zoomed.t0)) < 0.01,
+    `${zoomed.t0?.toFixed(2)} → ${panned.t0?.toFixed(2)}`);
+  await page.evaluate(() => document.querySelector('.curve-fit')?.click());
+  await new Promise((r) => setTimeout(r, 250));
+  const reset = await page.evaluate(() => window.__curve());
+  ok('全览回到整条轨道', reset.t0 === 0 && Math.abs(reset.t1 - full.dur) < 1e-6, `${reset.t0}–${reset.t1}`);
+
   /* ── 撤销 / 重做 ── */
   const histBefore = await page.evaluate(() => window.__animHist());
   ok('编辑之后有可撤销的步骤', histBefore.undo > 0, JSON.stringify(histBefore));

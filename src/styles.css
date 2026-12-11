@@ -703,3 +703,6 @@ input[type="range"]:hover::-webkit-slider-thumb { background: #e6e6e6; }
 
 
 .world-legacy { height: 20px; padding: 0 6px; text-decoration: none; display: inline-flex; align-items: center; }
+.curve-hint .curve-zoom { margin-left: auto; opacity: .8; }
+.curve-hint .curve-fit { border: 0; background: none; color: var(--sel-hi); font-size: 9.5px; padding: 0 2px; cursor: pointer; }
+.curve-hint .curve-fit:hover { text-decoration: underline; }

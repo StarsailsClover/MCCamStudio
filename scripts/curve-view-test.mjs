@@ -1,7 +1,7 @@
 /* 曲线视图的布局 / 命中 / 拖拽换算（纯函数层）
  * 这一层错了，手感就是「拖不到、拖反了」，而画面上只表现为一根线乱动。
  */
-import { layoutChannel, hitTest, dragKeyValue, dragTangent, yOf, xToT, PAD } from '../src/lib/curveView.js';
+import { layoutChannel, hitTest, dragKeyValue, dragTangent, yOf, xToT, zoomView, PAD } from '../src/lib/curveView.js';
 import { setTangent, channelsOf, faceValue } from '../src/lib/curve.js';
 
 let pass = 0, fail = 0;
@@ -79,6 +79,22 @@ console.log('面部通道');
   const sel = setTangent(ft, 1, 'face', 'gazeX', 2.0, 'out');
   ok('面部切线也能钉住', layoutChannel(sel, 'face', 'gazeX', 300, 110).keys[1].pinnedOut === true);
 }
+
+console.log('缩放视窗');
+const V = layoutChannel(track, 'rarm', 'rz', 300, 110, [0.5, 1.5]);
+ok('视窗决定左右边界', Math.abs(V.t0 - 0.5) < 1e-9 && Math.abs(V.t1 - 1.5) < 1e-9);
+ok('视窗左端落在 PAD 上', Math.abs(V.toX(0.5) - PAD.l) < 1e-9, String(V.toX(0.5)));
+ok('视窗右端落在画布内沿', Math.abs(V.toX(1.5) - (300 - PAD.r)) < 1e-9, String(V.toX(1.5)));
+ok('xToT 只在本视窗内', xToT(V, -999) === 0.5 && xToT(V, 9999) === 1.5);
+ok('视窗外不画曲线点', V.pts.every((p) => p.t >= 0.5 - 1e-9 && p.t <= 1.5 + 1e-9));
+ok('值域仍按整条轨道（缩放不跳）', V.lo === L.lo && V.hi === L.hi, `${V.lo}/${V.hi} vs ${L.lo}/${L.hi}`);
+const Z = zoomView([0, 2], 2, 1, 0.5);
+ok('放大锚在光标下', Math.abs((Z[0] + Z[1]) / 2 - 1) < 1e-9, JSON.stringify(Z));
+ok('放大后变窄', Z[1] - Z[0] < 2);
+const Z2 = zoomView([0, 2], 2, 0, 4);
+ok('缩到最小也不越界', Z2[0] === 0 && Z2[1] === 2, JSON.stringify(Z2));
+const Z3 = zoomView([0.2, 0.6], 2, 0.4, 0.2);
+ok('缩小时被夹在轨道内', Z3[0] >= 0 && Z3[1] <= 2, JSON.stringify(Z3));
 
 console.log('空轨道');
 ok('没有轨道也不崩', layoutChannel(null, 'rarm', 'rz', 300, 110).keys.length === 0);
