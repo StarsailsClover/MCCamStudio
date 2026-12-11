@@ -40,6 +40,8 @@ export default function App() {
   const animRef = useRef(animState); animRef.current = animState;
   const [frame, setFrameState] = useState(0);
   const [playing, setPlaying] = useState(false);
+  /* 接缝预演：非空时播放只在 [from,to] 帧之间循环，不动 shot.range */
+  const [seamLoop, setSeamLoop] = useState(null);
   const [ui, setUi] = useState({
     workspace: '布局',
     tree: workspaceTree('布局'),
@@ -80,6 +82,7 @@ export default function App() {
   const uiRef = useRef(ui); uiRef.current = ui;
   const frameRef = useRef(0);
   const playingRef = useRef(false);
+  const seamRef = useRef(null);
   const [camPreview, setCamPreview] = useState(false);
   const offs = useRef({ az: 0, el: 0, zoom: 1, pan: [0, 0], yawAdd: 0, absAz: null, absEl: null, absDist: null, absYaw: null });
   const modalRef = useRef(null);
@@ -99,6 +102,16 @@ export default function App() {
   }, []);
 
   const setPlayingSafe = useCallback((v) => { playingRef.current = v; setPlaying(v); }, []);
+  const playSeam = useCallback((from, to) => {
+    const r = { from: Math.min(from, to), to: Math.max(from, to) };
+    seamRef.current = r;
+    setSeamLoop(r);
+    setFrame(r.from);
+    playingRef.current = true;
+    setPlaying(true);
+  }, []);
+  /* 退出预演顺手暂停：否则会接着播整场，用户会以为「停不下来」 */
+  const stopSeam = useCallback(() => { seamRef.current = null; setSeamLoop(null); setPlayingSafe(false); }, []);
 
   const syncLive = useCallback(() => {
     const s = evalShot(shotRef.current, frameRef.current);
@@ -151,11 +164,16 @@ export default function App() {
 
   tickRef.current = (dt) => {
     if (!playingRef.current) return;
-    const [a, b] = shotRef.current.range;
+    const seam = seamRef.current;
+    const [a, b] = seam ? [seam.from, seam.to] : shotRef.current.range;
     let f = frameRef.current + (dt / 1000) * FPS;
     if (f > b) {
-      if (uiRef.current.loop) f = a + ((f - a) % Math.max(1, b - a));
+      /* 接缝预演永远循环：它本来就是拿来反复看那 0.35 秒的 */
+      if (seam || uiRef.current.loop) f = a + ((f - a) % Math.max(1, b - a));
       else { f = b; playingRef.current = false; setPlaying(false); }
+    }
+    if (seam && (f < a - 0.5 || f > b + 0.5)) {
+      seamRef.current = null; setSeamLoop(null);
     }
     frameRef.current = f;
     const now = performance.now();
@@ -570,6 +588,7 @@ export default function App() {
     /* 播放与帧时间：给 perf-check 用的最小钩子 */
     window.__play = (on) => setPlayingSafe(!!on);
     window.__playing = () => playingRef.current;
+    window.__seam = () => seamRef.current;
     window.__perf = () => engine.perf;
     window.__ops = () => opsRef.current.map(({ id, label, menu, key, checked }) => ({ id, label, menu, key, checked: !!checked }));
     window.__op = (id) => { const o = opsRef.current.find((x) => x.id === id); if (o) o.run(); return !!o; };
@@ -613,6 +632,7 @@ export default function App() {
   };
 
   const ctx = {
+    seamLoop, playSeam, stopSeam,
     engine, shot, setShot, frame, setFrame, playing, setPlaying: setPlayingSafe,
     ui, patchUi, live, view, ops, runOp, openContext,
     /* 视口点选要的是「此刻」的姿态，跟渲染循环同一份计算 */
@@ -671,7 +691,7 @@ export default function App() {
     /* 时间轴点通道行 → 曲线跟着切过去 */
     animPickChannel: (b, ax) => setAnimState((a) => pickChannel(a, b, ax)),
     /* 把当前下拉里的动作接在轨道末尾（过渡秒数由面板给） */
-    animAppend: (id, blend) => setAnimState((a) => appendAction(a, id, blend)),
+    animAppend: (id, blend, trim) => setAnimState((a) => appendAction(a, id, blend, trim)),
     animBone: (b, ax) => boneValue(animRef.current, b, ax),
     ...areaCtx,
   };

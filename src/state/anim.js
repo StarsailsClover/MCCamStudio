@@ -9,7 +9,7 @@ import { cloneTrack, insertKey, removeKeys, setChannel, setFace } from '../lib/e
 import { faceValue } from '../lib/curve.js';
 import { setTangent, clearTangent } from '../lib/curve.js';
 import { applyTrack } from '../lib/timeline.js';
-import { joinTracks } from '../lib/stitch.js';
+import { joinTracks, trimTrack } from '../lib/stitch.js';
 import { idlePose } from '../lib/pose.js';
 import { blinkAt } from '../lib/blink.js';
 import { gazeAt } from '../lib/gaze.js';
@@ -35,9 +35,10 @@ export function copyAction(anim, id = anim.action) {
 }
 
 /** 把某个动作接在轨道末尾。没有轨道时等同复制（第一段不需要过渡）。 */
-export function appendAction(anim, id = anim.action, blend = 0.35) {
-  const b = ACTION_BY_ID[id];
-  if (!b) return anim;
+export function appendAction(anim, id = anim.action, blend = 0.35, trim = 'full') {
+  const src = ACTION_BY_ID[id];
+  if (!src) return anim;
+  const b = trimTrack(src, trim);
   if (!anim.track) return { ...anim, action: id, track: cloneTrack(b), sel: 0, ch: null };
   const at = anim.track.keys[anim.track.keys.length - 1]?.t ?? 0;
   const track = joinTracks(anim.track, b, { blend });

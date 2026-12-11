@@ -296,6 +296,7 @@ function ObjectTab({ ctx, fileRef }) {
   const [blend, setBlend] = useState(0.35);
   /* 要接上去的动作：不能复用「动作预览」下拉 —— 换它会把现有轨道丢掉 */
   const [seg, setSeg] = useState('talk');
+  const [trim, setTrim] = useState('full');
   return (
     <>
       <Panel title="角色" icon={Box}>
@@ -341,11 +342,19 @@ function ObjectTab({ ctx, fileRef }) {
           </select>
         </div>
         <div className="row tight">
+          <label>取段</label>
+          <select className="sel fill" data-act="trim" value={trim} onChange={(e) => setTrim(e.target.value)} title="只取这段动作的一截再接上去">
+            <option value="full">整段</option>
+            <option value="first">前半段</option>
+            <option value="second">后半段</option>
+          </select>
+        </div>
+        <div className="row tight">
           <label>过渡</label>
           <NumberField value={blend} onChange={setBlend} digits={2} step={0.05} min={0} max={2} unit="s" style={{ width: 74 }} />
           <button
             className="btn fill"
-            onClick={() => ctx.animAppend(seg, blend)}
+            onClick={() => ctx.animAppend(seg, blend, trim)}
             disabled={seg === 'idle'}
             title="把选中的动作接在轨道末尾；接缝是可编辑的一段过渡"
           >拼到末尾</button>

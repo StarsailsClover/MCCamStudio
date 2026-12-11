@@ -8,6 +8,7 @@
  * 这条轨道不循环：拼接的产物是一段成片，结尾回到开头会破坏最后一拍。
  */
 import { faceValue } from './curve.js';
+import { evaluateTrack } from './timeline.js';
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const round = (t) => Math.round(t * 100) / 100;
@@ -76,7 +77,49 @@ export function joinTracks(a, b, { blend = 0.35 } = {}) {
     duration: round(Math.max(tail, off + (b.duration || 0))),
     loop: false,
     keys,
+    /* 接缝留在数据里：时间轴据此画高亮带，不用再猜「哪一帧是拼出来的」 */
+    seams: [...(a.seams || []), round(base)],
   };
+}
+
+/**
+ * 只取一段：把轨道裁到 [from, to] 并重定到 0 开始。
+ * 边界上没有关键帧时用求值补一帧 —— 否则截断处会直接跳到下一帧的姿势，
+ * 看起来像「裁剪把动作剪坏了」。补出来的帧继承 smooth（默认过渡）。
+ */
+export function sliceTrack(track, from = 0, to = track?.duration || 0) {
+  if (!track) return null;
+  const dur = track.duration || 0;
+  const a = Math.max(0, Math.min(from, dur));
+  const b = Math.max(a + 0.01, Math.min(to, dur));
+  const inside = track.keys.filter((k) => k.t > a + 0.005 && k.t < b - 0.005);
+  const edge = (t) => {
+    const ev = evaluateTrack(track, t);
+    return { t: 0, pose: ev.pose || {}, face: ev.face || {} };
+  };
+  const keys = [];
+  const head = inside[0] && Math.abs(inside[0].t - a) < 0.005 ? clone(inside[0]) : edge(a);
+  head.t = 0;
+  keys.push(head);
+  for (const k of inside) {
+    if (Math.abs(k.t - a) < 0.005) continue;
+    keys.push({ ...clone(k), t: round(k.t - a) });
+  }
+  const tail = edge(b);
+  tail.t = round(b - a);
+  if (Math.abs(tail.t - keys[keys.length - 1].t) > 0.005) keys.push(tail);
+  return {
+    ...clone(track), id: 'custom', builtin: false, loop: false,
+    name: `${track.name || '动作'}·取段`,
+    duration: round(b - a), keys,
+  };
+}
+
+/** 按面板上的三档取段 */
+export function trimTrack(track, mode = 'full') {
+  if (!track || mode === 'full') return track ? clone(track) : null;
+  const d = track.duration || 0;
+  return mode === 'first' ? sliceTrack(track, 0, d / 2) : sliceTrack(track, d / 2, d);
 }
 
 /** 接缝在拼接后的帧号（A 最后一帧），用来把选中态落到用户最想改的地方 */

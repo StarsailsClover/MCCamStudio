@@ -352,6 +352,43 @@ ok('换一帧手臂角度不一样', Math.abs(f30.pose.rarm.rz - wave.pose.rarm.
   }, preS.lastT);
   /* 这一段在接缝之后由 B 自己继续动；用来兜底「拼完根本没接上」 */
   ok('拼接后角色继续动', seamMove.d > 0.01, `maxΔ=${seamMove.d.toFixed(3)}`);
+
+  /* ── 接缝预演：高亮带 + 只循环那一段 ── */
+  const band = await page.evaluate(() => ({
+    bands: document.querySelectorAll('.tl-seam').length,
+    seams: window.__anim().track.seams,
+  }));
+  ok('时间轴画出接缝带', band.bands === 1 && band.seams?.length === 1, JSON.stringify(band));
+
+  const f0 = Math.round(preS.lastT * 30);
+  const f1 = Math.round(postS.nextT * 30);
+  await page.evaluate(() => document.querySelector('.tl-seam').click());
+  await new Promise((r) => setTimeout(r, 250));
+  const run = await page.evaluate(() => ({ loop: window.__seam(), frame: window.__frameNow(), playing: window.__playing() }));
+  ok('点接缝带 → 跳到接缝并开始播放', run.playing && run.loop?.from === f0 && run.frame >= f0 && run.frame <= f1,
+    JSON.stringify({ ...run, f0, f1 }));
+
+  await new Promise((r) => setTimeout(r, 900));
+  const later = await page.evaluate(() => ({ loop: window.__seam(), frame: window.__frameNow(), playing: window.__playing() }));
+  ok('预演只在接缝区间内循环', !!later.loop && later.playing && later.frame >= f0 && later.frame <= f1,
+    JSON.stringify({ ...later, f0, f1 }));
+
+  await page.screenshot({ path: 'out/shell-seam-band.png' });   /* 正在预演：带子是选中色 */
+  await page.evaluate(() => document.querySelector('.tl-seam').click());
+  await new Promise((r) => setTimeout(r, 200));
+  const stopped = await page.evaluate(() => ({ loop: window.__seam(), playing: window.__playing() }));
+  ok('再点一次退出并暂停', !stopped.loop && !stopped.playing, JSON.stringify(stopped));
+
+  /* ── 逐段裁剪：只接前半段 ── */
+  const beforeTrim = await page.evaluate(() => window.__anim().track.duration);
+  await page.select('[data-act="trim"]', 'first');
+  await new Promise((r) => setTimeout(r, 150));
+  await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === '拼到末尾')?.click());
+  await new Promise((r) => setTimeout(r, 500));
+  const trimmed = await page.evaluate(() => ({ dur: window.__anim().track.duration, seams: window.__anim().track.seams?.length }));
+  const delta = trimmed.dur - beforeTrim;
+  ok('前半段只接进 3 秒（+ 过渡）', delta > 3.0 && delta < 3.5, `+${delta.toFixed(2)}s`);
+  ok('第二次拼接多一条接缝', trimmed.seams === 2, String(trimmed.seams));
   await page.evaluate(() => { const b = document.querySelector('.props .body'); if (b) b.scrollTop = 0; });
   await new Promise((r) => setTimeout(r, 300));
   await page.screenshot({ path: 'out/shell-stitch.png' });

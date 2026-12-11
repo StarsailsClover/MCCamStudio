@@ -2,7 +2,7 @@
  * 这一层错的表现是「拼完角色瞬间跳一下」或「中间空半秒」，
  * 在成片里都不好定位，所以先钉数据。
  */
-import { joinTracks, poseGap, seamSeconds, seamKey } from '../src/lib/stitch.js';
+import { joinTracks, poseGap, seamSeconds, seamKey, sliceTrack, trimTrack } from '../src/lib/stitch.js';
 import { channelsOf } from '../src/lib/curve.js';
 import { evaluateTrack } from '../src/lib/timeline.js';
 
@@ -59,6 +59,31 @@ ok('首帧不在 0 的 B 也对齐到接缝', (() => {
   const j = joinTracks(A, B3, { blend: 0.3 });
   return Math.abs(j.keys[2].t - 1.3) < 1e-9;
 })());
+
+console.log('取段');
+{
+  const S = sliceTrack(A, 0, 0.5);
+  ok('取段后时长 = 截取长度', Math.abs(S.duration - 0.5) < 1e-9, String(S.duration));
+  ok('取段从头开始', S.keys[0].t === 0);
+  ok('取段末尾有边界帧', Math.abs(S.keys[S.keys.length - 1].t - 0.5) < 1e-9, String(S.keys[S.keys.length - 1].t));
+  ok('末尾值 = 原轨道在 0.5s 的求值', Math.abs((S.keys[S.keys.length - 1].pose.rarm?.rz || 0) - evaluateTrack(A, 0.5).pose.rarm.rz) < 1e-6);
+  const S2 = sliceTrack(A, 0.5, 1);
+  ok('后半段重定到 0', S2.keys[0].t === 0 && Math.abs(S2.duration - 0.5) < 1e-9);
+  ok('后半段首值 = 原轨道在 0.5s 的值', Math.abs((S2.keys[0].pose.rarm?.rz || 0) - evaluateTrack(A, 0.5).pose.rarm.rz) < 1e-6);
+  ok('trimTrack first 取前半', Math.abs(trimTrack(A, 'first').duration - 0.5) < 1e-9);
+  ok('trimTrack full 原样', trimTrack(A, 'full').duration === 1);
+}
+
+console.log('接缝记录');
+{
+  const J3 = joinTracks(A, B, { blend: 0.35 });
+  ok('拼接记下接缝', Array.isArray(J3.seams) && J3.seams.length === 1 && J3.seams[0] === 1, JSON.stringify(J3.seams));
+  const J4 = joinTracks(J3, B, { blend: 0.3 });
+  ok('多次拼接累积接缝', J4.seams.length === 2, JSON.stringify(J4.seams));
+  const S3 = trimTrack(B, 'second');
+  const J5 = joinTracks(A, S3, { blend: 0.3 });
+  ok('接上取段后的动作时长更短', J5.duration < joinTracks(A, B, { blend: 0.3 }).duration, `${J5.duration}`);
+}
 
 console.log(`\nstitch-test: ${pass} pass / ${fail} fail`);
 process.exit(fail ? 1 : 0);

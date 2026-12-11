@@ -61,6 +61,11 @@ export default function Timeline({ node, ctx }) {
   /* 角色轨道也上图：每个非零通道一行，点一行就把曲线切过去。
    * 键落在 t 秒，帧号 = t × FPS。 */
   const charCh = anim?.track ? channelsOf(anim.track) : [];
+  /* 接缝：joinTracks 记下的时间点 + 它到下一帧的跨度（就是那段过渡） */
+  const seams = (anim?.track?.seams || []).map((t) => {
+    const next = anim.track.keys.find((k) => k.t > t + 0.004);
+    return { t, end: next ? next.t : t + 0.35 };
+  }).filter((s0) => s0.end > s0.t + 0.004);
 
   const ticks = Array.from({ length: Math.floor(span / step) + 1 }, (_, i) => start + i * step);
   const majors = Array.from({ length: Math.floor(span / (step * 3)) + 1 }, (_, i) => start + i * step * 3);
@@ -102,6 +107,9 @@ export default function Timeline({ node, ctx }) {
           {/* 左：通道名 */}
           <div className="tl-names">
             <div className="tl-namehd" style={{ height: RULER_H }} />
+            {seams.length > 0 && (
+              <div className="tl-name grp" style={{ height: ROW_H }}>接缝预演</div>
+            )}
             {charCh.length > 0 && (
               <>
                 <div className="tl-name grp" style={{ height: ROW_H }}>角色动作</div>
@@ -142,6 +150,29 @@ export default function Timeline({ node, ctx }) {
             </div>
 
             <div className="tl-lanes">
+              {seams.length > 0 && (
+                <div className="tl-lane grp seam-lane" style={{ height: ROW_H }}>
+                  {seams.map((s0, i) => {
+                    const f0 = Math.round(s0.t * FPS);
+                    const f1 = Math.round(s0.end * FPS);
+                    const on = ctx.seamLoop && ctx.seamLoop.from === f0 && ctx.seamLoop.to === f1;
+                    return (
+                      <span
+                        key={i}
+                        className={`tl-seam ${on ? 'on' : ''}`}
+                        data-seam={i}
+                        style={{ left: `${pct(f0)}%`, width: `${Math.max(1.5, pct(f1) - pct(f0))}%` }}
+                        title={`接缝 ${(s0.end - s0.t).toFixed(2)}s · 点击循环预演`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (on) ctx.stopSeam();
+                          else ctx.playSeam(f0, f1);
+                        }}
+                      />
+                    );
+                  })}
+                </div>
+              )}
               {charCh.length > 0 && (
                 <>
                   <div className="tl-lane grp" style={{ height: ROW_H }} />
