@@ -586,3 +586,14 @@
   否则右眼往左看会画到鼻梁 u12，像第三只眼。
 - 取舍：贴图路线只有整 texel 位移，gaze 会一格一格跳；亚像素要等后续把
   `irisQuads` 的纹理面板接进双后端，不能再拿 `buildEyePair` 顶。
+
+## 2026-12-12 第二十四批：TNPmeme 式 decal 眼层 + 真机 WebGPU
+
+- 主脸不再走整张 64×64 重绘：`faceLayers.js` 把虹膜、眼皮、睫毛拆成独立 quad，底图只烘嘴/眉。
+- 虹膜从原皮肤 `u10/u13` 取 1×2 真像素；`gaze` 做 ±0.5 texel 横向、±0.275 纵向亚像素位移；闭眼时眼皮压满眼带，睫毛条只在闭眼出现。
+- 眼层 z=4.530/4.531/4.532，位于头发外壳 4.52 外 0.01；GL2 绘制时加 polygon offset，避免体素侧壁插进眼窝。
+- 面板：8×8 预览改为底图 + 真实虹膜 sprite 合成，青框标 2×2 眼窝；新增虹膜来源（原皮肤 / 镜像左眼）和虹膜加深。Dissociate 右眼原虹膜太接近眼白，默认改为镜像左眼 + 0.35 加深，避免“单眼坏掉”。
+- 测试：`eye-rig-test` 25/25（含镜像 UV、加深 shade）；`test-all --node` 33/33。
+- 真机 WebGPU（本地 Edge / Intel gen-12lp，2026-12-12）：`navigator.gpu` 可用，`faceDecalCount=12`，默认脸、镜像脸、闭眼三张截图均正常；控制台仅一个 404（无关资源）。
+  截图：`D:/Workspace/01-Active/_mccam-eyecheck/out-webgpu-face.png`、`out-webgpu-mirror.png`、`out-webgpu-blink.png`，结果 `out-webgpu.json`。
+- 仍需：WebGPU 面板预览滚动截图（当前视口只截到面板顶部）；右臂材质损坏要在同一组真机截图里复核。

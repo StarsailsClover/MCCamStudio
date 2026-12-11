@@ -81,7 +81,7 @@ TNPmeme 参考结论：主脸走 `eraseIris` + `paintFace`/`irisQuads`；`buildE
 
 ## 8. 2026-12-11 眼层落地（TNPmeme 式独立 quad）
 
-代码提交：`2acab49 feat(face): render iris and lids as independent decal quads`（已 rebase 到 `a0e04f0` 之后）；后续 `03b0171` 预览眼窝框、`07dfa2d` 面板眼带信息。
+代码提交：`2acab49 feat(face): render iris and lids as independent decal quads`（已 rebase）；后续 `03b0171` 预览眼窝框、`07dfa2d` 面板眼带信息、`a514537` 镜像/加深、`43e2168` 默认镜像。
 
 - 新增 `src/lib/faceLayers.js`：`buildFaceLayers(rig,gaze,blinkL,blinkR,{mode})`
   - 虹膜：1×2 texel，直接从原始皮肤的 `u10/u13` 采样；`dx=clamp(gaze.x,-0.5,0.5)`，`dy=clamp(gaze.y*0.5,-0.275,0.275)` 做亚像素位移
