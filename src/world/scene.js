@@ -9,6 +9,7 @@ import { parseStructure } from '../struct/nbtStruct.js';
 import { meshChunk } from './mesher.js';
 import { buildLight, lightFactor, lightBrightness } from './light.js';
 import { pick } from './raycast.js';
+import { destroyProgressPerTick, DIG_DELAY } from './dig.js';
 import { buildCharGeometry, BONE_COUNT, BONE_INDEX, BONES } from '../lib/charGeom.js';
 import { loadCloudCells, cloudScroll, cloudOrigin, buildCloudMesh, cameraCloudPos } from './clouds.js';
 import {
@@ -32,6 +33,7 @@ import { buildStudio } from '../lib/studio.js';
 import { createBackend } from './backends/index.js';
 import { AnimAtlas } from './animtex.js';
 import { buildBookData, buildGlyphData } from './bookmesh.js';
+import { buildSignTextVertices } from './signmesh.js';
 
 /* TEMP DEBUG: 暴露网格函数，定位岩浆 UV */
 
@@ -203,6 +205,7 @@ export class WorldScene {
       this.animTables = [];
     }
     this.animHandle = null;
+    this.signCache = null;
     this.animStamp = -1;
     this.animVerts = 0;
     /* 云：原版是 12×4×12 的格子方块，格子在哪儿由 clouds.png 的 alpha 决定（bake 成位图）。
@@ -301,13 +304,45 @@ export class WorldScene {
       const cn = rawN && makeChunk(rawN);
       if (cn) this.world.chunks.set(k2, cn);
     }
-    const m = meshChunk(c, this.world);
+    this.commitChunk(key, meshChunk(c, this.world));
+  }
+
+  /* 把一块网格挂进渲染列表（首载与重烘共用） */
+  commitChunk(key, m) {
     const rec = { solid: [], water: [], quads: m.quads, wquads: m.wquads };
     if (m.data.length) { const h = this.uploadChunk(m.data); this.chunks.push(h); rec.solid.push(h); }
     if (m.water.length) { const h = this.uploadChunk(m.water, true); this.water.push(h); rec.water.push(h); }
     this.chunkHandles.set(key, rec);
     this.quads += m.quads;
     this.stats = { ...this.stats, chunks: this.world.chunks.size, quads: this.quads };
+  }
+
+  /* 重烘一块：先卸旧的（显存和面数都要退），再按现在的方块数据重新建 */
+  rebuildChunk(cx, cz) {
+    if (!this.world) return;
+    const key = `${cx},${cz}`;
+    const rec = this.chunkHandles.get(key);
+    if (rec) {
+      for (const h of rec.solid) { this.backend.freeChunk?.(h); this.vertBytes -= h.bytes || 0; }
+      for (const h of rec.water) { this.backend.freeChunk?.(h); this.vertBytes -= h.bytes || 0; }
+      this.chunks = this.chunks.filter((h) => !rec.solid.includes(h));
+      this.water = this.water.filter((h) => !rec.water.includes(h));
+      this.chunkHandles.delete(key);
+      this.quads = Math.max(0, this.quads - (rec.quads || 0));
+    }
+    const c = this.world.chunks.get(key);
+    if (!c) return;
+    this.commitChunk(key, meshChunk(c, this.world));
+  }
+
+  /* 改一格方块后重烘它所在的区块；贴着区块边界时把邻居也重烘（面剔除要重算） */
+  rebuildAround(bx, by, bz) {
+    const cx = bx >> 4, cz = bz >> 4;
+    this.rebuildChunk(cx, cz);
+    if ((bx & 15) === 0) this.rebuildChunk(cx - 1, cz);
+    if ((bx & 15) === 15) this.rebuildChunk(cx + 1, cz);
+    if ((bz & 15) === 0) this.rebuildChunk(cx, cz - 1);
+    if ((bz & 15) === 15) this.rebuildChunk(cx, cz + 1);
   }
 
   dropStreamChunk(cx, cz) {
@@ -641,11 +676,11 @@ export class WorldScene {
       const brow = face ? (face.brow || 0) : 0;
       const browH = face ? (face.browH || 0) : 0;
       if (face) {
-        this.lastSkin = paintFaceBase(this.faceRig, mouth, open, brow, browH);
+        this.lastSkin = paintFaceBase(this.faceRig, mouth, open, brow, browH, { holeEyes: true });
         this.backend.updateSkin(this.lastSkin);
         this.lastFaceLayers = buildFaceLayers(
           this.faceRig, face.gaze, face.blinkL || 0, face.blinkR || 0,
-          { mode: face.lashMode || 'brow', irisMode: face.irisMode || 'skin', irisDark: face.irisDark || 0 },
+          { mode: face.lashMode || 'brow', irisMode: face.irisMode || 'skin', irisDark: face.irisDark || 0, irisAlign: face.irisAlign || 0 },
         );
         this.backend.setFaceDecalGeometry(this.lastFaceLayers);
         const lid = face.lidColor || this.faceRig.lid || [220, 220, 220];
@@ -869,20 +904,55 @@ export class WorldScene {
     if (stamp === this.animStamp) return;
     this.animStamp = stamp;
     if (this.animAtlas && this.animAtlas.draw(t)) this.backend.updateAtlas(this.animAtlas.canvas);
-    if (!this.animTables || !this.animTables.length) return;
-    const uvOf = (name) => this.assets?.defs?.uv?.[name];
-    /* 书是普通受光模型，只有符文才走满亮；书跟着桌面所在格的光照走，避免整本发白 */
-    const bookLight = (tb) => (this.world ? this.world.lightPacked(tb.x, tb.y + 1, tb.z) : 15 * 16);
-    const book = buildBookData(this.animTables, t, uvOf, bookLight, charPos);
-    const glyph = buildGlyphData(this.animTables.filter((tb) => this.hasBookshelf(tb)), t, uvOf, eye);
-    if (!book.length && !glyph.length) return;
-    const data = new Float32Array(book.length + glyph.length);
+    let book = new Float32Array(0), glyph = new Float32Array(0);
+    if (this.animTables && this.animTables.length) {
+      const uvOf = (name) => this.assets?.defs?.uv?.[name];
+      /* 书是普通受光模型，只有符文才走满亮；书跟着桌面所在格的光照走，避免整本发白 */
+      const bookLight = (tb) => (this.world ? this.world.lightPacked(tb.x, tb.y, tb.z) : 15 * 16);
+      book = buildBookData(this.animTables, t, uvOf, bookLight, charPos);
+      glyph = buildGlyphData(this.animTables.filter((tb) => this.hasBookshelf(tb)), t, uvOf, eye);
+    }
+    const sign = this.signTextData();
+    const total = book.length + glyph.length + (sign ? sign.length : 0);
+    if (!total) return;
+    const data = new Float32Array(total);
     data.set(book, 0);
     data.set(glyph, book.length);
+    if (sign) data.set(sign, book.length + glyph.length);
     const h = this.backend.uploadChunk(data);
     this.backend.freeChunk?.(this.animHandle);
     this.animHandle = h;
     this.animVerts = data.length / 11;
+  }
+
+  /* 方块实体文字：只处理已经落到 world.blockEntities 的 sign / hanging_sign。
+   * 每个牌子按 NBT 正反面分别生成；文字是纯色四边形，不申请新材质。 */
+  signTextData() {
+    const w = this.world;
+    if (!w || !w.blockEntities || !w.blockEntities.length) return null;
+    if (!this.signCache) this.signCache = new Map();
+    const parts = [];
+    let total = 0;
+    for (const be of w.blockEntities) {
+      if (!be.front && !be.back) continue;
+      const name = w.blockNameAtWorld(be.x, be.y, be.z) || '';
+      if (!/(_wall_sign|_sign|_wall_hanging_sign|_hanging_sign)$/.test(name)) continue;
+      const props = w.propsAtWorld ? (w.propsAtWorld(be.x, be.y, be.z) || {}) : {};
+      const key = `${be.x},${be.y},${be.z}|${name}|${JSON.stringify(props)}|${JSON.stringify(be.front)}|${JSON.stringify(be.back)}`;
+      let v = this.signCache.get(key);
+      if (!v) {
+        const light = w.lightPacked ? w.lightPacked(be.x, be.y, be.z) : 15 * 16;
+        v = new Float32Array(buildSignTextVertices({ name, props, be, x: be.x, y: be.y, z: be.z, light }));
+        this.signCache.set(key, v);
+        if (this.signCache.size > 128) this.signCache.delete(this.signCache.keys().next().value);
+      }
+      if (v.length) { parts.push(v); total += v.length; }
+    }
+    if (!total) return null;
+    const data = new Float32Array(total);
+    let off = 0;
+    for (const p of parts) { data.set(p, off); off += p.length; }
+    return data;
   }
 
   /* 摄影棚几何只在角色挪位时重算：498 个顶点，每帧重建纯属浪费 */
@@ -898,6 +968,47 @@ export class WorldScene {
   /* 视线拾取（Entity.pick）：origin 是眼睛，dir 需归一化，reach 见 raycast.js */
   pickFrom(origin, dir, reach) {
     return this.world ? pick(this.world, origin, dir, reach) : null;
+  }
+
+  /* 挖掘：startDestroyBlock 的起手判定 + continueDestroyBlock 的逐 tick 累加 */
+  digStart(origin, dir, reach = 4.5) {
+    const hit = this.pickFrom(origin, dir, reach);
+    if (!hit || !this.world) return null;
+    const name = this.world.blockNameAtWorld(...hit.block);
+    if (!name) return null;
+    const per = destroyProgressPerTick(name);
+    if (per <= 0) return null;                     /* 硬度 -1：挖不动 */
+    /* startDestroyBlock：一次就能挖穿的直接掉，不进 destroyDelay */
+    if (per >= 1) { this.breakAt(hit.block); return { block: hit.block, broken: true, name }; }
+    this.dig = { block: hit.block, face: hit.face, progress: 0, delay: DIG_DELAY, name };
+    return this.dig;
+  }
+
+  digCancel() { this.dig = null; }
+
+  /* 一个游戏 tick：先扣 destroyDelay，再累加进度 */
+  digTick() {
+    const d = this.dig;
+    if (!d) return null;
+    if (d.delay > 0) { d.delay--; return d; }
+    const name = this.world?.blockNameAtWorld(...d.block);
+    if (!name) { this.dig = null; return null; }    /* 目标已经没了 */
+    d.progress = Math.min(1, d.progress + destroyProgressPerTick(name));
+    if (d.progress >= 1) {
+      const block = d.block;
+      this.dig = null;
+      this.breakAt(block);
+      return { block, broken: true, name };
+    }
+    return d;
+  }
+
+  breakAt(block) {
+    if (!this.world) return;
+    this.world.setBlock(block[0], block[1], block[2], 'minecraft:air');
+    /* 先补光再重烘，否则新露出来的面全按 0 亮度上色（挖出来是个黑洞） */
+    this.world.patchLight(block[0], block[1], block[2]);
+    this.rebuildAround(block[0], block[1], block[2]);
   }
 
   /* 每帧重建的接地阴影，照 26.4 的 EntityRenderer.extractShadow 重写：
@@ -966,3 +1077,5 @@ export class WorldScene {
 
   dispose() { this.backend.dispose?.(); }
 }
+
+

@@ -20,8 +20,9 @@ function isTyping(el) {
   return tag === 'input' || tag === 'textarea' || tag === 'select' || el.isContentEditable;
 }
 
-export function attachPlayerController({ scene, charRef, camRef, window: win }) {
-  if (!scene || !charRef || !camRef || !win) throw new Error('attachPlayerController: missing scene/char/cam');
+export function attachPlayerController({ scene, charRef, camRef, window: win = window }) {
+  if (!charRef || !win) throw new Error('attachPlayerController: missing char/window');
+  if (!camRef) camRef = { current: { az: 0, el: 0.3, dist: 10 } };
 
   const keys = new Set();
   const state = { grounded: false, vy: 0, sprint: false, ticks: 0 };
@@ -29,7 +30,7 @@ export function attachPlayerController({ scene, charRef, camRef, window: win }) 
   let last = 0;
   let acc = 0;
 
-  const world = () => scene.world || null;
+  const world = () => scene?.world || null;
   const solidAt = (x, y, z) => {
     const w = world();
     if (!w) return false;
@@ -112,20 +113,22 @@ export function attachPlayerController({ scene, charRef, camRef, window: win }) 
       state.vy = JUMP;
       state.grounded = false;
     }
-    state.vy -= GRAVITY * dt;
-    if (state.vy < -45) state.vy = -45;
-    pos[1] += state.vy * dt;
-
-    const floor = groundAt(pos[0], pos[2]);
-    if (floor != null && pos[1] < floor && state.vy <= 0) {
-      pos[1] = floor;
-      state.vy = 0;
-      state.grounded = true;
-    }
-    /* 头顶撞到方块时把上升速度截掉，别穿进天花板。 */
-    if (state.vy > 0 && blocked(pos[0], pos[1], pos[2])) {
-      pos[1] -= state.vy * dt;
-      state.vy = 0;
+    /* 没有世界时不跑重力，旧页未载入存档时仍能先用键盘走动。 */
+    if (world()) {
+      state.vy -= GRAVITY * dt;
+      if (state.vy < -45) state.vy = -45;
+      pos[1] += state.vy * dt;
+      const floor = groundAt(pos[0], pos[2]);
+      if (floor != null && pos[1] < floor && state.vy <= 0) {
+        pos[1] = floor;
+        state.vy = 0;
+        state.grounded = true;
+      }
+      /* 头顶撞到方块时把上升速度截掉，别穿进天花板。 */
+      if (state.vy > 0 && blocked(pos[0], pos[1], pos[2])) {
+        pos[1] -= state.vy * dt;
+        state.vy = 0;
+      }
     }
     state.ticks++;
   };
@@ -144,6 +147,7 @@ export function attachPlayerController({ scene, charRef, camRef, window: win }) 
     keys,
     state,
     step,
+    tick: step,
     dispose() {
       alive = false;
       win.clearInterval(timer);

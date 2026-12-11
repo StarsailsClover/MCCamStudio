@@ -63,3 +63,9 @@
 reach 4.5 / 5.0；`scene.pickFrom(origin, dir, reach)` 暴露出来，`window.__pickLook()` 沿当前相机方向跑一次。
 破坏进度与方块编辑还缺硬度表——硬度写在 `Blocks.java` 的注册里，不在数据文件里，得先把反编译出来的类解析成表，
 `Block.getDestroyProgress` 才谈得上照搬。
+
+挖掘已经接通：`scripts/extract-hardness.mjs` 把 `Blocks.java` 解析成 `src/world/hardness.js`（520 个方块；
+硬度取 `strength(...)`，工具标记取 `requiresCorrectToolForDrops()`，`ofFullCopy` / `ofLegacyCopy` / 辅助属性方法
+的继承链都已展开），`src/world/dig.js` 照搬 `getDestroyProgress = speed / hardness / (canHarvest ? 30 : 100)` 与
+`MultiPlayerGameMode.destroyDelay = 5`，`scene.digStart / digTick / breakAt` 负责挖掉方块并重烘所在区块（改在区块
+边界上时连邻居一起重烘）。徒手数值对得上：草方块 18 tick、石头 150 tick、火把一碰就掉、基岩挖不动。

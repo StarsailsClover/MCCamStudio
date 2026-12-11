@@ -1146,19 +1146,13 @@ export class Gl2Backend {
       gl.bindVertexArray(null);
 
       /* 眼睛层：TNPmeme 的虹膜/眼睑/睫毛 quad，贴 decal 而不是底图。
-       * 必须在角色本体之后画。眼层在 4.53，高于头发壳；眼皮的几何
-       * 只从眼窝顶开始，睁眼零高，因此不会盖住刘海/眉毛。 */
+       * 眼层在 4.01–4.04，位于脸皮孔后面、头发壳（4.52）里面；
+       * 因此刘海能真实遮挡眼皮，不再把眼皮画到头发上面。 */
       if (this.faceDecalVao && this.faceDecalCount && this.decalTex) {
         gl.bindTexture(gl.TEXTURE_2D, this.decalTex);
-        /* 眼层在 4.53（头发壳 4.52 外 0.01），和 TNPmeme 的 irisQuads 同一层高。
-         * polygon offset 只处理同高度的深度抖动；不要退回 4.03，那里会被
-         * 头部外壳的体素侧壁插进眼窝，远处直接变白块。 */
-        gl.enable(gl.POLYGON_OFFSET_FILL);
-        gl.polygonOffset(-2, -2);
         gl.bindVertexArray(this.faceDecalVao);
         gl.drawArrays(gl.TRIANGLES, 0, this.faceDecalCount);
         gl.bindVertexArray(null);
-        gl.disable(gl.POLYGON_OFFSET_FILL);
         gl.bindTexture(gl.TEXTURE_2D, this.skinTex);
       }
 
@@ -1219,3 +1213,4 @@ export class Gl2Backend {
     this.chunks = [];
   }
 }
+

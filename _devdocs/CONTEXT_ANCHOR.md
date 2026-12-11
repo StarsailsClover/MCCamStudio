@@ -94,3 +94,10 @@ TNPmeme 参考结论：主脸走 `eraseIris` + `paintFace`/`irisQuads`；`buildE
 - 面板：`WorldApp.jsx` 的“面部 / 眼动” section，按 TNPmeme 的 ①②③④ 分组：168×168 预览、视线 X/Y、闭眼 L/R、睫毛模式分段按钮、眼皮色、虹膜来源/加深；预览用底图 + 真实虹膜 sprite 合成
 - 视觉验证：`/tmp/e-face.png`、`/tmp/e-gazeL.png`、`/tmp/e-blink.png`、`/tmp/face-panel.png`
 - 真机 WebGPU（2026-12-12，`a50137f`）：`backendName=webgpu`；强制睁眼 `faceDecalCount=12`；默认/镜像/闭眼截图在本地 `_mccam-eyecheck`。默认已不镜像，镜像仍可手动切，UV 会水平翻转
+
+## 9. 2026-12-12 三层脸修正（在 8 的基础上）
+
+- 8 节的 `Z_IRIS=4.530` 已被推翻：眼层在头发壳外，眼皮会压刘海。现改为 `Z_SCLERA=4.010`、`Z_IRIS=4.020`、`Z_LID=4.030`、`Z_LASH=4.040`，脸皮在 `paintFaceBase(...,{holeEyes:true})` 挖 2×2 alpha=0 眼窝，眼白 quad 补孔。
+- `faceLayers` 睁眼固定 4 个 quad（2 眼白 + 2 虹膜，24 顶点）；`irisAlign` 控制虹膜在眼窝内的静止位置，默认 0（眼窝中心）。
+- 面板新增“对齐”滑杆和“写入当前关键帧”按钮（gazeX/gazeY/blinkL/blinkR → `setFace`）。
+- 刘海遮挡由头发壳 4.52 自然完成；闭眼截图 `three-blink.png` 里眼皮和睫毛都在刘海下。

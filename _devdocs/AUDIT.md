@@ -619,3 +619,13 @@
 - 回归：`eye-rig-test` 29 pass；`test-all --node` 34/34。真机 WebGPU 半闭截图 `out-webgpu-half.png` 确认旧眉被浅色眼皮条盖住，深色睫毛下移，不再双眉。
 - 提交：`db673f7 fix(face): cover the old brow row when lash slides`、`856b923 fix(face): cover old brow in the panel preview too`。
 - 仍需：严格物理层级（虹膜也压到刘海下）会牺牲可读性，暂不做；面板 AtlasPicker（64×64 可拖拽选区/虹膜间距锁定）未做；右臂材质损坏另案。
+
+## 2026-12-12 第二十七批：三层脸（脸皮孔 / 眼白 / 虹膜 / 眼皮）
+
+- 用户指出“眼皮会在刘海上吗”“TNPmeme 的脸是眼白→虹膜→脸皮挖孔三层”。根因是眼层放在头发外壳 4.52 之外（4.53），层级反了：眼皮/虹膜永远压刘海。
+- 改为 TNPmeme 顺序：脸皮在 `paintFaceBase(...,{holeEyes:true})` 把 2×2 眼窝 alpha 清 0；眼白 `4.010`、虹膜 `4.020`、眼皮 `4.030`、睫毛 `4.040`，全部在脸皮 4.0 和头发壳 4.52 之间。
+- 眼白从原皮肤眼窝左侧真像素采样（Dissociate 取 u9.5），虹膜仍取 u10/u13 的 1×2；新增 `irisAlign`（±0.5 texel）把虹膜静止位放到眼窝中心，视线仍独立。
+- GL2 去掉 decal 的临时 `DEPTH_TEST` 关闭和 polygon offset，恢复正常深度；WebGPU 沿用 `pipeChar` + decal bind group，`faceDecalCount` 睁眼 24 顶点（2 眼白 + 2 虹膜）。
+- 面板 ④ 新增“对齐”滑杆；② 新增“写入当前关键帧”，把 gazeX/gazeY/blinkL/blinkR 写进选中关键帧（`setFace` ×4），不偷改整条轨。
+- 回归：`eye-rig-test` 29 pass / 0 fail（索引按新增眼白 quad 更新）；真机 WebGPU 睁眼/闭眼截图 `three-open.png`、`three-blink.png`，闭眼时眼皮/睫毛被刘海正确遮挡。
+- 仍需：TNPmeme 的 64×64 AtlasPicker（可拖拽眼睛/虹膜选区、间距锁定）未搬；右臂材质损坏另案。

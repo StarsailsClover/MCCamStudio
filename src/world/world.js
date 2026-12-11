@@ -103,6 +103,45 @@ export class WorldModel {
     return this.blockNameAt(p, wx & 15, wy, wz & 15);
   }
 
+  /* 改一格方块：只动 id 表和调色板，不动网格——重烘由 scene 负责。
+   * section 原本是「单方块无 ids」时补一张 4096 的 id 表，其余格仍然指向 0。 */
+  setBlock(wx, wy, wz, name) {
+    const c = this.chunks.get((wx >> 4) + ',' + (wz >> 4));
+    if (!c) return false;
+    const p = c.secs.get(wy >> 4);
+    if (!p) return false;
+    let idx = p.pal.indexOf(name);
+    if (idx < 0) {
+      idx = p.pal.length;
+      p.pal.push(name);
+      if (p.props) p.props.push(null);
+    }
+    if (!p.ids) p.ids = new Uint16Array(4096);
+    p.ids[((wy & 15) * 16 + (wz & 15)) * 16 + (wx & 15)] = idx;
+    this._lc = null;               // 热路径缓存可能指向同一个 chunk，清掉保险
+    return true;
+  }
+
+  /* 挖掉一格之后补光：存档里的天光/方块光是烘好的，实体方块那格存的是 0，
+   * 挖空后它就成了「黑洞」——底面和四壁全黑。这里按邻居把这一格的光补回来：
+   * 天光取上方那格（原版天光是自上而下传的），方块光取六邻居最大值。
+   * 不做完整 BFS 扩散，露出地表的坑够用了。 */
+  patchLight(x, y, z) {
+    const L = this.light;
+    if (!L || !L.at) return;
+    if (x < L.x0 || x >= L.x1 || z < L.z0 || z >= L.z1 || y < L.y0 || y >= L.y1) return;
+    const i = L.at(x, y, z);
+    let sky = 0, blk = 0;
+    for (const [dx, dy, dz] of [[0, 1, 0], [0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]]) {
+      const nx = x + dx, ny = y + dy, nz = z + dz;
+      if (nx < L.x0 || nx >= L.x1 || nz < L.z0 || nz >= L.z1 || ny < L.y0 || ny >= L.y1) { sky = 15; continue; }
+      const j = L.at(nx, ny, nz);
+      if (L.sky[j] > sky) sky = L.sky[j];
+      if (L.blk[j] > blk) blk = L.blk[j];
+    }
+    L.sky[i] = sky; L.blk[i] = blk;
+  }
+
   /* 遍历已载入区块的非空气方块：方块实体动画（附魔台、钟…）在载入后扫一次，
    * 之后每帧只算这几个位置，不再全图搜。 */
   forEachBlock(fn) {

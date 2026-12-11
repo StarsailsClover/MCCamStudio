@@ -326,11 +326,27 @@ export function paintMouthInto(buf, rig, mouth = 0, open = 0) {
  * 眼动和眨眼交给 faceLayers 的独立 quad（TNPmeme 的主脸做法），
  * 底图保持「虹膜已擦、睫毛原样」，不会和新图层打架。
  */
-export function paintFaceBase(rig, mouth = 0, open = 0, brow = 0, browH = 0) {
+export function paintFaceBase(rig, mouth = 0, open = 0, brow = 0, browH = 0, opts = {}) {
   const { blank, buf } = rig;
   buf.set(blank);
   paintMouthInto(buf, rig, mouth, open);
   paintBrowsInto(buf, rig, brow, browH);
+  /* 三层脸：把脸皮的眼窝挖成 alpha=0，后面的眼白/虹膜 decal 才露出来。
+   * 孔只挖 2×2 的眼窝；眉毛行、鼻嘴都保留。 */
+  if (opts.holeEyes && rig.iris) {
+    const x0 = Math.max(8, Math.min(15, rig.iris.x - 1));
+    const x1 = 22 - x0;
+    const y0 = rig.iris.y;
+    const y1 = y0 + rig.iris.h;
+    for (const x of [x0, x1]) {
+      for (let y = y0; y < y1; y++) {
+        for (let dx = 0; dx < 2; dx++) {
+          const i = ((y * 64) + x + dx) * 4;
+          buf[i + 3] = 0;
+        }
+      }
+    }
+  }
   return buf;
 }
 

@@ -12,17 +12,19 @@ import { BONE_INDEX } from './charGeom.js';
 const S = 64;
 const HEAD = BONE_INDEX.head;
 const SHADE = 0.8;
-/* 头正面 z=4；头发外壳在 4.52。眼睛层贴在 4.53（外壳外 0.01），
- * 虹膜最低、眼睑压在上面、睫毛再前一点——这是 TNPmeme 的读脸做法。
- * 不要贴在 4.03：外壳体素侧壁会插进眼窝，远处变白块。
+/* 脸皮孔后面的三层：眼白最低、虹膜居中、眼皮/睫毛再往前。
+ * 全部在头壳内部（头正面 4，头发外壳 4.52），所以刘海/头发会真实遮挡眼皮，
+ * 不会出现「眼皮压在刘海上」。脸皮本身在 paintFaceBase 里挖成 alpha=0 的孔，
+ * 孔由眼白 quad 补上——这就是 TNPmeme 的三层顺序。
  *
  * 睫毛有两种模式：
  *   brow   —— 睫毛就是眉毛那一行；下滑时眼皮必须盖住原行，否则会剩一条旧眉。
  *   merged —— 睫毛从眼窝顶起算；原眉不动，只压眼窝。
  * 睁眼 p=0 时两种模式的眼皮高度都为 0。 */
-const Z_IRIS = 4.530;
-const Z_LID = 4.531;
-const Z_LASH = 4.532;
+const Z_SCLERA = 4.010;
+const Z_IRIS = 4.020;
+const Z_LID = 4.030;
+const Z_LASH = 4.040;
 /* decal 贴图 (0,0) 这一格被写成眼皮色；所有眼皮 quad 都采样它。 */
 export const LID_U = 0.5 / S;
 export const LID_V = 0.5 / S;
@@ -90,6 +92,15 @@ export function buildFaceLayers(rig, gaze, blinkL = 0, blinkR = 0, opts = {}) {
   const home = mode === 'brow' ? lashY : eyeY;
   const vEnd = eyeY + eyeH - lashH;
 
+  /* 眼白：贴在脸皮孔后面、虹膜下面。脸皮在 paintFaceBase 里把眼窝挖成
+   * alpha=0，所以这层才是「最底层眼白」；头发壳仍在 4.52，能挡住眼皮。 */
+  const scleraU = ((rig.eye?.x ?? 8) + 1.5) / S;
+  const scleraV = ((rig.eye?.y ?? eyeY) + 0.5) / S;
+  for (const sx of [leftEyeX, rightEyeX]) {
+    quad(out, sx, sx + eyeW, eyeY, eyeY + eyeH, Z_SCLERA,
+      scleraU, scleraU, scleraV, scleraV);
+  }
+
   /* 虹膜：base 放在眼窝中心（9.5 / 13.5），±0.5 texel 亚像素平移。
    * 贴图仍从原始皮肤的 u10/u13 取 1×2，不重画、不放大。 */
   const dxL = clamp((g.x || 0) + (g.L?.x || 0), -0.5, 0.5);
@@ -105,8 +116,9 @@ export function buildFaceLayers(rig, gaze, blinkL = 0, blinkR = 0, opts = {}) {
   /* base 必须落在原始虹膜 u10/u13 上，不是眼窝中心：
    * 左眼虹膜占 [10,11]，静止时 quad 就是 [10,11]；±0.5 时到 [9.5,10.5]/[10.5,11.5]，
    * 和旧贴图路线的 [9,10]/[10,11] 极限一致。 */
-  const leftBase = leftIrisX + irisW / 2 + dxL;
-  const rightBase = rightIrisX + irisW / 2 + dxR;
+  const align = clamp(Number(opts.irisAlign) || 0, -0.5, 0.5);
+  const leftBase = leftEyeX + eyeW / 2 + align + dxL;
+  const rightBase = rightEyeX + eyeW / 2 + align + dxR;
   quad(out,
     leftBase - irisW / 2, leftBase + irisW / 2,
     eyeY + dyL, eyeY + dyL + eyeH,
@@ -132,3 +144,4 @@ export function buildFaceLayers(rig, gaze, blinkL = 0, blinkR = 0, opts = {}) {
   }
   return new Float32Array(out);
 }
+

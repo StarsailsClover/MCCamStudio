@@ -154,6 +154,10 @@ export function makePalette(defs) {
       /* facing 不是独立模型，而是整体绕 y 转 90° 的整数倍（east 为基准） */
       const k = SPIN[props.facing] || 0;
       if (k) faces = spinFaces(faces, k);
+      /* 立牌 / 旗帜的 rotation 是 22.5° 一档；之前世界端只改文字不改模型，
+       * 旋转过的木板和字会错位。 */
+      const rot = Number(props.rotation);
+      if (Number.isFinite(rot) && rot) faces = spinDeg(faces, rot * 22.5);
       const i = mats.length;
       const b = mats[base];
       mats.push({ ...b, faces, occ: false, name: key });
@@ -175,6 +179,18 @@ export function spinFaces(faces, k) {
     return [X + 8, y, Z + 8];
   };
   return faces.map((f) => ({ ...f, corners: f.corners.map(rot) }));
+}
+
+/* 任意角度绕方块中心（8,*,8），告示牌/旗帜的 22.5° 状态用。 */
+export function spinDeg(faces, deg) {
+  const a = (deg * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
+  return faces.map((f) => ({
+    ...f,
+    corners: f.corners.map(([x, y, z]) => {
+      const X = x - 8, Z = z - 8;
+      return [X * c - Z * s + 8, y, X * s + Z * c + 8];
+    }),
+  }));
 }
 
 export const SPIN = { east: 0, south: 1, west: 2, north: 3 };

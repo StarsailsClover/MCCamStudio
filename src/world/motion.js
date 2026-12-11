@@ -1,0 +1,184 @@
+/* 玩家运动：按 26.4 的 LivingEntity / Entity / LocalPlayer 逐条移植的纯函数版本。
+ * 这里只做「空气里 + 走路/疾跑/潜行/跳」这一支，水里、飞行、爬梯、载具都不在范围内。
+ *
+ * 出处（都是本仓库 client.jar 反编译出来的方法体）：
+ *   LocalPlayer.modifyInput              输入先 ×0.98，潜行再 ×SNEAKING_SPEED(0.3)，
+ *                                        最后 modifyInputSpeedForSquareMovement 把方形输入压到单位圆
+ *   LivingEntity.travelInAir             贴地摩擦取脚下方块 friction（默认 0.6），空中取 1.0；
+ *                                        水平阻力 = blockFriction * 0.91，竖直阻力 = 0.98；重力 0.08
+ *   LivingEntity.getFrictionInfluencedSpeed  onGround ? (f > 0.6 ? speed*0.216/f³ : speed) : flyingSpeed
+ *   Entity.getInputVector                按 yaw 把输入旋到世界坐标，长度 >1 才归一
+ *   LivingEntity.jumpFromGround          vel.y = max(jumpPower, vel.y)，疾跑时再加 0.2 的水平冲量
+ *   Entity.move                          轴序 Y→X→Z，水平被挡且贴地时按 maxUpStep(0.6) 尝试上台阶
+ *
+ * 近似（明写在这，不假装是原版）：方块一律当满方块（没有台阶/栅栏/半砖形状），
+ * 不处理实体碰撞、蛛网、气泡柱、冰面滑度表之外的特殊摩擦。
+ */
+//    GitHub@StarsailsClover
+
+export const PHYS = {
+  gravity: 0.08,          // Attributes.GRAVITY
+  walkSpeed: 0.1,         // Player: Attributes.MOVEMENT_SPEED
+  sprintMul: 1.3,         // SPEED_MODIFIER_SPRINTING: +30% ADD_MULTIPLIED_TOTAL
+  sneakMul: 0.3,          // Attributes.SNEAKING_SPEED
+  jumpPower: 0.42,        // LivingEntity.BASE_JUMP_POWER
+  sprintJumpBoost: 0.2,   // jumpFromGround: 疾跑跳的水平冲量
+  inputScale: 0.98,       // LocalPlayer.modifyInput
+  airDrag: 0.91,          // travelInAir 的水平阻力系数
+  verticalDrag: 0.98,     // travelInAir 的竖直阻力系数
+  defaultFriction: 0.6,   // Block.getFriction 默认值
+  stepHeight: 0.6,        // Attributes.STEP_HEIGHT 默认值
+  width: 0.6,             // EntityDimensions 站立 0.6×1.8
+  height: 1.8,
+  sneakHeight: 1.5,
+  eye: 1.62,
+  sneakEye: 1.27,
+};
+
+/* LocalPlayer.distanceToUnitSquare + modifyInputSpeedForSquareMovement */
+export function squareInput(x, z) {
+  const len = Math.hypot(x, z);
+  if (len <= 0) return [x, z];
+  const dx = x / len, dz = z / len;
+  const ax = Math.abs(dx), az = Math.abs(dz);
+  const tan = az > ax ? ax / az : az / ax;
+  const d = Math.sqrt(1 + tan * tan);
+  const m = Math.min(len * d, 1);
+  return [dx * m, dz * m];
+}
+
+/* Entity.getInputVector */
+export function inputVector(x, z, speed, yawDeg) {
+  const lenSq = x * x + z * z;
+  if (lenSq < 1e-7) return [0, 0];
+  const len = Math.sqrt(lenSq);
+  const s = len > 1 ? speed / len : speed;
+  const mx = x * s, mz = z * s;
+  const r = (yawDeg * Math.PI) / 180;
+  const sin = Math.sin(r), cos = Math.cos(r);
+  return [mx * cos - mz * sin, mz * cos + mx * sin];
+}
+
+/* LivingEntity.getFrictionInfluencedSpeed */
+export function frictionInfluencedSpeed(onGround, blockFriction, walkSpeed, flyingSpeed = 0.02) {
+  if (onGround) return blockFriction > 0.6 ? walkSpeed * (0.21600002 / (blockFriction ** 3)) : walkSpeed;
+  return flyingSpeed;
+}
+
+/* 玩家 AABB：脚在 pos，宽度居中 */
+export function aabbOf(pos, sneaking) {
+  const w = PHYS.width / 2, h = sneaking ? PHYS.sneakHeight : PHYS.height;
+  return [pos[0] - w, pos[1], pos[2] - w, pos[0] + w, pos[1] + h, pos[2] + w];
+}
+
+const EPS = 1e-7;
+
+/* 单轴扫掠：把 [p, p+d] 这段沿 axis 推到第一个实心格之前。返回可用位移。
+ * 与 Entity.collide 的做法一致：先把 AABB 按该轴压扁到目标位置，再逐格判实心。 */
+function sweepBox(box, axis, delta, solid) {
+  if (delta === 0) return 0;
+  const b = box.slice();
+  b[axis] += delta;                     // 平移后的盒子
+  const lo = [0, 1, 2].map((i) => Math.floor(b[i]) - (i === 0 ? 1 : 0));
+  const hi = [0, 1, 2].map((i) => Math.ceil(b[i + 3]) + 1);
+  let best = delta;
+  for (let x = lo[0]; x <= hi[0]; x++) {
+    for (let y = Math.max(lo[1], -64); y <= Math.min(hi[1], 320); y++) {
+      for (let z = lo[2]; z <= hi[2]; z++) {
+        if (!solid(x, y, z)) continue;
+        const c = [x, y, z, x + 1, y + 1, z + 1];
+        /* 只在该格与「扫掠柱体」在另外两轴上有重叠时才算阻挡 */
+        const other = [0, 1, 2].filter((i) => i !== axis);
+        const overlap = other.every((i) => box[i + 3] > c[i] + EPS && box[i] < c[i + 3] - EPS);
+        if (!overlap) continue;
+        if (delta > 0 && b[axis] > c[axis] && box[axis + 3] <= c[axis] + EPS) best = Math.min(best, c[axis] - box[axis + 3]);
+        if (delta < 0 && b[axis] < c[axis + 3] && box[axis] >= c[axis + 3] - EPS) best = Math.max(best, c[axis + 3] - box[axis]);
+      }
+    }
+  }
+  return best;
+}
+
+export class PlayerBody {
+  constructor({ pos = [0, 64, 0], yaw = 0, sneaking = false, sprinting = false } = {}) {
+    this.pos = pos.slice();
+    this.vel = [0, 0, 0];
+    this.yaw = yaw;
+    this.sneaking = sneaking;
+    this.sprinting = sprinting;
+    this.onGround = false;
+    this.horizontalCollision = false;
+    this.jumpCooldown = 0;
+  }
+
+  get eyeY() { return this.pos[1] + (this.sneaking ? PHYS.sneakEye : PHYS.eye); }
+
+  /* 走 / 跑 / 潜行 / 跳：一 tick 一次，顺序照 travelInAir */
+  tick(input, world) {
+    const { forward = 0, strafe = 0, jump = false } = input;
+    const sneak = input.sneak ?? this.sneaking;
+    const sprint = input.sprint ?? this.sprinting;
+    this.sneaking = sneak;
+    this.sprinting = sprint && !sneak && forward > 0;
+
+    /* ── 输入 ── */
+    let ix = strafe, iz = -forward;                 // 前是 -z
+    ix *= PHYS.inputScale; iz *= PHYS.inputScale;
+    if (sneak) { ix *= PHYS.sneakMul; iz *= PHYS.sneakMul; }
+    [ix, iz] = squareInput(ix, iz);
+
+    /* ── travelInAir ── */
+    const belowY = Math.floor(this.pos[1] - 0.2);
+    const fric = this.onGround ? world.friction(this.pos[0], belowY, this.pos[2]) : 1.0;
+    const speedMul = this.sprinting ? PHYS.sprintMul : 1;
+    const sp = frictionInfluencedSpeed(this.onGround, fric, PHYS.walkSpeed * speedMul);
+    const [ax, az] = inputVector(ix, iz, sp, this.yaw);
+    this.vel[0] += ax; this.vel[2] += az;
+
+    if (jump && this.onGround && this.jumpCooldown <= 0) {
+      this.vel[1] = Math.max(PHYS.jumpPower, this.vel[1]);
+      if (this.sprinting) {
+        const r = (this.yaw * Math.PI) / 180;
+        this.vel[0] += -Math.sin(r) * PHYS.sprintJumpBoost;
+        this.vel[2] += Math.cos(r) * PHYS.sprintJumpBoost;
+      }
+      this.onGround = false;
+      this.jumpCooldown = 10;
+    }
+    if (this.jumpCooldown > 0) this.jumpCooldown--;
+
+    /* ── move：Y → X → Z，水平被挡且贴地时尝试上台阶 ── */
+    const moveAxis = (axis, delta) => {
+      const box = aabbOf(this.pos, this.sneaking);
+      const d = sweepBox(box, axis, delta, (x, y, z) => world.solid(x, y, z));
+      if (axis === 0 || axis === 2) { if (Math.abs(d - delta) > EPS) this.horizontalCollision = true; }
+      else { if (Math.abs(d - delta) > EPS) this.onGround = delta < 0; }
+      this.pos[axis] += d;
+      return d;
+    };
+    const wasOnGround = this.onGround;
+    this.horizontalCollision = false;
+    moveAxis(1, this.vel[1]);
+    moveAxis(0, this.vel[0]);
+    moveAxis(2, this.vel[2]);
+    /* 上台阶：水平被挡、脚下有地时，整体抬 stepHeight 再试一次 */
+    if (this.horizontalCollision && wasOnGround) {
+      const saved = this.pos.slice();
+      const dy = sweepBox(aabbOf(this.pos, this.sneaking), 1, PHYS.stepHeight, (x, y, z) => world.solid(x, y, z));
+      if (dy > 0) {
+        this.pos[1] += dy;
+        moveAxis(0, this.vel[0] * 0.001);
+        moveAxis(2, this.vel[2] * 0.001);
+        this.pos = saved;
+      }
+    }
+
+    /* ── 阻力与重力 ── */
+    const movementY = this.vel[1] - PHYS.gravity;
+    this.vel[0] = this.vel[0] * (fric * PHYS.airDrag);
+    this.vel[2] = this.vel[2] * (fric * PHYS.airDrag);
+    this.vel[1] = movementY * PHYS.verticalDrag;
+    if (this.onGround && this.vel[1] < 0) this.vel[1] = 0;
+    return this;
+  }
+}
