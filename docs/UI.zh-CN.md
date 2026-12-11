@@ -163,6 +163,12 @@
 
 视频追踪产出的 `{ keys, duration, loop }` 直接进 `WorldTrack`：左侧通道数来自 `channelsOf()`，右侧 `Curve` 用 `playhead` 画当前舞台时间；`onValue` / `onValueMany` / `onTangent` / `onInsert` / `onDelete` 与动画线同一套回调。抽屉高度 190px，通道行 18px，保证 8 个演示通道正好落在状态栏上方；`Space` 只在非输入控件里切播放。截图用 `--workspace=世界 --load-world --track-demo`。
 
+### 世界原生 BVH 与输出
+
+右栏“动作”区新增“导入 BVH”：文件经 `parseBVH()` 解析、`retarget()` 重定向到六根骨（15fps / 最多 8 秒），直接生成可编辑轨道并打开底部 `WorldTrack`，状态行回报帧数与缺失关节。它和旧 `world.html` 走同一套解析器，不再需要跳出外壳。
+
+“输出”区保留时长、30 / 60fps 分段、当前帧 PNG 与导出 MP4；60fps 已在原生舞台可用，`world.html` 只作为旧版对照入口。截图 `docs/assets/world-bvh.png`、`docs/assets/world-output.png`。
+
 ## 11. 冒烟断言（`npm run ui:assert`）
 
 尺寸表是「不许长歪」，冒烟断言是「还在不在」。脚本依次切到七个工作区，量完就留一张 `out/ws-<名>.png`；
@@ -176,7 +182,7 @@
 | 物品 | 侧栏 240、面板行 ≥6、预览画布高 ≥120、批量图 512×612 |
 | 结构 | 样本条 168、样本 6 个、`__struct.stats()` 面数 >100 且方块 >20 |
 | 实体 | 右栏 252、列表行 ≥11、画布高 ≥300 且有像素、面数 42、贴图就绪 |
-| 世界 | 原生 `WorldScene` 挂载；`.wn-stage canvas` + 252px `.wn-rail`（后端/载入/动作/时刻/传送/结构/皮肤/相机/输出），原生接入视频追踪、语音驱动与说话点头；底部 `WorldTrack` 复用 `Curve`，通道 / 播放头 / scrub 全部原生，BVH 与 60fps 仍走 `world.html` |
+| 世界 | 原生 `WorldScene` 挂载；`.wn-stage canvas` + 252px `.wn-rail`（后端/载入/动作/时刻/传送/结构/皮肤/相机/输出），原生接入视频追踪、语音驱动、说话点头与 BVH；底部 `WorldTrack` 复用 `Curve`，通道 / 播放头 / scrub 全部原生；60fps 导出也在原生输出区，`world.html` 仅旧版对照 |
 | 结构样本条 | 缩略图 6 张、三组（建筑 2 / 遗迹 3 / 构件 1）、过滤「tower」剩 2 个、批量图 576×436 |
 | 性能 | 点开状态栏读数 → 面板宽 264、曲线路径 ≥80 字符、P50/P95 文案在、Esc 收得掉 |
 | 操作表 | 操作 ≥40 且 id 不重复、菜单名合法；视图菜单高 ≥300 且中心点命中菜单本身；遮幅开关 1→0→1 |

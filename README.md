@@ -103,7 +103,8 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   with eight fading grid lines and a centre accent, keeping the contact shadow under the feet.
 - **Unified shell merged.** `index.html` boots the seven-workspace Blender-style shell. The **世界** workspace
   now mounts a native `WorldScene` stage (orbit camera, load / reload, time of day, teleport, skin, PNG);
-  the legacy `world.html` stays reachable for video tracking, voice, 60 fps export and structure pasting.
+  video tracking, voice, BVH import, 30/60 fps export and structure pasting live in the same shell.
+  The legacy `world.html` stays reachable as a comparison entry only.
 - **Item resource pack.** A voxel block exports as a `.zip` with `pack.mcmeta`, an `item_model` entry,
   per-face baked textures and a model, ready for `resourcepacks/`; `npm run item:pack` checks the zip
   structure and CRC.
@@ -111,9 +112,9 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   `mesh` / `pick`), while the 47 curated sprites keep the quad renderer. `?block=minecraft:stone`
   opens any block; hovering reports voxel coordinates.
 - **World workspace (native stage).** A seventh tab owns its own `WorldScene` and canvas: backend picker,
-  radius load, day cycle, X/Y/Z teleport, skin apply/upload, orbit camera and current-frame PNG. WebGPU
-  device loss falls back to WebGL2 by remounting the canvas. Full WorldApp (video tracking / voice / 60 fps
-  export / structure paste) is one header link away.
+  radius load, day cycle, X/Y/Z teleport, skin apply/upload, orbit camera, current-frame PNG and BVH import.
+  WebGPU device loss falls back to WebGL2 by remounting the canvas. Video tracking, voice, 30/60 fps export
+  and structure paste are native; the legacy WorldApp page is kept as a comparison entry.
 - **Entity workspace.** A sixth workspace renders the real humanoid rig (head / body / arms / legs, 42 quads)
   with box UVs, seven animation clips, a scrubber, an AI demo and the full 26.4 gear stack: 8 armor materials,
   trims with 18 patterns, leather dye and the leather overlay pass; zombie / skeleton / villager / player

@@ -32,7 +32,7 @@
 | 大纲漏斗与搜索 | `src/ui/Outliner.jsx` | 大纲区域头 | ✅ 相机/物体漏斗真过滤（不再只调暗）、行内清除搜索、空态图标 |
 | StructStudio 独立页 | `src/struct/StructStudio.jsx`（209 行） | 结构工作区 `src/ui/Struct.jsx`（365 行） | ✅ 外壳为超集：样本轨、分组、批量图、生成器 |
 | EntityStudio 独立页（盔甲/纹饰/染皮） | `src/entity/EntityStudio.js`（496 行，非 React） | 实体工作区 `src/ui/Entity.jsx` + 时间线 | ✅ 模型/片段/骨骼/贴图/AI 已原生；`EntityView` 已移植 `setGear` / `armorFaces` / `tintMask` / 皮革 overlay，右栏 8 材质、18 图案、染皮；盔甲架、苦力怕、细臂玩家已列 |
-| WorldApp 旧世界页 | `src/WorldApp.jsx`（2,153 行） | 第七工作区“世界”原生 `WorldNative` | ✅ 原生舞台直挂 `WorldScene`：后端、载入、时刻、传送、皮肤、相机、当前帧 PNG、结构粘贴、MP4 导出；视频追踪、语音驱动和说话点头已进原生右栏，60fps/曲线编辑保留完整页入口 |
+| WorldApp 旧世界页 | `src/WorldApp.jsx`（2,153 行） | 第七工作区“世界”原生 `WorldNative` | ✅ 原生舞台直挂 `WorldScene`：后端、载入、时刻、传送、皮肤、相机、当前帧 PNG、结构粘贴、60fps MP4 导出；视频追踪、语音驱动、说话点头、BVH 导入与曲线编辑均已在原生右栏 / 底部；`world.html` 仅旧版对照 |
 | gltest | `gltest.html` | 不进入产品外壳 | — 开发页 |
 
 ## 这轮做了什么
@@ -65,12 +65,15 @@
 24. **村民变体层**：`b15c6fb` 的群系 / 职业 / 等级三层进入实体右栏，仅 `mob=villager` 显示；`setVillager` 按 base → type → profession → level 四层重烘，等级在无职业 / 傻子职业时禁用。新增 `entity-villager.png`（沙漠 / 图书管理员 / 4 级）与 `entity-villager-baby.png`（幼年，职业 / 等级按原版跳过）。
 25. **世界原生动作轨道**：`WorldTrack` 复用一个外壳 `Curve`，在世界舞台底部开 190px 抽屉；左侧 8 个 `channelsOf()` 通道，右侧曲线带舞台播放头，支持拖值 / 切线 / 双击插帧 / Delete / 框选 / 滚轮缩放，`Space` 播放暂停，`--track-demo` 可在没有视频时复现一条 41 帧轨道。`ui:assert` 检查通道数、曲线尺寸、scrub、播放和状态栏不重叠；截图 `docs/assets/world-track.png`。
 26. **头颅方块状态**：上游 `54bdacd` 给 ItemStudio 加地面 16 档旋转、墙挂四朝向和 wither / zombie / creeper 头变体；外壳宿主自动带出控件。同步修掉头颅预览的正交平视（只剩一张正面贴图），改为透视；`ui:assert` 覆盖“头颅状态”控件与墙挂 east，截图 `docs/assets/skull-editor.png`。
+27. **世界原生 BVH**：右栏“动作”区新增“导入 BVH”，复用 `parseBVH()` + `retarget()`（15fps / 8 秒上限）生成六骨轨道并打开 `WorldTrack`；状态行回报帧数与缺失关节。`ui:assert` 世界里真实上传 `scripts/fixtures/wave.bvh`，检查轨道打开与 ≥2 帧；截图 `docs/assets/world-bvh.png`。
+28. **世界输出区**：原生右栏“输出”区保留时长、30 / 60fps、当前帧 PNG 与 MP4；60fps 已原生可用，不再需要去 `world.html`。截图 `docs/assets/world-output.png`。
+29. **世界载入回归**：上游 `a4c2948` 的月相取样把 `q` 写进了 `WorldScene.load()` 的构造器外作用域，导致 `scene.load()` 抛 `q is not defined`、世界页永远停在“未载入”。改为就地新建 `URLSearchParams`，世界恢复 65 区块 / 182,171 面。
 
 ## 未跟进 / 下一步
 
-- **WorldApp 深度工具**：原生舞台已覆盖渲染后端 / 世界传送 / 时刻 / 皮肤 / 相机 / 当前帧 / 结构粘贴 / MP4 导出 / 视频追踪 / 语音驱动 / 曲线/轨道编辑；视频追踪已在真实 Edge / WebGPU 下验过，BVH、60fps 仍留在 `world.html`。
+- **WorldApp 深度工具**：原生舞台已覆盖渲染后端 / 世界传送 / 时刻 / 皮肤 / 相机 / 当前帧 / 结构粘贴 / 60fps MP4 / 视频追踪 / 语音驱动 / BVH / 曲线与轨道编辑；`world.html` 只保留为旧版对照。
 - **两套 ItemStudio 去留**：现在外壳通过宿主复用独立页，代码仍有两套入口（`src/ui/ItemStudio.jsx` 预览版、`src/item/ItemStudio.jsx` 完整版）。UI 线先保证两套视觉与入口一致；是否合并组件由后续架构决定。
 - **实体盔甲架**：`80632c7` 已入库 `public/entity/armorstand.png`；统一实体下拉已列，可穿盔甲。
 - **实体扩充**：新增苦力怕、流浪者、凋灵骷髅、尸壳、溺尸、细臂玩家；苦力怕有真骨架，盔甲架走 `HumanoidArmorModel` 枢轴。
 - **样式 token 深化**：物品/方块编辑器已把 `--bg/--panel/--line/--ink/--dim/--accent` 映射到外壳 `--c-* / --line-2 / --tx*`；原生世界舞台全部走 `.wn-*` + 外壳 token，不再加载 `world.css`。下一步只清完整页残留硬编码。
-- **截图**：`docs/assets/` 当前 21 张界面截图全部刷新到 `alpha.44`。11 张主图：`ui.png`、`anim.png`、`anim-track.png`、`face-channels.png`、`item-editor.png`、`cube-editor.png`、`entity.png`、`entity-armor.png`、`struct.png`、`world-workspace.png`、`world-track.png`；10 张状态图：`entity-villager.png`（沙漠 / 图书管理员 / 4 级）、`entity-villager-baby.png`（幼年村民）、`banner-editor.png`（红染 creeper 旗）、`sign-editor.png`、`hanging-sign.png`（`rotation=0` 才看得到正面文字）、`glint-editor.png`、`armor-trim.png`（金 / coast）、`command-search.png`（F3 搜“遮幅”）、`outliner-filter.png`（只显示相机）、`skull-editor.png`（墙挂 wither 头）。旧的 UI 截图归档在 `docs/assets/archive/pre-alpha22/`、`alpha.22`、`alpha.23`、`alpha.24`、`alpha.25`、`alpha.26`、`alpha.28`、`alpha.29`、`alpha.31`、`alpha.32`、`alpha.33`、`alpha.34`、`alpha.36`、`alpha.38`、`alpha.40`、`alpha.42`，只作对照，文档不引用；独立页截图仍在 `out/page-*.png`。
+- **截图**：`docs/assets/` 当前 23 张界面截图保持在 `alpha.44`。12 张主图：`ui.png`、`anim.png`、`anim-track.png`、`face-channels.png`、`item-editor.png`、`cube-editor.png`、`entity.png`、`entity-armor.png`、`struct.png`、`world-workspace.png`、`world-track.png`、`world-bvh.png`；11 张状态图：`entity-villager.png`（沙漠 / 图书管理员 / 4 级）、`entity-villager-baby.png`（幼年村民）、`banner-editor.png`（红染 creeper 旗）、`sign-editor.png`、`hanging-sign.png`（`rotation=0` 才看得到正面文字）、`glint-editor.png`、`armor-trim.png`（金 / coast）、`command-search.png`（F3 搜“遮幅”）、`outliner-filter.png`（只显示相机）、`skull-editor.png`（墙挂 wither 头）、`world-output.png`（原生输出区与 60fps）。旧的 UI 截图归档在 `docs/assets/archive/pre-alpha22/`、`alpha.22`、`alpha.23`、`alpha.24`、`alpha.25`、`alpha.26`、`alpha.28`、`alpha.29`、`alpha.31`、`alpha.32`、`alpha.33`、`alpha.34`、`alpha.36`、`alpha.38`、`alpha.40`、`alpha.42`，只作对照，文档不引用；独立页截图仍在 `out/page-*.png`。

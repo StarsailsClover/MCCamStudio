@@ -9,6 +9,8 @@ without losing earlier visual states.
   the `alpha.42` native world-track refresh.
 - `alpha.42/` — the twenty screenshots from `26.2.0-alpha.42`, kept before
   the `alpha.44` skull-state and screenshot refresh.
+- `alpha.44/` — the two world screenshots from before the native BVH / output refresh:
+  the old `world-workspace.png` and `world-track.png` with the legacy WorldApp label.
 - `alpha.36/` — the seventeen screenshots from `26.2.0-alpha.36`, kept before the
   `26.2.0-alpha.38` screenshot refresh.
 - `alpha.34/` — the ten main screenshots from `26.2.0-alpha.34`, kept before the

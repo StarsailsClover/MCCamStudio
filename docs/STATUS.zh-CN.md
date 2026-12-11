@@ -28,6 +28,8 @@
 | 26.4 校准（体型、影子、步态、死亡、红闪） | 完成 | 数值取自反编译源码，再渲染 |
 | 两张测试皮肤（`?skin=a`、`?skin=b`） | 完成 | 渲染，并用来结掉 mirror 那个悬案 |
 | 世界动作轨道（原生） | 完成 | 视频追踪轨道在 `WorldTrack` 打开；`ui:assert` 检查 8 通道、曲线、scrub 与播放，`world-track.png` 对照 |
+| 世界 BVH（原生） | 完成 | 右栏“导入 BVH”走 `parseBVH` + `retarget`，真实上传 `wave.bvh` 后 20 帧 / 15fps 进 `WorldTrack`；`ui:assert` 检查轨道打开与帧数，`world-bvh.png` 对照 |
+| 世界 60fps 输出（原生） | 完成 | “输出”区 30 / 60fps 分段、当前帧 PNG、MP4；`world-output.png` 对照 |
 
 ## 二、自查出来的问题
 
