@@ -182,6 +182,8 @@ for (const c of CASES) {
       worldHeaderHidden: (() => { const d = document.querySelector('.world-host iframe')?.contentDocument; const h = d?.querySelector('.panel header'); return !!h && getComputedStyle(h).display === 'none'; })(),
       worldViewW: document.querySelector('.world-host iframe')?.contentDocument?.querySelector('main .view')?.getBoundingClientRect().width || 0,
       worldHostW: document.querySelector('.world-host')?.getBoundingClientRect().width || 0,
+      worldTiers: [...(document.querySelector('.world-host iframe')?.contentDocument?.querySelectorAll('.seg button') || [])].map((b) => b.textContent.trim()),
+      worldAlign: [...(document.querySelector('.world-host iframe')?.contentDocument?.querySelectorAll('button') || [])].some((b) => b.textContent.includes('对齐整循环')),
       frameCount: document.querySelectorAll('.vp-frame').length,
       glPixels: await glPixels(),
     };
@@ -235,6 +237,8 @@ for (const c of CASES) {
     if (res.worldPanelW !== 300) fails.push(`世界面板宽 ${res.worldPanelW}≠300`);
     if (!res.worldHeaderHidden) fails.push('世界页旧标题没隐藏');
     if (!(res.worldViewW + res.worldPanelW >= res.worldHostW * 0.95)) fails.push(`世界视口 ${res.worldViewW}+${res.worldPanelW}/${res.worldHostW} 没铺满`);
+    if (res.worldTiers.length < 2) fails.push(`世界页没有追踪精度档（${res.worldTiers.join('/')}）`);
+    if (!res.worldAlign) fails.push('世界页没有对齐整循环按钮');
   }
 
   rows.push({ ws: c.ws, fails });
@@ -542,6 +546,30 @@ try {
     if (!ro.range) embedFails.push('全分辨率厚度滑杆没禁用');
     if (ro.disabled < 5) embedFails.push(`全分辨率体素按钮只禁用 ${ro.disabled} 个`);
   }
+
+  /* 告示牌：上游 e739fb1 把 sign 也切到方块几何 + 全分辨率，确认外壳里能打开 */
+  await page.evaluate(() => {
+    const i = document.querySelector('.mccs-studio .search');
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+    setter.call(i, 'oak_sign');
+    i.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await new Promise((r) => setTimeout(r, 350));
+  const signClicked = await page.evaluate(() => {
+    const row = [...document.querySelectorAll('.mccs-studio .row')]
+      .find((r) => r.querySelector('.nm')?.textContent === 'oak_sign');
+    row?.click();
+    return !!row;
+  });
+  await new Promise((r) => setTimeout(r, 1200));
+  const sign = await page.evaluate(() => ({
+    status: document.querySelector('.mccs-studio .statusline')?.textContent || '',
+    hud: document.querySelector('.mccs-studio .hud')?.textContent || '',
+  }));
+  if (!signClicked) embedFails.push('告示牌目录里没有 oak_sign');
+  if (!sign.status.includes('oak_sign')) embedFails.push(`告示牌没打开（${sign.status}）`);
+  if (!sign.status.includes('全分辨率')) embedFails.push(`告示牌没有走全分辨率（${sign.status}）`);
+  if (!sign.hud.includes('quad')) embedFails.push(`告示牌没有 quad 统计（${sign.hud}）`);
 
   await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent.includes('返回预览'))?.click());
   await new Promise((r) => setTimeout(r, 500));
