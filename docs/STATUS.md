@@ -23,7 +23,7 @@ Nothing is listed as done on the strength of it compiling.
 | Behaviour machine (`brain.js`) | done | Two-frame behaviour stills |
 | Walk-along-polyline (`__walk`) | done | Rendered sequence |
 | GL2 backend | done | Every still in this repo |
-| WebGPU backend | **written, not verified on hardware** | Only runs under SwiftShader on the cloud box at 3–4 fps |
+| WebGPU backend | **verified on hardware** | Clear/night frames match GL2 (mean 0.63 / 0.57); the new weather pass still diverges (mean 8.8) |
 | MP4 export at 60 fps | done | End-to-end regression |
 | 26.4 calibration (scale, shadow, gait, death, hurt flash) | done | Values read from decompiled source, then rendered |
 | Two test skins (`?skin=a`, `?skin=b`) | done | Rendered, and used to settle the mirror question |
@@ -171,6 +171,34 @@ Ordered by "what unblocks the most".
      `0.22 + 0.78 * dayL` (`gameplay/sky_light_level`), while the GL2 backend used
      `visual/sky_light_factor` (`atm.skyK`). Same frame, same save: WebGPU terrain came out about
      +7/+6/+4 levels per channel brighter. Both backends now read `atm.skyK`.
+6. **Weather on WebGPU — measured, and still apart.** Same machine, same save, same frozen pose
+   (`x 1.5, y 63.2, z −56.5`, orbit 1.1 rad / 0.38 / 9), canvas region 933×693:
+
+   | frame | mean \|d\| | max | >8 | >32 |
+   | --- | --- | --- | --- | --- |
+   | 14:00 clear | 0.633 | 49 | 0.41 % | — |
+   | 00:00 clear | 0.570 | 25 | 0.085 % | 0 |
+   | 14:00 rain | **8.762** | 127 | 24.5 % | 16.7 % |
+   | 14:00 thunder | **10.15** | 71 | 22.8 % | 17.0 % |
+
+   The simulation is not the difference: both runs report `hour 14`, `rain 1`, `thunder 0/1`,
+   `sky [0.405,0.449,0.536]`, `fog [0.376,0.424,0.600]`, `skyK 0.7625`, `dayL 0.771`,
+   `skyLightLevel 11.563`, `fogRange [−102.4, 64]`, 440 rain columns, and the same 65 chunks /
+   182 171 quads. So the gap is inside the rain draw or in what it does to the frame — the rain
+   sprite itself, its blend, or the pass order — not in `WeatherState`, `applyWeather` or the mesh.
+   Ruled out so far: camera/pose (identical eye, same pinned character), colour management (clear
+   frames match to 0.6), uniforms (the numbers above are read from the same JS state both sides).
+   Next: a `?rainvis=off` debug flag (the scene rebuilds `weatherMesh` every frame, so nulling it
+   from the console does not stick) to separate "billboards differ" from "atmosphere differs",
+   then a line-by-line diff of GL2 `progRain` against `WGSL_RAIN`.
+
+   **Harness trap that cost an hour:** Chrome's `/json/new?<url>` splits on `&`, so
+   `…/world.html?gpu=webgpu&time=0&weather=rain` silently becomes `?gpu=webgpu` — every "rain /
+   thunder / night" comparison came back byte-identical because none of the parameters had been
+   applied. Encode the target URL (`encodeURIComponent`) before opening the tab; the cloud
+   puppeteer scripts were never affected because `page.goto` does it for you.
+
+   Frame rates on the Iris Xe at this pose: GL2 52–54 fps, WebGPU 137 fps.
 
 ## 5. Lightmap port (this pass)
 
