@@ -97,9 +97,18 @@
    `ColorModulator` 是 `(b,b,b,b)`，叠上去是 `b²` 不是 `b`。两个后端都在天球之后、云之前画。
    回归：`scripts/sky-mesh-test.mjs`（29 条：种子确定性、780 颗、半径 100、顶点/环透明度、
    环的范围、黎明与黄昏朝向、星野旋转）。`?skyext=off` 可整体关掉做 A/B。
-   **这根轴上还缺：** 太阳和月亮的**贴图圆面**（原版用 `textures/environment/sun.png` /
-   `moon_phases.png` 画四边形，现在天空着色器里那团暖光是替身）；太阳角度曲线的相位也还没跟
-   真客户端核对，所以打光仍按时钟算。
+   **太阳 / 月亮圆面：已画，相位问题也结了。** `scripts/bake-celestial.mjs` 直接从 jar 里取
+   `textures/environment/celestial/sun.png` 和八张 `moon/*.png`（`celestials` 图集就是那个目录
+   加空前缀），按 `MoonPhase.index` 顺序拼成 4×2 的一张图。`buildSunQuad` / `buildMoonQuad`
+   复刻 `buildCelestialQuad` + `applyCelestialBodyTransform`：角点 (±1,0,±1)，先
+   `translate(0,100,0)` 再 `scale(size,1,size)`（太阳 30、月亮 20），外面套
+   `rotate(YP,-90) · rotate(XP, 角度)`。推完得到
+   `(−100·sin − s·sz·cos, 100·cos − s·sz·sin, s·sx)`，即天体在 X-Y 平面里绕——270° 在东、
+   0° 在头顶、90° 在西。这**就是** `SUN_ANGLE` 曲线的相位：`ang = (hour−12)/24·2π` 正好给出
+   6:00 东 / 12:00 顶 / 18:00 西 / 24:00 地平线下，时钟和 `Timelines` 自洽，不用再拿真客户端校准。
+   CELESTIAL 用 `BlendFunction.OVERLAY`，所以日月是叠亮在天空上的；天空着色器里那团替身光斑已删。
+   月亮亮度取 `rainBrightness`（现在是 1，还没天气），月相钉在 0（`full_moon`）——演示存档没有日历。
+   **这根轴上还缺：** 逆向源里定义的东西已经没有了，剩下的是下面的维度抽象。
 4. **维度抽象 + 下界**：见 `NETHER.md`，验收就是那里列的三张定格。
 5. **WebGPU 真机验证 —— 已完成。** 本地 Windows、Edge 158 headless new、Intel Iris Xe
    (Gen-12LP)。两个后端都能载入演示存档（65 区块 / 180 880 面）并冻结同一帧；画布区域

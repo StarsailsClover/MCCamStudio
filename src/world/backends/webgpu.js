@@ -288,6 +288,39 @@ struct VOut {
 }
 `;
 
+/* 太阳 / 月亮：带 uv 的四边形 + 贴图，和位置色那份不同，要 sampler。
+ * 混合是 OVERLAY（SRC_ALPHA, ONE），所以直接叠亮。 */
+const WGSL_CELESTIAL = `
+struct X {
+  vp: mat4x4f,
+  rot: mat4x4f,
+  eye: vec4f,
+  color: vec4f,
+  cut: vec4f,
+};
+@group(0) @binding(0) var<uniform> x: X;
+@group(0) @binding(1) var samp: sampler;
+@group(0) @binding(2) var tex: texture_2d<f32>;
+
+struct VOut {
+  @builtin(position) clip: vec4f,
+  @location(0) uv: vec2f,
+};
+
+@vertex fn vs(@location(0) pos: vec3f, @location(1) uv: vec2f) -> VOut {
+  var o: VOut;
+  o.clip = x.vp * vec4f(pos + x.eye.xyz, 1.0);
+  o.uv = uv;
+  return o;
+}
+
+@fragment fn fs(i: VOut) -> @location(0) vec4f {
+  let c = textureSample(tex, samp, i.uv);
+  if (c.a < 0.004) { discard; }
+  return vec4f(c.rgb, c.a * x.cut.x);
+}
+`;
+
 const WGSL_SKY = `
 ${U_STRUCT}
 struct VOut {
@@ -307,11 +340,7 @@ struct VOut {
   let d = normalize(u.rightv.xyz * (i.ndc.x * u.cam.x * u.cam.y) + u.upv.xyz * (i.ndc.y * u.cam.x) + u.fwdv.xyz);
   let y = clamp(d.y, 0.0, 1.0);
   var col = mix(u.skyh.xyz, u.skyz.xyz, pow(y, 0.6));
-  let s = max(dot(d, normalize(u.sunv.xyz)), 0.0);
-  /* 贴着地平线的太阳偏橙，越高越白；落下去就不画 */
-  let glow = mix(vec3f(1.0, 0.45, 0.18), vec3f(1.0, 0.92, 0.72), u.skyz.w);
-  let up = smoothstep(-0.05, 0.04, u.sunv.y);
-  col += glow * (pow(s, 220.0) * 0.9 + pow(s, 14.0) * 0.10) * up;
+  /* 太阳本体交给 celestial 那一趟画，这里不再画替身光斑 */
   return vec4f(col, 1.0);
 }
 `;
@@ -473,6 +502,15 @@ export class WebGpuBackend {
     };
     this.pipeStars = await this.pipeline(WGSL_SKYEXT, SKYEXT_VERTEX, { depth: true, blend: true, additive: true, sky: true });
     this.pipeFan = await this.pipeline(WGSL_SKYEXT, SKYEXT_VERTEX, { depth: true, blend: true, sky: true });
+    this.pipeCel = await this.pipeline(WGSL_CELESTIAL, {
+      buffers: [{
+        arrayStride: 20,
+        attributes: [
+          { shaderLocation: 0, offset: 0, format: 'float32x3' },
+          { shaderLocation: 1, offset: 12, format: 'float32x2' },
+        ],
+      }],
+    }, { depth: true, blend: true, additive: true, sky: true });
     this.pipeSky = await this.pipeline(WGSL_SKY, null, { depth: true, blend: false, sky: true });
     this.pipeCloud = await this.pipeline(WGSL_CLOUD, null, { depth: true, blend: true, sky: true });
     this.pipeShadow = await this.pipeline(WGSL_SHADOW, {
@@ -603,6 +641,28 @@ export class WebGpuBackend {
     });
     device.queue.copyExternalImageToTexture({ source: img }, { texture: tex }, [img.width, img.height]);
     return tex;
+  }
+
+  /* 天体两张贴图：每张一个 bind group（要带 sampler，和位置色那份不一样） */
+  setCelestial({ sun, moon }) {
+    /* 天体用线性采样：粒子式的最近邻在这种放大倍数下会切出硬块 */
+    this.celSampler = this.device.createSampler({
+      magFilter: 'linear', minFilter: 'linear',
+      addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge',
+    });
+    this.sunTex = this.textureFromImage(sun);
+    this.moonTex = this.textureFromImage(moon);
+    const mk = (tex) => this.device.createBindGroup({
+      layout: this.pipeCel.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: { buffer: this.extBuf[0] } },
+        { binding: 1, resource: this.celSampler },
+        { binding: 2, resource: tex.createView() },
+      ],
+    });
+    this.bgSun = mk(this.sunTex);
+    this.bgMoon = mk(this.moonTex);
+    this.celBuf = this.device.createBuffer({ size: 6 * 20, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
   }
 
   setAtlas(img) {
@@ -942,6 +1002,24 @@ export class WebGpuBackend {
     pass.setBindGroup(0, this.bgSky);
     pass.setPipeline(this.pipeSky);
     pass.draw(3);
+
+    /* 太阳 / 月亮：天空之后立刻画，再画星与日出扇形 */
+    if (s.celestial && this.bgSun) {
+      const d = this.extData;
+      d.set(s.vp, 0);
+      d.set(IDENT4, 16);
+      d[32] = s.eye[0]; d[33] = s.eye[1]; d[34] = s.eye[2]; d[35] = 0;
+      d[36] = 1; d[37] = 1; d[38] = 1; d[39] = 1;
+      d[40] = 1; d[41] = 0; d[42] = 0; d[43] = 0;
+      pass.setPipeline(this.pipeCel);
+      for (const [quad, bg] of [[s.celestial.sun, this.bgSun], [s.celestial.moon, this.bgMoon]]) {
+        this.device.queue.writeBuffer(this.extBuf[0], 0, d);
+        this.device.queue.writeBuffer(this.celBuf, 0, quad);
+        pass.setBindGroup(0, bg);
+        pass.setVertexBuffer(0, this.celBuf);
+        pass.draw(6);
+      }
+    }
 
     /* 星野与日出日落扇形：天空之后、云之前（原版顺序：天球 → 日月星 → 云） */
     if (s.skyStars && s.starCut > 0.002) {

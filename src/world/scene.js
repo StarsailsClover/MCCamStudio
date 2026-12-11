@@ -2,7 +2,7 @@
  * 真正画图交给后端（WebGPU 或 WebGL2），两个后端共用同一份网格数据
  */
 //    GitHub@StarsailsClover
-import { loadAssets } from '../assets/blocks.js';
+import { loadAssets, loadImage } from '../assets/blocks.js';
 import { loadWorld } from './world.js';
 import { loadBiomes } from './biome.js';
 import { parseStructure } from '../struct/nbtStruct.js';
@@ -13,7 +13,7 @@ import { makeCloudTexture } from './clouds.js';
 import { applyProps } from './props.js';
 import { loadTimelines, tickFromHour, atmosphericFog, renderDistanceFog, rgbOf } from './env.js';
 import { sunDir } from './sky.js';
-import { buildStars, buildSunriseFan, placeSunriseFan, starRotation } from './skymesh.js';
+import { buildStars, buildSunriseFan, placeSunriseFan, starRotation, buildSunQuad, buildMoonQuad, sunAngleOf } from './skymesh.js';
 import { buildMobGeometry, mobBones, mobAnimPose, MOBS_SAMPLE, mobClipPose, clipLength, WORLD_CLIPS } from './mobs.js';
 import { BRAIN_SAMPLE, brainHit } from './brain.js';
 import { mat } from '../lib/mat4.js';
@@ -77,10 +77,12 @@ export class WorldScene {
     const assets = await loadAssets(base);
     /* ?tint=flat：不挂群系表，退回旧的固定近似色 —— 只用来拍「着色前/后」对照 */
     const flatTint = new URLSearchParams(location.search).get('tint') === 'flat';
-    const [world, biomes, env] = await Promise.all([
+    const [world, biomes, env, sunImg, moonImg] = await Promise.all([
       loadWorld({ base, regions, radius }),
       flatTint ? null : loadBiomes(base),
       loadTimelines(`${base}/timelines.min.json`),
+      loadImage(`${base}/env/sun.png`),
+      loadImage(`${base}/env/moon_phases.png`),
     ]);
     world.biomes = biomes;
     /* 天空/雾/云的时间曲线（Timelines.OVERWORLD_DAY 烘出来的） */
@@ -88,6 +90,10 @@ export class WorldScene {
     /* 星野与日出日落扇形：几何是常量（种子 10842 / 18 顶点扇），每帧只换矩阵和颜色 */
     this.skyStars = buildStars();
     this.skyFan = buildSunriseFan();
+    /* 天体：原版 textures/environment/celestial/sun.png 与 8 张月相图（bake-celestial 拼成 4×2）。
+     * 演示存档没有日历，月相取 0（full_moon）—— 新世界的 day 0 也是这个。 */
+    this.moonPhase = 0;
+    this.backend.setCelestial({ sun: sunImg, moon: moonImg });
     /* 调试闸门：?skyext=off 同时关掉星野和扇形，用来给色差做对照 */
     this.skyExt = new URLSearchParams(location.search).get('skyext') !== 'off';
     if (!world.chunks.size) throw new Error('no chunks in radius ' + radius);
@@ -343,6 +349,10 @@ export class WorldScene {
     /* 天光要跟着时刻走：夜里站在露天也是暗的，火把那份照旧 */
     const atm = this.atmosphere(hour, eye);
     /* 日出日落扇形只在 SUNRISE_SUNSET_COLOR 的 alpha > 0 时存在（曲线外一圈是 0） */
+    const sunA = sunAngleOf(hour);
+    const celestial = this.skyExt
+      ? { sun: buildSunQuad(sunA), moon: buildMoonQuad(sunA + Math.PI, this.moonPhase) }
+      : null;
     const fanOn = this.skyExt && atm.sunrise[3] > 0.002;
     const skyFan = fanOn ? placeSunriseFan(this.skyFan, atm.sun, atm.sunrise[3]) : null;
     const charLight = [lightFactor(cSky) * atm.skyK, lightFactor(cBlk)];
@@ -521,6 +531,7 @@ export class WorldScene {
       mobs,
       /* 太阳落下去就把这一项平滑退掉，免得月亮位置还在给方块打方向光 */
       sunShade: this.sunShade * atm.sunUp,
+      celestial,
       skyStars: this.skyStars,
       starRot: starRotation(hour),
       starCut: this.skyExt ? atm.stars : 0,

@@ -1,7 +1,7 @@
 /* 星野 / 日出日落扇形的几何回归：种子、顶点数、朝向、透明度端点。
  * 这些数都是从 SkyRenderer.buildStars / buildSunriseFan 反推的，改 port 时必须能对上。 */
 //    GitHub@StarsailsClover
-import { buildStars, buildSunriseFan, placeSunriseFan, starRotation } from '../src/world/skymesh.js';
+import { buildStars, buildSunriseFan, placeSunriseFan, starRotation, buildSunQuad, buildMoonQuad, sunAngleOf } from '../src/world/skymesh.js';
 
 let pass = 0, fail = 0;
 const ok = (name, cond, extra = '') => {
@@ -75,6 +75,42 @@ for (let i = 0; i < placedWest.length; i += 4) {
 ok('dusk fan points at -X', close(placedWest[wBest], -100, 1e-3), `${placedWest[wBest].toFixed(2)}`);
 
 /* --- 星野旋转 --- */
+/* --- 天体（sun.png / moon_phases.png 的四边形） --- */
+const noon = buildSunQuad(0);
+ok('sun quad is 6 vertices of 5 floats', noon.length === 30, `${noon.length}`);
+let yOk = true, inPlane = true;
+for (let i = 0; i < noon.length; i += 5) {
+  if (Math.abs(noon[i + 1] - 100) > 1e-4) yOk = false;
+  if (Math.abs(noon[i]) > 30 + 1e-4 || Math.abs(noon[i + 2]) > 30 + 1e-4) inPlane = false;
+}
+ok('sun at noon lies flat at y=100 within ±30', yOk && inPlane);
+ok('sun corner order matches buildCelestialQuad', close(noon[0], 30, 1e-4) && close(noon[2], -30, 1e-4));
+ok('sun uv covers the whole sprite', noon[3] === 0 && noon[4] === 0 && noon[8] === 1 && noon[9] === 0);
+
+const west = buildSunQuad(Math.PI / 2);
+let westOk = true;
+for (let i = 0; i < west.length; i += 5) if (Math.abs(west[i] + 100) > 1e-4) westOk = false;
+ok('sun at 90° sits at x=-100 (west)', westOk);
+const east = buildSunQuad(-Math.PI / 2);
+let eastOk = true;
+for (let i = 0; i < east.length; i += 5) if (Math.abs(east[i] - 100) > 1e-4) eastOk = false;
+ok('sun at 270° sits at x=+100 (east)', eastOk);
+
+ok('sunAngleOf noon is 0', close(sunAngleOf(12), 0, 1e-9));
+ok('sunAngleOf 18:00 is +90°', close(sunAngleOf(18), Math.PI / 2, 1e-9));
+ok('sunAngleOf 06:00 is -90°', close(sunAngleOf(6), -Math.PI / 2, 1e-9));
+
+const moon = buildMoonQuad(0, 3);
+ok('moon quad is 6 vertices of 5 floats', moon.length === 30, `${moon.length}`);
+let uvOk = true;
+for (let i = 0; i < moon.length; i += 5) {
+  const u = moon[i + 3], v = moon[i + 4];
+  if (u < 0.75 - 1e-6 || u > 1 + 1e-6 || v < 0 - 1e-6 || v > 0.5 + 1e-6) uvOk = false;
+}
+ok('moon phase 3 samples the top-right cell of the 4×2 sheet', uvOk);
+const moonSize = Math.max(...Array.from({ length: 6 }, (_, k) => Math.abs(moon[k * 5 + 2])));
+ok('moon quad is 20 wide (renderMoon scale)', close(moonSize, 20, 1e-4), `${moonSize}`);
+
 const IDENT = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 const rot0 = starRotation(6);
 ok('star rotation at 06:00 is identity', [...rot0].every((v, i) => close(v, IDENT[i], 1e-6)));

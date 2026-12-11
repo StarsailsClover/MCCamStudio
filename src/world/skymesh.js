@@ -115,3 +115,52 @@ export function starRotation(hour) {
   const c = Math.cos(a), s = Math.sin(a);
   return new Float32Array([1, 0, 0, 0, 0, c, s, 0, 0, -s, c, 0, 0, 0, 0, 1]);
 }
+
+/* ---------------------------------------------------------------- celestial bodies
+ * buildCelestialQuad: 4 corners at (±1, 0, ±1) with POSITION_TEX, then
+ *   applyCelestialBodyTransform: translate(0, 100, 0) · scale(size, 1, size)
+ * inside a pose that first does rotateDegrees(YP, -90) and then rotate(XP, angle).
+ * Working that through (v = (sx, 0, sz), s = size):
+ *   R_x: (s·sx, 100cos − s·sz·sin, 100sin + s·sz·cos) -> R_y(−90): (−100sin − s·sz·cos, 100cos − s·sz·sin, s·sx)
+ * so the body orbits in the X-Y plane: east at θ = 270°, overhead at 0°, west at 90°.
+ * Sun size 30 (renderSun), moon 20 (renderMoon) — both at height 100.
+ */
+const CELESTIAL = (theta, size, sx, sz) => {
+  const c = Math.cos(theta), s = Math.sin(theta);
+  return [-100 * s - size * sz * c, 100 * c - size * sz * s, size * sx];
+};
+
+/* 4 corners in the order buildCelestialQuad uses: (-1,-1) (1,-1) (1,1) (-1,1) in XZ */
+const CORNERS = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+
+function quad(theta, size, uvs) {
+  const out = [];
+  for (const [sx, sz] of CORNERS) {
+    const p = CELESTIAL(theta, size, sx, sz);
+    out.push(p[0], p[1], p[2]);
+  }
+  /* CORNERS is a quad strip order; emit two triangles */
+  const idx = [0, 1, 2, 0, 2, 3];
+  const res = new Float32Array(idx.length * 5);
+  idx.forEach((k, i) => {
+    const p = out[k * 3], q = out[k * 3 + 1], r = out[k * 3 + 2];
+    res.set([p, q, r, uvs[k][0], uvs[k][1]], i * 5);
+  });
+  return res;
+}
+
+export function buildSunQuad(theta) {
+  /* buildCelestialQuad 的 uv 顺序：(u0,v0) (u1,v0) (u1,v1) (u0,v1) */
+  return quad(theta, 30, [[0, 0], [1, 0], [1, 1], [0, 1]]);
+}
+
+/* MoonPhase.index 决定贴图格子；buildMoonPhases 把 uv 翻转成 (u1,v1) (u0,v1) (u0,v0) (u1,v0) */
+export function buildMoonQuad(theta, phase = 0) {
+  const cols = 4, rows = 2;
+  const u0 = (phase % cols) / cols, u1 = u0 + 1 / cols;
+  const v0 = Math.floor(phase / cols) / rows, v1 = v0 + 1 / rows;
+  return quad(theta, 20, [[u1, v1], [u0, v1], [u0, v0], [u1, v0]]);
+}
+
+/* 太阳角：正午 0、18:00 90°、6:00 270°、午夜 180°（与 Timelines.SUN_ANGLE 的相位一致） */
+export const sunAngleOf = (hour) => ((hour - 12) / 24) * Math.PI * 2;

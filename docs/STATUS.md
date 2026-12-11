@@ -120,10 +120,21 @@ Ordered by "what unblocks the most".
    the clouds. Regression: `scripts/sky-mesh-test.mjs` (29 assertions: seed determinism, 780 stars,
    radius 100, apex/ring alphas, ring extents, fan orientation at dawn and dusk, star rotation).
    `?skyext=off` turns both off for A/B stills.
-   **Still missing on this axis:** the sun and moon *discs* (vanilla draws textured quads with
-   `textures/environment/sun.png` / `moon_phases.png`; the current warm glow in the sky shader is
-   still a stand-in), and the sun-angle curve's phase is still unproven against a real client, so
-   lighting uses the clock instead.
+   **Sun and moon discs — done, and the phase question is closed.** `scripts/bake-celestial.mjs`
+   extracts `textures/environment/celestial/sun.png` and the eight `moon/*.png` sprites straight out
+   of the jar (the `celestials` atlas is just that directory with an empty prefix) and packs the
+   phases into one 4×2 sheet in `MoonPhase.index` order. `buildSunQuad` / `buildMoonQuad` reproduce
+   `buildCelestialQuad` + `applyCelestialBodyTransform`: corners at (±1,0,±1), `translate(0,100,0)`
+   then `scale(size,1,size)` (sun 30, moon 20), inside `rotate(YP,-90) · rotate(XP, angle)`. Working
+   that through puts the body at `(−100·sin − s·sz·cos, 100·cos − s·sz·sin, s·sx)`, i.e. it orbits
+   in the X-Y plane — east at 270°, overhead at 0°, west at 90°. That *is* the `SUN_ANGLE` curve's
+   phase: `ang = (hour−12)/24·2π` reproduces 6:00 east / 12:00 overhead / 18:00 west / 24:00 below,
+   so the clock and `Timelines` agree and no real-client check is needed for it. CELESTIAL uses
+   `BlendFunction.OVERLAY`, so the discs add light over the sky; the stand-in glow in the sky shader
+   is gone. Moon brightness is `rainBrightness` (1, no weather yet) and the phase is pinned to 0
+   (`full_moon`) because the demo save carries no calendar.
+   **Still missing on this axis:** nothing that the reverse-engineered sources define — what's left
+   is the dimension abstraction below.
 4. **Dimension abstraction + Nether** — see `NETHER.md`. Acceptance: the three stills listed there.
 5. **WebGPU on real hardware — verified.** Local Windows box, Edge 158 headless new, Intel Iris Xe
    (Gen-12LP). Both backends load the demo save (65 chunks / 180 880 quads) and freeze the same

@@ -154,10 +154,7 @@ void main(){
   vec3 d = normalize(uRight * (vNdc.x * uTan * uAspect) + uUp * (vNdc.y * uTan) + uFwd);
   float y = clamp(d.y, 0.0, 1.0);
   vec3 col = mix(uHorizon, uZenith, pow(y, 0.6));
-  /* 太阳只有在地平线以上才画；贴着地平线时颜色偏橙，越高越白 */
-  float s = max(dot(d, normalize(uSun)), 0.0);
-  vec3 glow = mix(vec3(1.0, 0.45, 0.18), vec3(1.0, 0.92, 0.72), uDayL);
-  col += glow * (pow(s, 220.0) * 0.9 + pow(s, 14.0) * 0.10) * smoothstep(-0.05, 0.04, uSun.y);
+  /* 太阳本体由 celestial 那一趟按 sun.png 画，这里不再画替身光斑 */
   o = vec4(col, 1.0);
 }`;
 
@@ -210,6 +207,23 @@ void main(){ if (vCol.a < 0.004) discard; o = vCol; }`;
 
 /* 星野 / 日出日落扇形：位置 + 每顶点透明度，几何来自 skymesh.js（按 SkyRenderer 生成）。
  * 天空那一趟已经把深度让出去（z=0.9999、不写深度），这里同样不测深度，直接叠在天空上。 */
+/* 天体：一张带 uv 的四边形，贴 sun.png / moon_phases.png，OVERLAY（SRC_ALPHA, ONE）叠上去 */
+const VS_CEL = `#version 300 es
+in vec3 aPos; in vec2 aUV;
+uniform mat4 uVP; uniform vec3 uEye;
+out vec2 vUv;
+void main(){ vUv = aUV; gl_Position = uVP * vec4(aPos + uEye, 1.0); }`;
+
+const FS_CEL = `#version 300 es
+precision highp float;
+in vec2 vUv; uniform sampler2D uTex; uniform float uAlpha;
+out vec4 o;
+void main(){
+  vec4 c = texture(uTex, vUv);
+  if (c.a < 0.004) discard;
+  o = vec4(c.rgb, c.a * uAlpha);
+}`;
+
 const IDENT4 = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 
 const VS_SKYEXT = `#version 300 es
@@ -252,6 +266,7 @@ export class Gl2Backend {
     /* 摄影棚地面：只有位置和颜色，不参与光照、不采纹理 */
     this.progSt = this.program(VS_STUDIO, FS_STUDIO);
     this.progX = this.program(VS_SKYEXT, FS_SKYEXT);
+    this.progCel = this.program(VS_CEL, FS_CEL);
     this.loc = new WeakMap();
 
     /* 全屏三角形 */
@@ -376,6 +391,17 @@ export class Gl2Backend {
     this.tex = this.texture(img);
   }
 
+  /* 天体贴图：sun.png 和 4×2 的月相图，都是 CLAMP + 最近邻 */
+  setCelestial({ sun, moon }) {
+    const gl = this.gl;
+    if (this.sunTex) gl.deleteTexture(this.sunTex);
+    if (this.moonTex) gl.deleteTexture(this.moonTex);
+    /* 天体贴图要线性过滤：16 倍放大时最近邻会把 32×32 的径向渐变切成硬块，
+     * 原版这类 sprite 走的是线性采样的图集 */
+    this.sunTex = this.textureLinear(sun);
+    this.moonTex = this.textureLinear(moon);
+  }
+
   /* 云贴图：REPEAT，最近邻，保持原版那种块状边 */
   setClouds({ data, size }) {
     const gl = this.gl;
@@ -389,6 +415,19 @@ export class Gl2Backend {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
     this.cloudTex = t;
+  }
+
+  textureLinear(img) {
+    const gl = this.gl;
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return t;
   }
 
   texture(img) {
@@ -597,6 +636,42 @@ export class Gl2Backend {
       gl.bindVertexArray(this.skyVao);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       gl.bindVertexArray(null);
+      gl.enable(gl.DEPTH_TEST);
+      gl.depthMask(true);
+    }
+
+    /* 太阳 / 月亮：原版顺序是天球之后立刻画，再画星和日出扇形 */
+    if (s.celestial && this.sunTex) {
+      const p = this.progCel;
+      gl.useProgram(p);
+      gl.depthMask(false);
+      gl.disable(gl.DEPTH_TEST);
+      gl.uniformMatrix4fv(this.u(p, 'uVP'), false, vp);
+      gl.uniform3fv(this.u(p, 'uEye'), eye);
+      gl.uniform1f(this.u(p, 'uAlpha'), 1);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.uniform1i(this.u(p, 'uTex'), 0);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+      for (const [quad, tex] of [[s.celestial.sun, this.sunTex], [s.celestial.moon, this.moonTex]]) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.celBuf || (this.celBuf = gl.createBuffer()));
+        gl.bufferData(gl.ARRAY_BUFFER, quad, gl.DYNAMIC_DRAW);
+        if (!this.celVao) {
+          this.celVao = gl.createVertexArray();
+          gl.bindVertexArray(this.celVao);
+          const lp = gl.getAttribLocation(p, 'aPos');
+          const lu = gl.getAttribLocation(p, 'aUV');
+          gl.enableVertexAttribArray(lp);
+          gl.vertexAttribPointer(lp, 3, gl.FLOAT, false, 20, 0);
+          gl.enableVertexAttribArray(lu);
+          gl.vertexAttribPointer(lu, 2, gl.FLOAT, false, 20, 12);
+        } else {
+          gl.bindVertexArray(this.celVao);
+        }
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.drawArrays(gl.TRIANGLES, 0, 6);
+        gl.bindVertexArray(null);
+      }
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       gl.enable(gl.DEPTH_TEST);
       gl.depthMask(true);
     }
