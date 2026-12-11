@@ -90,13 +90,22 @@ if (WS && !WORLD) {
 await new Promise((r) => setTimeout(r, 1200));
 if (LOAD_WORLD && !WORLD) {
   const frame = page.frames().find((f) => f.url().includes('world.html'));
-  if (!frame) throw new Error('世界工作区没有 iframe');
-  await frame.waitForFunction(() => [...document.querySelectorAll('button')].some((b) => b.textContent.includes('载入')), { timeout: 60000 });
-  await frame.evaluate(() => {
-    const b = [...document.querySelectorAll('button')].find((x) => x.textContent.includes('载入'));
-    b?.click();
-  });
-  await frame.waitForFunction(() => !!window.__world?.().stats, { timeout: 180000 });
+  if (frame) {
+    await frame.waitForFunction(() => [...document.querySelectorAll('button')].some((b) => b.textContent.includes('载入')), { timeout: 60000 });
+    await frame.evaluate(() => {
+      const b = [...document.querySelectorAll('button')].find((x) => x.textContent.includes('载入'));
+      b?.click();
+    });
+    await frame.waitForFunction(() => !!window.__world?.().stats, { timeout: 180000 });
+  } else {
+    /* 原生世界舞台：点「载入世界」，等 WorldScene.load 的 stats 落地 */
+    await page.waitForFunction(() => !!window.__worldNative, { timeout: 60000 });
+    await page.evaluate(() => {
+      const b = [...document.querySelectorAll('.wn-btn')].find((x) => x.textContent.includes('载入世界'));
+      b?.click();
+    });
+    await page.waitForFunction(() => !!window.__worldNative?.().stats, { timeout: 180000, polling: 500 });
+  }
   await new Promise((r) => setTimeout(r, 1600));
 }
 /* 想拍弹出层就点一下；选择器不存在时直接报错，免得拍出一张「看着正常其实没打开」的图 */

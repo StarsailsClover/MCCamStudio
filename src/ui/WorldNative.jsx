@@ -1,0 +1,367 @@
+/* 世界工作区 · 原生舞台
+ *
+ * 不再用 iframe 装旧 WorldApp：舞台直接持有 WorldScene，相机/时刻/传送/皮肤都在外壳里。
+ * 视频追踪、语音、60fps 导出这类重型工具仍从右上角进入完整 WorldApp，等它们逐块搬完。
+ */
+//    GitHub@StarsailsClover
+import React, { useEffect, useRef, useState } from 'react';
+import { AreaHeader } from './AreaTree.jsx';
+import { WorldScene } from '../world/scene.js';
+import { decodeSkin } from '../lib/skin.js';
+import { idlePose } from '../lib/pose.js';
+import { Globe, Sun, Crosshair, Camera, Image as ImageIcon, RefreshCw, RotateCw, Gauge, Layers } from './icons.jsx';
+
+const W = 1280, H = 960;
+const REGIONS = ['r.0.0', 'r.0.-1', 'r.-1.0'];
+const LOCAL_SKINS = { character: 'skins/character.png', steve: 'skins/default.png', default: 'skins/default.png' };
+
+function blobToImage(blob) {
+  return new Promise((res, rej) => {
+    const i = new Image();
+    i.onload = () => res(i);
+    i.onerror = rej;
+    i.src = URL.createObjectURL(blob);
+  });
+}
+
+async function fetchSkin(name) {
+  const key = (name || 'character').toLowerCase();
+  const url = LOCAL_SKINS[key] || `https://mc-heads.net/skin/${encodeURIComponent(name)}`;
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`皮肤 ${url} HTTP ${r.status}`);
+  return decodeSkin(await blobToImage(await r.blob()));
+}
+
+const fmt = (n, d = 0) => Number(n || 0).toFixed(d);
+
+export default function WorldNative({ node, ctx }) {
+  const canvasRef = useRef(null);
+  const sceneRef = useRef(null);
+  const camRef = useRef({ az: 0.75, el: 0.14, dist: 5.6 });
+  const charRef = useRef({ pos: [0.5, 64, 0.5], yaw: 0.45 });
+  const clockRef = useRef({ t: 0 });
+  const hourRef = useRef(9.5);
+  const radiusRef = useRef(4);
+  const dragRef = useRef(null);
+
+  const [prefer, setPrefer] = useState('auto');
+  const [mount, setMount] = useState(0);
+  const [status, setStatus] = useState('初始化渲染器…');
+  const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [ready, setReady] = useState(false);
+  const [fps, setFps] = useState(0);
+  const [stats, setStats] = useState(null);
+  const [backend, setBackend] = useState('…');
+  const [radius, setRadius] = useState(4);
+  const [hour, setHour] = useState(9.5);
+  const [dayCycle, setDayCycle] = useState(false);
+  const [cam, setCam] = useState({ ...camRef.current });
+  const [tp, setTp] = useState({ x: 0, y: 64, z: 0 });
+  const [skin, setSkin] = useState('character');
+
+  useEffect(() => { radiusRef.current = radius; }, [radius]);
+  useEffect(() => { hourRef.current = hour; }, [hour]);
+
+  /* 舞台生命周期：换后端就换一张 canvas 重建，避免 WebGPU 初始化失败把旧 canvas 绑死 */
+  useEffect(() => {
+    const cv = canvasRef.current;
+    if (!cv) return undefined;
+    let disposed = false, raf = 0, scene = null, ro = null;
+    sceneRef.current = null;
+    setReady(false);
+    setStatus('初始化渲染器…');
+
+    const resize = () => {
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const w = Math.max(1, Math.round((cv.clientWidth || W) * dpr));
+      const h = Math.max(1, Math.round((cv.clientHeight || H) * dpr));
+      if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+    };
+    resize();
+    if (typeof ResizeObserver !== 'undefined') { ro = new ResizeObserver(resize); ro.observe(cv); }
+
+    const onDown = (e) => {
+      dragRef.current = { x: e.clientX, y: e.clientY, az: camRef.current.az, el: camRef.current.el };
+      cv.setPointerCapture?.(e.pointerId);
+      cv.style.cursor = 'grabbing';
+    };
+    const onMove = (e) => {
+      const d = dragRef.current;
+      if (!d) return;
+      camRef.current.az = d.az - (e.clientX - d.x) * 0.008;
+      camRef.current.el = Math.max(-0.2, Math.min(1.25, d.el + (e.clientY - d.y) * 0.006));
+    };
+    const onUp = (e) => {
+      if (!dragRef.current) return;
+      dragRef.current = null;
+      cv.style.cursor = 'grab';
+      setCam({ ...camRef.current });
+      try { cv.releasePointerCapture?.(e.pointerId); } catch { /* 已释放 */ }
+    };
+    const onWheel = (e) => {
+      e.preventDefault();
+      camRef.current.dist = Math.max(2, Math.min(40, camRef.current.dist * (1 + Math.sign(e.deltaY) * 0.12)));
+      setCam({ ...camRef.current });
+    };
+    cv.addEventListener('pointerdown', onDown);
+    cv.addEventListener('pointermove', onMove);
+    cv.addEventListener('pointerup', onUp);
+    cv.addEventListener('pointercancel', onUp);
+    cv.addEventListener('wheel', onWheel, { passive: false });
+
+    (async () => {
+      try {
+        scene = await WorldScene.create(cv, { prefer });
+        if (disposed) { scene.dispose(); return; }
+        sceneRef.current = scene;
+        scene.hour = hourRef.current;
+        setBackend(scene.backendName);
+        setReady(true);
+        setStatus('渲染就绪 · 点「载入世界」拉取存档');
+        try { scene.setSkin(await fetchSkin('character')); } catch (e) { console.warn('[world] 皮肤加载失败：', e.message); }
+
+        let last = performance.now(), frames = 0, mark = last;
+        const tick = () => {
+          if (disposed) return;
+          resize();
+          const now = performance.now();
+          clockRef.current.t += Math.min(0.05, (now - last) / 1000);
+          last = now;
+          const t = clockRef.current.t;
+          const { az, el, dist } = camRef.current;
+          const { pos, yaw } = charRef.current;
+          const look = [pos[0], pos[1] + 0.72, pos[2]];
+          const eye = [look[0] + Math.sin(az) * Math.cos(el) * dist, look[1] + Math.sin(el) * dist, look[2] + Math.cos(az) * Math.cos(el) * dist];
+          try {
+            scene.render({ eye, target: look, charPos: pos, charYaw: yaw, pose: idlePose(t), t });
+          } catch (e) {
+            console.error('[world]', e);
+            /* WebGPU 在部分机器/远程桌面会被系统回收；换 WebGL2 重开一张 canvas */
+            if (scene.backendName === 'webgpu' && prefer !== 'webgl2') {
+              setStatus('WebGPU 中断，回退 WebGL2');
+              setPrefer('webgl2');
+              setMount((m) => m + 1);
+            } else {
+              setStatus('渲染中断：' + e.message);
+            }
+            return;
+          }
+          frames++;
+          if (now - mark > 500) { setFps((frames * 1000) / (now - mark)); frames = 0; mark = now; }
+          raf = requestAnimationFrame(tick);
+        };
+        raf = requestAnimationFrame(tick);
+      } catch (e) {
+        if (!disposed) {
+          if (e && e.poisoned && prefer !== 'webgl2') {
+            setStatus('WebGPU 不可用，回退 WebGL2：' + e.message);
+            setPrefer('webgl2');
+            setMount((m) => m + 1);
+          } else {
+            setStatus('渲染初始化失败：' + e.message);
+          }
+        }
+      }
+    })();
+
+    return () => {
+      disposed = true;
+      cancelAnimationFrame(raf);
+      ro?.disconnect();
+      cv.removeEventListener('pointerdown', onDown);
+      cv.removeEventListener('pointermove', onMove);
+      cv.removeEventListener('pointerup', onUp);
+      cv.removeEventListener('pointercancel', onUp);
+      cv.removeEventListener('wheel', onWheel);
+      scene?.dispose();
+      sceneRef.current = null;
+    };
+  }, [prefer, mount]);
+
+  const load = async () => {
+    const scene = sceneRef.current;
+    if (!scene || busy) return;
+    setBusy(true); setProgress(0); setStatus('载入资源…');
+    try {
+      const s = await scene.load({ radius: radiusRef.current, regions: REGIONS, onProgress: (p, msg) => { setProgress(p); setStatus(msg); } });
+      scene.hour = hourRef.current;
+      const sp = scene.world.findSpawn() || { x: 0, z: 0, y: scene.world.topSolid(0, 0) ?? 64 };
+      charRef.current.pos = [sp.x + 0.5, sp.y + 1, sp.z + 0.5];
+      setTp({ x: Math.round(sp.x), y: Math.round(sp.y + 1), z: Math.round(sp.z) });
+      setStats(s);
+      setStatus(`就绪 · ${s.backend} · ${s.chunks} 区块 / ${s.quads.toLocaleString()} 面`);
+    } catch (e) {
+      setStatus('载入失败：' + e.message);
+    } finally {
+      setBusy(false); setProgress(0);
+    }
+  };
+
+  const setTime = (v) => {
+    setHour(v);
+    const scene = sceneRef.current;
+    if (scene) { scene.hour = v; scene.hourBase = v; }
+  };
+  const toggleCycle = (on) => {
+    setDayCycle(on);
+    const scene = sceneRef.current;
+    if (scene) { scene.dayRate = on ? 1.5 : 0; scene.hourBase = hourRef.current; }
+  };
+  const setCamera = (patch) => {
+    camRef.current = { ...camRef.current, ...patch };
+    setCam({ ...camRef.current });
+  };
+  const teleport = () => {
+    charRef.current.pos = [Number(tp.x) || 0, Number(tp.y) || 0, Number(tp.z) || 0];
+    setStatus(`传送到 ${fmt(tp.x)} / ${fmt(tp.y)} / ${fmt(tp.z)}`);
+  };
+  const applySkin = async () => {
+    const scene = sceneRef.current;
+    if (!scene) return;
+    try { scene.setSkin(await fetchSkin(skin)); setStatus('皮肤已更新 · ' + skin); }
+    catch (e) { setStatus('皮肤失败：' + e.message); }
+  };
+  const uploadSkin = async (e) => {
+    const f = e.target.files?.[0];
+    if (!f || !sceneRef.current) return;
+    try { sceneRef.current.setSkin(decodeSkin(await blobToImage(f))); setStatus('已载入本地皮肤'); }
+    catch (e) { setStatus('皮肤失败：' + e.message); }
+  };
+  const snapshot = () => {
+    const scene = sceneRef.current;
+    if (!scene) return;
+    try {
+      const a = document.createElement('a');
+      a.href = scene.canvas.toDataURL('image/png');
+      a.download = `mccam_world_${clockRef.current.t.toFixed(2)}s.png`;
+      a.click();
+      setStatus('已保存当前帧 PNG');
+    } catch (e) { setStatus('截图失败：' + e.message); }
+  };
+
+  const backendLabel = backend === 'webgpu' ? 'WebGPU' : backend === 'webgl2' ? 'WebGL2' : '…';
+
+  /* 无头钩子：断言/截图只读这里，不靠翻 DOM 猜状态 */
+  useEffect(() => {
+    window.__worldNative = () => ({ ready, backend, stats, scene: sceneRef.current });
+    return () => { delete window.__worldNative; };
+  }, [ready, backend, stats]);
+  return (
+    <div className="world-panel">
+      <AreaHeader
+        node={node}
+        ctx={ctx}
+        icon={<Globe size={13} strokeWidth={1.7} />}
+        right={(
+          <>
+            <span className="mono" style={{ color: 'var(--tx-3)' }}>{backendLabel} · {fps ? `${fps.toFixed(0)} fps` : '—'}</span>
+            <a className="tb-btn world-legacy" href="./world.html" target="_blank" rel="noreferrer" title="视频追踪 / 语音 / 60fps 导出等完整工具">
+              完整 WorldApp
+            </a>
+          </>
+        )}
+      >
+        <span className="ttl">世界</span>
+        <span className="divider" />
+        <span className="mono" style={{ color: 'var(--tx-3)' }}>原生舞台 · 存档 / 相机 / 时刻 / 传送</span>
+      </AreaHeader>
+
+      <div className="area-body world-native">
+        <div className="wn-stage">
+          <canvas key={mount} ref={canvasRef} />
+          <div className="wn-ovl">
+            <span className="mono">{backendLabel} · {stats ? `${stats.chunks} 区块 / ${stats.quads.toLocaleString()} 面` : '未载入世界'}</span>
+            <span className="mono dim">相机 {fmt(cam.az, 2)} / {fmt(cam.el, 2)} / {fmt(cam.dist, 1)}</span>
+          </div>
+          <div className="wn-help">拖动旋转 · 滚轮缩放</div>
+          {!ready && status ? <div className="wn-empty">{status}</div> : null}
+          {busy ? (
+            <div className="wn-busy">
+              <span>{status} {progress ? `${Math.round(progress * 100)}%` : ''}</span>
+              <i><b style={{ width: `${Math.round(progress * 100)}%` }} /></i>
+            </div>
+          ) : null}
+        </div>
+
+        <aside className="wn-rail">
+          <section className="wn-sec">
+            <h4><Gauge size={12} /> 渲染</h4>
+            <label className="wn-field"><span>后端</span>
+              <select className="sel" value={prefer} onChange={(e) => { setPrefer(e.target.value); setMount((m) => m + 1); }}>
+                <option value="auto">自动</option>
+                <option value="webgpu">WebGPU</option>
+                <option value="webgl2">WebGL2</option>
+              </select>
+            </label>
+            <label className="wn-field"><span>半径</span>
+              <input className="wn-num" type="number" min={2} max={6} value={radius} onChange={(e) => setRadius(Math.max(2, Math.min(6, +e.target.value || 4)))} />
+            </label>
+            <button className="wn-btn" type="button" onClick={load} disabled={busy || !ready}>
+              <RefreshCw size={12} /> {busy ? '载入中…' : '载入世界'}
+            </button>
+            <p className="wn-status">{status}</p>
+            {stats ? (
+              <p className="wn-mono">
+                {stats.chunks} 区块 · {stats.quads.toLocaleString()} 面<br />
+                载入 {fmt(stats.loadMs)}ms · 网格 {fmt(stats.meshMs)}ms<br />
+                VRAM {fmt(stats.mb, 1)}MB
+              </p>
+            ) : <p className="wn-mono dim">未载入 · 天空与角色可先预览</p>}
+          </section>
+
+          <section className="wn-sec">
+            <h4><Sun size={12} /> 时刻</h4>
+            <div className="wn-scrub">
+              <input type="range" min={0} max={24} step={0.1} value={hour} onChange={(e) => setTime(+e.target.value)} />
+              <span className="mono">{fmt(hour, 1)}h</span>
+            </div>
+            <label className="wn-check"><input type="checkbox" checked={dayCycle} onChange={(e) => toggleCycle(e.target.checked)} /> 日夜循环</label>
+            <p className="wn-hint">6 日出 · 12 正午 · 18 日落</p>
+          </section>
+
+          <section className="wn-sec">
+            <h4><Crosshair size={12} /> 传送</h4>
+            <div className="wn-tp">
+              {['x', 'y', 'z'].map((k) => (
+                <label key={k}><span>{k.toUpperCase()}</span><input className="wn-num" type="number" value={tp[k]} onChange={(e) => setTp((v) => ({ ...v, [k]: +e.target.value }))} /></label>
+              ))}
+            </div>
+            <button className="wn-btn" type="button" onClick={teleport}>传送角色</button>
+            <p className="wn-hint">左侧世界坐标，脚底为 Y；载入后自动落到出生点</p>
+          </section>
+
+          <section className="wn-sec">
+            <h4><ImageIcon size={12} /> 角色</h4>
+            <label className="wn-field"><span>皮肤</span>
+              <input className="wn-text" value={skin} onChange={(e) => setSkin(e.target.value)} placeholder="character / Steve" />
+            </label>
+            <div className="wn-row">
+              <button className="wn-btn" type="button" onClick={applySkin}>取皮肤</button>
+              <label className="wn-file">上传
+                <input type="file" accept="image/png" onChange={uploadSkin} />
+              </label>
+            </div>
+            <p className="wn-hint">public/skins/character.png · 无网络时用本地皮肤</p>
+          </section>
+
+          <section className="wn-sec">
+            <h4><Camera size={12} /> 相机</h4>
+            <label className="wn-field"><span>方位</span><input type="range" min={-3.2} max={3.2} step={0.01} value={cam.az} onChange={(e) => setCamera({ az: +e.target.value })} /></label>
+            <label className="wn-field"><span>俯仰</span><input type="range" min={-0.2} max={1.25} step={0.01} value={cam.el} onChange={(e) => setCamera({ el: +e.target.value })} /></label>
+            <label className="wn-field"><span>距离</span><input type="range" min={2} max={40} step={0.1} value={cam.dist} onChange={(e) => setCamera({ dist: +e.target.value })} /></label>
+            <button className="wn-btn" type="button" onClick={() => setCamera({ az: 0.75, el: 0.14, dist: 5.6 })}>
+              <RotateCw size={12} /> 复位机位
+            </button>
+          </section>
+
+          <section className="wn-sec">
+            <h4><Layers size={12} /> 输出</h4>
+            <button className="wn-btn" type="button" onClick={snapshot} disabled={!ready}>当前帧 PNG</button>
+            <p className="wn-hint">MP4 导出、视频动作追踪、语音驱动、贴结构 → 完整 WorldApp</p>
+          </section>
+        </aside>
+      </div>
+    </div>
+  );
+}

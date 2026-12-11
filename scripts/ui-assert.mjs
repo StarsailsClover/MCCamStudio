@@ -104,10 +104,10 @@ const CASES = [
     need: ['.entity-panel', '.entity-stage canvas', '.entity-rail', '.entity-scrub input'],
   },
   {
-    /* 旧 WorldApp 先整页装进“世界”工作区；iframe 的 panel 出现即算挂上 */
+    /* 原生 WorldNative 直接持 WorldScene；舞台画布 + 252px 右栏 */
     ws: '世界',
-    ready: 'document.querySelector(".world-host iframe") && document.querySelector(".world-host iframe").contentDocument?.querySelector(".panel")',
-    need: ['.world-host iframe'],
+    ready: 'window.__worldNative && window.__worldNative().ready',
+    need: ['.world-panel', '.wn-stage canvas', '.wn-rail', '.wn-btn'],
   },
 ];
 
@@ -206,23 +206,15 @@ for (const c of CASES) {
       entityCanvasH: h('.entity-stage canvas'),
       entityPixels: await pixelsOf('.entity-stage canvas'),
       entityStats: (() => { const s = window.__entity?.(); if (!s) return null; const { view, ...rest } = s; return rest; })(),
-      worldPanel: !!document.querySelector('.world-host iframe')?.contentDocument?.querySelector('.panel'),
-      worldPanelW: document.querySelector('.world-host iframe')?.contentDocument?.querySelector('.panel')?.getBoundingClientRect().width || 0,
-      worldHeaderHidden: (() => { const d = document.querySelector('.world-host iframe')?.contentDocument; const h = d?.querySelector('.panel header'); return !!h && getComputedStyle(h).display === 'none'; })(),
-      worldViewW: document.querySelector('.world-host iframe')?.contentDocument?.querySelector('main .view')?.getBoundingClientRect().width || 0,
-      worldHostW: document.querySelector('.world-host')?.getBoundingClientRect().width || 0,
-      worldTiers: [...(document.querySelector('.world-host iframe')?.contentDocument?.querySelectorAll('.seg button') || [])].map((b) => b.textContent.trim()),
-      worldAlign: [...(document.querySelector('.world-host iframe')?.contentDocument?.querySelectorAll('button') || [])].some((b) => b.textContent.includes('对齐整循环')),
-      worldFileBtn: (() => {
-        const d = document.querySelector('.world-host iframe')?.contentDocument;
-        const i = d?.querySelector('input[type=file]');
-        return i ? getComputedStyle(i, '::file-selector-button').backgroundColor : '';
-      })(),
-      worldVoiceWrap: (() => {
-        const d = document.querySelector('.world-host iframe')?.contentDocument;
-        const s = d?.querySelector('.row.voice .mono');
-        return s ? getComputedStyle(s).whiteSpace : '';
-      })(),
+      entityGearFields: document.querySelectorAll('.entity-gear .entity-field').length,
+      entityArmorRow: !!document.querySelector('.entity-gear select'),
+      worldScene: !!window.__worldNative?.().scene,
+      worldRailW: w('.wn-rail'),
+      worldViewW: w('.wn-stage canvas'),
+      worldHostW: w('.world-native'),
+      worldBackend: window.__worldNative?.().backend || '',
+      worldSections: document.querySelectorAll('.wn-sec').length,
+      worldLegacy: !!document.querySelector('.world-legacy'),
       frameCount: document.querySelectorAll('.vp-frame').length,
       glPixels: await glPixels(),
     };
@@ -287,16 +279,16 @@ for (const c of CASES) {
     if (res.entityPixels <= 200) fails.push(`实体画布像素 ${res.entityPixels}≤200`);
     if (!res.entityStats || res.entityStats.faces !== 42) fails.push(`实体面数 ${res.entityStats?.faces}≠42`);
     if (!res.entityStats || res.entityStats.texOk !== true) fails.push(`实体贴图未就绪 ${res.entityStats?.texOk}`);
+    if (!res.entityArmorRow || res.entityGearFields < 3) fails.push(`实体盔甲控件 ${res.entityGearFields}<3`);
   }
   if (c.ws === '世界') {
-    if (!res.worldPanel) fails.push('旧世界页面板没挂上');
-    if (res.worldPanelW !== 300) fails.push(`世界面板宽 ${res.worldPanelW}≠300`);
-    if (!res.worldHeaderHidden) fails.push('世界页旧标题没隐藏');
-    if (!(res.worldViewW + res.worldPanelW >= res.worldHostW * 0.95)) fails.push(`世界视口 ${res.worldViewW}+${res.worldPanelW}/${res.worldHostW} 没铺满`);
-    if (res.worldTiers.length < 2) fails.push(`世界页没有追踪精度档（${res.worldTiers.join('/')}）`);
-    if (!res.worldAlign) fails.push('世界页没有对齐整循环按钮');
-    if (res.worldFileBtn !== 'rgb(56, 56, 56)') fails.push(`世界页文件按钮没换皮肤（${res.worldFileBtn}）`);
-    if (res.worldVoiceWrap !== 'normal') fails.push(`世界页语音行没换行（${res.worldVoiceWrap}）`);
+    if (!res.worldScene) fails.push('WorldScene 没挂上');
+    if (res.worldRailW !== 252) fails.push(`世界右栏 ${res.worldRailW}≠252`);
+    if (res.worldViewW < 600) fails.push(`世界舞台宽 ${res.worldViewW}<600`);
+    if (!(res.worldViewW + res.worldRailW >= res.worldHostW * 0.95)) fails.push(`世界视口 ${res.worldViewW}+${res.worldRailW}/${res.worldHostW} 没铺满`);
+    if (res.worldSections < 5) fails.push(`世界工具区 ${res.worldSections}<5`);
+    if (res.worldBackend !== 'webgl2' && res.worldBackend !== 'webgpu') fails.push(`世界后端 ${res.worldBackend} 未就绪`);
+    if (!res.worldLegacy) fails.push('世界页没有完整 WorldApp 入口');
   }
 
   rows.push({ ws: c.ws, fails });

@@ -10,7 +10,7 @@ import puppeteer from 'puppeteer-core';
 
 const argv = process.argv.slice(2);
 const ONLY = (argv.find((a) => a.startsWith('--workspace=')) || '').split('=')[1] || '';
-const WORKSPACES = ['布局', '动画', '渲染', '物品', '结构', '实体'];
+const WORKSPACES = ['布局', '动画', '渲染', '物品', '结构', '实体', '世界'];
 
 /* 规范表：选择器 → 期望高度（px）。±0.5 容差，浏览器取整不算违规。 */
 const RULES = [
@@ -25,6 +25,8 @@ const RULES = [
   ['.ol-row', 20],
   ['.struct-item', 46],
   ['.entity-row', 20],
+  ['.wn-btn', 23],
+  ['.wn-field', 23],
 ];
 
 const MIME = {
