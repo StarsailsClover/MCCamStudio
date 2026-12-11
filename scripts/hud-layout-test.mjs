@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
   hotbarLayout, inventoryLayout, INVENTORY, statusLayout, heartSprite, foodSprite, armorSprite, airSprite,
-  containerLayout,
+  containerLayout, CONTAINER_IDS,
 } from '../src/hud/layout.js';
 import { H3_ASSETS } from '../src/hud/assets.js';
 
@@ -167,4 +167,73 @@ assert.deepEqual(calls, [
   ['mccs:gui/container/generic_54', 0, 126, 176, 96, 72, 134, 176, 96],
 ], 'generic_54 必须按 Screen 两段 blit');
 assert.deepEqual(labels, [['Chest', 80, 15], ['Inventory', 80, 137]]);
-console.log(`hud layout: hotbar 9 / inventory 46 / status 10 hearts / containers 4 / 176×166 · 坐标通过`);
+
+/* H3.6：其余标准容器 + 熔炉家族进度 */
+assert.ok(CONTAINER_IDS.length >= 25, 'all standard container ids registered');
+for (const id of CONTAINER_IDS) {
+  const L = containerLayout(id, 320, 240);
+  assert.ok(L.w > 0 && L.h > 0 && L.all.length > 0, `container layout ${id}`);
+  assert.ok(manifestIds.has(L.texture), `container texture missing: ${id} -> ${L.texture}`);
+  calls.length = 0;
+  drawContainer(ctx, { assets, screenId: id, guiWidth: 320, guiHeight: 240 });
+  assert.ok(calls.length >= 1, `container draw ${id}`);
+}
+const ho = containerLayout('hopper', 320, 240);
+assert.deepEqual([ho.w, ho.h, ho.y], [176, 133, 53]);
+assert.equal(ho.slots.hopper.length, 5);
+assert.deepEqual(ho.slots.hopper[0], { id: 'hopper.0.0', x: 116, y: 73, w: 16, h: 16 });
+assert.deepEqual(ho.slots.main[0], { id: 'main.0.0', x: 80, y: 104, w: 16, h: 16 });
+assert.equal(ho.inventoryTitle[1], 92);
+
+const di = containerLayout('dispenser', 320, 240);
+assert.equal(di.slots.dispenser.length, 9);
+assert.deepEqual(di.slots.dispenser[0], { id: 'dispenser.0.0', x: 134, y: 54, w: 16, h: 16 });
+
+const br = containerLayout('brewing_stand', 320, 240);
+assert.deepEqual(br.slots['potion.0'], { id: 'potion.0', x: 128, y: 88, w: 16, h: 16 });
+assert.deepEqual(br.slots['potion.1'], { id: 'potion.1', x: 151, y: 95, w: 16, h: 16 });
+assert.deepEqual(br.slots.ingredient, { id: 'ingredient', x: 151, y: 54, w: 16, h: 16 });
+assert.deepEqual(br.slots.fuel, { id: 'fuel', x: 89, y: 54, w: 16, h: 16 });
+
+const an = containerLayout('anvil', 320, 240);
+assert.deepEqual(an.slots['input.0'], { id: 'input.0', x: 99, y: 84, w: 16, h: 16 });
+assert.deepEqual(an.slots['input.1'], { id: 'input.1', x: 148, y: 84, w: 16, h: 16 });
+assert.deepEqual(an.slots.result, { id: 'result', x: 206, y: 84, w: 16, h: 16 });
+assert.deepEqual(an.title, [132, 43]);
+assert.equal(an.labels, true);
+
+const be = containerLayout('beacon', 320, 240);
+assert.deepEqual([be.w, be.h, be.x, be.y], [230, 219, 45, 10]);
+assert.deepEqual(be.slots.payment, { id: 'payment', x: 181, y: 120, w: 16, h: 16 });
+assert.deepEqual(be.slots.main[0], { id: 'main.0.0', x: 81, y: 147, w: 16, h: 16 });
+assert.equal(be.labels, false, 'BeaconScreen 自己画效果标签，不画 title/inventory');
+
+const me = containerLayout('merchant', 320, 240);
+assert.deepEqual([me.w, me.h, me.x, me.y], [276, 166, 22, 37]);
+assert.deepEqual(me.slots['buy.0'], { id: 'buy.0', x: 158, y: 74, w: 16, h: 16 });
+assert.deepEqual(me.slots.result, { id: 'result', x: 242, y: 74, w: 16, h: 16 });
+assert.deepEqual(me.slots.main[0], { id: 'main.0.0', x: 130, y: 121, w: 16, h: 16 });
+assert.deepEqual(me.inventoryTitle, [129, 109]);
+
+const sm = containerLayout('smithing', 320, 240);
+assert.deepEqual(sm.slots.template, { id: 'template', x: 80, y: 85, w: 16, h: 16 });
+assert.deepEqual(sm.slots.result, { id: 'result', x: 170, y: 85, w: 16, h: 16 });
+assert.deepEqual(sm.title, [116, 52]);
+
+calls.length = 0;
+labels.length = 0;
+calls.length = 0;
+labels.length = 0;
+drawContainer(ctx, { assets, screenId: 'beacon', guiWidth: 320, guiHeight: 240 });
+assert.equal(labels.length, 0, 'beacon draws no title/labels');
+
+calls.length = 0;
+labels.length = 0;
+const fp = drawContainer(ctx, { assets, screenId: 'furnace', guiWidth: 320, guiHeight: 240, litProgress: 0.65, burnProgress: 0.45 });
+assert.deepEqual(calls[0], ['mccs:gui/container/furnace', 0, 0, 176, 166, 72, 37, 176, 166]);
+assert.deepEqual(calls[1], ['minecraft:container/furnace/lit_progress', 0, 4, 14, 10, 128, 77, 14, 10]);
+assert.deepEqual(calls[2], ['minecraft:container/furnace/burn_progress', 0, 0, 11, 16, 151, 71, 11, 16]);
+assert.deepEqual(fp.progress.lit, { x: 128, y: 73, w: 14, h: 14 });
+assert.deepEqual(fp.progress.burn, { x: 151, y: 71, w: 24, h: 16 });
+
+console.log(`hud layout: hotbar 9 / inventory 46 / status 10 hearts / ${CONTAINER_IDS.length} containers / furnace progress · 坐标通过`);

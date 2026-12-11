@@ -38,13 +38,47 @@
           <h2>容器</h2>
           <label class="hud-row" for="screen"><span>界面</span></label>
           <select id="screen">
-            <option value="crafting_table">工作台</option>
-            <option value="furnace">熔炉</option>
-            <option value="generic_54">箱子 6 行</option>
-            <option value="chest_3">箱子 3 行</option>
-            <option value="shulker_box">潜影盒</option>
+            <optgroup label="工作台 / 熔炉">
+              <option value="crafting_table">工作台</option>
+              <option value="furnace">熔炉</option>
+              <option value="blast_furnace">高炉</option>
+              <option value="smoker">烟熏炉</option>
+            </optgroup>
+            <optgroup label="箱子 / 潜影盒">
+              <option value="generic_54">箱子 6 行</option>
+              <option value="chest_5">箱子 5 行</option>
+              <option value="chest_4">箱子 4 行</option>
+              <option value="chest_3">箱子 3 行</option>
+              <option value="chest_2">箱子 2 行</option>
+              <option value="chest_1">箱子 1 行</option>
+              <option value="shulker_box">潜影盒</option>
+            </optgroup>
+            <optgroup label="红石 / 酿造">
+              <option value="hopper">漏斗</option>
+              <option value="dispenser">发射器</option>
+              <option value="dropper">投掷器</option>
+              <option value="brewing_stand">酿造台</option>
+            </optgroup>
+            <optgroup label="工作站">
+              <option value="anvil">铁砧</option>
+              <option value="enchanting_table">附魔台</option>
+              <option value="beacon">信标</option>
+              <option value="stonecutter">切石机</option>
+              <option value="loom">织布机</option>
+              <option value="cartography_table">制图台</option>
+              <option value="grindstone">砂轮</option>
+              <option value="smithing">锻造台</option>
+              <option value="crafter">合成器</option>
+              <option value="merchant">村民交易</option>
+            </optgroup>
           </select>
-          <p class="hud-hint">背景按 Screen 可见区 blit；槽位来自 CraftingMenu / AbstractFurnaceMenu / ChestMenu / ShulkerBoxMenu。</p>
+          <div id="furnace-controls" hidden>
+            <label class="hud-row" for="lit"><span>燃烧</span><output id="lit-out">0.65</output></label>
+            <input id="lit" type="range" min="0" max="1" step="0.01" value="0.65" />
+            <label class="hud-row" for="burn"><span>烧炼</span><output id="burn-out">0.45</output></label>
+            <input id="burn" type="range" min="0" max="1" step="0.01" value="0.45" />
+          </div>
+          <p class="hud-hint">背景按 Screen 可见区 blit；槽位来自对应 Menu；熔炉火焰/进度来自 AbstractFurnaceScreen。</p>
         </section>
 
         <section class="hud-block" id="hotbar-controls">

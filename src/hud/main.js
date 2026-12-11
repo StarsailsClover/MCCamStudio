@@ -2,7 +2,7 @@
 //    GitHub@StarsailsClover
 import { loadHudAssets, H2_ASSETS, H3_ASSETS } from './assets.js';
 import { drawHotbar, drawInventory, drawHud, drawContainer } from './draw.js';
-import { inventoryLayout, hotbarLayout, statusLayout, containerLayout } from './layout.js';
+import { inventoryLayout, hotbarLayout, statusLayout, containerLayout, CONTAINER_IDS } from './layout.js';
 
 const GUI_W = 320;
 const GUI_H = 240;
@@ -15,6 +15,8 @@ const slotOut = document.getElementById('slot-out');
 const scaleInput = document.getElementById('scale');
 const effectInput = document.getElementById('stat-effect');
 const screenInput = document.getElementById('screen');
+const litInput = document.getElementById('lit');
+const burnInput = document.getElementById('burn');
 
 let assets = null;
 const validMode = ['hotbar', 'inventory', 'hud', 'container'];
@@ -22,7 +24,9 @@ let mode = validMode.includes(q.get('mode')) ? q.get('mode') : 'hud';
 let scale = Math.max(2, Math.min(4, Number(q.get('scale')) || 3));
 let selectedSlot = Math.max(0, Math.min(8, Number(q.get('slot')) || 0));
 let screenId = q.get('screen') || 'crafting_table';
-if (!['crafting_table', 'furnace', 'generic_54', 'chest_3', 'shulker_box'].includes(screenId)) screenId = 'crafting_table';
+if (!CONTAINER_IDS.includes(screenId)) screenId = 'crafting_table';
+let litProgress = Math.max(0, Math.min(1, Number(q.get('lit')) || 0.65));
+let burnProgress = Math.max(0, Math.min(1, Number(q.get('burn')) || 0.45));
 let state = {
   health: Math.max(0, Math.min(40, Number(q.get('health')) || 16)),
   absorption: Math.max(0, Math.min(20, Number(q.get('absorption')) || 4)),
@@ -83,7 +87,7 @@ function render() {
   } else if (mode === 'inventory') {
     drawInventory(ctx, { assets, guiWidth: GUI_W, guiHeight: GUI_H });
   } else if (mode === 'container') {
-    drawContainer(ctx, { assets, screenId, guiWidth: GUI_W, guiHeight: GUI_H });
+    drawContainer(ctx, { assets, screenId, guiWidth: GUI_W, guiHeight: GUI_H, litProgress, burnProgress });
   } else {
     drawHud(ctx, {
       assets, guiWidth: GUI_W, guiHeight: GUI_H, selectedSlot,
@@ -99,6 +103,13 @@ function render() {
   });
   document.getElementById('hotbar-controls').hidden = mode === 'inventory' || mode === 'container';
   document.getElementById('container-controls').hidden = mode !== 'container';
+  document.getElementById('furnace-controls').hidden = mode !== 'container' || !['furnace', 'blast_furnace', 'smoker'].includes(screenId);
+  if (litInput) litInput.value = String(litProgress);
+  if (burnInput) burnInput.value = String(burnProgress);
+  const litOut = document.getElementById('lit-out');
+  const burnOut = document.getElementById('burn-out');
+  if (litOut) litOut.value = litProgress.toFixed(2);
+  if (burnOut) burnOut.value = burnProgress.toFixed(2);
   document.querySelectorAll('[data-stat]').forEach((el) => {
     const out = document.getElementById(`stat-${el.dataset.stat}-out`);
     if (out) out.value = String(el.value);
@@ -119,12 +130,12 @@ function render() {
   } else if (mode === 'inventory') {
     status.textContent = `物品栏 · ${L.w}×${L.h} · ${L.all.length} 槽 · 槽位步进 18 · ${scale}×`;
   } else if (mode === 'container') {
-    status.textContent = `容器 · ${screenId} · ${L.w}×${L.h} · ${L.all.length} 槽 · ${scale}×`;
+    status.textContent = `容器 · ${screenId} · ${L.w}×${L.h} · ${L.all.length} 槽${L.progress ? ` · lit ${litProgress.toFixed(2)} / burn ${burnProgress.toFixed(2)}` : ''} · ${scale}×`;
   } else {
     status.textContent = `状态 HUD · 生命 ${s.health}/20 · 护甲 ${s.armor} · 饥饿 ${s.food}/20 · 氧气 ${s.airSupply}/300 · XP ${Math.round(s.xpProgress * 100)}% · ${scale}×`;
   }
   screenInput.value = screenId;
-  window.__hudState = { mode, scale, selectedSlot, screenId, ...s };
+  window.__hudState = { mode, scale, selectedSlot, screenId, litProgress, burnProgress, ...s };
 }
 
 function bind() {
@@ -144,6 +155,14 @@ function bind() {
   });
   screenInput.addEventListener('change', () => {
     screenId = screenInput.value;
+    render();
+  });
+  if (litInput) litInput.addEventListener('input', () => {
+    litProgress = Math.max(0, Math.min(1, Number(litInput.value) || 0));
+    render();
+  });
+  if (burnInput) burnInput.addEventListener('input', () => {
+    burnProgress = Math.max(0, Math.min(1, Number(burnInput.value) || 0));
     render();
   });
   document.querySelectorAll('[data-stat], #stat-effect').forEach((el) => {
