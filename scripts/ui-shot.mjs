@@ -41,6 +41,7 @@ const ANIM_TRACK = argv.includes('--anim-track'); // 打开动作轨道并展开
 const LOAD_WORLD = argv.includes('--load-world'); // 世界工作区里点「载入/重载」，截真实场景
 const FACE = argv.includes('--face'); // 动作轨道里展开面部通道树并滚到可见处
 const TRACK_DEMO = argv.includes('--track-demo'); // 世界工作区注入一条可复现的动作轨道
+const BVH_DEMO = argv.includes('--bvh'); // 世界工作区导入 fixtures/wave.bvh，截原生 BVH 轨道
 /* 默认拍统一外壳；--world 回到旧世界页（动画/皮肤线自己的验收仍用那个入口） */
 const WORLD = argv.includes('--world') || argv.includes('--entry=world');
 
@@ -116,6 +117,19 @@ if (LOAD_WORLD && !WORLD) {
   }
   await new Promise((r) => setTimeout(r, 1600));
 }
+/* BVH 截图：走真实 file input，验证解析→重定向→轨道整条链路 */
+if (BVH_DEMO && !WORLD) {
+  if (WS !== '世界') {
+    await page.evaluate((w) => window.__ws(w), '世界');
+    await new Promise((r) => setTimeout(r, 900));
+  }
+  await page.waitForFunction(() => !!window.__worldNative, { timeout: 60000 });
+  const input = await page.$('input[accept=".bvh,text/plain"]');
+  if (!input) throw new Error('世界动作区没有 BVH 入口');
+  await input.uploadFile(path.resolve('scripts/fixtures/wave.bvh'));
+  await page.waitForFunction(() => (window.__worldNative?.().trackData?.keys?.length || 0) >= 2, { timeout: 60000 });
+  await new Promise((r) => setTimeout(r, 900));
+}
 /* 动作轨道截图：没有视频也能复现一条同样的曲线，验证轨道面板和播放头 */
 if (TRACK_DEMO && !WORLD) {
   if (WS !== '世界') {
@@ -148,7 +162,7 @@ if (ITEM) {
     await new Promise((r) => setTimeout(r, 900));
   }
   await page.waitForSelector('.item-panel', { timeout: 60000 });
-  const btn = await page.$(CUBE ? 'button[title^="打开 CubeStudio"]' : 'button[title^="打开其他线的完整 ItemStudio"]');
+  const btn = await page.$(CUBE ? 'button[title^="打开 CubeStudio"]' : 'button[title^="打开完整 ItemStudio"]');
   if (btn) await btn.click();
   await page.waitForSelector('.mccs-studio .row', { timeout: 60000 });
   if (KIND) {

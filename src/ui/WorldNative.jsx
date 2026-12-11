@@ -1,7 +1,7 @@
 /* 世界工作区 · 原生舞台
  *
  * 不再用 iframe 装旧 WorldApp：舞台直接持有 WorldScene，相机/时刻/传送/皮肤都在外壳里。
- * 视频追踪、语音驱动已搬进右栏；60fps 与曲线/轨道编辑仍从右上角进入完整 WorldApp。
+ * 视频追踪、语音驱动、BVH、曲线/轨道与 60fps 导出都在右栏/底部；完整 WorldApp 仅留作对照入口。
  */
 //    GitHub@StarsailsClover
 import React, { useEffect, useRef, useState } from 'react';
@@ -10,6 +10,7 @@ import { WorldScene } from '../world/scene.js';
 import { decodeSkin } from '../lib/skin.js';
 import { idlePose } from '../lib/pose.js';
 import { applyTrack } from '../lib/timeline.js';
+import { parseBVH, retarget } from '../lib/bvh.js';
 import { trackVideo } from '../lib/videoTrack.js';
 import { TRACK_TIERS } from '../lib/trackTiers.js';
 import { findOnsets, speakFromOnsets } from '../lib/voice.js';
@@ -62,6 +63,7 @@ export default function WorldNative({ node, ctx }) {
   const trackRef = useRef(null);
   const voiceRef = useRef(null);
   const vidAbortRef = useRef(null);
+  const bvhRef = useRef(null);
   const speakingRef = useRef(false);
 
   const [prefer, setPrefer] = useState('auto');
@@ -405,6 +407,28 @@ export default function WorldNative({ node, ctx }) {
     setStatus('语音已清除');
   };
 
+  /* BVH：和世界页同一套 parse + six-bone retarget，导入后直接进可编辑轨道 */
+  const loadBVH = async (e) => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (!f) return;
+    try {
+      const { track: tr, report } = retarget(parseBVH(await f.text()), {
+        fps: 15, maxSeconds: 8, name: f.name.replace(/\.bvh$/i, ''),
+      });
+      if (!tr) { setStatus(`BVH 导入失败：${report.error}`); return; }
+      applyTrackData(tr);
+      setTrackOpen(true);
+      setPlaying(false);
+      clockRef.current.t = 0;
+      setStageTime(0);
+      setStatus(`BVH 导入 ${report.frames} 帧 / ${report.fps}fps`
+        + (report.missing.length ? ` · 缺关节：${report.missing.join(' ')}` : ''));
+    } catch (err) {
+      setStatus(`BVH 导入失败：${err.message}`);
+    }
+  };
+
   const snapshot = () => {
     const scene = sceneRef.current;
     if (!scene) return;
@@ -489,8 +513,8 @@ export default function WorldNative({ node, ctx }) {
             >
               <Clapperboard size={11} /> 轨道
             </button>
-            <a className="tb-btn world-legacy" href="./world.html" target="_blank" rel="noreferrer" title="曲线/轨道编辑、60fps 导出等完整工具">
-              完整 WorldApp
+            <a className="tb-btn world-legacy" href="./world.html" target="_blank" rel="noreferrer" title="旧版 WorldApp 对照页（BVH / 旧版导出）">
+              旧版对照
             </a>
           </>
         )}
@@ -557,6 +581,12 @@ export default function WorldNative({ node, ctx }) {
               <label className="wn-file"><AudioLines size={11} /> 语音
                 <input type="file" accept="audio/*" onChange={loadVoice} />
               </label>
+            </div>
+            <div className="wn-row">
+              <button className="wn-btn" type="button" onClick={() => bvhRef.current?.click()}>
+                <Upload size={12} /> 导入 BVH
+              </button>
+              <input ref={bvhRef} type="file" accept=".bvh,text/plain" hidden onChange={loadBVH} />
             </div>
             {trackBusy ? (
               <p className="wn-status">{trackBusy}

@@ -425,6 +425,20 @@ for (const c of CASES) {
       if (!speakOn) fails.push('语音驱动开关点不亮');
     }
 
+    /* BVH 导入：原生动作区要能接世界页同一套 parse/retarget，不是只能去旧页 */
+    const bvhInput = await page.$('input[accept=".bvh,text/plain"]');
+    if (!bvhInput) {
+      fails.push('世界动作区缺 BVH 入口');
+    } else {
+      await bvhInput.uploadFile(path.resolve('scripts/fixtures/wave.bvh'));
+      await new Promise((r) => setTimeout(r, 1400));
+      const bvh = await page.evaluate(() => {
+        const w = window.__worldNative?.();
+        return { open: !!w?.trackOpen, keys: w?.trackData?.keys?.length || 0, name: w?.trackData?.name || '' };
+      });
+      if (!bvh.open || bvh.keys < 2) fails.push(`BVH 轨道 ${bvh.keys} 帧 / open=${bvh.open}`);
+    }
+
     /* 动作轨道：视频追踪的曲线要能在世界页直接打开、选通道、拖播放头和播放 */
     await page.evaluate(() => {
       const keys = [
@@ -1158,7 +1172,7 @@ try {
   if (!back.panel) embedFails.push('返回预览后原面板没回来');
 
   /* 物品模式：同一宿主换 mode，首屏应是钻石剑而不是又一颗石头 */
-  await page.click('button[title^="打开其他线的完整 ItemStudio"]');
+  await page.click('button[title^="打开完整 ItemStudio"]');
   await page.waitForSelector('.mccs-studio .row', { timeout: 60000 });
   await new Promise((r) => setTimeout(r, 1200));
   const itemEmb = await page.evaluate(() => ({
