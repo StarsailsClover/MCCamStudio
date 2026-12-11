@@ -100,6 +100,10 @@ sampleTrack([[0,0,0,0],[0.5,-30,0,0],[1,0,0,0]], 0.25)  // → [-15, 0, 0]
 
 第四个 Vite 入口：`npm run dev` 后开 `/entity.html`，下拉选片段、拖时间条看姿势。
 贴图放 `public/entity/zombie.png`（从 `client.jar` 解；`.gitignore` 用白名单只跟踪实际用到的实体单图，构建产物 `atlas.png` 仍忽略）。
+
+**贴图必须是 26.4 jar 原始字节**：`studio:coverage` 对 12 张实体底层/外层图做 SHA-256 断言。
+之前 `zombie.png` 被一张 444B、12 色的手绘占位图顶替，浏览器里看起来像“非原版材质”；
+现在恢复成 jar 内 700B、38 色的原图，盔甲架也换回 809B 原图。
 这一版已经是 WebGL2 真盒体渲染；村民用 26.4 `VillagerModel` 的 7 部件（头/帽檐/鼻/身/双臂/双腿），基贴图之外再叠 `type/plains.png` 长袍层。
 
 ## 边界：只做 MCCS
