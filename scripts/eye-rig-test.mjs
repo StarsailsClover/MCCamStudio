@@ -1,0 +1,58 @@
+/* 眼位回归：Dissociate 的 y=12 是睫毛/眼线，虹膜在 y=13..14
+ *
+ * 这一条是踩坑记录：曾经把「脸区最暗的行」当虹膜行，结果把睫毛当成虹膜擦掉，
+ * 屏幕上只剩两根本该是睫毛的黑条——看着像把眉毛换成了手画的眼睛。
+ * 这里逐像素钉死：睫毛行必须原样保留，虹膜只擦 u10/u13 两列。
+ */
+import fs from 'node:fs';
+import { PNG } from 'pngjs';
+import { createFaceRig } from '../src/lib/face.js';
+import { buildEyePair } from '../src/lib/eyePair.js';
+
+let pass = 0, fail = 0;
+const ok = (name, cond, extra = '') => {
+  if (cond) { pass++; console.log('  ok  ', name); }
+  else { fail++; console.log('  FAIL', name, extra); }
+};
+const at = (b, x, y) => { const i = (y * 64 + x) * 4; return [b[i], b[i + 1], b[i + 2]]; };
+const same = (a, b) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
+const lum = (c) => (c[0] + c[1] + c[2]) / 3;
+
+const readSkin = (f) => new Uint8Array(PNG.sync.read(fs.readFileSync(f)).data);
+
+const base = readSkin('public/skins/character.png');
+const rig = createFaceRig(base);
+ok('Dissociate 虹膜行是 13（不是睫毛行 12）', rig.row === 13, String(rig.row));
+ok('Dissociate 眼带是 13..14 两行', rig.eye.y === 13 && rig.eye.h === 2, JSON.stringify(rig.eye));
+ok('Dissociate 虹膜是 u10、两行高', rig.iris.x === 10 && rig.iris.y === 13 && rig.iris.h === 2, JSON.stringify(rig.iris));
+ok('Dissociate 虹膜列在 u10 / u13', rig.irises.every((c) => c.x === 10 || c.x === 13), JSON.stringify(rig.irises.map((c) => c.x)));
+
+/* 睫毛/眼线行必须一格都不动 */
+let lashMoved = 0;
+for (const x of [9, 10, 13, 14]) if (!same(at(base, x, 12), at(rig.blank, x, 12))) lashMoved++;
+ok('睫毛/眼线行 y=12 原样保留（没被当虹膜擦掉）', lashMoved === 0, String(lashMoved));
+
+/* 虹膜两列被擦成眼白 */
+let irisLeft = 0;
+for (const x of [10, 13]) for (const y of [13, 14]) {
+  if (lum(at(rig.blank, x, y)) < 235) irisLeft++;
+}
+ok('虹膜两列 y=13..14 已擦成眼白', irisLeft === 0, String(irisLeft));
+ok('虹膜颜色不是睫毛色（不能是一对黑条）', lum(rig.irises.reduce((a, c) => [a[0] + c.r, a[1] + c.g, a[2] + c.b], [0, 0, 0]).map((v) => v / rig.irises.length)) > lum([138, 93, 112]) + 20);
+
+/* 眼屏落点：眼带中心 y=26，虹膜对齐 u10/u13，socket 为空（不贴白方块） */
+const pair = buildEyePair({ sclera: rig.sclera, lid: rig.lid, iris: [181, 133, 152], eyeRect: rig.eye, irisRect: rig.iris });
+ok('眼屏中心对齐两只眼窝 9.5 / 13.5', pair.centers[0] === -2.5 && pair.centers[1] === 1.5, JSON.stringify(pair.centers));
+ok('虹膜静止位对齐 u10 / u13', pair.irisCenters[0] === -1.5 && pair.irisCenters[1] === 1.5, JSON.stringify(pair.irisCenters));
+ok('眼屏落在眼带 y=26（不是睫毛行 28）', pair.eyeY === 26, String(pair.eyeY));
+ok('眼屏不再铺纯色眼白（socket 0 顶点）', pair.socket.length === 0, String(pair.socket.length));
+
+/* Steve：单行眼、没有睫毛行，仍应识别为眼带而不是把上一行当睫毛 */
+const steve = readSkin('public/skins/default.png');
+const sr = createFaceRig(steve);
+ok('Steve 单行眼仍落在 y=12', sr.row === 12 && sr.eye.h === 1, `${sr.row}/${sr.eye.h}`);
+ok('Steve 两只眼的深色列都擦掉', same(at(sr.blank, 9, 12), sr.sclera) && same(at(sr.blank, 10, 12), sr.sclera) && same(at(sr.blank, 13, 12), sr.sclera) && same(at(sr.blank, 14, 12), sr.sclera), JSON.stringify([at(sr.blank, 9, 12), at(sr.blank, 10, 12)]));
+ok('Steve 眼睛上一行（额头）没动', same(at(steve, 9, 11), at(sr.blank, 9, 11)));
+
+console.log(`\n${pass} pass, ${fail} fail`);
+process.exit(fail ? 1 : 0);

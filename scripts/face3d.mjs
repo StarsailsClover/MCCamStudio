@@ -1,6 +1,7 @@
 /* 3D 侧脸部特写：把镜头怼到脸上，强制不同闭合量截几帧
  * 用法：node scripts/face3d.mjs [outdir]
- * 判读：睁眼帧应看到眼睛（暗粉两点），闭眼帧应变成脸颊色，半闭介于两者之间。
+ * 判读：睁眼帧应看到虹膜/瞳孔在睫毛线下面，闭眼帧变成眼皮色；
+ *       睫毛行（v=12）在睁眼/闭眼两帧都必须原样保留。
  */
 import http from 'node:http';
 import fs from 'node:fs';
@@ -43,13 +44,13 @@ page.on('pageerror', (e) => console.log('PAGEERR', e.message));
 page.on('console', (m) => { if (m.type() === 'error') console.log('CONSOLE', m.text().slice(0, 200)); });
 
 await page.goto(`http://127.0.0.1:${server.address().port}/world.html?gpu=webgl2`, { waitUntil: 'load' });
-await page.waitForFunction('window.__world && window.__world().stats', { timeout: 180000 });
+await page.waitForFunction('window.__world && window.__world().scene', { timeout: 180000 });
 
 /* 正脸近距离：角色 yaw 0.45，相机也摆 0.45；镜头目标抬到脸的高度，
  * 头部的 idle 幅度归零，保证几帧之间只有眼睛在变 */
 await page.evaluate(() => {
-  window.__lookY(1.75);
-  window.__cam(0.45, 0.02, 1.15);
+  window.__lookY(1.86);
+  window.__cam(0.45, 0.02, 2.4);
   window.__idle({ headDeg: 0, tilt: 0, armDeg: 0, bob: 0 });
 });
 

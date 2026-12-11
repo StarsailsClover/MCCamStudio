@@ -326,7 +326,10 @@ export class WorldScene {
       const n = rig.irises.length || 1;
       const iris = rig.irises.reduce((a, c) => [a[0] + c.r, a[1] + c.g, a[2] + c.b], [0, 0, 0])
         .map((v) => v / n);
-      this.eyePair = buildEyePair({ sclera: rig.sclera, lid: rig.lid, iris });
+      this.eyePair = buildEyePair({
+        sclera: rig.sclera, lid: rig.lid, iris,
+        eyeRect: rig.eye, irisRect: rig.iris,
+      });
       this.backend.setEyeGeometry(this.eyePair);
     } catch (e) {
       console.warn('[face] rig 建立失败，本张皮肤只做静态脸：', e.message);
@@ -537,18 +540,21 @@ export class WorldScene {
       const A = (sx, sy, sz, tx, ty, tz) => new Float32Array([
         sx, 0, 0, 0, 0, sy, 0, 0, 0, 0, sz, 0, tx, ty, tz, 1,
       ]);
-      const side = (dx, blink) => {
+      const side = (cx, icx, blink) => {
         const a = Math.max(0, Math.min(1, blink || 0));
         return {
           blink: a,
-          iris: mat.mul(base, A(1, 1, 1, dx + off.x, P.eyeY + off.y, 0)),
+          iris: mat.mul(base, A(1, 1, 1, icx + off.x, P.eyeY + off.y, 0)),
           /* 快门的 y 从 -1 到 0；按 a 缩放后正好从上边缘压到 a 处 */
-          shutter: mat.mul(base, A(1, Math.max(0.001, a) * P.cell.h, 1, dx, P.eyeY + P.cell.h / 2, 0)),
+          shutter: mat.mul(base, A(1, Math.max(0.001, a) * P.cell.h, 1, cx, P.eyeY + P.cell.h / 2, 0)),
         };
       };
       eyes = {
         mat: base,
-        sides: [side(-P.eyeX, face.blinkL), side(P.eyeX, face.blinkR)],
+        sides: [
+          side(P.centers[0], P.irisCenters[0], face.blinkL),
+          side(P.centers[1], P.irisCenters[1], face.blinkR),
+        ],
       };
     }
 

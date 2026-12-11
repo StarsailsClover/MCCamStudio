@@ -46,6 +46,7 @@ const TESTS = [
   { name: 'encode-test', kind: 'node', file: 'scripts/encode-test.mjs' },
   { name: 'library-test', kind: 'node', file: 'scripts/library-test.mjs' },
   { name: 'expression-test', kind: 'node', file: 'scripts/expression-test.mjs' },
+  { name: 'eye-rig-test', kind: 'node', file: 'scripts/eye-rig-test.mjs' },
   { name: 'speak-test', kind: 'node', file: 'scripts/speak-test.mjs' },
   { name: 'voice-test', kind: 'node', file: 'scripts/voice-test.mjs' },
   { name: 'world-light', kind: 'node', file: 'scripts/world-light-test.mjs' },

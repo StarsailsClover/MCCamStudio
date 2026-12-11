@@ -11,9 +11,13 @@
  * 好处是天然和皮肤完全一致，没有额外几何、没有和脸共面的 z-fight。
  *
  * 检测也没用 skin.js 的 autoDetect：那套判据是给「蓝/黑/红虹膜」写的，
- * 而默认皮肤（Dissociate）的眼睛是暗粉 8a5d70、只有 1 texel 高，
+ * 而默认皮肤（Dissociate）的虹膜是暗粉、只有 1 texel 宽、2 texel 高，
  * 三条规则一条都不命中，整张白脸反而被当成眼白框了进去。
- * 改成按「脸区逐行数暗像素」找眼睛行——MC 皮肤的眼睛位置本来就标准化。
+ *
+ * 另一个更隐蔽的坑：Dissociate 的 y=12 比虹膜更暗，它是**睫毛/眼线**。
+ * 早先按「暗像素最多的行」找眼睛，正好把睫毛行当虹膜擦掉，屏幕上只剩
+ * 两根黑条——看起来就像把眉毛换成了手画的眼睛。现在先找眼带（有眼白的
+ * 行），再单独找虹膜列；TNPmeme 的默认规格是 eye=(8,13,8,2)、iris=(10,13,1,2)。
  */
 //    GitHub@StarsailsClover
 const S = 64;
@@ -21,60 +25,134 @@ const px = (x, y) => (y * S + x) * 4;
 const lum = (r, g, b) => (r + g + b) / 3;
 const lerp = (a, b, k) => a + (b - a) * k;
 
-/* MC 脸部 8×8 在 UV (8,8)-(16,16)；眼睛几乎总画在 x 9..14、y 10..14 这一带，
- * 最外两列常被画成鬓角阴影，扫进去会干扰计数。 */
+/* MC 脸部 8×8 在 UV (8,8)-(16,16)；眼睛通常画在 x 9..14、y 11..14 这一带。
+ * 注意：Dissociate 这类皮肤在眼睛上面还有一条**睫毛/眼线**行（y=12），
+ * 它比虹膜更暗。把这一行当虹膜，就会把睫毛擦掉、再画一对“手画眼”——
+ * 这里先找眼带，再单独找虹膜列（TNPmeme 的默认 Dissociate 规格是
+ * eye=(8,13,8,2)、iris=(10,13,1,2)）。 */
 const FX0 = 9, FX1 = 14;
 const FY0 = 9, FY1 = 15;
 const DARK = 155;
+const BRIGHT = 185;
 /* 眼睛只可能落在脸的这个行段里；位移不许越出去，否则就成了额头长眼睛 */
 const FACE_Y0 = 8, FACE_Y1 = 15;
 
-/* 找眼睛所在的行：暗像素最多的那行；平手时取更靠上的（眼睛在嘴上面） */
-function findEyeRow(base) {
-  let best = null;
-  for (let y = FY0; y <= FY1; y++) {
-    let dark = 0;
-    for (let x = FX0; x <= FX1; x++) {
+const isBright = (r, g, b) => r > BRIGHT && g > BRIGHT && b > BRIGHT;
+const isDark = (r, g, b) => lum(r, g, b) < DARK;
+
+/* 只统计两只眼各自的两列（x9..10 / x13..14），中间的鼻梁/脸不参与。
+ * 否则 Dissociate 的睫毛行会因为鼻梁是白的而被当成“有眼白”。 */
+function rowStats(base, y) {
+  let dark = 0, bright = 0;
+  for (const x of [9, 10, 13, 14]) {
+    const i = px(x, y);
+    if (base[i + 3] < 24) continue;
+    if (isDark(base[i], base[i + 1], base[i + 2])) dark++;
+    else if (isBright(base[i], base[i + 1], base[i + 2])) bright++;
+  }
+  return { dark, bright };
+}
+
+/* 找眼带（虹膜 + 眼白所在的行）：
+ * - 一条“只有暗、没有亮”的行，且下一行有亮像素 → 它是睫毛/眼线，眼带从下一行开始；
+ * - 否则暗像素最多的那一行就是眼带（Steve / 合成用例）。
+ * 高度最多 2 行：TNPmeme 的 Dissociate 就是 13..14 两行。 */
+function findEyeBand(base) {
+  let lash = null;
+  for (let y = FY0; y <= FY1 - 1; y++) {
+    const s = rowStats(base, y);
+    if (s.dark >= 2 && s.bright === 0) lash = y;
+  }
+  let y0 = null;
+  if (lash != null) {
+    const below = rowStats(base, lash + 1);
+    /* 下面一行有眼白/深色 → 它是睫毛线；下面全是皮肤 → 这条“暗行”本身就是眼，
+     * 不能当成睫毛（Steve / 合成用例都是这种单行眼）。 */
+    y0 = (below.bright >= 1 || below.dark >= 2) ? lash + 1 : lash;
+  }
+  if (y0 == null) {
+    let best = -1;
+    for (let y = 11; y <= FY1; y++) {
+      const s = rowStats(base, y);
+      if (s.dark >= 2 && s.dark > best) { best = s.dark; y0 = y; }
+    }
+  }
+  if (y0 == null) y0 = 12;
+  let h = 1;
+  if (y0 + 1 <= FY1) {
+    const s = rowStats(base, y0 + 1);
+    if (s.bright >= 1) h = 2;
+  }
+  return { y: y0, h, lash };
+}
+
+/* 每只眼取两列（内列优先）；虹膜列 = 与肤色差得最远的那一列。
+ * 这样 Dissociate 的 x10 / x13（暗粉虹膜）会被选中，x9 / x14 的亮眼白不会。 */
+function pickIrisCols(base, band) {
+  let skin = [0, 0, 0], n = 0;
+  for (let y = FACE_Y0; y <= FACE_Y1; y++) {
+    for (let x = 8; x <= 15; x++) {
       const i = px(x, y);
       if (base[i + 3] < 24) continue;
-      if (lum(base[i], base[i + 1], base[i + 2]) < DARK) dark++;
-    }
-    if (dark >= 2 && (!best || dark > best.dark)) best = { y, dark };
-  }
-  return best ? best.y : 11;
-}
-
-/* 眼睛那一行里暗像素的横向范围 → 虹膜块 */
-function findIrisSpan(base, row) {
-  let x0 = 99, x1 = -1;
-  for (let x = FX0; x <= FX1; x++) {
-    const i = px(x, row);
-    if (base[i + 3] < 24) continue;
-    if (lum(base[i], base[i + 1], base[i + 2]) < DARK) {
-      if (x < x0) x0 = x;
-      if (x > x1) x1 = x;
+      if (lum(base[i], base[i + 1], base[i + 2]) > 230) { skin[0] += base[i]; skin[1] += base[i + 1]; skin[2] += base[i + 2]; n++; }
     }
   }
-  if (x1 < 0) return { x: 9, y: row, w: 6, h: 1 };
-  return { x: x0, y: row, w: x1 - x0 + 1, h: 1 };
+  if (n) skin = skin.map((v) => v / n);
+  else skin = [220, 210, 205];
+  const pick = (x0, x1, inner) => {
+    let best = null, bestScore = -1;
+    for (let x = x0; x <= x1; x++) {
+      let score = 0;
+      for (let y = band.y; y < band.y + band.h; y++) {
+        const i = px(x, y);
+        if (base[i + 3] < 24) continue;
+        const d = Math.hypot(base[i] - skin[0], base[i + 1] - skin[1], base[i + 2] - skin[2]);
+        /* 越靠内列给一点加权：MC 皮肤的虹膜通常贴内眼角 */
+        score += d + (x === inner ? 1 : 0);
+      }
+      if (score > bestScore) { bestScore = score; best = x; }
+    }
+    return best ?? inner;
+  };
+  const left = pick(9, 10, 10);
+  const right = pick(13, 14, 13);
+  /* 真正要擦掉的列：眼带里平均亮度偏暗的都算虹膜（Steve 的两列深色、
+   * Dissociate 的内侧一列）；亮的眼白/高光留下。 */
+  const colsOf = (x0, x1, must) => {
+    const out = [];
+    for (let x = x0; x <= x1; x++) {
+      let sum = 0, n = 0;
+      for (let y = band.y; y < band.y + band.h; y++) {
+        const i = px(x, y);
+        if (base[i + 3] < 24) continue;
+        sum += lum(base[i], base[i + 1], base[i + 2]); n++;
+      }
+      if (n && sum / n < 235) out.push(x);
+    }
+    return out.length ? out : [must];
+  };
+  return { left, right, leftCols: colsOf(9, 10, left), rightCols: colsOf(13, 14, right) };
 }
 
-/* 眼白：眼睛行里最亮的那个像素 */
-function findSclera(base, row) {
+/* 眼白：眼带里、虹膜两列之外最亮的像素 */
+function findSclera(base, band, irisX) {
   let best = null, bl = -1;
-  for (let x = 8; x < 16; x++) {
-    const i = px(x, row);
-    if (base[i + 3] < 24) continue;
-    const l = lum(base[i], base[i + 1], base[i + 2]);
-    if (l > bl) { bl = l; best = [base[i], base[i + 1], base[i + 2]]; }
+  for (let y = band.y; y < band.y + band.h; y++) {
+    for (let x = 8; x < 16; x++) {
+      if (irisX.includes(x)) continue;
+      const i = px(x, y);
+      if (base[i + 3] < 24) continue;
+      const l = lum(base[i], base[i + 1], base[i + 2]);
+      if (l > bl) { bl = l; best = [base[i], base[i + 1], base[i + 2]]; }
+    }
   }
   return best || [255, 255, 255];
 }
 
-/* 眼皮色：取眼睛下面那一行（脸颊）里**最亮的一半**像素的均值。
+/* 眼皮色：取眼带下面那一行（脸颊）里**最亮的一半**像素的均值。
  * 直接取整行均值会被鬓角阴影拉暗——实测那样闭眼后眼睛变成灰粉，
  * 和周围白脸对比太明显，看着像眼窝没闭上。 */
-function findLid(base, row) {
+function findLid(base, band) {
   const scan = (y) => {
     const cells = [];
     for (let x = 8; x < 16; x++) {
@@ -90,28 +168,29 @@ function findLid(base, row) {
     const n = keep.length;
     return [r / n, g / n, b / n];
   };
-  return scan(Math.min(15, row + 1)) || scan(Math.max(8, row - 1)) || [217, 184, 173];
+  return scan(Math.min(FACE_Y1, band.y + band.h)) || scan(Math.max(FACE_Y0, band.y - 1)) || [217, 184, 173];
 }
 
 export function createFaceRig(base) {
-  const row = findEyeRow(base);
-  const iris = findIrisSpan(base, row);
-  const sclera = findSclera(base, row);
-  const lid = findLid(base, row);
-  const midX = iris.x + Math.floor(iris.w / 2);
+  const band = findEyeBand(base);
+  const cols = pickIrisCols(base, band);
+  const row = band.y;
+  const iris = { x: cols.left, y: band.y, w: 1, h: band.h };
+  const midX = 11.5;
+  const sclera = findSclera(base, band, [cols.left, cols.right]);
+  const lid = findLid(base, band);
 
-  /* 眼珠像素清单：色值从原始皮肤取，绘制时按 gaze 搬到别处 */
+  /* 眼珠像素清单：左右两侧所有暗列，色值从原始皮肤取，绘制时按 gaze 搬到别处 */
   const irises = [];
-  for (let y = iris.y; y < iris.y + iris.h; y++) {
-    for (let x = iris.x; x < iris.x + iris.w; x++) {
+  for (const x of [...cols.leftCols, ...cols.rightCols]) {
+    for (let y = band.y; y < band.y + band.h; y++) {
       const i = px(x, y);
       if (base[i + 3] < 24) continue;
-      if (lum(base[i], base[i + 1], base[i + 2]) >= DARK) continue;
       irises.push({ x, y, r: base[i], g: base[i + 1], b: base[i + 2] });
     }
   }
 
-  /* 剥掉虹膜的底图：眼珠像素换成眼白，其余原样。
+  /* 剥掉虹膜的底图：只擦这两列，睫毛/眼线行（band.y - 1）原样保留。
    * 这张图没有任何一帧会含虹膜，虹膜永远是画上去的。 */
   const blank = new Uint8Array(base);
   for (const c of irises) {
@@ -120,7 +199,7 @@ export function createFaceRig(base) {
   }
 
   /* 嘴的颜色从皮肤自己身上取：脸区最暗的那个不透明像素（这张皮肤是 8a5d70，
-   * 既是虹膜也是描边色）。硬编码一个「嘴色」在换皮肤时会立刻露馅。 */
+   * 既是睫毛线也是描边色）。硬编码一个「嘴色」在换皮肤时会立刻露馅。 */
   let mouthLine = [138, 93, 112];
   let best = 1e9;
   for (let y = FACE_Y0; y <= FACE_Y1; y++) {
@@ -134,22 +213,16 @@ export function createFaceRig(base) {
   /* 口腔内部：同一条色相压暗，别用纯黑（纯黑在浅色脸上像挖了个洞） */
   const mouthFill = mouthLine.map((v) => Math.round(v * 0.45));
 
-  const y0 = Math.max(FACE_Y0, row - 1);
-  const y1 = Math.min(FACE_Y1, row + 1);
-
-  /* 左右眼各自的真实横向范围。不能按 midX 硬切——这张皮肤两只眼之间有
-   * 两格鼻梁（x11,x12），硬切会把鼻梁算进左眼，闭左眼时鼻梁跟着变窄。 */
-  const lx = [], rx = [];
-  for (const c of irises) (c.x < midX ? lx : rx).push(c.x);
-  const spanL = lx.length ? [Math.min(...lx), Math.max(...lx)] : [iris.x, midX - 1];
-  const spanR = rx.length ? [Math.min(...rx), Math.max(...rx)] : [midX, iris.x + iris.w - 1];
+  /* 左右眼各自的真实横向范围：每只眼固定 2 texel 宽（TNPmeme 的 eyesOf）。
+   * 不能按 midX 硬切——这张皮肤两只眼之间还夹着鼻梁。 */
+  const spanL = [Math.min(...cols.leftCols), Math.max(...cols.leftCols)];
+  const spanR = [Math.min(...cols.rightCols), Math.max(...cols.rightCols)];
 
   /* 眉毛的颜色：按眉毛那一行的平均肤色压暗，再混一点描边色。
-   * 不能直接用 mouthLine —— 有的皮肤描边是纯黑，两根黑条压在额头上像贴了胶布；
-   * 也不能用原皮肤那一格的颜色 —— 那正是我们要盖掉的「没有眉毛」。 */
-  /* 眉毛和眼睛之间留一行皮：贴着眼球画的两道条会看成「眼窝」，不是眉毛。
-   * 眼睛本身占 iris.h 行，再留 1 行间隙 */
-  const browRow = Math.max(FACE_Y0, row - (iris.h || 1) - 1);
+   * 默认 0/0 时 paintBrowsInto 不动；只有真的做表情时才画。
+   * 眉位就是眼带上面那一行：Dissociate 的 y=12 本来就是睫毛/眼线，
+   * 做表情时替换它；单行眼的皮肤（Steve）则是额头上那一行。 */
+  const browRow = Math.max(FACE_Y0, row - 1);
   let acc = [0, 0, 0], n = 0;
   for (let x = 8; x <= 15; x++) {
     const i = px(x, browRow);
@@ -157,8 +230,6 @@ export function createFaceRig(base) {
     acc = [acc[0] + base[i], acc[1] + base[i + 1], acc[2] + base[i + 2]]; n++;
   }
   const skinAvg = n ? acc.map((v) => v / n) : [200, 200, 200];
-  /* 15% 肤色 + 85% 描边色再压暗两成：既要压得住额头，又不能是纯黑的两条杠。
-   * 只用肤色会「看不见」，只抄描边色在红/蓝描边的皮肤上会像贴了胶带 */
   const browColor = skinAvg.map((v, i) => Math.round(v * 0.15 + mouthLine[i] * 0.8 * 0.85));
 
   return {
@@ -168,7 +239,7 @@ export function createFaceRig(base) {
     browRow,
     buf: new Uint8Array(base.length),
     row,
-    eye: { x: 8, y: y0, w: 8, h: y1 - y0 + 1 },
+    eye: { x: 8, y: band.y, w: 8, h: band.h },
     iris,
     irises,
     midX,
@@ -178,8 +249,7 @@ export function createFaceRig(base) {
     sclera,
     mouthLine,
     mouthFill,
-    /* 单行虹膜没有纵向余量：往上/下搬一格就把眼珠画到额头或脸颊上。
-     * 横向是安全的（眼窝两侧本来就是眼白），所以只禁纵向。 */
+    /* 眼带有两行才允许纵向位移；单行皮肤只能横向扫视 */
     canShiftY: iris.h >= 2,
   };
 }

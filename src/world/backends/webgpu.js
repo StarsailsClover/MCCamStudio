@@ -1036,11 +1036,14 @@ export class WebGpuBackend {
   setEyeGeometry({ socket, iris, shutter }) {
     const device = this.device;
     const mk = (data) => {
+      /* socket 现在可以是空的（眼白交给皮肤，不再铺纯色方块）。WebGPU 的
+       * createBuffer 不接受 size=0，给一个顶点大小的占位，n=0 时 draw 0 个。 */
+      const bytes = Math.max(36, data.byteLength);
       const buf = device.createBuffer({
-        size: data.byteLength,
+        size: bytes,
         usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
       });
-      device.queue.writeBuffer(buf, 0, data);
+      if (data.byteLength) device.queue.writeBuffer(buf, 0, data);
       return { buf, n: data.length / 9 };
     };
     this.eyeSocket?.buf.destroy();

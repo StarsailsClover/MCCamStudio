@@ -34,7 +34,7 @@ for (const x of [9, 10, 13, 14]) {
 const rig = createFaceRig(base);
 const ROW = rig.browRow;
 
-ok('眉毛和眼睛之间留了一行皮（贴着眼球画会看成眼窝）', ROW === rig.row - rig.iris.h - 1, `${ROW} / row ${rig.row} / iris.h ${rig.iris.h}`);
+ok('眉毛画在眼带上面那一行（Dissociate 是睫毛线，Steve 是额头）', ROW === rig.row - 1, `${ROW} / row ${rig.row}`);
 ok('眉色是算出来的，不是抄皮肤色', !eq([...rig.browColor, 255], SKIN), JSON.stringify(rig.browColor));
 ok('眉色也不equals描边色（纯黑会像贴胶布）', !eq([...rig.browColor, 255], [120, 70, 92]), JSON.stringify(rig.browColor));
 ok('眉色比肤色明显深（不是「看不见」的眉毛）', rig.browColor[0] < SKIN[0] - 40, `${rig.browColor[0]} vs ${SKIN[0]}`);

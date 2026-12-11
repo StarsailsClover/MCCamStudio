@@ -543,3 +543,25 @@
 - **坑**：`NumberField.onEnd` 不带值，闭包里读 `value` 在「输入框回车提交」那一下还是旧值。
   所以增量必须在 `onChange` 里算，`onEnd` 只负责重置基准，不能反过来。
 - 测试：shell-anim 86 条（+2：Δ 字段拖动加到每一帧、一次撤销回整组），全绿。
+
+
+## 2026-12-11 第二十二批：Dissociate 眼位修复（睫毛行不是虹膜）
+
+- 现象：切到编辑器布局后角色脸上出现两条黑横条 + 白方块，像「眉毛被换成了手画的眼睛」。
+  录屏核对：18–19 秒点「布局」只是把镜头从世界背/侧后转到正面，问题不是布局改皮肤，
+  而是编辑器每帧传 `face` 后，原本就错的眼屏被正面暴露出来。
+- 根因：`findEyeRow` 按「脸区暗像素最多的行」找眼睛，命中的是 Dissociate 的
+  `v=12` 睫毛/眼线（138,93,112），不是虹膜。`eraseIris` 把睫毛擦掉，3D 虹膜又按
+  睫毛色采样，最后只剩黑条；眼屏中心还在 v12，把睫毛整行盖住。
+- 修复：`face.js` 改为先找「有眼白的眼带」，再找虹膜列；Dissociate 命中
+  `eye=(8,13,8,2)`、`iris=(10,13,1,2)`，睫毛行 v12 原样保留；Steve 单行眼仍走旧路径。
+  `eyePair.js` 按 `eyeRect/irisRect` 动态摆位，眼窝中心 u9.5/u13.5、虹膜静止位 u10/u13、
+  `eyeY=26`；socket 改为空数组，不再在脸上铺纯色眼白；快门只盖 2×2 眼带。
+- WebGPU：`setEyeGeometry` 允许空 socket（`size=max(36,0)`，不写 0 字节 buffer，
+  n=0 时 draw 0 顶点），避免 `createBuffer({size:0})` 把整个眼屏建失败。
+- 回归：新增 `scripts/eye-rig-test.mjs` 14 条（睫毛行不动、虹膜列擦成眼白、眼屏/虹膜中心、
+  socket 为空、Steve 单行眼）；`brow-test` 眉位改 `row-1`。全量 `test-all --node` 33/33。
+- 视觉：WebGL2 近景 `scripts/_face-close4.mjs` 复核，睫毛/眼线保留，v13..14 为淡粉虹膜 +
+  深色竖瞳 + 高光，无白框；gaze 侧移、blink 闭合都正常。
+- 待办：本地 WebGPU 实机复核（云端 headless 报 device lost）；WebGPU 空 socket 路径
+  需要在真实设备上确认 `bgEye0` 正常创建。
