@@ -48,7 +48,7 @@ export const SKELETON = HUMANOID.filter((p) => p.name !== 'hat').map((p) => {
 
 /* 按实体取骨架：僵尸/玩家用 HUMANOID（可 slim），骷髅用 SKELETON */
 export function rigFor(kind = 'zombie') {
-  if (kind === 'skeleton') return SKELETON;
+  if (kind === 'skeleton' || kind === 'stray' || kind === 'wither_skeleton') return SKELETON;
   if (kind === 'player_slim') return humanoid({ slim: true });
   return HUMANOID;
 }

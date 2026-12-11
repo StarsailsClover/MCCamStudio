@@ -6,6 +6,8 @@
 export const MOBS = {
   zombie: { name: '僵尸', speed: 1.1, sight: 16, clips: { idle: 'idle', walk: 'walk', run: 'run', attack: 'wave' } },
   skeleton: { name: '骷髅', speed: 1.2, sight: 16, clips: { idle: 'idle', walk: 'walk', run: 'run', attack: 'shoot' } },
+  stray: { name: '流浪者', speed: 1.2, sight: 16, clips: { idle: 'idle', walk: 'walk', run: 'run', attack: 'shoot' } },
+  wither_skeleton: { name: '凋灵骷髅', speed: 1.2, sight: 16, clips: { idle: 'idle', walk: 'walk', run: 'run', attack: 'shoot' } },
   creeper: { name: '苦力怕', speed: 1.0, sight: 12, fuse: 1.5, vanishSec: 3, clips: { idle: 'idle', walk: 'walk', run: 'run', attack: 'ignite' } },
   villager: { name: '村民', speed: 0.9, sight: 8, clips: { idle: 'look', walk: 'walk', run: 'walk', attack: 'idle' } },
 };
@@ -72,6 +74,8 @@ export function advance(mob, st, dt, sense) {
 /* 命中结算：不同实体的「伤害 / 击退 / 是否消失」——引信炸完苦力怕自己也没了 */
 export const ATTACK = {
   zombie:   { damage: 3,  knockback: 0.4, vanish: false },
+  stray: { damage: 4, knockback: 0.2, vanish: false, ranged: true },
+  wither_skeleton: { damage: 4, knockback: 0.2, vanish: false, ranged: false },
   skeleton: { damage: 4,  knockback: 0.2, vanish: false, ranged: true },
   creeper:  { damage: 22, knockback: 1.2, vanish: true },
   villager: { damage: 0,  knockback: 0,   vanish: false },
