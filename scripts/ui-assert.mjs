@@ -653,6 +653,23 @@ try {
   if (!hang.status.includes('oak_hanging_sign')) embedFails.push(`悬挂告示牌没打开（${hang.status}）`);
   if (hang.textareas < 2) embedFails.push(`悬挂告示牌没有正/背文字框（${hang.textareas}）`);
   if (!hang.labels.includes('背面颜色')) embedFails.push('悬挂告示牌背面颜色控件没出现');
+  /* 悬挂牌 16 档旋转姿态：上游只画 pose 0，UI 必须换成说明，不能留一个改了没反应的输入框 */
+  const rotSet = await page.evaluate(() => {
+    const label = [...document.querySelectorAll('.mccs-studio .is-right label')].find((x) => x.textContent.includes('方块状态'));
+    const sel = label?.nextElementSibling?.querySelector('select');
+    const opt = sel && [...sel.options].find((o) => /rotation=(?!0\b)/.test(o.value));
+    if (!opt) return false;
+    sel.value = opt.value; sel.dispatchEvent(new Event('change', { bubbles: true })); return true;
+  });
+  if (rotSet) {
+    await new Promise((r) => setTimeout(r, 800));
+    const rot = await page.evaluate(() => ({
+      textareas: document.querySelectorAll('.mccs-studio .is-right textarea').length,
+      note: [...document.querySelectorAll('.mccs-studio .is-right .dim')].map((x) => x.textContent).join(' '),
+    }));
+    if (rot.textareas) embedFails.push(`悬挂牌旋转姿态仍露文字框（${rot.textareas}）`);
+    if (!rot.note.includes('旋转姿态暂不画文字')) embedFails.push(`悬挂牌旋转姿态缺说明（${rot.note}）`);
+  }
 
   await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent.includes('返回预览'))?.click());
   await new Promise((r) => setTimeout(r, 500));
