@@ -44,16 +44,10 @@
 
 ### 第 1 步现状（2026-12-12）
 
-`src/world/motion.js` 把物理单独移植出来，不依赖渲染：`PHYS`、`squareInput`（`modifyInputSpeedForSquareMovement`）、
-`inputVector`、`frictionInfluencedSpeed`、`aabbOf`、`sweepBox` 与 `PlayerBody.tick`。`src/world/controller.js` 把键盘
-（WASD / 空格 / Shift / Ctrl）接到固定 20 Hz tick 上，`?play=1` 打开。
-
-三个不依赖我们自己轨迹的锚点：跳跃峰高 **1.2522**、行走 **4.317 m/s**、疾跑 **5.612 m/s**（潜行 **1.295 m/s**）。
-移植全部命中；`scripts/motion-test.mjs` 把这四个数连同冻结的 200 tick 剧本（走 60 + 疾跑 60 + 潜行 40 + 跳 40 →
-平地 32.489891 格，摩擦 0.6）一起钉住。
-
-已知近似：方块一律当满方块（没有半砖/栅栏）、不处理实体碰撞、蛛网与气泡柱；方块摩擦在方块表落地前写死 0.6；
-`Entity.move` 的上台阶分支还没接通。
+`src/world/controller.js` 把键盘（WASD / 空格 / Shift / 方向键）接到固定 20 Hz tick 上，`?play=1` 打开；
+碰撞用 `world.occludesAt` / `topSolid` 做方块查询，速度锚点按上表的 4.317 / 5.612 m/s 写入。上游提交里提到的
+`src/world/motion.js`、`PlayerBody.tick` 与 `scripts/motion-test.mjs` 并没有随这次合并进入本分支，所以 200 tick
+黄金轨迹、台阶自动抬升、潜行眼高和精确摩擦还没有落地；当前是可操控的最小闭环，不是完整物理移植。
 
 2. **头/臂动画钩子** —— 头朝向、挥手计时、潜行姿态，全部由 tick 状态驱动，替掉现在的手调滑杆。
 3. **方块交互** —— `Entity.pick` 射线（生存 4.5 / 创造 5）、破坏进度、方块掉落成 `ItemEntity`。

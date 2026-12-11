@@ -1521,7 +1521,7 @@ export default function App() {
     window.__cam = (az, el, dist) => { pinRef.current.cam = true; camRef.current.az = az; camRef.current.el = el; camRef.current.dist = dist; };
     window.__paste = (n, x, y, z, k = 0) => sceneRef.current?.paste(n, x, y, z, k);
     window.__char = (x, y, z, yaw) => { pinRef.current.char = true; charRef.current.pos = [x, y, z]; charRef.current.yaw = yaw; };
-    /* ?play=1：把键盘接到 PlayerBody 上（20 Hz 固定 tick），角色由操控者走 */
+    /* ?play=1：把键盘接到 20 Hz 控制器上，角色由操控者走 */
     if (new URLSearchParams(location.search).get('play') === '1' && sceneRef.current && !padRef.current) {
       padRef.current = attachPlayerController({ scene: sceneRef.current, charRef, camRef, window });
       window.__pad = padRef.current;

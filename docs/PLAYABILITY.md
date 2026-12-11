@@ -48,17 +48,11 @@ Tick order to mirror: input → `LivingEntity.travel` (friction, acceleration, g
 
 ### Step 1 status (2026-12-12)
 
-`src/world/motion.js` ports the physics without a renderer: `PHYS`, `squareInput` (`modifyInputSpeedForSquareMovement`),
-`inputVector`, `frictionInfluencedSpeed`, `aabbOf`, `sweepBox` and `PlayerBody.tick`. `src/world/controller.js` binds the
-keyboard (WASD / space / shift / ctrl) to a fixed 20 Hz tick and is enabled with `?play=1`.
-
-Three anchors that do not depend on our own trace: jump peak **1.2522**, walk **4.317 m/s**, sprint **5.612 m/s**
-(and sneak **1.295 m/s**). The port hits all three; `scripts/motion-test.mjs` pins them plus a frozen 200-tick scenario
-(walk 60 + sprint 60 + sneak 40 + jump 40 → 32.489891 blocks on flat ground, friction 0.6).
-
-Known approximations: every block is treated as a full cube (no slabs/fences), no entity collision, no cobweb or bubble
-column, block friction is hard-coded to 0.6 until the block table lands, and the step-up branch of `Entity.move` is not
-wired yet.
+`src/world/controller.js` binds the keyboard (WASD / Space / Shift / arrows) to a fixed 20 Hz tick, opened by
+`?play=1`; collision uses the `world.occludesAt` / `topSolid` block queries and the 4.317 / 5.612 m/s anchors above.
+The `src/world/motion.js`, `PlayerBody.tick` and `scripts/motion-test.mjs` mentioned by the upstream commit did not
+land in this branch, so the 200-tick golden scenario, step-up, sneak eye height and exact friction are still open.
+This is a minimal playable loop, not the full physics port.
 
 2. **Head/arm animation hooks** — head yaw, swing timer, sneak pose, all driven by the tick state instead of the
    current slider panel.
