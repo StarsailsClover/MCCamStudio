@@ -51,6 +51,22 @@ ok(Math.min(...ys) === -8 && Math.max(...ys) === 24, `模型空间 y ${Math.min(
   const uvV = arm90.uvs.map((p) => p[1]);
   ok(sameUV, '手臂旋转前后 north 面 UV 不变（UV 在盒子局部坐标算）');
   ok(Math.max(...uvV) - Math.min(...uvV) === 12, `手臂 north 的 v 跨度 ${Math.max(...uvV) - Math.min(...uvV)} texel（12 = 竖条）`);
+
+  /* 所有实体的每个部件：绕自己的枢轴旋转后，六面 UV 必须原样不动。
+   * 这是共享 buildRig 的守卫，避免以后再从旋转后的角点重算 UV。 */
+  for (const kind of ['zombie', 'skeleton', 'creeper', 'villager', 'armor_stand']) {
+    const parts = rigFor(kind);
+    const base = buildRig(parts);
+    let all = true;
+    for (const p of parts) {
+      const posed = buildRig(parts, { [p.name]: [90, 17, 33] });
+      const a = base.filter((f) => f.part === p.name);
+      const b = posed.filter((f) => f.part === p.name);
+      const same = a.length === b.length && a.every((f, i) => JSON.stringify(f.uvs) === JSON.stringify(b[i].uvs));
+      if (!same) { all = false; console.log('    UV 变了：', kind, p.name); }
+    }
+    ok(all, `${kind}: ${parts.length} 个部件旋转后 UV 全部不变`);
+  }
 }
 
 /* 粗/细手臂：classic 4 texel、slim 3 texel，pivot 不变 */
