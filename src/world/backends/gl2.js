@@ -85,12 +85,16 @@ const FS_CHAR = `#version 300 es
 precision highp float;
 uniform sampler2D uTex; uniform vec3 uEye; uniform vec2 uFog; uniform vec2 uCharL; uniform vec3 uFogCol;
 uniform vec3 uSunDir; uniform float uSunShade; uniform vec4 uGhost;
+/* 原版 entity.fsh：color.rgb = mix(overlayColor.rgb, color.rgb, overlayColor.a)。
+ * a = 1 是原色，越小越白（苦力怕点火时的闪白）；红色受伤走烘好的红图集。 */
+uniform vec4 uOverlay;
 in vec2 vUV; in float vShade; in float vOverlay; in vec3 vW;
 out vec4 o;
 void main(){
   vec4 c = texture(uTex, vUV);
   /* 两层都按 alpha 裁：老皮肤背面可能是空的，别画成黑块 */
   if (c.a < 0.05) discard;
+  c.rgb = mix(uOverlay.rgb, c.rgb, uOverlay.a);
   float a = mix(1.0, c.a, vOverlay);
   float fog = smoothstep(uFog.x, uFog.y, length(vW - uEye));
   float lum = max(uCharL.x, uCharL.y);
@@ -701,6 +705,7 @@ export class Gl2Backend {
       if (s.bend) gl.uniform4fv(this.u(p, 'uBend'), s.bend);
       gl.uniform2f(this.u(p, 'uBendY'), BEND_POINT.arm, BEND_POINT.leg);
       gl.uniform4f(this.u(p, 'uGhost'), 0, 0, 0, 1);
+      gl.uniform4f(this.u(p, 'uOverlay'), 1, 1, 1, 1);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, this.skinTex);
       gl.uniform1i(this.u(p, 'uTex'), 0);
@@ -742,6 +747,7 @@ export class Gl2Backend {
           if (!g) continue;
           const want = m.hurt && this.mobTexRed ? this.mobTexRed : this.mobTex;
           if (want !== curTex) { gl.bindTexture(gl.TEXTURE_2D, want); curTex = want; }
+          gl.uniform4f(this.u(p, 'uOverlay'), 1, 1, 1, m.overlay ?? 1);
           gl.uniformMatrix4fv(this.u(p, 'uModel'), false, m.model);
           gl.uniformMatrix4fv(this.u(p, 'uBones[0]'), false, m.bones);
           gl.uniform2f(this.u(p, 'uCharL'), m.light?.[0] ?? 1, m.light?.[1] ?? 0);

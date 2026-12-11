@@ -30,9 +30,11 @@ export const mat = {
   },
 
   /* 平移 · Y 轴旋转 · 均匀缩放 */
+  /* 缩放可以是标量或 [sx, sy, sz]：苦力怕膨胀在原版是各向异性的（x/z 1.4、y 1.1） */
   trs(t, yaw, s) {
     const c = Math.cos(yaw), n = Math.sin(yaw);
-    return new Float32Array([c * s, 0, -n * s, 0, 0, s, 0, 0, n * s, 0, c * s, 0, t[0], t[1], t[2], 1]);
+    const sx = Array.isArray(s) ? s[0] : s, sy = Array.isArray(s) ? s[1] : s, sz = Array.isArray(s) ? s[2] : s;
+    return new Float32Array([c * sx, 0, -n * sz, 0, 0, sy, 0, 0, n * sx, 0, c * sz, 0, t[0], t[1], t[2], 1]);
   },
 
   /* 绕枢轴 (px,py,pz) 的 Z→Y→X 旋转，外加模型空间的绝对平移 t

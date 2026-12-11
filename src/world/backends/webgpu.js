@@ -9,9 +9,10 @@ const SAMPLES = 4;
 /* 布局（字节）：vp 0 · model 64 · bones 128（6×64）· eye 512 · fogp 528 ·
  * cam 544 · rightv 560 · upv 576 · fwdv 592 · sunv 608 · charl 624 ·
  * skyh 640（地平线 rgb + dayL）· skyz 656（天顶 rgb + 保留）· skyc 672（云色 rgb + 保留）·
- * bendv 688（四肢折角）· bendy 704（臂/腿折点）· ghost 720（叠影色 + 透明倍率）→ 736
+ * bendv 688（四肢折角）· bendy 704（臂/腿折点）· ghost 720（叠影色 + 透明倍率）·
+ * ovl 736（原版 overlay 混合：rgb + 系数）→ 752
  */
-const UBO_BYTES = 736;
+const UBO_BYTES = 752;
 
 const U_STRUCT = `
 struct U {
@@ -32,6 +33,7 @@ struct U {
   bendv: vec4f,
   bendy: vec4f,
   ghost: vec4f,
+  ovl: vec4f,
 };
 @group(0) @binding(0) var<uniform> u: U;
 `;
@@ -162,6 +164,8 @@ struct VOut {
   let c = textureSample(tex, samp, i.uv);
   if (c.a < 0.05) { discard; }
   let a = mix(1.0, c.a, i.overlay);
+  /* 原版 entity.fsh 的 overlay 混合：a 越小越白（苦力怕点火闪白），1 = 原色 */
+  let tex = mix(u.ovl.rgb, c.rgb, u.ovl.a);
   let fog = smoothstep(u.fogp.x, u.fogp.y, length(i.w - u.eye.xyz));
   let lum = max(u.charl.x, u.charl.y);
   let warm = mix(vec3f(1.0), vec3f(1.0, 0.86, 0.67), clamp((u.charl.y - u.charl.x) / 0.6, 0.0, 1.0) * 0.85);
@@ -170,7 +174,7 @@ struct VOut {
   if (dot(n, u.eye.xyz - i.w) < 0.0) { n = -n; }
   let side = n.x * u.sunv.x + n.z * u.sunv.z;
   let sunK = mix(1.0, 1.0 + 0.18 * side, u.skyc.w);
-  var col = mix(c.rgb * i.shade * lum * warm * sunK, u.skyh.xyz, fog * 0.9);
+  var col = mix(tex * i.shade * lum * warm * sunK, u.skyh.xyz, fog * 0.9);
   /* 洋葱皮：u.ghost.a 既是透明倍率也是「这是不是叠影」的开关（本体恒为 1） */
   if (u.ghost.a < 0.999) {
     col = mix(col, u.ghost.rgb * (0.38 + 0.50 * i.shade), 0.90);
@@ -662,6 +666,7 @@ export class WebGpuBackend {
     u[172] = g.bend[0]; u[173] = g.bend[1]; u[174] = g.bend[2]; u[175] = g.bend[3];
     u[176] = BEND_POINT.arm; u[177] = BEND_POINT.leg; u[178] = 0; u[179] = 0;
     u[180] = g.tint[0]; u[181] = g.tint[1]; u[182] = g.tint[2]; u[183] = ONION_ALPHA;
+    u[184] = 1; u[185] = 1; u[186] = 1; u[187] = 1;
     this.device.queue.writeBuffer(slot.ubo, 0, u);
   }
 
@@ -814,6 +819,7 @@ export class WebGpuBackend {
     u[172] = 0; u[173] = 0; u[174] = 0; u[175] = 0;
     u[176] = BEND_POINT.arm; u[177] = BEND_POINT.leg; u[178] = 0; u[179] = 0;
     u[180] = 0; u[181] = 0; u[182] = 0; u[183] = 1;
+    u[184] = 1; u[185] = 1; u[186] = 1; u[187] = m.overlay ?? 1;
     this.device.queue.writeBuffer(slot.ubo, 0, u);
   }
 
@@ -839,6 +845,7 @@ export class WebGpuBackend {
     u[172] = bd[0]; u[173] = bd[1]; u[174] = bd[2]; u[175] = bd[3];
     u[176] = BEND_POINT.arm; u[177] = BEND_POINT.leg; u[178] = 0; u[179] = 0;
     u[180] = 0; u[181] = 0; u[182] = 0; u[183] = 1;
+    u[184] = 1; u[185] = 1; u[186] = 1; u[187] = 1;
     this.device.queue.writeBuffer(this.ubo, 0, u);
   }
 

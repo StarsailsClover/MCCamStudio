@@ -73,7 +73,8 @@ git -C /tmp/mccs-merge diff --name-only --diff-filter=U
 - ✅ **D · 物品引擎升级（alpha.43/44）**：移植 `catalog / grid / voxelize / mesh / pick / render`，新增 `VoxelItemView`；
   方块走 16³ 体素壳，平板物品保留旧四边形；`?block=` 深链与特殊物品按方块打开；`item:voxel` 对照验收；
   `pack.js` 导出原版 `item_model` 资源包，`item:pack` 校验 zip / CRC。
-- ⏳ E · 收口合并（仅剩 README / package / lock 三处）
+- ✅ **E · 收口合并（26.2.0-alpha.1）**：`ui/workbench` 并入 `v26.1`，新外壳成为 `index.html`；
+  旧世界页保留 `/world.html`，防止世界侧新工具在迁移期丢失。
 
 ## 推荐路线：以本分支为壳，分四批移植
 
@@ -100,8 +101,10 @@ git -C /tmp/mccs-merge diff --name-only --diff-filter=U
 - ✅ 方块走体素、平板走旧四边形；`?block=` 深链与特殊物品按方块打开
 - ✅ 验收：物品选择器断言保持 47 格；`npm run item:voxel` 出 12 方块对照图与 RMSE
 
-**E. 收口合并（半天）**
-- 此时剩余冲突应只剩 README/package/lock；用一次真正的 merge 落历史
+**E. 收口合并（半天，已完成）**
+- ✅ 以 `origin/v26.1` 为第二父提交合并；引擎侧取主线的 alpha.84/85，外壳侧保留 `src/ui` / `src/state` / `src/app`。
+- ✅ 旧世界 App 保留为 `src/WorldApp.jsx` + `/world.html`，不丢粘贴结构 / 60fps 导出 / 语音驱动等能力。
+- ✅ package 脚本取并集，`lucide-react` 与 `pngjs` 同时保留；lockfile 重新生成。
 - 版本统一到 `26.2.0-alpha.1`，三处同步；`npm run check` 全绿后推送
 
 ## 不推荐的做法
