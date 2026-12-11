@@ -129,9 +129,11 @@ Ordered by how often a shot would notice it.
    stands come out of the save now, but villagers, item frames and paintings still have no rig, so
    `SAVE_KINDS` filters them out instead of drawing them wrong. They also have no animation: the
    models are static poses, which is what a save gives you.
-2. **Block entities** — chests are always closed, signs are blank, beds are four separate blocks,
-   furnaces have no lit state; banners, skulls, shulker boxes and decorated pots are static.
-   `bookmesh.js` is the only bespoke block-entity mesh so far.
+2. **Block entities** — the data is now read (`blockents.js`: sign front/back text, furnace timers,
+   chest contents) but nothing draws from it yet: signs are still blank, because that needs the
+   vanilla text plane + font atlas. Chests stay closed (a static save has `openCount` 0 anyway),
+   beds are two blockstate halves whose models already line up, and the furnace's lit face comes from
+   the blockstate (`lit=true`), which the mesher has always honoured.
 3. **Moon phase / calendar** — `scene.moonPhase` is pinned to 0 (`full_moon`); vanilla reads
    `EnvironmentAttributes.MOON_PHASE` from the level's day time.
 4. **Fluid levels** — every water surface is drawn at 0.875; vanilla derives height from
