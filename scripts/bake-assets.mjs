@@ -291,6 +291,47 @@ function synthBlock(name) {
     };
   }
   if (/:decorated_pot$/.test(name)) {
+    /* 陶罐：罐身 + 罐口两段盒子，陶土色近似。
+     * 实体贴图 decorated_pot_base 是 32x32 的专用展开图，不是方块式六面布局，
+     * 按四等分贴过去会采到透明区（试过，voxelize 出 0 个 texel），所以暂不接。 */
+    return {
+      faces: [...boxFaces([1, 0, 1], [15, 14, 15], 'block/terracotta'),
+        ...boxFaces([3, 14, 3], [13, 16, 13], 'block/terracotta', ['down'])],
+      synth: 1,
+    };
+  }
+  if (/:conduit$/.test(name)) {
+    /* 潮涌核心：3x3x3 的壳 + 中间的眼睛，这里按 8 夫的立方近似 */
+    return { faces: boxFaces([4, 4, 4], [12, 12, 12], 'entity/conduit/base'), synth: 1 };
+  }
+  if (/(^|:)shulker_box$|_shulker_box$/.test(name)) {
+    const short = name.replace(/^.*:/, '');
+    const tex = `block/${short === 'shulker_box' ? 'shulker_box' : short}`;
+    return {
+      faces: [...boxFaces([1, 0, 1], [15, 14, 15], tex), ...boxFaces([1, 14, 1], [15, 16, 15], tex, ['down'])],
+      synth: 1,
+    };
+  }
+  if (/:decorated_pot$/.test(name)) {
+    /* 陶罐：一个 14x16x14 的盒子，四面各取 32x32 贴图的四分之一；
+     * 陶片花纹需要额外的图案层，这里只做罐体本身。 */
+    const T = 'entity/decorated_pot/decorated_pot_base';
+    const quad = { north: [0, 0, 16, 16], south: [16, 0, 32, 16], east: [0, 16, 16, 32], west: [16, 16, 32, 32], up: [0, 0, 16, 8], down: [16, 24, 32, 32] };
+    return { faces: boxFaces([1, 0, 1], [15, 16, 15], T).map((f) => ({ ...f, uv: quad[f.dir] })), synth: 1 };
+  }
+  if (/:conduit$/.test(name)) {
+    /* 潮涌核心：3x3x3 的壳 + 中间的眼睛，这里按 8 夫的立方近似 */
+    return { faces: boxFaces([4, 4, 4], [12, 12, 12], 'entity/conduit/base'), synth: 1 };
+  }
+  if (/(^|:)shulker_box$|_shulker_box$/.test(name)) {
+    const short = name.replace(/^.*:/, '');
+    const tex = `block/${short === 'shulker_box' ? 'shulker_box' : short}`;
+    return {
+      faces: [...boxFaces([1, 0, 1], [15, 14, 15], tex), ...boxFaces([1, 14, 1], [15, 16, 15], tex, ['down'])],
+      synth: 1,
+    };
+  }
+  if (/:decorated_pot$/.test(name)) {
     /* 陶罐：方块实体，几何=罐身 + 罐口；贴图借用陶土色，实体花纹未接 */
     return {
       faces: [...boxFaces([1, 0, 1], [15, 14, 15], 'block/terracotta'),
