@@ -438,6 +438,25 @@ for (const [t, i] of Object.entries(tileIndex)) {
   const u0 = ((i % COLS) * TILE) / atlas.width, v0 = Math.floor(i / COLS) * TILE / atlas.height;
   atlasUV[t] = [u0 + inset, v0 + inset, u0 + TILE / atlas.width - inset, v0 + TILE / atlas.height - inset];
 }
+/* 花盆里的植物：原版是「陶盆模型 + 十字植被」两层，我们的面表只能表达一层，
+ * 所以把十字摊成两片真实的面，和盆体合并成一个纯面表方块——读端不用改。
+ * 两片对角线取 0.05–0.95，和 block/cross 的口径一致。 */
+function crossQuads(tex) {
+  const A = [[0.05, 1, 0.05], [0.95, 1, 0.95], [0.95, 0, 0.95], [0.05, 0, 0.05]];
+  const B = [[0.95, 1, 0.05], [0.05, 1, 0.95], [0.05, 0, 0.95], [0.95, 0, 0.05]];
+  return [A, B].map((corners) => ({ dir: 'north', corners, uv: [0, 0, 16, 16], tex, cull: null }));
+}
+if (blocks['minecraft:flower_pot']) {
+  const potFaces = blocks['minecraft:flower_pot'].faces;
+  let fixed = 0;
+  for (const [name, b] of Object.entries(blocks)) {
+    if (!/^minecraft:potted_/.test(name) || !b.cross) continue;
+    blocks[name] = { faces: [...potFaces, ...crossQuads(b.tex)], synth: 1 };
+    fixed++;
+  }
+  console.log('potted 合成', fixed);
+}
+
 /* ---- v2：几何模板 + 贴图引用（读端 decode.js 展开回 v1 形状） ---- */
 function packV2(blocks) {
   const geoms = [], gid = new Map(), tex = [], tid = new Map();
