@@ -10,7 +10,7 @@
 | CubeStudio | 同一内核 `mode="cube"`；`src/cube/main.jsx` | 物品工作区 → “方块编辑” | ✅ 已原生挂载 |
 | 方块状态选择 | `ItemStudio` 右栏 `variant / facing` | 随 CubeStudio 一起接入 | ✅ |
 | 陶罐花纹 / cube compose | `bad7d41` 起的 `shapes` / 花纹控制 | 随 CubeStudio 一起接入 | ✅ |
-| 告示牌 / 悬挂牌全分辨率 | `e739fb1` 的 `forcedBlock` + `c528bb9` 的文本层 | 随完整编辑器接入 | ✅ 方块几何、全分辨率、最多 4 行文字 / 染料色 / 发光；状态行标记「全分辨率」 |
+| 告示牌 / 悬挂牌全分辨率 | `e739fb1` 的 `forcedBlock` + `c528bb9` 的文本层 | 随完整编辑器接入 | ✅ 方块几何、全分辨率、最多 4 行文字 / 染料色 / 发光；状态行标记「全分辨率」；CJK 16px 行距 10px 会挤，待引擎线修 |
 | 旗帜图案 / 图案颜色 / 20×40 布面 | `bf61e05` / `bc52582` / `456eca0` 的 `bannerPattern` / `bannerTint` / 全分辨率 quad | 随完整编辑器接入 | ✅ 全分辨率；20×40 布面不再被 16³ 裁切，状态行标记「全分辨率（体素编辑不可用）」 |
 | 画笔 / 层片 / 取色 / 撤销 / 作品库 | `ItemStudio` 的 `tool / layer / library` | 随完整编辑器接入 | ✅ |
 | 物品目录（1,686 条） | `src/item/catalog.js` + `catalog.json` | 完整编辑器左栏 | ✅ |
