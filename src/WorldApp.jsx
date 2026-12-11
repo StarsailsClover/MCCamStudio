@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { mobBones } from './world/mobs.js';
 import { WorldScene } from './world/scene.js';
 import { probe, wantedBackend, rememberBackend } from './world/backends/index.js';
-import { decodeSkin } from './lib/skin.js';
+import { decodeSkin, holeCount } from './lib/skin.js';
 import { encodeCanvas } from './lib/encode.js';
 import { idlePose } from './lib/pose.js';
 import { applyTrack, evaluateTrack } from './lib/timeline.js';
@@ -1385,6 +1385,13 @@ export default function App() {
     /* 表情调试：开关注释、读当前 gaze / blink */
     window.__face = (on) => { faceRef.current.on = !!on; setFaceOn(!!on); return { ...faceRef.current }; };
     window.__faceNow = () => buildPose(clockRef.current.t).face;
+    /* 补洞验收：报当前贴图第一层还剩几个透明格子（0 = 干净）。
+     * 皮肤在 decodeSkin 里已经补过，所以读的就是画到屏幕上的那份。 */
+    window.__holes = () => {
+      const sk = sceneRef.current?.lastSkin;
+      return sk ? { holes: holeCount(sk), skin: sceneRef.current?.skinKey } : null;
+    };
+
     /* L/R 传 null 解除强制；传数值就锁死在那个闭合量上，方便截睁眼/闭眼对比 */
     window.__blink = (L, R) => {
       blinkForceRef.current = L == null ? null : { L, R: R ?? L };
