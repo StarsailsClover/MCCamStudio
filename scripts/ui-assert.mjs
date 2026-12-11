@@ -178,6 +178,10 @@ for (const c of CASES) {
       entityPixels: await pixelsOf('.entity-stage canvas'),
       entityStats: (() => { const s = window.__entity?.(); if (!s) return null; const { view, ...rest } = s; return rest; })(),
       worldPanel: !!document.querySelector('.world-host iframe')?.contentDocument?.querySelector('.panel'),
+      worldPanelW: document.querySelector('.world-host iframe')?.contentDocument?.querySelector('.panel')?.getBoundingClientRect().width || 0,
+      worldHeaderHidden: (() => { const d = document.querySelector('.world-host iframe')?.contentDocument; const h = d?.querySelector('.panel header'); return !!h && getComputedStyle(h).display === 'none'; })(),
+      worldViewW: document.querySelector('.world-host iframe')?.contentDocument?.querySelector('main .view')?.getBoundingClientRect().width || 0,
+      worldHostW: document.querySelector('.world-host')?.getBoundingClientRect().width || 0,
       frameCount: document.querySelectorAll('.vp-frame').length,
       glPixels: await glPixels(),
     };
@@ -226,7 +230,12 @@ for (const c of CASES) {
     if (!res.entityStats || res.entityStats.faces !== 42) fails.push(`实体面数 ${res.entityStats?.faces}≠42`);
     if (!res.entityStats || res.entityStats.texOk !== true) fails.push(`实体贴图未就绪 ${res.entityStats?.texOk}`);
   }
-  if (c.ws === '世界' && !res.worldPanel) fails.push('旧世界页面板没挂上');
+  if (c.ws === '世界') {
+    if (!res.worldPanel) fails.push('旧世界页面板没挂上');
+    if (res.worldPanelW !== 300) fails.push(`世界面板宽 ${res.worldPanelW}≠300`);
+    if (!res.worldHeaderHidden) fails.push('世界页旧标题没隐藏');
+    if (!(res.worldViewW + res.worldPanelW >= res.worldHostW * 0.95)) fails.push(`世界视口 ${res.worldViewW}+${res.worldPanelW}/${res.worldHostW} 没铺满`);
+  }
 
   rows.push({ ws: c.ws, fails });
   await page.screenshot({ path: `out/ws-${c.ws}.png` });
