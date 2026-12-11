@@ -21,7 +21,7 @@ npm run build          # static bundle in dist/
 Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x, y, z, yaw)`,
 `window.__fog(near, far)`, `window.__world()`, `window.__sec(s)`, `window.__exportB64()`.
 
-## What works today (v26.2.0-alpha.38)
+## What works today (v26.2.0-alpha.40)
 
 - **Real save → real geometry.** Region files are parsed (header table, zlib chunk, NBT), sections become a
   6-face-culled mesh with per-corner AO, one VAO per chunk. Radius 4 on the bundled save:
@@ -84,7 +84,7 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
 - **Contact shadow.** A per-frame quad that follows the ground under the feet, clamped across step-downs so
   it does not hang off a cliff.
 - **Sky + fog.** Full-screen gradient rebuilt from the camera basis (horizon → zenith + sun glow); fog is
-  tied to the load radius so the world edge never shows up as a cut plane. As of alpha.38 the sun direction
+  tied to the load radius so the world edge never shows up as a cut plane. As of alpha.40 the sun direction
   and both endpoint colours come from one `skyAt(hour)` table, so `?time=18` gives a sunset and the studio
   shares the same sky shader.
 - **Light + props.** `light.js` bakes sky and block light with BFS (emissive table + translucent damping);
