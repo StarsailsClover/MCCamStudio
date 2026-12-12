@@ -441,7 +441,7 @@ ok('换一帧手臂角度不一样', Math.abs(f30.pose.rarm.rz - wave.pose.rarm.
   await new Promise((r) => setTimeout(r, 500));
   const trimmed = await page.evaluate(() => ({ dur: window.__anim().track.duration, seams: window.__anim().track.keys.filter((k) => k.seam).length }));
   const delta = trimmed.dur - beforeTrim;
-  ok('前半段只接进 3 秒（+ 过渡）', delta > 3.0 && delta < 3.5, `+${delta.toFixed(2)}s`);
+  ok('前半段接进 3 秒（与末尾重叠，不再额外等过渡）', Math.abs(delta - 3.0) < 0.08, `+${delta.toFixed(2)}s`);
   ok('第二次拼接多一条接缝', trimmed.seams === 2, String(trimmed.seams));
   await page.evaluate(() => { const b = document.querySelector('.props .body'); if (b) b.scrollTop = 0; });
   await new Promise((r) => setTimeout(r, 300));
@@ -664,6 +664,10 @@ ok('换一帧手臂角度不一样', Math.abs(f30.pose.rarm.rz - wave.pose.rarm.
     await page.keyboard.up('Shift');
     await new Promise((r) => setTimeout(r, 250));
   }
+  /* Ctrl+C/V 只在「动画」工作区接管；前面的拼接/框选都还在布局页，
+     这里先切过去，否则按键会被浏览器原生复制吃掉。 */
+  await page.evaluate(() => window.__ws?.('动画'));
+  await new Promise((r) => setTimeout(r, 900));
   const clipSel = await page.evaluate(() => window.__anim());
   const clipIds = (clipSel.multi || []).slice(0, Math.min(2, clipSel.multi?.length || 0));
   if (clipIds.length) {

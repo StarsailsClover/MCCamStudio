@@ -14,24 +14,45 @@ import { idlePose } from '../lib/pose.js';
 import { blinkAt } from '../lib/blink.js';
 import { gazeAt } from '../lib/gaze.js';
 import { previewAt } from '../lib/preview.js';
+import { evalAction, blendPose, blendFace, transitionWeight } from '../lib/transition.js';
 
 /* ch：曲线视图当前看的通道。放在状态里而不是组件里，时间轴上点一行也能切过去。 */
-export const initialAnim = { action: 'idle', track: null, sel: 0, multi: [], ch: null };
+export const initialAnim = { action: 'idle', track: null, sel: 0, multi: [], ch: null, transition: null };
 
-/** 这一秒的姿态：有轨道走轨道（待机叠在上面），没轨道走内置动作 */
+/** 这一秒的姿态：有轨道走轨道（待机叠在上面），没轨道走内置动作。
+ *  换动作时 transition 非空：旧动作继续走，新动作同时开始，按权重交叉淡化。
+ *  这和拼接的接缝是两件事 —— 拼接改轨道内容，这里只影响预览的切换手感。 */
 export function poseFor(anim, t) {
-  if (!anim.track) return previewAt(anim.action, t);
-  const b = blinkAt(t);
-  const g = gazeAt(t);
-  const r = applyTrack(idlePose(t), anim.track, t, { autoBlink: { L: b.L, R: b.R }, autoGaze: g });
-  return { pose: r.pose, face: r.face, action: anim.track };
+  const now = evalAction(anim.action, anim.track, t);
+  const tr = anim.transition;
+  if (!tr) return now;
+  const w = transitionWeight(tr, t);
+  if (w >= 1) return now;
+  const old = evalAction(tr.action, tr.track, t);
+  return {
+    pose: blendPose(old.pose, now.pose, w),
+    face: blendFace(old.face, now.face, w),
+    action: now.action,
+  };
 }
 
 /** 把当前内置动作复制成可编辑轨道（复制的那一刻就等同「从这里开始改编」） */
 export function copyAction(anim, id = anim.action) {
   const a = ACTION_BY_ID[id];
   if (!a) return anim;
-  return { ...anim, action: id, track: cloneTrack(a), sel: 0, multi: [] };
+  return { ...anim, action: id, track: cloneTrack(a), sel: 0, multi: [], transition: null };
+}
+
+/** 选一个动作预览；换动作时把旧动作保留成一段短暂的交叉淡化，不硬切。
+ *  blend 为 0 时就是原来的硬切；at 是切换发生的轨道时间（秒），由调用方给。 */
+export function pickAction(anim, id, blend = 0.3, at = 0) {
+  if (!id || id === anim.action) return anim;
+  const old = { action: anim.action, track: anim.track };
+  const next = { ...dropTrack(anim), action: id };
+  if (blend > 0 && Number.isFinite(at)) {
+    next.transition = { ...old, start: at, duration: Math.min(2, blend) };
+  }
+  return next;
 }
 
 /** 把某个动作接在轨道末尾。没有轨道时等同复制（第一段不需要过渡）。 */
@@ -39,7 +60,7 @@ export function appendAction(anim, id = anim.action, blend = 0.35, trim = 'full'
   const src = ACTION_BY_ID[id];
   if (!src) return anim;
   const b = trimTrack(src, trim);
-  if (!anim.track) return { ...anim, action: id, track: cloneTrack(b), sel: 0, multi: [], ch: null };
+  if (!anim.track) return { ...anim, action: id, track: cloneTrack(b), sel: 0, multi: [], ch: null, transition: null };
   const at = anim.track.keys[anim.track.keys.length - 1]?.t ?? 0;
   const track = joinTracks(anim.track, b, { blend });
   /* 选中接缝那一帧：拼接完第一件事通常是看「跨过去」顺不顺 */
@@ -98,7 +119,7 @@ export function moveAnimKeys(anim, idxs, dt) {
 }
 
 export function dropTrack(anim) {
-  return { ...anim, track: null, sel: 0, multi: [], ch: null };
+  return { ...anim, track: null, sel: 0, multi: [], ch: null, transition: null };
 }
 
 /** 选一个曲线通道（null = 回到默认的第一条） */

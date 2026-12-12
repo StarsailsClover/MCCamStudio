@@ -27,12 +27,14 @@ ok('接缝帧 = A 的最后一帧', seamKey(A) === 1);
 console.log('拼接');
 const J = joinTracks(A, B, { blend: 0.35 });
 ok('帧数 = 两段之和', J.keys.length === 4, String(J.keys.length));
-ok('B 的第一帧落在 1.35s', Math.abs(J.keys[2].t - 1.35) < 1e-9, String(J.keys[2].t));
+ok('过渡末帧落在 1.35s', Math.abs(J.keys[2].t - 1.35) < 1e-9, String(J.keys[2].t));
 ok('接缝左端改成 smooth', J.keys[1].ease === 'smooth', String(J.keys[1].ease));
 ok('A 的末值原样保留', J.keys[1].pose.rarm.rz === 1);
-ok('B 的首值原样保留', J.keys[2].pose.rarm.rz === -1);
-ok('B 的面部也带过来', J.keys[2].face.mouth === 0.6);
-ok('时长 = 接缝 + B 的时长', Math.abs(J.duration - 2.35) < 1e-9, String(J.duration));
+ok('过渡末帧 = B 在 0.35s 的求值（B 没有停着等）', Math.abs(J.keys[2].pose.rarm.rz - evaluateTrack(B, 0.35).pose.rarm.rz) < 1e-6,
+  `${J.keys[2].pose.rarm.rz} vs ${evaluateTrack(B, 0.35).pose.rarm.rz}`);
+ok('B 的面部同样走完 0.35s', Math.abs((J.keys[2].face.mouth ?? 0) - (evaluateTrack(B, 0.35).face.mouth ?? 0)) < 1e-6);
+ok('接缝末帧不是 B 的第一帧（停顿感就来自这里）', Math.abs(J.keys[2].pose.rarm.rz - B.keys[0].pose.rarm.rz) > 0.1);
+ok('时长 = 重叠后的总长', Math.abs(J.duration - 2) < 1e-9, String(J.duration));
 ok('拼接结果不循环', J.loop === false);
 ok('通道合并（手臂 + 头部 + 嘴形）',
   ['rarm.rz', 'head.ry', 'face.mouth'].every((id) => channelsOf(J).some((c) => c.id === id)),

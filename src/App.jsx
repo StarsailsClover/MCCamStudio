@@ -7,7 +7,7 @@ import { useEngine, W, H } from './app/useEngine.js';
 import { camPose } from './lib/camPath.js';
 import { previewAt, ACTION_OPTIONS, actionDuration } from './lib/preview.js';
 import { createHistory, record, endGesture, undo, redo, canUndo, canRedo } from './lib/history.js';
-import { initialAnim, poseFor, copyAction, dropTrack, appendAction, keyAt, setBone, setValueAt, setTangentAt, insertAt, deleteAt, pickKey, pickKeys, deleteKeys, setValueMany, copyAnimKeys, pasteAnimKeys, pickChannel, setSeamGap, moveAnimKey, moveAnimKeys, nearestKey, selectedKey, boneValue } from './state/anim.js';
+import { initialAnim, poseFor, copyAction, dropTrack, pickAction, appendAction, keyAt, setBone, setValueAt, setTangentAt, insertAt, deleteAt, pickKey, pickKeys, deleteKeys, setValueMany, copyAnimKeys, pasteAnimKeys, pickChannel, setSeamGap, moveAnimKey, moveAnimKeys, nearestKey, selectedKey, boneValue } from './state/anim.js';
 import { initialShot, evalShot, setKey, removeKey, moveKey, editKey, moveKeys, setHandle, hasKey, FPS, shotSeconds } from './state/shot.js';
 import { workspaceTree, setKind, splitArea, joinArea, findArea, resizeSplit, countKind } from './state/layout.js';
 import { encodeCanvas } from './lib/encode.js';
@@ -150,11 +150,22 @@ export default function App() {
   const tickRef = useRef(null);
   const engine = useEngine({ poseRef, tickRef });
 
+  /* 过渡走完就把它从状态里摘掉：权重到 1 后旧动作已经看不见，
+   * 留着只会让每次求值多算一遍旧动作。这里不写历史（自动清理不是编辑）。 */
+  const pruneTransition = useCallback((t) => {
+    const tr = animRef.current.transition;
+    if (!tr || t < tr.start + tr.duration) return;
+    const next = { ...animRef.current, transition: null };
+    animRef.current = next;
+    setAnimState(next);
+  }, []);
+
   const setFrame = useCallback((f) => {
     const [a, b] = shotRef.current.range;
     frameRef.current = clamp(f, a, b);
+    pruneTransition(frameRef.current / FPS);
     setFrameState(frameRef.current);
-  }, []);
+  }, [pruneTransition]);
 
   const setPlayingSafe = useCallback((v) => { playingRef.current = v; setPlaying(v); }, []);
   const playSeam = useCallback((from, to) => {
@@ -193,11 +204,12 @@ export default function App() {
     const act = uiRef.current.animAction || 'idle';
     const a = animRef.current;
     /* 有轨道、或选了内置动作：时间锁在帧上；纯待机才用真实时钟 */
-    const animT = (a.track || act !== 'idle') ? frameRef.current / FPS : t;
+    const animT = (a.track || a.transition || act !== 'idle') ? frameRef.current / FPS : t;
     const anim = poseFor(a, animT);
     /* 待机时保留「头部动作」滑杆那条正弦摆动：以前它是 poseFromHead 合成的，
-     * 现在 pose 一定存在（走 pose 分支），得手动叠上去，否则滑杆会变成死的 */
-    if (!a.track && act === 'idle' && anim.pose.head) {
+     * 现在 pose 一定存在（走 pose 分支），得手动叠上去，否则滑杆会变成死的。
+     * 正在往待机过渡时也不能叠：过渡按帧计时，真实时钟会把权重直接推到 1。 */
+    if (!a.track && !a.transition && act === 'idle' && anim.pose.head) {
       const hp = Math.sin(t * 0.9) * amp;
       const hy = Math.sin(t * 0.5) * amp * 0.6;
       anim.pose.head.rx += hp;
@@ -231,6 +243,7 @@ export default function App() {
       seamRef.current = null; setSeamLoop(null);
     }
     frameRef.current = f;
+    pruneTransition(f / FPS);
     const now = performance.now();
     if (Math.round(f) !== Math.round(lastUiFrame.current) && now - lastUiTick.current > 55) {
       lastUiTick.current = now;
@@ -746,7 +759,14 @@ export default function App() {
     setAnim: setAnimState,
     /* 选动作要同时落到两处：ui.animAction 给下拉显示，anim.action 给姿态求值。
      * 只改前者的话 poseFor 还在按旧动作算，画面上什么都不会变（踩过）。 */
-    animPick: (id) => { patchUi({ animAction: id }); applyAnim((a) => ({ ...dropTrack(a), action: id })); },
+    /* 换动作时用当前面板的过渡秒数做交叉淡化；0 秒仍是原来的硬切。
+     * 暂停时不淡化：过渡的权重按时间推进，钉在同一帧上永远停在起点，
+     * 用户会以为「选了动作但画面没变」。播放中才做交叉淡化。 */
+    animPick: (id, blend = 0.3) => {
+      patchUi({ animAction: id });
+      const b = playingRef.current ? blend : 0;
+      applyAnim((a) => pickAction(a, id, b, frameRef.current / FPS));
+    },
     /* 复制完把「正在编辑哪一帧」直接落到当前时间最近的那一帧，
      * 否则一复制就显示第 1 帧、拖滑杆改的是 t=0，画面纹丝不动 */
     animCopy: () => applyAnim((a) => {

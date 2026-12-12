@@ -358,8 +358,8 @@ function ObjectTab({ ctx, fileRef }) {
             className="sel fill"
             data-act="action"
             value={ui.animAction}
-            onChange={(e) => ctx.animPick(e.target.value)}
-            title="内置动作直接在外壳里播；时间锁在当前帧，拖时间轴就能逐帧看"
+            onChange={(e) => ctx.animPick(e.target.value, blend)}
+            title="内置动作直接在外壳里播；换动作时按下面的过渡秒数交叉淡化"
           >
             {ACTION_OPTIONS.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
           </select>

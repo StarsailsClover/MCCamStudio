@@ -41,7 +41,7 @@ export function poseGap(a, b) {
   return d;
 }
 
-/** A 的最后一帧 → B 的第一帧，中间留多长。姿势几乎一样时只留一小口气，
+/** 接缝过渡段多长。姿势几乎一样时只留一小口气，
  *  否则会看到「角色停住 0.35 秒再继续」，比硬切还难受。 */
 export function seamSeconds(a, b, blend = 0.35) {
   const gap = poseGap(last(a), first(b));
@@ -51,7 +51,8 @@ export function seamSeconds(a, b, blend = 0.35) {
 /**
  * 把 b 接在 a 后面。
  * - 追加点是 **a 最后一帧**，不是 a.duration：轨道尾部可能故意留白；
- * - b 的第一帧对齐到「追加点 + 过渡秒数」；
+ * - b 的相位从追加点开始走，接缝末尾取 b 在过渡秒数处的姿势：
+ *   b 不再「等过渡走完才从第一帧起步」，否则中间会定格；
  * - 接缝左端强制 `ease:'smooth'`：原本是 hold/linear 的话，
  *   那段过渡会是硬切或匀速，用户看到的「接缝」就不受曲线控制；
  * - 同一时刻（<5ms）的帧不重复插，保留 a 的。
@@ -61,7 +62,11 @@ export function joinTracks(a, b, { blend = 0.35 } = {}) {
   if (!b) return clone(a);
   const base = last(a)?.t ?? 0;
   const gap = seamSeconds(a, b, blend);
-  const off = round(base + gap - (first(b)?.t || 0));
+  const fadeEnd = round(base + gap);
+  /* B 不再「等过渡走完才从第一帧开始」：那样看起来是 A 定格 0.35 秒，
+   * 再突然开始 B。这里让 B 的相位在过渡段里正常前进，接缝末帧取
+   * B 在 gap 秒时的姿势（BBS 的 clip overlap 在单轨上的近似）。 */
+  const off = round(base - (first(b)?.t || 0));
   const keys = a.keys.map(clone);
   if (keys.length) {
     keys[keys.length - 1].ease = 'smooth';
@@ -69,10 +74,21 @@ export function joinTracks(a, b, { blend = 0.35 } = {}) {
      * 帧被移动/增删之后标记跟着走，带子不会飘。 */
     keys[keys.length - 1].seam = true;
   }
+  const atEnd = (t) => Math.abs(t - fadeEnd) < 0.005;
   for (const k of b.keys) {
     const t = round(k.t + off);
-    if (keys.some((q) => Math.abs(q.t - t) < 0.005)) continue;
+    if (t < fadeEnd - 0.005 || Math.abs(t - base) < 0.005) continue;
+    /* 过渡段里的 B 帧不单独落轨：接缝带和「拖过渡长度」都按
+     * 「接缝帧 → 下一帧」算跨度，中间插帧会让带子变窄；这一段的
+     * B 相位由下面 fadeEnd 的合成帧负责接上。 */
     keys.push({ ...clone(k), t });
+  }
+  /* B 的关键帧可能很稀（只有首尾）：过渡末帧没有 B 的帧就补一帧，
+   * 否则曲线会从 A 的末姿势一路慢慢飘到 B 的下一个关键帧，
+   * 相位在接缝结束时就落后了。 */
+  if (!keys.some((k) => atEnd(k.t))) {
+    const ev = evaluateTrack(b, Math.min(gap, b.duration || gap));
+    keys.push({ t: fadeEnd, pose: ev.pose || {}, face: ev.face || {}, ease: 'smooth' });
   }
   keys.sort((x, y) => x.t - y.t);
   const tail = keys.length ? keys[keys.length - 1].t : 0;
