@@ -87,28 +87,33 @@ export function buildCharGeometry(base, thick, only = null) {
     /* 顶点第 7 个分量的语义：骨索引（pose.js 的 BONES 与此同序） */
     const flag = bi;
 //  GitHub@StarsailsClover
-    /* 折点断面：四肢是一整个盒子，中间没有面。bend 折开后会从折点看到空腔，
-     * 所以在折点高度补两对 quad——上半段的一对固定在折点上方，下半段的一对
-     * 放在折点下方（y 略小，顶点着色器就把它算进下半段，跟着一起转）。 */
+    /* 弯折肢体要沿高度细分，否则一整条边只有上下两个顶点：着色器再平滑，
+     * 中间也没有顶点可弯，直边会斜切着「断」过去。折点以下逐格铺顶点，
+     * 弯折整段都由几何组成，才能弯成弧而不是一根 L 形直棍。 */
     const by = BEND_ON[part.n];
-    if (by) {
-      const [x0, x1, , y1, z0, z1] = part.box;
-      const [fu, fv, fpw] = part.faces.front;
-      const tu = (fu + (fpw >> 1) + 0.5) / 64;
-      const tv = (fv + (y1 - by) + 0.5) / 64;
-      const up = (y, sh) => quad([x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1], tu, tv, tu, tv, sh, flag, 0);
-      const dn = (y, sh) => quad([x0, y, z1], [x1, y, z1], [x1, y, z0], [x0, y, z0], tu, tv, tu, tv, sh, flag, 0);
-      const E = 0.02;
-      up(by + E, 0.55); dn(by + E, 0.44);
-      up(by - E, 0.55); dn(by - E, 0.44);
-    }
     for (const key in FACE) {
       const fr = faceFrame(part, key, 0);
       const [u0, v0, pw, ph] = part.faces[key];
       const P = (a, b) => [fr.o[0] + fr.du[0] * a * fr.sw + fr.dv[0] * b * fr.sh,
                            fr.o[1] + fr.du[1] * a * fr.sw + fr.dv[1] * b * fr.sh,
                            fr.o[2] + fr.du[2] * a * fr.sw + fr.dv[2] * b * fr.sh];
-      quad(P(0, 0), P(1, 0), P(1, 1), P(0, 1), u0 / 64, v0 / 64, (u0 + pw) / 64, (v0 + ph) / 64, fr.shade, flag, 0);
+      /* 只有竖直面（front/back/left/right）需要按 y 分带；顶/底是平面 */
+      if (!by || FACE[key].h !== 'h') {
+        quad(P(0, 0), P(1, 0), P(1, 1), P(0, 1), u0 / 64, v0 / 64, (u0 + pw) / 64, (v0 + ph) / 64, fr.shade, flag, 0);
+        continue;
+      }
+      const [x0, x1, y0, y1] = part.box;
+      const ys = [y1];
+      for (let y = y1 - 1; y > y0; y--) {
+        if (y <= by || (y1 - y) % 3 === 0) ys.push(y);
+      }
+      ys.push(y0);
+      for (let i = 0; i + 1 < ys.length; i++) {
+        const ya = ys[i], yb = ys[i + 1];
+        const ba = (y1 - ya) / (y1 - y0), bb = (y1 - yb) / (y1 - y0);
+        quad(P(0, ba), P(1, ba), P(1, bb), P(0, bb),
+          u0 / 64, (v0 + ba * ph) / 64, (u0 + pw) / 64, (v0 + bb * ph) / 64, fr.shade, flag, 0);
+      }
     }
     if (!thick) continue;
     /* 第二层每个像素的外胀量。头留 0.5，头发才不是紧贴皮肤的纸片；

@@ -185,11 +185,13 @@ struct VOut {
   else if (bi == ${BONE_INDEX.larm}u) { ang = u.bendv.y; by = u.bendy.x; }
   else if (bi == ${BONE_INDEX.rleg}u) { ang = u.bendv.z; by = u.bendy.y; }
   else if (bi == ${BONE_INDEX.lleg}u) { ang = u.bendv.w; by = u.bendy.y; }
-  /* 肢体不是硬折：折点上方不动，折点下方在 2 格内用 smoothstep 过渡到全角。
-   * 硬阈值只在折点切一刀，方块侧壁会像断掉；这里让近折点的顶点只转一部分，
-   * 皮肤/外层逐像素的横向环就能连成圆弧。 */
+  /* 肢体不是硬折：折点下方整段按 smoothstep 逐渐加到全角。
+   * 过渡半径取「折点到末端」的整段（臂 4 格、腿 6 格）：只留 2～3 格时
+   * 下半段还是直的，侧壁看起来就是一根 L 形硬拐。 */
   if (ang != 0.0 && q.y < by) {
-    let t = clamp((by - q.y) / 2.0, 0.0, 1.0);
+    let rng = 4.0;
+    if (bi == ${BONE_INDEX.rleg}u || bi == ${BONE_INDEX.lleg}u) { rng = 6.0; }
+    let t = clamp((by - q.y) / rng, 0.0, 1.0);
     let a = ang * (t * t * (3.0 - 2.0 * t));
     let d = q - vec3f(0.0, by, 0.0);
     let c = cos(a);
