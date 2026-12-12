@@ -553,6 +553,42 @@ for (const c of CASES) {
     if (hudOverlay.toast !== 160) fails.push(`Toast 宽 ${hudOverlay.toast}≠160`);
     if (hudOverlay.fx !== 18) fails.push(`效果图标 ${hudOverlay.fx}≠18`);
     if (!hudOverlay.toastOff) fails.push('HUD Toast 开关没生效');
+
+    /* 创造物品栏：真实 14 tab / 54 槽 / 拖放进快捷栏；拖完关掉弹层 */
+    const creative = await page.evaluate(async () => {
+      document.querySelector('.hud-creative-open')?.click();
+      await new Promise((r) => setTimeout(r, 1800));
+      const tabs = document.querySelectorAll('.hud-creative-tab').length;
+      const slots = document.querySelectorAll('.hud-creative-slot').length;
+      const before = window.__hudCreative?.hotbar?.[8] || null;
+      const src = document.querySelector('.hud-creative-slot[data-slot="creative.0.0"] .hud-creative-drag');
+      const dst = document.querySelector('.hud-creative-slot[data-slot="hotbar.8"]');
+      let after = before;
+      if (src && dst) {
+        const dt = new DataTransfer();
+        src.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: dt }));
+        await new Promise((r) => setTimeout(r, 120));
+        dst.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt }));
+        dst.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
+        await new Promise((r) => setTimeout(r, 200));
+        after = window.__hudCreative?.hotbar?.[8] || null;
+      }
+      const wasOpen = !!document.querySelector('.hud-creative-modal');
+      document.querySelector('.hud-creative-tab[title="Inventory"]')?.click();
+      await new Promise((r) => setTimeout(r, 350));
+      const invSlots = document.querySelectorAll('.hud-creative-slot').length;
+      const skinW = document.querySelector('.hud-creative-skin')?.width || 0;
+      document.querySelector('.hud-creative-x')?.click();
+      await new Promise((r) => setTimeout(r, 200));
+      return { tabs, slots, before, after, wasOpen, invSlots, skinW, closed: !document.querySelector('.hud-creative-modal') };
+    });
+    if (!creative.wasOpen) fails.push('HUD 创造物品栏没打开');
+    if (creative.tabs !== 14) fails.push(`创造物品栏 tab ${creative.tabs}≠14`);
+    if (creative.slots !== 54) fails.push(`创造物品栏槽位 ${creative.slots}≠54`);
+    if (!creative.before || creative.after === creative.before) fails.push(`创造物品栏拖动没改快捷栏 ${creative.before}->${creative.after}`);
+    if (creative.invSlots !== 41) fails.push(`创造物品栏 Inventory tab ${creative.invSlots}≠41`);
+    if (creative.skinW !== 50) fails.push('Inventory tab 缺玩家皮肤预览');
+    if (!creative.closed) fails.push('HUD 创造物品栏没关闭');
     await page.evaluate(() => window.__hudStudio?.select('minecraft:hud/hotbar'));
   }
   if (c.ws === '世界') {

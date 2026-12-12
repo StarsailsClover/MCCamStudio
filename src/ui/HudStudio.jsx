@@ -9,6 +9,7 @@ import { HUD_ASSETS } from '../hud/catalog.js';
 import { CONTAINER_IDS, containerSize, inventoryLayout, containerLayout } from '../hud/layout.js';
 import { buildHudCompose, buildHudDefinition } from '../hud/compose.js';
 import { buildHudPack, downloadBytes } from '../hud/pack.js';
+import CreativeInventory from './CreativeInventory.jsx';
 import {
   Check, Copy, Download, FileText, Grid3x3, Image as ImageIcon, Layers, Maximize2, Package, Search, SlidersHorizontal, ZoomIn,
 } from './icons.jsx';
@@ -293,6 +294,7 @@ export default function HudStudio({ node, ctx }) {
   const [xp, setXp] = useState(0.45);
   const [selectedSlot, setSelectedSlot] = useState(0);
   const [ov, setOv] = useState({ boss: true, effects: true, toast: true, locator: true });
+  const [creativeOpen, setCreativeOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [exportMsg, setExportMsg] = useState('');
 
@@ -384,13 +386,16 @@ export default function HudStudio({ node, ctx }) {
         pick(a);
         return true;
       },
+      openCreative: () => { setCreativeOpen(true); return true; },
+      closeCreative: () => { setCreativeOpen(false); return true; },
+      creativeOpen: () => creativeOpen,
       exportSelected: async () => {
         const out = await buildHudPack([selected], { name: `mccs-hud-${base(selected.path)}` });
         return { count: out.count, bytes: out.bytes };
       },
     };
     return () => { delete window.__hudStudio; };
-  }, [all, selected.path, layoutId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [all, selected.path, layoutId, creativeOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const guiCount = manifest?.count || (manifest?.assets || all).length;
   const effectCount = manifest?.effectCount || (manifest?.effects || []).length;
@@ -607,6 +612,14 @@ export default function HudStudio({ node, ctx }) {
           </section>
 
           <section className="hud-sec">
+            <h4><Grid3x3 size={11} /> 创造物品栏</h4>
+            <button type="button" className="hud-open-creative hud-creative-open" onClick={() => setCreativeOpen(true)}>
+              <Maximize2 size={11} /> 打开 320×240 预览
+            </button>
+            <p className="hud-hint">14 个 tab、5×9 物品格、快捷栏和滚动条按 H3.8 坐标；打开后可把物品格拖进快捷栏。</p>
+          </section>
+
+          <section className="hud-sec">
             <h4><Layers size={11} /> 全屏叠层</h4>
             <div className="hud-ovtoggles">
               {[['boss', 'Boss 条'], ['effects', '状态效果'], ['toast', 'Toast'], ['locator', '定位条']].map(([k, name]) => (
@@ -647,6 +660,7 @@ export default function HudStudio({ node, ctx }) {
           </section>
         </aside>
       </div>
+      {creativeOpen ? <CreativeInventory manifest={manifest} onClose={() => setCreativeOpen(false)} /> : null}
     </div>
   );
 }
