@@ -105,16 +105,25 @@ export class WorldModel {
 
   /* 改一格方块：只动 id 表和调色板，不动网格——重烘由 scene 负责。
    * section 原本是「单方块无 ids」时补一张 4096 的 id 表，其余格仍然指向 0。 */
-  setBlock(wx, wy, wz, name) {
+  setBlock(wx, wy, wz, name, props = null) {
     const c = this.chunks.get((wx >> 4) + ',' + (wz >> 4));
     if (!c) return false;
     const p = c.secs.get(wy >> 4);
     if (!p) return false;
-    let idx = p.pal.indexOf(name);
+    /* 同一个 name 可以有多个状态（楼梯 facing / 台阶 type / 原木 axis），
+     * 调色板按 (name, props) 去重——原版的 BlockState 也是这么进调色板的。 */
+    const key = props ? JSON.stringify(props) : null;
+    let idx = -1;
+    for (let i = 0; i < p.pal.length; i++) {
+      if (p.pal[i] !== name) continue;
+      const pi = p.props && p.props[i] ? JSON.stringify(p.props[i]) : null;
+      if (pi === key) { idx = i; break; }
+    }
     if (idx < 0) {
       idx = p.pal.length;
       p.pal.push(name);
-      if (p.props) p.props.push(null);
+      if (!p.props) p.props = new Array(idx).fill(null);
+      p.props.push(props || null);
     }
     if (!p.ids) p.ids = new Uint16Array(4096);
     p.ids[((wy & 15) * 16 + (wz & 15)) * 16 + (wx & 15)] = idx;

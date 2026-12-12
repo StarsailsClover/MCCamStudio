@@ -114,6 +114,20 @@ reach 4.5 / 5.0；`scene.pickFrom(origin, dir, reach)` 暴露出来，`window.__
 默认档转物品（草方块→泥土、玻璃→不掉），过 `ItemEntity.PICKUP_DELAY` 10 tick 进背包；掉落物实体本身由实体线渲染，
 所以这一版只保留时序、不画地面上的小方块。
 
+### 放置状态
+
+`placeBlock` 现在按 `Block.getStateForPlacement` 推状态，不再一律用默认状态：
+
+- 楼梯：`facing = 玩家水平视线`；点在顶面或侧面的下半格 → `half=bottom`，否则 `top`
+- 半砖：拿同一块半砖点半砖，原地替换成 `type=double`（`SlabBlock.canBeReplaced`）；否则按同样的半格规则给 `bottom/top`
+- 原木/菌柄/木：`axis` 取命中面的轴
+- 活板门：侧面命中 → `facing=命中面`，否则取玩家视线反面；`half` 看命中面/高度
+- 熔炉/箱子一族：`facing = 玩家视线反面`；发射器/投掷器/木桶：最近视线方向的反面（含上下）
+
+方块物品改成按 26.4 全量 blockstate 表判定（`src/assets/blockitems.js`，由 `scripts/extract-blockids.mjs` 生成），
+楼梯、半砖、活板门这些以前拿在手里放不出来的方块现在都能放。门和床仍然拒绝——它们要两格一起放的规则。
+楼梯 `shape` 先恒为 `straight`，内外角要再看四邻。
+
 ### 梯子 / 藤 / 脚手架
 
 `world.climbable()` 把 `BlockTags.CLIMBABLE` 归成 `ladder | vine | scaffolding`。脚下方块可攀爬时，

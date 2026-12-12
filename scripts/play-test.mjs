@@ -73,6 +73,54 @@ const near = (a, b, eps = 1e-6) => Math.abs(a - b) <= eps;
   ok('非方块物品不放置', placeBlock(scene, world, [8.5, 47, 8.5], hitFace, 'diamond_sword') === null);
 }
 
+/* ── 放置状态 ───────────────────────────────────────────── */
+{
+  const mk = (names = {}) => {
+    const props = { ...names };
+    return {
+      calls: [],
+      world: {
+        occludesAt: () => false,
+        blockNameAtWorld: (x, y, z) => props[`${x},${y},${z}`]?.n || null,
+        propsAtWorld: (x, y, z) => props[`${x},${y},${z}`]?.p || null,
+      },
+      scene: null,
+    };
+  };
+  const run = (item, hit, look, names) => {
+    const t = mk(names);
+    const scene = { setBlock: (x, y, z, n, pr) => (t.calls.push([n, pr]), true), rebuildAround() {} };
+    const at = placeBlock(scene, t.world, [8.5, 47, 8.5], hit, item, { look });
+    return { at, call: t.calls[0] };
+  };
+  const onTop = { block: [0, 46, 0], face: [0, 1, 0], y: 47 };
+
+  let r = run('oak_stairs', onTop, [1, 0, 0]);
+  ok('楼梯 facing 跟着视线', r.call[1]?.facing === 'east' && r.call[1]?.half === 'bottom', JSON.stringify(r.call));
+  r = run('oak_stairs', { block: [0, 47, 0], face: [0, 0, 1], y: 47.7 }, [0, 0, -1]);
+  ok('楼梯侧面上半格 → half=top', r.call[1]?.half === 'top' && r.call[1]?.facing === 'north', JSON.stringify(r.call));
+
+  r = run('oak_slab', onTop, [0, 0, 1]);
+  ok('半砖默认 bottom', r.call[1]?.type === 'bottom', JSON.stringify(r.call));
+  r = run('oak_slab', { block: [0, 46, 0], face: [0, 1, 0], y: 47, replace: true }, [0, 0, 1]);
+  r = run('oak_slab', { block: [0, 47, 0], face: [0, 1, 0], y: 47 }, [0, 0, 1], { '0,47,0': { n: 'minecraft:oak_slab', p: { type: 'bottom' } } });
+  ok('半砖叠半砖 → double 且原地替换', r.at?.join() === '0,47,0' && r.call[1]?.type === 'double', JSON.stringify(r));
+
+  r = run('oak_log', { block: [0, 46, 0], face: [0, 1, 0], y: 47 }, [0, 0, 1]);
+  ok('原木顶面 → axis=y', r.call[1]?.axis === 'y', JSON.stringify(r.call));
+  r = run('oak_log', { block: [0, 47, 0], face: [1, 0, 0], y: 47.5 }, [0, 0, 1]);
+  ok('原木侧面 → axis=x', r.call[1]?.axis === 'x', JSON.stringify(r.call));
+
+  r = run('furnace', onTop, [1, 0, 0]);
+  ok('熔炉朝玩家（视线反面）', r.call[1]?.facing === 'west', JSON.stringify(r.call));
+  r = run('barrel', onTop, [0, -1, 0]);
+  ok('木桶按最近视线反面（朝上）', r.call[1]?.facing === 'up', JSON.stringify(r.call));
+  r = run('oak_trapdoor', { block: [0, 47, 0], face: [0, 0, 1], y: 47.5 }, [0, 0, -1]);
+  ok('活板门侧面 → facing=命中面', r.call[1]?.facing === 'south', JSON.stringify(r.call));
+  r = run('stone', onTop, [0, 0, 1]);
+  ok('普通方块没有 props', r.call[1] === null);
+}
+
 /* ── 攻击 ───────────────────────────────────────────────── */
 {
   ok('rayBox 正前方', near(rayBox([0.5, 0.5, 0.5], [1, 0, 0], [2, 0, 0, 3, 1, 1]), 1.5));
