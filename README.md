@@ -47,8 +47,8 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   checker/dark/light backdrops, nine-slice stretch preview, animated sprite playback, live hotbar/hearts/food/XP
   composition, and 28 container layouts with 18 px slot overlays. Selected assets or a full category can be
   exported as a vanilla resource-pack zip (PNG + `.mcmeta`), and the composition / nine-slice definition can be
-  exported as JSON. A 320×180 overlay preview composes the real Boss bar, status-effect column, Toast and locator bar
-  sprites with independent toggles. The H3.8 creative inventory opens as a 320×240 Screen layer: 14 tabs, 5×9 palette,
+  exported as JSON. A 4:3 overlay preview composes the real Boss bar, status-effect column, Toast, locator bar, tooltip, player
+  list, jump bar and spectator hotbar sprites with eight independent toggles. The H3.8 creative inventory opens as a 320×240 Screen layer: 14 tabs, 5×9 palette,
   9-slot hotbar, search field, scrollbar and an Inventory tab with the real skin doll; palette items can be dragged into
   the hotbar, and that remains a preview-only sample.
 - **Blender-style N sidebar and area corners.** `N` opens a 252px sidebar with 条目 / 工具 / 视图 tabs: live character transform, active tool and snapping, camera/lens and overlay switches. Drag the left edge to resize it. Every area now has a Blender corner grip: drag it out to split, Ctrl/⌘-drag to join.

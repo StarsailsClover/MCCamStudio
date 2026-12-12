@@ -545,14 +545,28 @@ for (const c of CASES) {
       await new Promise((r) => setTimeout(r, 200));
       const toastOff = !document.querySelector('.hud-ov-toast');
       toastBtn?.click();
-      return { toggles: toggles.length, demo, boss, toast, fx, toastOff };
+      for (const name of ['工具提示', '玩家列表', '跳跃条', '旁观者']) {
+        [...document.querySelectorAll('.hud-ov-toggle')].find((b) => b.textContent.includes(name))?.click();
+      }
+      await new Promise((r) => setTimeout(r, 250));
+      const h42 = {
+        tooltip: !!document.querySelector('.hud-ov-tooltip canvas'),
+        players: document.querySelectorAll('.hud-ov-player').length,
+        jump: document.querySelector('.hud-ov-jump > img')?.naturalWidth || 0,
+        spectator: document.querySelector('.hud-ov-sp-hotbar')?.naturalWidth || 0,
+      };
+      return { toggles: toggles.length, demo, boss, toast, fx, toastOff, h42 };
     });
-    if (hudOverlay.toggles !== 4) fails.push(`HUD 叠层开关 ${hudOverlay.toggles}≠4`);
+    if (hudOverlay.toggles !== 8) fails.push(`HUD 叠层开关 ${hudOverlay.toggles}≠8`);
     if (!hudOverlay.demo) fails.push('HUD 叠层预览没挂上');
     if (hudOverlay.boss !== 182) fails.push(`Boss 条宽 ${hudOverlay.boss}≠182`);
     if (hudOverlay.toast !== 160) fails.push(`Toast 宽 ${hudOverlay.toast}≠160`);
     if (hudOverlay.fx !== 18) fails.push(`效果图标 ${hudOverlay.fx}≠18`);
     if (!hudOverlay.toastOff) fails.push('HUD Toast 开关没生效');
+    if (!hudOverlay.h42.tooltip) fails.push('HUD 工具提示没挂上');
+    if (hudOverlay.h42.players !== 3) fails.push(`HUD 玩家列表 ${hudOverlay.h42.players}≠3`);
+    if (hudOverlay.h42.jump !== 182) fails.push(`HUD 跳跃条宽 ${hudOverlay.h42.jump}≠182`);
+    if (hudOverlay.h42.spectator !== 182) fails.push(`HUD 旁观者快捷栏 ${hudOverlay.h42.spectator}≠182`);
 
     /* 创造物品栏：真实 14 tab / 54 槽 / 拖放进快捷栏；拖完关掉弹层 */
     const creative = await page.evaluate(async () => {

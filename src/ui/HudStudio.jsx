@@ -124,8 +124,11 @@ function HotbarComposite({ health, food, xp, selectedSlot }) {
 
 /* 全屏叠层：Boss 条 / 状态效果 / Toast / 定位条都用 26.4 jar 内的真实 sprite 拼，
  * 不是另画一套“概念图”。坐标按原版 GUI 习惯：Boss 居中偏上、效果列右对齐、Toast 右上、定位条底部居中。 */
-function HudOverlayPreview({ ov }) {
+function HudOverlayPreview({ ov, manifest }) {
   const HUD = './hud/gui/sprites';
+  const assetOf = (id) => (manifest?.assets || []).find((a) => a.id === id) || null;
+  const tipBg = assetOf('minecraft:tooltip/background');
+  const tipFrame = assetOf('minecraft:tooltip/frame');
   return (
     <div className="hud-overlay-demo" aria-label="HUD 全屏叠层预览">
       <div className="hud-ov-sky" />
@@ -160,7 +163,38 @@ function HudOverlayPreview({ ov }) {
           <img className="hud-ov-arrow" src={`${HUD}/hud/locator_bar_arrow_up.png`} alt="" draggable={false} />
         </div>
       ) : null}
-      <span className="hud-ov-scaletag mono">320×180 预览 · 非玩法状态</span>
+      {ov.tooltip && tipBg ? (
+        <div className="hud-ov-tooltip">
+          <NineSlice asset={tipBg} w={112} h={40} border={9} />
+          {tipFrame ? <NineSlice asset={tipFrame} w={112} h={40} border={10} /> : null}
+          <span className="hud-ov-tooltip-txt"><b>钻石剑</b><em>攻击伤害 7</em><em>耐久 1561 / 1561</em></span>
+        </div>
+      ) : null}
+      {ov.players ? (
+        <div className="hud-ov-players">
+          <span className="hud-ov-player"><i className="hud-ov-face" style={{ backgroundImage: 'url(./skins/character.png)' }} /><b>Steve</b><img src={`${HUD}/icon/ping_5.png`} alt="" /></span>
+          <span className="hud-ov-player"><i className="hud-ov-face alt" style={{ backgroundImage: 'url(./skins/character.png)' }} /><b>Alex</b><img src={`${HUD}/icon/ping_4.png`} alt="" /></span>
+          <span className="hud-ov-player"><i className="hud-ov-face alt2" style={{ backgroundImage: 'url(./skins/default.png)' }} /><b>Herobrine</b><img src={`${HUD}/icon/ping_unknown.png`} alt="" /></span>
+        </div>
+      ) : null}
+      {ov.jump ? (
+        <div className="hud-ov-jump">
+          <img src={`${HUD}/hud/jump_bar_background.png`} alt="" draggable={false} />
+          <i style={{ width: '57%' }}><img src={`${HUD}/hud/jump_bar_progress.png`} alt="" draggable={false} /></i>
+        </div>
+      ) : null}
+      {ov.spectator ? (
+        <div className="hud-ov-spectator">
+          <img className="hud-ov-sp-hotbar" src={`${HUD}/hud/hotbar.png`} alt="" draggable={false} />
+          <img className="hud-ov-sp-sel" src={`${HUD}/hud/hotbar_selection.png`} alt="" draggable={false} />
+          <img className="hud-ov-sp-icon" style={{ left: 4 }} src={`${HUD}/spectator/teleport_to_player.png`} alt="" draggable={false} />
+          <img className="hud-ov-sp-icon" style={{ left: 24 }} src={`${HUD}/spectator/teleport_to_team.png`} alt="" draggable={false} />
+          <img className="hud-ov-sp-icon" style={{ left: 44 }} src={`${HUD}/spectator/scroll_left.png`} alt="" draggable={false} />
+          <img className="hud-ov-sp-icon" style={{ left: 64 }} src={`${HUD}/spectator/scroll_right.png`} alt="" draggable={false} />
+          <span className="hud-ov-sp-label">传送至玩家</span>
+        </div>
+      ) : null}
+      <span className="hud-ov-scaletag mono">HUD 叠层预览 · 非玩法状态</span>
     </div>
   );
 }
@@ -293,7 +327,7 @@ export default function HudStudio({ node, ctx }) {
   const [food, setFood] = useState(16);
   const [xp, setXp] = useState(0.45);
   const [selectedSlot, setSelectedSlot] = useState(0);
-  const [ov, setOv] = useState({ boss: true, effects: true, toast: true, locator: true });
+  const [ov, setOv] = useState({ boss: true, effects: true, toast: true, locator: true, tooltip: false, players: false, jump: false, spectator: false });
   const [creativeOpen, setCreativeOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [exportMsg, setExportMsg] = useState('');
@@ -622,11 +656,11 @@ export default function HudStudio({ node, ctx }) {
           <section className="hud-sec">
             <h4><Layers size={11} /> 全屏叠层</h4>
             <div className="hud-ovtoggles">
-              {[['boss', 'Boss 条'], ['effects', '状态效果'], ['toast', 'Toast'], ['locator', '定位条']].map(([k, name]) => (
+              {[['boss', 'Boss 条'], ['effects', '状态效果'], ['toast', 'Toast'], ['locator', '定位条'], ['tooltip', '工具提示'], ['players', '玩家列表'], ['jump', '跳跃条'], ['spectator', '旁观者']].map(([k, name]) => (
                 <button key={k} type="button" className={`hud-ov-toggle ${ov[k] ? 'on' : ''}`} onClick={() => setOv((v) => ({ ...v, [k]: !v[k] }))}>{name}</button>
               ))}
             </div>
-            <HudOverlayPreview ov={ov} />
+            <HudOverlayPreview ov={ov} manifest={manifest} />
             <div className="hud-hint">26.4 原版 sprite 叠层：Boss 条 182×5、效果背景 24×24 / 图标 18×18、Toast 160×32、定位条 12×5 平铺。开关只改预览。</div>
           </section>
 
