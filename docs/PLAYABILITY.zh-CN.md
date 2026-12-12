@@ -114,7 +114,42 @@ reach 4.5 / 5.0；`scene.pickFrom(origin, dir, reach)` 暴露出来，`window.__
 默认档转物品（草方块→泥土、玻璃→不掉），过 `ItemEntity.PICKUP_DELAY` 10 tick 进背包；掉落物实体本身由实体线渲染，
 所以这一版只保留时序、不画地面上的小方块。
 
-仍归其他线：`E` 背包屏与容器界面（HUDStudio）、掉落物实体渲染（EntityStudio/ItemStudio）、村民交易（存档 + UI）。
+### 第三人称镜头碰撞
+
+游玩镜头接上了 `Camera.getMaxZoom`：不是从眼睛打一条射线，而是取近裁剪面左上角向量长度
+（`sqrt(near² + halfH² + halfW²)`，fov 0.9 / 16:9 时约 0.115），从注视点周围 8 个
+(±jitter, ±jitter, ±jitter) 角点各打一条射线，取最近命中把第三人称距离缩进来。
+轨道/摄影棚机位不参与——那是用户自己摆的取景位置，允许穿进方块。
+
+### 水与岩浆
+
+`PlayerBody.tick` 现在按 `EntityFluidInteraction.update` 的口径采样流体：AABB 覆盖到的每个流体格贡献
+`blockY + height − 脚底Y`，`height = LEVEL/9`（水源 8/9）。水/岩浆走 `travelInFluid` 而不是 `travelInAir`：
+
+- **上浮**——按住空格，浸没深度超过 `getFluidJumpThreshold` 0.4 时每 tick 加 `jumpInLiquid` 0.04；
+  浅水贴底时仍然是正常的 `jumpFromGround`。
+- **下潜**——Shift 每 tick 加 `goDownInWater` −0.04，和 `LocalPlayer.aiStep` 一致。
+- **阻力**——水平 0.8（疾跑 0.9）、竖直 0.8，再叠 `getFluidFallingAdjustedMovement` 的每 tick
+  `−gravity/16`，所以静置下沉是 0.025 格/tick 的慢沉，不是自由落体。
+- **游泳姿态**——疾跑且眼睛在水面下时进入 `Pose.SWIMMING`：眼高降到 0.4，并启用 `Player.travel` 的
+  抬头/低头补偿（每 tick 朝视线方向 ±0.06/0.085），所以能用镜头控制上下游。
+- **翻出水面**——按住空格贴壁时 `jumpOutOfFluid` 给 0.3 的竖直冲量。
+
+岩浆用 0.5 阻力、浅岩浆的 `x/z × 0.5、y × 0.8` 分支，以及每 tick 额外的 `−gravity/4`。
+
+### 背包屏（`E`）
+
+`InventoryScreen.jsx` 把 HUDStudio 的 176×166 玩家背包（`inventoryLayout` + `drawInventory`）画在世界之上，
+并把 `Inventory` 的 36 格映射到 `main.*` / `hotbar.*` 槽位。搬运规则抽在 `slotops.js` 里做成纯函数——
+`slotMove` 管拿起/放下/合并/交换和右键半组，`quickMove` 是 Shift 在快捷栏与主栏之间快移（先合并同类再找空格）。
+手里那组跟着光标画，关屏时塞回背包，不会因为关界面把东西弄没。
+
+开屏会 `setPaused` 暂停操控并放开指针锁——原版开着容器时既不走也不转视角。`E` 开合，`Esc` 关闭。
+
+50×72 的实体预览黑洞用 `skinDoll.js` 填：拿玩家自己的 64×64 皮肤像素拼一个正面小人（腿→身体→手臂→头，
+外层贴图叠在上面）。它明确是占位，等离屏 3D 实体渲染接上就换掉；任何时候都不画通用 Steve。
+
+仍归其他线：容器界面（箱子/熔炉/工作台）、掉落物实体渲染（EntityStudio/ItemStudio）、村民交易（存档 + UI）。
 
 朝向有两处照原版：身体 yaw 跟**镜头**走而不是跟移动方向（原版就是转身看哪边、横移时侧着滑），
 头部在待机姿态上叠镜头俯仰，操控者抬头低头角色跟着看。移动输入在 `PlayerBody` 里按 `−az` 旋转，

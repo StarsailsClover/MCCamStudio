@@ -1,5 +1,5 @@
 /* 玩家运动：按 26.4 的 LivingEntity / Entity / LocalPlayer 逐条移植的纯函数版本。
- * 这里只做「空气里 + 走路/疾跑/潜行/跳」这一支，水里、飞行、爬梯、载具都不在范围内。
+ * 覆盖「空气」与「水/岩浆」两支：走路/疾跑/潜行/跳/游泳。飞行、爬梯、载具不在范围内。
  *
  * 出处（都是本仓库 client.jar 反编译出来的方法体）：
  *   LocalPlayer.modifyInput              输入先 ×0.98，潜行再 ×SNEAKING_SPEED(0.3)，
@@ -10,6 +10,11 @@
  *   Entity.getInputVector                按 yaw 把输入旋到世界坐标，长度 >1 才归一
  *   LivingEntity.jumpFromGround          vel.y = max(jumpPower, vel.y)，疾跑时再加 0.2 的水平冲量
  *   Entity.move                          轴序 Y→X→Z，水平被挡且贴地时按 maxUpStep(0.6) 尝试上台阶
+ *   LivingEntity.travelInWater           输入 0.02、水平阻力 0.8（疾跑 0.9）、竖直 0.8，
+ *                                        再每 tick 减 gravity/16；jumpInLiquid +0.04 上浮、
+ *                                        goDownInWater -0.04 下潜、jumpOutOfFluid 给 0.3 翻出水面
+ *   LivingEntity.travelInLava            同上但 drag 0.5，浅岩浆 x/z×0.5、y×0.8，再减 gravity/4
+ *   Entity.updateSwimming                疾跑 + 眼睛泡在流体里 → Pose.SWIMMING（眼高 0.4）
  *
  * 近似（明写在这，不假装是原版）：方块一律当满方块（没有台阶/栅栏/半砖形状），
  * 不处理实体碰撞、蛛网、气泡柱、冰面滑度表之外的特殊摩擦。
@@ -33,6 +38,13 @@ export const PHYS = {
   sneakHeight: 1.5,
   eye: 1.62,
   sneakEye: 1.27,
+  swimEye: 0.4,           // Pose.SWIMMING 的 EntityDimensions eye height
+  waterDrag: 0.8,         // Fluids.WATER.getDrag()
+  lavaDrag: 0.5,          // Fluids.LAVA.getDrag()
+  fluidSpeed: 0.02,       // travelInWater / travelInLava 的 moveRelative 系数
+  jumpInLiquid: 0.04,     // LivingEntity.jumpInLiquid
+  downInWater: 0.04,      // LivingEntity.goDownInWater
+  fluidJumpThreshold: 0.4,// Entity.getFluidJumpThreshold
 };
 
 /* LocalPlayer.distanceToUnitSquare + modifyInputSpeedForSquareMovement */
@@ -123,23 +135,82 @@ export class PlayerBody {
     this.jumpCooldown = 0;
   }
 
-  get eyeY() { return this.pos[1] + (this.sneaking ? PHYS.sneakEye : PHYS.eye); }
+  get eyeHeight() {
+    if (this.swimming) return PHYS.swimEye;
+    return this.sneaking ? PHYS.sneakEye : PHYS.eye;
+  }
 
-  /* 走 / 跑 / 潜行 / 跳：一 tick 一次，顺序照 travelInAir */
+  get eyeY() { return this.pos[1] + this.eyeHeight; }
+
+  /* 流体高度：EntityFluidInteraction.update 的简化版——
+   * 取 AABB 覆盖到的所有流体格，height = max(blockY + fluidHeight) - 脚底，
+   * 眼睛单独判一次「在不在液面下」。方块当整格，不做流动推挤。 */
+  sampleFluid(world, box, eyeY) {
+    const out = { water: 0, lava: 0, eyeWater: false, eyeLava: false };
+    if (!world.fluidAt) return out;
+    const x0 = Math.floor(box[0]), x1 = Math.ceil(box[3]) - 1;
+    const y0 = Math.floor(box[1]), y1 = Math.ceil(box[4]) - 1;
+    const z0 = Math.floor(box[2]), z1 = Math.ceil(box[5]) - 1;
+    const ex = Math.floor((box[0] + box[3]) / 2), ez = Math.floor((box[2] + box[5]) / 2);
+    for (let x = x0; x <= x1; x++) {
+      for (let y = Math.max(y0, -64); y <= Math.min(y1, 320); y++) {
+        for (let z = z0; z <= z1; z++) {
+          const f = world.fluidAt(x, y, z);
+          if (!f) continue;
+          const top = y + f.height;
+          if (top < box[1]) continue;
+          const h = top - box[1];
+          const eye = x === ex && z === ez && eyeY >= y && eyeY <= top;
+          if (f.type === 'water') {
+            if (h > out.water) out.water = h;
+            if (eye) out.eyeWater = true;
+          } else {
+            if (h > out.lava) out.lava = h;
+            if (eye) out.eyeLava = true;
+          }
+        }
+      }
+    }
+    return out;
+  }
+
+  /* 走 / 跑 / 潜行 / 跳 / 游泳：一 tick 一次。
+   * 顺序照 LivingEntity.aiStep → travel：先处理跳跃（水里是 jumpInLiquid），
+   * 再按 isInWater/isInLava 分支，水里走 travelInWater / travelInLava。 */
   tick(input, world) {
-    const { forward = 0, strafe = 0, jump = false } = input;
+    const { forward = 0, strafe = 0, jump = false, lookY = 0 } = input;
     const sneak = input.sneak ?? this.sneaking;
     const sprint = input.sprint ?? this.sprinting;
     this.sneaking = sneak;
     this.sprinting = sprint && !sneak && forward > 0;
 
-    /* ── 输入 ── */
+    /* 流体状态先采一次：swimming 要在本 tick 就生效（眼高 0.4） */
+    const box0 = aabbOf(this.pos, this.sneaking);
+    const eye0 = this.pos[1] + (this.sneaking ? PHYS.sneakEye : PHYS.eye);
+    const fl = this.sampleFluid(world, box0, eye0);
+    this.fluid = fl;
+    /* Entity.updateSwimming：疾跑 + 眼睛泡在可游泳流体里 */
+    this.swimming = this.sprinting && (fl.eyeWater || fl.eyeLava);
+
+    /* ── 输入（LocalPlayer.modifyInput） ── */
     let ix = strafe, iz = -forward;                 // 前是 -z
     ix *= PHYS.inputScale; iz *= PHYS.inputScale;
     if (sneak) { ix *= PHYS.sneakMul; iz *= PHYS.sneakMul; }
     [ix, iz] = squareInput(ix, iz);
 
-    /* ── travelInAir ── */
+    const inWater = fl.water > 0;
+    const inLava = fl.lava > 0;
+
+    if (inWater || inLava) {
+      this.travelFluid(ix, iz, jump, lookY, world, fl, inWater);
+    } else {
+      this.travelAir(ix, iz, jump, world);
+    }
+    return this;
+  }
+
+  /* LivingEntity.travelInAir 分支（原样保留） */
+  travelAir(ix, iz, jump, world) {
     const belowY = Math.floor(this.pos[1] - 0.2);
     const fric = this.onGround ? world.friction(this.pos[0], belowY, this.pos[2]) : 1.0;
     const speedMul = this.sprinting ? PHYS.sprintMul : 1;
@@ -148,14 +219,7 @@ export class PlayerBody {
     this.vel[0] += ax; this.vel[2] += az;
 
     if (jump && this.onGround && this.jumpCooldown <= 0) {
-      this.vel[1] = Math.max(PHYS.jumpPower, this.vel[1]);
-      if (this.sprinting) {
-        const r = (this.yaw * Math.PI) / 180;
-        this.vel[0] += -Math.sin(r) * PHYS.sprintJumpBoost;
-        this.vel[2] += Math.cos(r) * PHYS.sprintJumpBoost;
-      }
-      this.onGround = false;
-      this.jumpCooldown = 10;
+      this.jumpFromGround();
     }
     if (this.jumpCooldown > 0) this.jumpCooldown--;
 
@@ -178,7 +242,94 @@ export class PlayerBody {
       this.vel[0] = d; this.vel[2] = e;
     }
 
-    /* ── move：Y → X → Z，水平被挡且贴地时尝试上台阶 ── */
+    this.moveAxes(world);
+
+    /* ── 阻力与重力 ── */
+    const movementY = this.vel[1] - PHYS.gravity;
+    this.vel[0] = this.vel[0] * (fric * PHYS.airDrag);
+    this.vel[2] = this.vel[2] * (fric * PHYS.airDrag);
+    this.vel[1] = movementY * PHYS.verticalDrag;
+  }
+
+  jumpFromGround() {
+    this.vel[1] = Math.max(PHYS.jumpPower, this.vel[1]);
+    if (this.sprinting) {
+      const r = (this.yaw * Math.PI) / 180;
+      this.vel[0] += -Math.sin(r) * PHYS.sprintJumpBoost;
+      this.vel[2] += Math.cos(r) * PHYS.sprintJumpBoost;
+    }
+    this.onGround = false;
+    this.jumpCooldown = 10;
+  }
+
+  /* LivingEntity.travelInFluid：水里 0.02 输入、水平 0.8/疾跑 0.9 阻力、竖直 0.8，
+   * 再叠 getFluidFallingAdjustedMovement（每 tick 额外 -gravity/16），
+   * 跳跃（jumpInLiquid +0.04）负责上浮，潜行 goDownInWater -0.04 下潜。 */
+  travelFluid(ix, iz, jump, lookY, world, fl, inWater) {
+    const deep = inWater ? fl.water : fl.lava;
+    /* aiStep：jumping 且有流体 → +0.04；否则贴地才是真跳（浅水 0.4 以下照常跳） */
+    if (jump) {
+      if (deep > (this.onGround ? PHYS.fluidJumpThreshold : 0)) this.vel[1] += PHYS.jumpInLiquid;
+      else if (this.onGround && this.jumpCooldown <= 0) this.jumpFromGround();
+    }
+    if (this.jumpCooldown > 0) this.jumpCooldown--;
+    if (this.sneaking && inWater) this.vel[1] -= PHYS.downInWater;
+
+    /* Player.travel 的游泳抬头/低头补偿 */
+    if (this.swimming) {
+      const mult = lookY < -0.2 ? 0.085 : 0.06;
+      const above = world.fluidAt?.(Math.floor(this.pos[0]), Math.floor(this.pos[1] + 1.0 - 0.1), Math.floor(this.pos[2]));
+      if (lookY <= 0 || jump || above) {
+        this.vel[1] += (lookY - this.vel[1]) * mult;
+      }
+    }
+
+    const [ax, az] = inputVector(ix, iz, PHYS.fluidSpeed, this.yaw);
+    this.vel[0] += ax; this.vel[2] += az;
+
+    const oldY = this.pos[1];
+    const isFalling = this.vel[1] <= 0;
+    this.moveAxes(world);
+
+    if (inWater) {
+      const slowDown = this.sprinting ? 0.9 : PHYS.waterDrag;
+      this.vel[0] *= slowDown;
+      this.vel[2] *= slowDown;
+      this.vel[1] *= PHYS.waterDrag;
+      this.vel[1] = this.fluidFallingAdjusted(isFalling, this.vel[1]);
+    } else if (deep > PHYS.fluidJumpThreshold) {
+      this.vel[0] *= PHYS.lavaDrag;
+      this.vel[1] *= PHYS.lavaDrag;
+      this.vel[2] *= PHYS.lavaDrag;
+    } else {
+      this.vel[0] *= PHYS.lavaDrag;
+      this.vel[2] *= PHYS.lavaDrag;
+      this.vel[1] *= 0.8;
+      this.vel[1] = this.fluidFallingAdjusted(isFalling, this.vel[1]);
+    }
+    if (!inWater) this.vel[1] -= PHYS.gravity / 4;
+
+    this.jumpOutOfFluid(oldY, jump, world);
+  }
+
+  fluidFallingAdjusted(isFalling, vy) {
+    if (this.sprinting) return vy;
+    const g = PHYS.gravity / 16;
+    if (isFalling && Math.abs(vy - 0.005) >= 0.003 && Math.abs(vy - g) < 0.003) return -0.003;
+    return vy - g;
+  }
+
+  /* LivingEntity.jumpOutOfFluid：贴着池壁往上顶时给 0.3 的起跳，能翻出水面 */
+  jumpOutOfFluid(oldY, jump, world) {
+    if (!(jump || this.swimming) || !this.horizontalCollision) return;
+    const box = aabbOf(this.pos, this.sneaking);
+    const blocked = intersectsSolid([box[0], box[1] + 0.6, box[2], box[3], box[4] + 0.6, box[5]],
+      (x, y, z) => world.solid(x, y, z));
+    if (!blocked) this.vel[1] = 0.3;
+  }
+
+  /* Entity.move：Y → X → Z，水平被挡且贴地时尝试上台阶 */
+  moveAxes(world) {
     const moveAxis = (axis, delta) => {
       const box = aabbOf(this.pos, this.sneaking);
       const d = sweepBox(box, axis, delta, (x, y, z) => world.solid(x, y, z));
@@ -212,12 +363,6 @@ export class PlayerBody {
         this.pos = saved;
       }
     }
-
-    /* ── 阻力与重力 ── */
-    const movementY = this.vel[1] - PHYS.gravity;
-    this.vel[0] = this.vel[0] * (fric * PHYS.airDrag);
-    this.vel[2] = this.vel[2] * (fric * PHYS.airDrag);
-    this.vel[1] = movementY * PHYS.verticalDrag;
-    return this;
   }
+
 }

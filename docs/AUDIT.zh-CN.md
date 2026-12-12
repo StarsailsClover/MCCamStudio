@@ -1,6 +1,6 @@
-# 项目完成度审计 · `26.2.0-alpha.56`
+# 项目完成度审计 · `26.2.0-alpha.58`
 
-审计时间：2026-12-12 · 分支 `v26.1`（新外壳已合并）· 基线 `dad4e46`（alpha.25） · 版本 `26.2.0-alpha.56`
+审计时间：2026-12-12 · 分支 `v26.1`（新外壳已合并）· 基线 `dad4e46`（alpha.25） · 版本 `26.2.0-alpha.58`
 
 ## 结论
 
@@ -21,10 +21,11 @@
 
 ## alpha.56 增量（本轮）
 
+- **HUD 效果图标进外壳**：上游 41 个 `public/hud/mob_effect/**` 18×18 状态图标进入「界面」第五分类「效果」，与 572 个 GUI 资产同一搜索/预览/导出路径。
 - **HUD 资源包 / 组合导出**：`src/hud/pack.js` 把选中资产或当前分类按 jar 内 `assets/minecraft/textures/gui/**` 路径写回 zip，九宫格/动画 `.mcmeta` 一并带上；`src/hud/compose.js` 输出 `mccs:hud-compose@1` 与 `mccs:hud-definition@1`。UI 右栏新增 4 个导出入口、4 个真实状态滑杆，动画资产从首帧改为按帧表循环。
 - **原生世界操控**：`WorldNative` 在「进入操控」后挂 `attachPlayerController` / `Inventory` / `Hotbar`，舞台内可直接 WASD、鼠标锁定、挖掘/放置/攻击、1–9/滚轮换格；退出或切后端时 dispose，避免旧 scene 监听残留。`ui:assert` 验证 pad 挂载、W 键位移、9 格快捷栏与退出清理。
 - **回归**：`npm run check` 15 区全绿；`hud:test` 新增 `hud-compose-test`（组合规则 / 槽位 / 九宫格定义 / zip 条目与 CRC）。
-- **版本/截图**：`alpha.56`，HUD 6 张 + `world-play.png` 刷新；`alpha.55` 四张 HUD 图归档。
+- **版本/截图**：`alpha.58`，HUD 7 张 + `world-play.png` 刷新；`alpha.55` 四张 HUD 图归档。
 
 ## 本轮 UI 跟进：其他线新增界面
 

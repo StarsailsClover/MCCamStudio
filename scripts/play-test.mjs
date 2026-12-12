@@ -115,5 +115,52 @@ const near = (a, b, eps = 1e-6) => Math.abs(a - b) <= eps;
   ok('潜行视高 1.27', near(PHYS.sneakEye, 1.27));
 }
 
+
+/* ── 背包屏的槽位搬运（slotops） ───────────────────────────────────── */
+{
+  const { slotMove, quickMove } = await import('../src/world/slotops.js');
+  const inv = new Inventory();
+  inv.slots[0] = { id: 'diamond_sword', count: 1 };
+  inv.slots[2] = { id: 'grass_block', count: 32 };
+
+  let cur = slotMove(inv, 0, null);
+  ok('拿整组', cur.id === 'diamond_sword' && inv.slots[0] === null);
+  cur = slotMove(inv, 9, cur);
+  ok('放进空格', inv.slots[9].id === 'diamond_sword' && cur === null);
+
+  cur = slotMove(inv, 2, null, { right: true });
+  ok('右键拿一半', cur.count === 16 && inv.slots[2].count === 16);
+  cur = slotMove(inv, 10, cur, { right: true });
+  ok('右键放一个', inv.slots[10].count === 1 && cur.count === 15);
+  cur = slotMove(inv, 10, cur);
+  ok('左键合并到 16', inv.slots[10].count === 16 && cur === null);
+
+  inv.slots[11] = { id: 'grass_block', count: 60 };
+  cur = { id: 'grass_block', count: 8 };
+  cur = slotMove(inv, 11, cur);
+  ok('合并上限 64', inv.slots[11].count === 64 && cur.count === 4);
+
+  inv.slots[12] = { id: 'dirt', count: 1 };
+  cur = slotMove(inv, 12, { id: 'apple', count: 3 });
+  ok('不同物品交换', inv.slots[12].id === 'apple' && cur.id === 'dirt' && cur.count === 1);
+
+  const inv2 = new Inventory();
+  inv2.slots[0] = { id: 'torch', count: 16 };
+  inv2.slots[20] = { id: 'torch', count: 8 };
+  quickMove(inv2, 0);
+  ok('Shift 先合并同类', inv2.slots[20].count === 24 && inv2.slots[0] === null);
+
+  const inv3 = new Inventory();
+  inv3.slots[30] = { id: 'bread', count: 2 };
+  quickMove(inv3, 30);
+  ok('Shift 主栏→快捷栏空格', inv3.slots[0]?.id === 'bread' && inv3.slots[30] === null);
+
+  const inv4 = new Inventory();
+  for (let i = 0; i < 9; i++) inv4.slots[i] = { id: 'stone', count: 64 };
+  inv4.slots[18] = { id: 'dirt', count: 1 };
+  quickMove(inv4, 18);
+  ok('Shift 无处可放时原地不动', inv4.slots[18]?.id === 'dirt' && inv4.slots[0].id === 'stone');
+}
+
 console.log(`\nplay-test: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

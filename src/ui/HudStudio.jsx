@@ -24,10 +24,12 @@ const CATS = [
   { id: 'container', name: '容器', hint: '物品栏 / 箱子 / 工作台' },
   { id: 'widget', name: '控件', hint: '按钮 / 输入框 / 滑块 / 图标' },
   { id: 'misc', name: '其他', hint: '标题 / 进度 / 杂项' },
+  { id: 'effect', name: '效果', hint: '状态效果图标' },
 ];
 
 const catOf = (a) => {
   const p = a.path;
+  if (a.kind === 'effect' || /\/mob_effect\//.test(p)) return 'effect';
   if (/\/sprites\/hud\//.test(p)) return 'hud';
   if (/\/container\//.test(p) || /\/sprites\/container\//.test(p)) return 'container';
   if (/\/sprites\/(widget|icon|toast|recipe_book|advancements)\//.test(p)) return 'widget';
@@ -35,7 +37,18 @@ const catOf = (a) => {
 };
 
 const base = (p) => p.split('/').pop().replace(/\.png$/, '');
-const label = (a) => a.nice || base(a.path).replace(/_/g, ' ');
+const EFFECT_NAMES = {
+  absorption: '伤害吸收', bad_omen: '不祥之兆', blindness: '失明', breath_of_the_nautilus: '鹦鹉螺之息',
+  conduit_power: '潮涌能量', darkness: '黑暗', dolphins_grace: '海豚的恩惠', fire_resistance: '抗火',
+  freezing: '冻结', glowing: '发光', haste: '急迫', health_boost: '生命提升', hero_of_the_village: '村庄英雄',
+  hunger: '饥饿', infested: '寄生', instant_damage: '瞬间伤害', instant_health: '瞬间治疗', invisibility: '隐身',
+  jump_boost: '跳跃提升', levitation: '飘浮', luck: '幸运', mining_fatigue: '挖掘疲劳', nausea: '反胃',
+  night_vision: '夜视', oozing: '渗浆', poison: '中毒', raid_omen: '袭击之兆', regeneration: '生命恢复',
+  resistance: '抗性提升', saturation: '饱和', slow_falling: '缓降', slowness: '缓慢', speed: '迅捷',
+  strength: '力量', trial_omen: '试炼之兆', unluck: '霉运', water_breathing: '水下呼吸', weakness: '虚弱',
+  weaving: '织网', wind_charged: '蓄风', wither: '凋零',
+};
+const label = (a) => a.nice || (a.kind === 'effect' ? EFFECT_NAMES[base(a.path)] : null) || base(a.path).replace(/_/g, ' ');
 
 /* catalog.js 里有 29 条人工命名；按 jar 内 source 对齐到全量 manifest。 */
 const CURATED = new Map(HUD_ASSETS.map((a) => [a.source.replace(/（.*$/, ''), a]));
@@ -248,7 +261,7 @@ export default function HudStudio({ node, ctx }) {
   }, []);
 
   const all = useMemo(() => {
-    const raw = manifest?.assets || FALLBACK;
+    const raw = manifest ? [...(manifest.assets || []), ...(manifest.effects || [])] : FALLBACK;
     return raw.map((a) => {
       const c = curatedOf(a);
       return {
@@ -334,7 +347,9 @@ export default function HudStudio({ node, ctx }) {
     return () => { delete window.__hudStudio; };
   }, [all, selected.path, layoutId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const total = manifest?.count || all.length;
+  const guiCount = manifest?.count || (manifest?.assets || all).length;
+  const effectCount = manifest?.effectCount || (manifest?.effects || []).length;
+  const total = guiCount + effectCount;
   const nine = selected.meta?.gui?.scaling;
   const anim = selected.meta?.animation;
   useEffect(() => {
@@ -376,7 +391,7 @@ export default function HudStudio({ node, ctx }) {
         icon={<Grid3x3 size={12} />}
         right={(
           <>
-            <span className="hud-hd-note mono">{total} assets · 26.4 client.jar</span>
+            <span className="hud-hd-note mono">{guiCount} GUI · {effectCount} 效果 · 26.4</span>
             <button type="button" className="area-icon" title="复制 jar 内路径" onClick={copySource}>
               {copied ? <Check size={13} /> : <Copy size={13} />}
             </button>
@@ -421,7 +436,7 @@ export default function HudStudio({ node, ctx }) {
             {!assets.length ? <div className="hud-empty">{manifest ? '没有匹配的 GUI 资产' : '载入资产清单…'}</div> : null}
           </div>
           <div className="hud-railfoot mono">
-            {manifest?.fallback ? 'catalog.js · 29 精选（manifest 未载入）' : 'assets.json · 572 PNG · 55 mcmeta'}
+            {manifest?.fallback ? 'catalog.js · 29 精选（manifest 未载入）' : `assets.json · ${guiCount} GUI + ${effectCount} 效果`}
           </div>
         </aside>
 

@@ -415,7 +415,7 @@ for (const c of CASES) {
     if (!res.entityArmorRow || res.entityGearFields < 3) fails.push(`实体盔甲控件 ${res.entityGearFields}<3`);
   }
   if (c.ws === '界面') {
-    if (res.hudCats !== 4) fails.push(`HUD 分类 ${res.hudCats}≠4`);
+    if (res.hudCats !== 5) fails.push(`HUD 分类 ${res.hudCats}≠5`);
     if (res.hudItems < 80) fails.push(`HUD 资产行 ${res.hudItems}<80`);
     if (res.hudRailW !== 236) fails.push(`HUD 左栏 ${res.hudRailW}≠236`);
     if (res.hudPropsW !== 286) fails.push(`HUD 右栏 ${res.hudPropsW}≠286`);
@@ -516,6 +516,21 @@ for (const c of CASES) {
     });
     if (!hudAnim.ok || !hudAnim.exists) fails.push('HUD 动画预览没挂上');
     else if (hudAnim.w !== 28 || hudAnim.h !== 20) fails.push(`HUD 动画画布 ${hudAnim.w}×${hudAnim.h}≠28×20`);
+
+    /* 上游新增的 41 个状态效果图标要进同一个浏览器，不另开孤岛页 */
+    const hudEffect = await page.evaluate(async () => {
+      const cat = [...document.querySelectorAll('.hud-cat')].find((b) => b.textContent.includes('效果'));
+      cat?.click();
+      await new Promise((r) => setTimeout(r, 300));
+      const count = document.querySelectorAll('.hud-item').length;
+      const ok = window.__hudStudio?.select('minecraft:mob_effect/speed');
+      await new Promise((r) => setTimeout(r, 300));
+      const img = document.querySelector('.hud-preview img');
+      return { ok, count, sel: window.__hudStudio?.selected(), w: img?.naturalWidth || 0, h: img?.naturalHeight || 0 };
+    });
+    if (!hudEffect.ok) fails.push('HUD 效果分类选不中 speed');
+    else if (hudEffect.count < 40) fails.push(`HUD 效果图标 ${hudEffect.count}<40`);
+    else if (hudEffect.w !== 18 || hudEffect.h !== 18) fails.push(`HUD 效果预览 ${hudEffect.w}×${hudEffect.h}≠18×18`);
     await page.evaluate(() => window.__hudStudio?.select('minecraft:hud/hotbar'));
   }
   if (c.ws === '世界') {
@@ -543,6 +558,15 @@ for (const c of CASES) {
       await new Promise((r) => setTimeout(r, 700));
       const pad = window.__wnPad;
       const a = pad?.body?.pos?.slice?.() || null;
+      /* E 打开统一外壳内的背包屏；打开时控制器暂停，Esc 关闭后恢复 */
+      window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyE', bubbles: true }));
+      await new Promise((r) => setTimeout(r, 900));
+      const invOpen = !!document.querySelector('.wn-stage .inv-overlay');
+      const invCanvas = !!document.querySelector('.wn-stage .inv-canvas');
+      const paused = !!pad?.paused;
+      window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', bubbles: true }));
+      await new Promise((r) => setTimeout(r, 350));
+      const invClosed = !document.querySelector('.wn-stage .inv-overlay') && !pad?.paused;
       pad?.setKey('KeyW', true);
       await new Promise((r) => setTimeout(r, 420));
       pad?.setKey('KeyW', false);
@@ -552,6 +576,7 @@ for (const c of CASES) {
         slots: document.querySelectorAll('.wn-stage .hb-slot').length,
         cross: !!document.querySelector('.wn-crosshair'),
         moved: a && b ? Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) : 0,
+        invOpen, invCanvas, invPaused: paused, invClosed,
       };
       btn.click();
       await new Promise((r) => setTimeout(r, 250));
@@ -563,6 +588,8 @@ for (const c of CASES) {
       if (play.slots !== 9) fails.push(`操控快捷栏 ${play.slots}≠9`);
       if (!play.cross) fails.push('操控准星没挂上');
       if (play.moved < 0.2) fails.push(`W 键位移 ${play.moved.toFixed(2)}<0.2`);
+      if (!play.invOpen || !play.invCanvas) fails.push(`世界背包屏未打开 open=${play.invOpen} canvas=${play.invCanvas}`);
+      if (!play.invPaused || !play.invClosed) fails.push(`世界背包暂停/关闭失败 paused=${play.invPaused} closed=${play.invClosed}`);
       if (!play.disposed || play.off) fails.push(`退出操控未清理 pad=${play.disposed} off=${play.off}`);
     }
     writeTestWav('out/test-voice.wav');

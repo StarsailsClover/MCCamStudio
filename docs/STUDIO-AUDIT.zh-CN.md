@@ -1,4 +1,4 @@
-# Studio 完成度审计 · `26.2.0-alpha.56`
+# Studio 完成度审计 · `26.2.0-alpha.58`
 
 审计时间：2026-12-12 · 分支 `v26.1` · 审计对象：**ItemStudio / CubeStudio / EntityStudio**（HUDStudio 的 alpha.56 导出/动画见 `docs/HUDSTUDIO.zh-CN.md`）
 

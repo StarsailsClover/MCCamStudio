@@ -6,9 +6,11 @@
  */
 //    GitHub@StarsailsClover
 import {
-  hotbarLayout, inventoryLayout, containerLayout, statusLayout as layoutStatus,
+  hotbarLayout, inventoryLayout, containerLayout, creativeLayout, statusLayout as layoutStatus,
   heartSprite as heartId, foodSprite as foodId, armorSprite as armorId, airSprite as airId,
+  bossBarLayout, effectsLayout, toastLayout, systemToastWidth, systemToastHeight, locatorBarLayout,
 } from './layout.js';
+import { drawNineSlice } from './widgets.js';
 
 const imageOf = (v) => (v && (v.image || v)) || null;
 
@@ -352,6 +354,60 @@ function drawFurnaceProgress(ctx, assets, layout, litProgress, burnProgress) {
  * H3 容器族：标准容器背景 + 槽位 + 熔炉家族进度。
  * 物品图标仍由调用方传入；进度是样例状态，不计算烧炼规则。
  */
+export function drawCreativeInventory(ctx, {
+  assets,
+  guiWidth = 320,
+  guiHeight = 240,
+  selectedTab = 0,
+  scroll = 0,
+  items = {},
+  tabIcons = {},
+  labels = {},
+  searchText = '',
+} = {}) {
+  if (!assets) throw new Error('drawCreativeInventory: assets required');
+  const L = creativeLayout(guiWidth, guiHeight, { selectedTab, scroll });
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+
+  const drawTab = (tab) => {
+    const b = tab.button;
+    ctx.drawImage(assets.get(tab.sprite), b.x, b.y, b.w, b.h);
+    const icon = imageOf(tabIcons[tab.id] ?? tabIcons[tab.index]);
+    if (icon) ctx.drawImage(icon, b.x + 5, b.y + (tab.row === 'top' ? 9 : 7), 16, 16);
+  };
+  // 原版顺序：未选中 tab -> 选中 tab 的背景 -> 选中 tab；背景会盖住 tab 与屏幕重叠的 4 px。
+  for (const tab of L.tabs.all) if (!tab.selected) drawTab(tab);
+  ctx.drawImage(assets.get(L.texture), 0, 0, L.w, L.h, L.x, L.y, L.w, L.h);
+  drawTab(L.selectedTab);
+
+  if (L.selectedTab.scrollable) {
+    const id = L.scrollbar.enabled
+      ? 'minecraft:container/creative_inventory/scroller'
+      : 'minecraft:container/creative_inventory/scroller_disabled';
+    ctx.drawImage(assets.get(id), L.scrollbar.x, L.scrollbar.thumbY, L.scrollbar.w, L.scrollbar.h);
+  }
+
+  ctx.font = '8px "MC Bitmap", "MC Unifont", monospace';
+  ctx.textBaseline = 'top';
+  if (L.title) {
+    ctx.fillStyle = '#404040';
+    ctx.fillText(labels.title || L.selectedTab.title, L.title[0], L.title[1]);
+  }
+  if (L.searchBox.visible) {
+    const text = searchText || labels.search || 'Search Items';
+    ctx.fillStyle = searchText ? '#ffffff' : '#7f7f7f';
+    ctx.fillText(text, L.searchBox.x + 4, L.searchBox.y + 1);
+  }
+
+  for (const s of L.all) {
+    const img = imageOf(items[s.id]);
+    if (img) ctx.drawImage(img, s.x, s.y, s.w, s.h);
+  }
+  ctx.restore();
+  return L;
+}
+
 export function drawContainer(ctx, {
   assets,
   screenId = 'crafting_table',
@@ -402,6 +458,236 @@ export function drawContainer(ctx, {
     } else if (L.emptyIcons[s.id]) {
       ctx.drawImage(assets.get(L.emptyIcons[s.id]), s.x, s.y, 16, 16);
     }
+  }
+  ctx.restore();
+  return L;
+}
+
+
+/* -------------------------------------------------------------------------
+ * H4：Boss 条 / 效果图标 / Toast / 定位条
+ *
+ * 只消费调用方给的样例，不追踪 Boss、不计算药水时长、不维护 Toast 队列。
+ * 文字位置按 26.4 的 Font.width / 行高 9；图标可由 ItemStudio/实体线传入。
+ * ---------------------------------------------------------------------- */
+
+const HUD_FONT = '8px "MC Bitmap", "MC Unifont", monospace';
+
+function shadowText(ctx, text, x, y, color = '#ffffff', maxWidth = null) {
+  if (!text) return;
+  ctx.fillStyle = '#000000';
+  if (maxWidth == null) ctx.fillText(text, x + 1, y + 1);
+  else ctx.fillText(text, x + 1, y + 1, maxWidth);
+  ctx.fillStyle = color;
+  if (maxWidth == null) ctx.fillText(text, x, y);
+  else ctx.fillText(text, x, y, maxWidth);
+}
+
+function clippedText(ctx, text, x, y, maxWidth, color = '#ffffff') {
+  if (!text || maxWidth <= 0) return;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, maxWidth, 9);
+  ctx.clip();
+  shadowText(ctx, text, x, y, color);
+  ctx.restore();
+}
+
+function spriteFrame(ctx, assets, id, frame, x, y, w, h) {
+  const img = assets.get(id);
+  const info = assets.asset?.(id)?.meta?.animationInfo;
+  if (!info?.frameHeight) {
+    ctx.drawImage(img, x, y, w, h);
+    return;
+  }
+  const f = Math.max(0, Math.min(info.frameCount - 1, Math.floor(Number(frame) || 0)));
+  ctx.drawImage(img, 0, f * info.frameHeight, img.width, info.frameHeight, x, y, w, h);
+}
+
+/** Boss 条：背景/overlay/进度都按 182×5 的原版宽度，进度从左侧起缩放。 */
+export function drawBossBars(ctx, { assets, guiWidth = 320, guiHeight = 240, bars = [] } = {}) {
+  if (!assets) throw new Error('drawBossBars: assets required');
+  const L = bossBarLayout(guiWidth, guiHeight, bars);
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  ctx.font = HUD_FONT;
+  ctx.textBaseline = 'top';
+  ctx.textAlign = 'left';
+  for (const bar of L.bars) {
+    ctx.drawImage(assets.get(bar.background), bar.x, bar.y, bar.w, bar.h);
+    if (bar.overlayBackground) ctx.drawImage(assets.get(bar.overlayBackground), bar.x, bar.y, bar.w, bar.h);
+    if (bar.progressWidth > 0) {
+      ctx.drawImage(assets.get(bar.progressSprite), 0, 0, bar.w, bar.h, bar.x, bar.y, bar.progressWidth, bar.h);
+      if (bar.overlayProgress) {
+        ctx.drawImage(assets.get(bar.overlayProgress), 0, 0, bar.w, bar.h, bar.x, bar.y, bar.progressWidth, bar.h);
+      }
+    }
+    const width = ctx.measureText(bar.title).width;
+    shadowText(ctx, bar.title, Math.floor(bar.centerX - width / 2), bar.titleY, '#ffffff');
+  }
+  ctx.restore();
+  return L;
+}
+
+function wrapLines(ctx, text, maxWidth) {
+  const source = String(text ?? '');
+  if (!source) return [];
+  const out = [];
+  for (const paragraph of source.split('\n')) {
+    if (!paragraph) { out.push(''); continue; }
+    let line = '';
+    for (const ch of paragraph) {
+      const next = line + ch;
+      if (line && ctx.measureText(next).width > maxWidth) {
+        out.push(line);
+        line = ch;
+      } else {
+        line = next;
+      }
+    }
+    if (line) out.push(line);
+  }
+  return out;
+}
+
+function maxLineWidth(ctx, lines) {
+  return lines.reduce((max, line) => Math.max(max, ctx.measureText(line).width), 0);
+}
+
+/** 背包右侧状态效果列；container 是 AbstractContainerScreen 的布局。 */
+export function drawEffectsPanel(ctx, {
+  assets,
+  guiWidth = 320,
+  guiHeight = 240,
+  container,
+  effects = [],
+} = {}) {
+  if (!assets) throw new Error('drawEffectsPanel: assets required');
+  if (!container) throw new Error('drawEffectsPanel: container required');
+  ctx.save();
+  ctx.font = HUD_FONT;
+  ctx.textBaseline = 'top';
+  ctx.textAlign = 'left';
+  const L = effectsLayout(guiWidth, guiHeight, container, effects, {
+    measureName: (text) => ctx.measureText(text).width,
+    measureDuration: (text) => ctx.measureText(text).width,
+  });
+  if (!L.visible) { ctx.restore(); return L; }
+  ctx.imageSmoothingEnabled = false;
+  for (const row of L.rows) {
+    drawNineSlice(ctx, assets, row.background, row.x, row.y, row.w, row.h);
+    if (row.icon) ctx.drawImage(assets.get(row.icon), row.iconBox.x, row.iconBox.y, 18, 18);
+    clippedText(ctx, row.name, row.nameBox.x, row.nameBox.y, row.nameBox.maxWidth, '#ffffff');
+    clippedText(ctx, row.duration, row.durationBox.x, row.durationBox.y, row.durationBox.maxWidth, '#808080');
+  }
+  ctx.restore();
+  return L;
+}
+
+function drawSystemToast(ctx, assets, data, guiWidth) {
+  const titleLines = wrapLines(ctx, data.title || '', 200);
+  const messageLines = wrapLines(ctx, data.message || '', 200);
+  const width = systemToastWidth(Math.max(maxLineWidth(ctx, titleLines), maxLineWidth(ctx, messageLines)));
+  const height = systemToastHeight(titleLines.length || 1, messageLines.length);
+  const L = toastLayout(guiWidth, { kind: 'system', width, height, slot: data.slot || 0, visiblePortion: data.visiblePortion ?? 1 });
+  drawNineSlice(ctx, assets, 'minecraft:toast/system', L.x, L.y, L.w, L.h);
+  ctx.font = HUD_FONT;
+  ctx.textBaseline = 'top';
+  ctx.textAlign = 'left';
+  if (!messageLines.length) {
+    shadowText(ctx, titleLines[0] || '', L.x + 18, L.y + 12, '#ffff00');
+  } else {
+    let y = L.y + 7;
+    for (const line of titleLines) { shadowText(ctx, line, L.x + 18, y, '#ffff00'); y += 12; }
+    y = L.y + 7 + titleLines.length * 12;
+    for (const line of messageLines) { shadowText(ctx, line, L.x + 18, y, '#ffffff'); y += 12; }
+  }
+  return { ...L, titleLines, messageLines };
+}
+
+function drawAdvancementToast(ctx, assets, data, guiWidth) {
+  const L = toastLayout(guiWidth, { kind: 'advancement', width: 160, height: 32, slot: data.slot || 0, visiblePortion: data.visiblePortion ?? 1 });
+  ctx.drawImage(assets.get('minecraft:toast/advancement'), L.x, L.y, 160, 32);
+  if (data.icon) ctx.drawImage(data.icon, L.x + 8, L.y + 8, 16, 16);
+  ctx.font = HUD_FONT;
+  ctx.textBaseline = 'top';
+  ctx.textAlign = 'left';
+  const challenge = !!data.challenge;
+  shadowText(ctx, data.type || (challenge ? 'Challenge Complete!' : 'Advancement Made!'), L.x + 30, L.y + 7, challenge ? '#ff88ff' : '#ffff00');
+  const lines = data.lines || wrapLines(ctx, data.title || '', 125);
+  if (lines.length <= 1) {
+    shadowText(ctx, lines[0] || '', L.x + 30, L.y + 18, '#ffffff');
+  } else {
+    let y = L.y + Math.floor((32 - lines.length * 9) / 2);
+    for (const line of lines) { shadowText(ctx, line, L.x + 30, y, '#ffffff'); y += 9; }
+  }
+  return { ...L, lines };
+}
+
+function drawRecipeToast(ctx, assets, data, guiWidth) {
+  const L = toastLayout(guiWidth, { kind: 'recipe', width: 160, height: 32, slot: data.slot || 0, visiblePortion: data.visiblePortion ?? 1 });
+  ctx.drawImage(assets.get('minecraft:toast/recipe'), L.x, L.y, 160, 32);
+  if (data.icon) ctx.drawImage(data.icon, L.x + 8, L.y + 8, 16, 16);
+  if (data.categoryIcon) {
+    ctx.save();
+    ctx.translate(L.x + 2, L.y + 2);
+    ctx.scale(0.6, 0.6);
+    ctx.drawImage(data.categoryIcon, 3, 3, 16, 16);
+    ctx.restore();
+  }
+  ctx.font = HUD_FONT;
+  ctx.textBaseline = 'top';
+  ctx.textAlign = 'left';
+  shadowText(ctx, data.title || 'Recipe Unlocked', L.x + 30, L.y + 7, '#500050');
+  shadowText(ctx, data.description || 'New recipes are available', L.x + 30, L.y + 18, '#000000');
+  return L;
+}
+
+function drawNowPlayingToast(ctx, assets, data, guiWidth) {
+  const text = data.text || '';
+  const width = 30 + Math.ceil(ctx.measureText(text).width) + 7;
+  const L = toastLayout(guiWidth, { kind: 'now_playing', width, height: 30, visiblePortion: data.visiblePortion ?? 1 });
+  ctx.drawImage(assets.get('minecraft:toast/now_playing'), L.x, L.y, L.w, 30);
+  spriteFrame(ctx, assets, 'minecraft:icon/music_notes', data.noteFrame || 0, L.x + 7, L.y + 7, 16, 16);
+  ctx.font = HUD_FONT;
+  ctx.textBaseline = 'top';
+  ctx.textAlign = 'left';
+  shadowText(ctx, text, L.x + 30, L.y + 11, '#d3d3d3');
+  return L;
+}
+
+/** Toast 栈；每个 toast 的 slot 和 visiblePortion 由调用方给，HUD 不排队。 */
+export function drawToasts(ctx, { assets, guiWidth = 320, toasts = [] } = {}) {
+  if (!assets) throw new Error('drawToasts: assets required');
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  ctx.font = HUD_FONT;
+  ctx.textBaseline = 'top';
+  ctx.textAlign = 'left';
+  const out = [];
+  for (const data of toasts) {
+    const kind = data.kind || 'system';
+    if (kind === 'advancement') out.push(drawAdvancementToast(ctx, assets, data, guiWidth));
+    else if (kind === 'recipe') out.push(drawRecipeToast(ctx, assets, data, guiWidth));
+    else if (kind === 'now_playing') out.push(drawNowPlayingToast(ctx, assets, data, guiWidth));
+    else out.push(drawSystemToast(ctx, assets, data, guiWidth));
+  }
+  ctx.restore();
+  return out;
+}
+
+/** 定位条；点由调用方给 yaw/pitch，箭头按原版上下方向。 */
+export function drawLocatorBar(ctx, {
+  assets, guiWidth = 320, guiHeight = 240, points = [], arrowFrame = 0,
+} = {}) {
+  if (!assets) throw new Error('drawLocatorBar: assets required');
+  const L = locatorBarLayout(guiWidth, guiHeight, points);
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(assets.get(L.background), L.x, L.y, L.w, L.h);
+  for (const dot of L.dots) {
+    ctx.drawImage(assets.get(dot.dot), dot.dotBox.x, dot.dotBox.y, 9, 9);
+    if (dot.arrow) spriteFrame(ctx, assets, dot.arrow.id, arrowFrame, dot.arrow.x, dot.arrow.y, dot.arrow.w, dot.arrow.h);
   }
   ctx.restore();
   return L;

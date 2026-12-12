@@ -517,3 +517,360 @@ export function containerLayout(screenId, guiWidth, guiHeight, { items = {}, sto
     storageColumns: horseColumns, items, progress,
   };
 }
+
+/* ------------------------------------------------------------------------- *
+ * H3.8 创造模式物品栏：26.4 CreativeModeInventoryScreen / ItemPickerMenu
+ *
+ * 背景 195×136；物品格 5×9 从 (9,18) 起，步进 18；玩家快捷栏 (9,112)。
+ * 顶栏 y=-28、底栏 y=132，tab 26×32、间距 1；选中 tab 的 sprite 决定背景：
+ *   tab_items / tab_item_search / tab_inventory。
+ * 滚动条 (175,18) 12×15，轨道高 112；滚动范围 (112-17)*scroll。
+ * 搜索框 (82,6) 80×9，只有 search tab 可见。
+ * ------------------------------------------------------------------------- */
+export const CREATIVE = Object.freeze({
+  imageW: 195,
+  imageH: 136,
+  slotStep: 18,
+  gridOrigin: [9, 18],
+  gridCols: 9,
+  gridRows: 5,
+  hotbarOrigin: [9, 112],
+  scrollbar: { x: 175, y: 18, w: 12, h: 15, trackH: 112 },
+  searchBox: { x: 82, y: 6, w: 80, h: 9 },
+  tabW: 26,
+  tabH: 32,
+  tabSpacing: 1,
+  topBarY: -28,
+  bottomBarY: 132,
+  backgrounds: Object.freeze({
+    items: 'mccs:gui/container/creative_inventory/tab_items',
+    search: 'mccs:gui/container/creative_inventory/tab_item_search',
+    inventory: 'mccs:gui/container/creative_inventory/tab_inventory',
+  }),
+});
+
+const CREATIVE_TAB_DEFS = Object.freeze([
+  { id: 'building_blocks', row: 'top', col: 0, title: 'Building Blocks' },
+  { id: 'colored_blocks', row: 'top', col: 1, title: 'Colored Blocks' },
+  { id: 'natural_blocks', row: 'top', col: 2, title: 'Natural Blocks' },
+  { id: 'functional_blocks', row: 'top', col: 3, title: 'Functional Blocks' },
+  { id: 'redstone_blocks', row: 'top', col: 4, title: 'Redstone Blocks' },
+  { id: 'hotbar', row: 'top', col: 5, title: 'Hotbar', alignedRight: true },
+  { id: 'search', row: 'top', col: 6, title: 'Search Items', alignedRight: true, background: 'search' },
+  { id: 'tools_and_utilities', row: 'bottom', col: 0, title: 'Tools & Utilities' },
+  { id: 'combat', row: 'bottom', col: 1, title: 'Combat' },
+  { id: 'food_and_drinks', row: 'bottom', col: 2, title: 'Food & Drinks' },
+  { id: 'ingredients', row: 'bottom', col: 3, title: 'Ingredients' },
+  { id: 'spawn_eggs', row: 'bottom', col: 4, title: 'Spawn Eggs' },
+  { id: 'op_blocks', row: 'bottom', col: 5, title: 'Operator Utilities', alignedRight: true },
+  { id: 'inventory', row: 'bottom', col: 6, title: 'Inventory', alignedRight: true, background: 'inventory', hideTitle: true },
+]);
+
+export const CREATIVE_TAB_IDS = Object.freeze(CREATIVE_TAB_DEFS.map((t) => t.id));
+export const CREATIVE_TABS = Object.freeze(CREATIVE_TAB_DEFS.map(({ id, title, row }) => ({ id, title, row })));
+const CREATIVE_TAB_COUNT = CREATIVE_TAB_DEFS.length;
+
+function creativeTabSprite(tab, selected) {
+  return `minecraft:container/creative_inventory/tab_${tab.row}_${selected ? 'selected' : 'unselected'}_${tab.col + 1}`;
+}
+
+/** 创造模式物品栏布局；selectedTab 是 0..13，scroll 为 0..1。 */
+export function creativeLayout(guiWidth, guiHeight, { selectedTab = 0, scroll = 0 } = {}) {
+  const x = intDiv2(guiWidth - CREATIVE.imageW);
+  const y = intDiv2(guiHeight - CREATIVE.imageH);
+  const selectedIndex = clamp(Math.floor(Number(selectedTab) || 0), 0, CREATIVE_TAB_COUNT - 1);
+  const scrollOffs = Number.isFinite(Number(scroll)) ? clamp(Number(scroll), 0, 1) : 0;
+
+  const rows = { top: [], bottom: [] };
+  let index = 0;
+  for (const row of ['top', 'bottom']) {
+    const defs = CREATIVE_TAB_DEFS.filter((t) => t.row === row);
+    const rightWidth = defs.filter((t) => t.alignedRight).length * CREATIVE.tabW
+      + Math.max(0, defs.filter((t) => t.alignedRight).length - 1) * CREATIVE.tabSpacing;
+    let leftX = x;
+    let rightX = x + CREATIVE.imageW - rightWidth;
+    const barY = y + (row === 'top' ? CREATIVE.topBarY : CREATIVE.bottomBarY);
+    for (const def of defs) {
+      const selected = index === selectedIndex;
+      const buttonX = def.alignedRight ? rightX : leftX;
+      const tab = {
+        ...def,
+        index,
+        selected,
+        button: { x: buttonX, y: barY, w: CREATIVE.tabW, h: CREATIVE.tabH },
+        sprite: creativeTabSprite(def, selected),
+        background: CREATIVE.backgrounds[def.background || 'items'],
+        showTitle: !def.hideTitle,
+        scrollable: def.id !== 'inventory',
+        hasGrid: def.id !== 'inventory',
+      };
+      rows[row].push(tab);
+      if (def.alignedRight) rightX += CREATIVE.tabW + CREATIVE.tabSpacing;
+      else leftX += CREATIVE.tabW + CREATIVE.tabSpacing;
+      index++;
+    }
+  }
+
+  const gridSlots = [];
+  for (let row = 0; row < CREATIVE.gridRows; row++) {
+    for (let col = 0; col < CREATIVE.gridCols; col++) {
+      gridSlots.push({
+        id: `creative.${row}.${col}`,
+        x: x + CREATIVE.gridOrigin[0] + col * CREATIVE.slotStep,
+        y: y + CREATIVE.gridOrigin[1] + row * CREATIVE.slotStep,
+        w: 16,
+        h: 16,
+      });
+    }
+  }
+  const hotbar = Array.from({ length: 9 }, (_, col) => ({
+    id: `hotbar.${col}`,
+    x: x + CREATIVE.hotbarOrigin[0] + col * CREATIVE.slotStep,
+    y: y + CREATIVE.hotbarOrigin[1],
+    w: 16,
+    h: 16,
+  }));
+
+  const tabs = [...rows.top, ...rows.bottom];
+  const selected = tabs[selectedIndex];
+  const inventorySlots = [];
+  if (selected.id === 'inventory') {
+    // showTab(INVENTORY)：InventoryMenu 槽 5..8 是四个护甲槽，按 2×2 围着头像；
+    // 45 是副手 (35,20)，9..35 是主背包 (9,54)，36..44 是快捷栏 (9,112)。
+    const armorPos = [[54, 6], [54, 33], [81, 6], [81, 33]];
+    ['helmet', 'chestplate', 'leggings', 'boots'].forEach((part, i) => {
+      inventorySlots.push({ id: `armor.${part}`, x: x + armorPos[i][0], y: y + armorPos[i][1], w: 16, h: 16 });
+    });
+    inventorySlots.push({ id: 'offhand', x: x + 35, y: y + 20, w: 16, h: 16 });
+    for (let row = 0; row < 3; row++) {
+      for (let col = 0; col < 9; col++) {
+        inventorySlots.push({ id: `main.${row}.${col}`, x: x + 9 + col * 18, y: y + 54 + row * 18, w: 16, h: 16 });
+      }
+    }
+  }
+  const thumbRange = CREATIVE.scrollbar.trackH - CREATIVE.scrollbar.h;
+  return {
+    screenId: 'creative',
+    x,
+    y,
+    w: CREATIVE.imageW,
+    h: CREATIVE.imageH,
+    texture: selected.background,
+    tabs: { top: rows.top, bottom: rows.bottom, all: tabs },
+    selectedTab: selected,
+    selectedTabIndex: selectedIndex,
+    title: selected.showTitle ? [x + 8, y + 6] : null,
+    searchBox: {
+      x: x + CREATIVE.searchBox.x,
+      y: y + CREATIVE.searchBox.y,
+      w: CREATIVE.searchBox.w,
+      h: CREATIVE.searchBox.h,
+      visible: selected.id === 'search',
+    },
+    scrollbar: {
+      x: x + CREATIVE.scrollbar.x,
+      y: y + CREATIVE.scrollbar.y,
+      w: CREATIVE.scrollbar.w,
+      h: CREATIVE.scrollbar.h,
+      trackH: CREATIVE.scrollbar.trackH,
+      enabled: selected.scrollable,
+      thumbY: y + CREATIVE.scrollbar.y + Math.floor(thumbRange * scrollOffs),
+    },
+    grid: selected.hasGrid ? gridSlots : [],
+    hotbar,
+    all: selected.hasGrid ? [...gridSlots, ...hotbar] : [...inventorySlots, ...hotbar],
+    scroll: scrollOffs,
+  };
+}
+
+/* -------------------------------------------------------------------------
+ * H4 叠加层：Boss 条 / 背包侧效果 / Toast / 定位条
+ *
+ * 出处（反编译 26.4 client.jar）：
+ *   - BossHealthOverlay#extractRenderState：x= guiWidth/2-91，y=12，182×5；
+ *     每条 +font.lineHeight+10（MC 字体 9 => 19）；y<guiHeight/3 才画；
+ *     名字 centered，y-9；progress = Mth.lerpDiscrete(progress,0,182)。
+ *   - EffectsInInventory#extractRenderState：x=leftPos+imageWidth+2；
+ *     可用宽 <32 不画；space<120 时宽 32，否则 space-7；
+ *     每行 33，超过 5 个时 gap=132/(n-1)；图标 18×18 在 +7,+7；
+ *     名字 +32,+7，时长 +32,+16。
+ *   - Toast：默认 160×32；x=guiWidth-width*visiblePortion；
+ *     y=firstSlotIndex*height。SystemToast 宽=max(160,最长行)+30，
+ *     高=20+(titleLines-1)*12+max(1,messageLines)*12；文字 x=18。
+ *   - LocatorBar：背景 182×5 在 ContextualBar 的居中位置；
+ *     dot 9×9，x=ceil((guiWidth-9)/2)+floor(yaw*173/2/60)，y=top-2；
+ *     箭头 7×5，x=dotX+1；上箭头 y=top-6，下箭头 y=top+6。
+ * ---------------------------------------------------------------------- */
+
+export const BOSS_BAR = Object.freeze({
+  width: 182,
+  height: 5,
+  top: 12,
+  titleOffsetY: 9,
+  lineHeight: 19,
+  colors: Object.freeze(['pink', 'blue', 'red', 'green', 'yellow', 'purple', 'white']),
+  overlays: Object.freeze(['progress', 'notched_6', 'notched_10', 'notched_12', 'notched_20']),
+});
+
+/** Boss 条布局；bars 只给数据，不包含任何玩法更新逻辑。 */
+export function bossBarLayout(guiWidth, guiHeight, bars = []) {
+  const x = intDiv2(guiWidth) - 91;
+  const list = [];
+  let y = BOSS_BAR.top;
+  for (let i = 0; i < bars.length; i++) {
+    if (y >= guiHeight / 3) break;
+    const bar = bars[i] || {};
+    const color = BOSS_BAR.colors.includes(bar.color) ? bar.color : 'red';
+    const overlay = BOSS_BAR.overlays.includes(bar.overlay) ? bar.overlay : 'progress';
+    const progress = clamp01(bar.progress);
+    const progressWidth = Math.min(BOSS_BAR.width, Math.floor(progress * BOSS_BAR.width));
+    list.push({
+      id: bar.id || `boss.${i}`,
+      x, y, w: BOSS_BAR.width, h: BOSS_BAR.height,
+      color, overlay,
+      progress, progressWidth,
+      background: `minecraft:boss_bar/${color}_background`,
+      progressSprite: `minecraft:boss_bar/${color}_progress`,
+      overlayBackground: overlay === 'progress' ? null : `minecraft:boss_bar/${overlay}_background`,
+      overlayProgress: overlay === 'progress' ? null : `minecraft:boss_bar/${overlay}_progress`,
+      title: bar.title || '',
+      titleY: y - BOSS_BAR.titleOffsetY,
+      centerX: intDiv2(guiWidth),
+    });
+    y += BOSS_BAR.lineHeight;
+  }
+  return { x, y: BOSS_BAR.top, w: BOSS_BAR.width, h: BOSS_BAR.height, bars: list, nextY: y };
+}
+
+export const EFFECT_PANEL = Object.freeze({
+  backgroundW: 32,
+  backgroundH: 32,
+  iconSize: 18,
+  iconOffset: 7,
+  textOffset: 32,
+  rowGap: 33,
+  rowsMaxHeight: 132,
+  minSpace: 32,
+  wideSpace: 120,
+  rightMargin: 7,
+});
+
+/**
+ * 背包右侧效果图标列。measureName/measureDuration 接收字符串，返回像素宽；
+ * 不传时按 6px/字符估算，仅用于纯 node 测试。
+ */
+export function effectsLayout(guiWidth, guiHeight, container, effects = [], {
+  measureName = (s) => String(s).length * 6,
+  measureDuration = (s) => String(s).length * 6,
+} = {}) {
+  const x = container.x + container.w + 2;
+  const space = guiWidth - x;
+  if (!effects.length || space < EFFECT_PANEL.minSpace) {
+    return { visible: false, x, y: container.y, w: 0, h: 0, space, rows: [] };
+  }
+  const width = space < EFFECT_PANEL.wideSpace ? EFFECT_PANEL.backgroundW : space - EFFECT_PANEL.rightMargin;
+  const gap = effects.length > 5 ? Math.floor(EFFECT_PANEL.rowsMaxHeight / (effects.length - 1)) : EFFECT_PANEL.rowGap;
+  const rows = effects.map((effect, i) => {
+    const y = container.y + i * gap;
+    return {
+      id: effect.id || `effect.${i}`,
+      x, y, w: width, h: EFFECT_PANEL.backgroundH,
+      name: effect.name || '',
+      duration: effect.duration || '',
+      ambient: !!effect.ambient,
+      icon: effect.icon || null,
+      background: effect.ambient
+        ? 'minecraft:container/inventory/effect_background_ambient'
+        : 'minecraft:container/inventory/effect_background',
+      iconBox: { x: x + 7, y: y + 7, w: 18, h: 18 },
+      nameBox: { x: x + 32, y: y + 7, maxWidth: Math.max(0, width - 39) },
+      durationBox: { x: x + 32, y: y + 16, maxWidth: Math.max(0, width - 39) },
+      nameWidth: measureName(effect.name || ''),
+      durationWidth: measureDuration(effect.duration || ''),
+    };
+  });
+  return { visible: true, x, y: container.y, w: width, h: rows.length ? rows[rows.length - 1].y - container.y + 32 : 0, space, gap, rows };
+}
+
+export const TOAST = Object.freeze({
+  defaultWidth: 160,
+  defaultHeight: 32,
+  slotHeight: 32,
+  slideMs: 600,
+  systemMinWidth: 160,
+  systemMargin: 30,
+  systemTextX: 18,
+  systemLineSpacing: 12,
+  systemMaxLineWidth: 200,
+});
+
+/** SystemToast 的实际高度：title 行数、message 行数都参与。 */
+export function systemToastHeight(titleLines = 1, messageLines = 0) {
+  return 20 + Math.max(0, titleLines - 1) * TOAST.systemLineSpacing
+    + Math.max(1, messageLines) * TOAST.systemLineSpacing;
+}
+
+/** SystemToast 宽度：最长行 + 30，最低 190（26.4 recalculateWidth 的 160+30）。 */
+export function systemToastWidth(maxLineWidth = 0) {
+  return Math.max(TOAST.systemMinWidth, Math.ceil(Number(maxLineWidth) || 0)) + TOAST.systemMargin;
+}
+
+/** Toast 绝对位置。visiblePortion 0..1；System 多行时 height 可能 44/56/64。 */
+export function toastLayout(guiWidth, {
+  kind = 'system',
+  width = TOAST.defaultWidth,
+  height = TOAST.defaultHeight,
+  slot = 0,
+  visiblePortion = 1,
+} = {}) {
+  const v = clamp01(visiblePortion);
+  const w = Math.max(1, Math.floor(width));
+  const h = Math.max(1, Math.floor(height));
+  if (kind === 'now_playing') {
+    return { kind, x: w * v - w, y: 0, w, h, slot, visiblePortion: v };
+  }
+  return { kind, x: guiWidth - w * v, y: Math.floor(slot) * h, w, h, slot, visiblePortion: v };
+}
+
+export const LOCATOR_BAR = Object.freeze({
+  width: 182,
+  height: 5,
+  marginBottom: 24,
+  dotSize: 9,
+  visibleDegrees: 60,
+  arrowW: 7,
+  arrowH: 5,
+  arrowOffsetX: 1,
+  arrowOffsetY: 6,
+});
+
+/** 定位条布局；points 只带 yaw/pitch/dot/arrow，不做实体追踪。 */
+export function locatorBarLayout(guiWidth, guiHeight, points = []) {
+  const x = intDiv2(guiWidth - LOCATOR_BAR.width);
+  const y = guiHeight - LOCATOR_BAR.marginBottom - LOCATOR_BAR.height;
+  const dotBaseX = Math.ceil((guiWidth - LOCATOR_BAR.dotSize) / 2);
+  const dots = points
+    .filter((p) => Math.abs(Number(p.yaw) || 0) <= LOCATOR_BAR.visibleDegrees)
+    .map((p, i) => {
+      const yaw = Number(p.yaw) || 0;
+      const dotX = dotBaseX + Math.floor(yaw * 173 / 2 / LOCATOR_BAR.visibleDegrees);
+      const pitch = p.pitch === 'up' || p.pitch === 'down' ? p.pitch : null;
+      return {
+        id: p.id || `waypoint.${i}`,
+        yaw,
+        dot: p.dot || 'minecraft:hud/locator_bar_dot/default_0',
+        dotBox: { x: dotX, y: y - 2, w: LOCATOR_BAR.dotSize, h: LOCATOR_BAR.dotSize },
+        arrow: pitch ? {
+          id: pitch === 'down' ? 'minecraft:hud/locator_bar_arrow_down' : 'minecraft:hud/locator_bar_arrow_up',
+          x: dotX + LOCATOR_BAR.arrowOffsetX,
+          y: pitch === 'down' ? y + LOCATOR_BAR.arrowOffsetY : y - LOCATOR_BAR.arrowOffsetY,
+          w: LOCATOR_BAR.arrowW, h: LOCATOR_BAR.arrowH,
+        } : null,
+      };
+    });
+  return {
+    x, y, w: LOCATOR_BAR.width, h: LOCATOR_BAR.height,
+    background: 'minecraft:hud/locator_bar_background',
+    dots,
+  };
+}

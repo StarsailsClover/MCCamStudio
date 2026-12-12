@@ -6,9 +6,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
   hotbarLayout, inventoryLayout, INVENTORY, statusLayout, heartSprite, foodSprite, armorSprite, airSprite,
-  containerLayout, CONTAINER_IDS,
+  containerLayout, creativeLayout, CONTAINER_IDS, CREATIVE_TABS,
+  bossBarLayout, effectsLayout, toastLayout, systemToastWidth, systemToastHeight, locatorBarLayout,
 } from '../src/hud/layout.js';
-import { H3_ASSETS } from '../src/hud/assets.js';
+import { H3_ASSETS, H4_ASSETS } from '../src/hud/assets.js';
+import { buttonLayout, editBoxLayout, sliderLayout, checkboxLayout, widgetShowcaseLayout, drawNineSlice } from '../src/hud/widgets.js';
 
 const h0 = hotbarLayout(320, 240, 0);
 assert.equal(h0.x, 69, 'hotbar x = 160 - 91');
@@ -56,20 +58,23 @@ assert.equal(INVENTORY.imageH, 166);
 /* H3 固定资产必须在 manifest 里，不能在预览时才发现缺图。 */
 const manifest = JSON.parse(fs.readFileSync('public/hud/assets.json', 'utf8'));
 const manifestIds = new Set(manifest.assets.map((a) => a.id));
+const effectIds = new Set((manifest.effects || []).map((a) => a.id));
 for (const id of H3_ASSETS) assert.ok(manifestIds.has(id), `H3 asset missing: ${id}`);
+for (const id of H4_ASSETS) assert.ok(manifestIds.has(id) || effectIds.has(id), `H4 asset missing: ${id}`);
 
 /* 绘制顺序：背景先画，槽位/空图标后画。用假 ctx 记录 drawImage。 */
-const { drawHotbar, drawInventory, drawStatus, drawContainer } = await import('../src/hud/draw.js');
+const { drawHotbar, drawInventory, drawStatus, drawContainer, drawBossBars, drawEffectsPanel, drawToasts, drawLocatorBar } = await import('../src/hud/draw.js');
 const calls = [];
 const labels = [];
 const ctx = {
-  save() {}, restore() {}, imageSmoothingEnabled: true, font: '', textBaseline: '', fillStyle: '',
+  save() {}, restore() {}, imageSmoothingEnabled: true, font: '', textBaseline: '', textAlign: '', fillStyle: '',
+  beginPath() {}, rect() {}, clip() {}, translate() {}, scale() {},
   drawImage(img, ...args) { calls.push([img.id, ...args]); },
   measureText(text) { return { width: String(text).length * 6 }; },
   fillText(text, x, y) { labels.push([text, x, y]); },
 };
 const fake = (id) => ({ id, width: 16, height: 16 });
-const assets = { get: fake };
+const assets = { get: fake, asset: () => null };
 const hl = drawHotbar(ctx, { assets, guiWidth: 320, guiHeight: 240, selectedSlot: 0 });
 assert.deepEqual(calls[0], ['minecraft:hud/hotbar', 69, 218, 182, 22], 'hotbar draw first');
 assert.deepEqual(calls[1], ['minecraft:hud/hotbar_selection', 68, 217, 24, 23], 'selection draw second');
@@ -261,4 +266,182 @@ assert.deepEqual(calls[2], ['minecraft:container/furnace/burn_progress', 0, 0, 1
 assert.deepEqual(fp.progress.lit, { x: 128, y: 73, w: 14, h: 14 });
 assert.deepEqual(fp.progress.burn, { x: 151, y: 71, w: 24, h: 16 });
 
-console.log(`hud layout: hotbar 9 / inventory 46 / status 10 hearts / ${CONTAINER_IDS.length} containers / furnace progress · 坐标通过`);
+const cr = creativeLayout(320, 240, { selectedTab: 0, scroll: 0 });
+assert.deepEqual([cr.x, cr.y, cr.w, cr.h], [62, 52, 195, 136]);
+assert.equal(cr.tabs.top.length, 7);
+assert.equal(cr.tabs.bottom.length, 7);
+assert.deepEqual(cr.tabs.top[0].button, { x: 62, y: 24, w: 26, h: 32 });
+assert.deepEqual(cr.tabs.top[4].button, { x: 170, y: 24, w: 26, h: 32 });
+assert.deepEqual(cr.tabs.top[5].button, { x: 204, y: 24, w: 26, h: 32 });
+assert.deepEqual(cr.tabs.top[6].button, { x: 231, y: 24, w: 26, h: 32 });
+assert.deepEqual(cr.tabs.bottom[0].button, { x: 62, y: 184, w: 26, h: 32 });
+assert.deepEqual(cr.tabs.bottom[5].button, { x: 204, y: 184, w: 26, h: 32 });
+assert.deepEqual(cr.tabs.bottom[6].button, { x: 231, y: 184, w: 26, h: 32 });
+assert.deepEqual(cr.grid[0], { id: 'creative.0.0', x: 71, y: 70, w: 16, h: 16 });
+assert.deepEqual(cr.grid[44], { id: 'creative.4.8', x: 215, y: 142, w: 16, h: 16 });
+assert.deepEqual(cr.hotbar[0], { id: 'hotbar.0', x: 71, y: 164, w: 16, h: 16 });
+assert.deepEqual(cr.hotbar[8], { id: 'hotbar.8', x: 215, y: 164, w: 16, h: 16 });
+assert.equal(cr.texture, 'mccs:gui/container/creative_inventory/tab_items');
+assert.deepEqual(cr.title, [70, 58]);
+assert.equal(cr.searchBox.visible, false);
+assert.deepEqual([cr.scrollbar.x, cr.scrollbar.y, cr.scrollbar.w, cr.scrollbar.h, cr.scrollbar.trackH], [237, 70, 12, 15, 112]);
+assert.equal(cr.scrollbar.thumbY, 70);
+assert.equal(cr.all.length, 54);
+
+const crs = creativeLayout(320, 240, { selectedTab: 6, scroll: 0.5 });
+assert.equal(crs.texture, 'mccs:gui/container/creative_inventory/tab_item_search');
+assert.equal(crs.searchBox.visible, true);
+assert.equal(crs.searchBox.x, 144);
+assert.equal(crs.scrollbar.thumbY, 70 + Math.floor((112 - 15) * 0.5));
+assert.equal(crs.tabs.top[6].selected, true);
+assert.equal(crs.tabs.top[6].sprite, 'minecraft:container/creative_inventory/tab_top_selected_7');
+
+const cri = creativeLayout(320, 240, { selectedTab: 13 });
+assert.equal(cri.texture, 'mccs:gui/container/creative_inventory/tab_inventory');
+assert.equal(cri.title, null);
+assert.equal(cri.grid.length, 0);
+assert.equal(cri.all.length, 41);
+assert.deepEqual(cri.all[0], { id: 'armor.helmet', x: 116, y: 58, w: 16, h: 16 });
+assert.deepEqual(cri.all[1], { id: 'armor.chestplate', x: 116, y: 85, w: 16, h: 16 });
+assert.deepEqual(cri.all[4], { id: 'offhand', x: 97, y: 72, w: 16, h: 16 });
+assert.deepEqual(cri.all[5], { id: 'main.0.0', x: 71, y: 106, w: 16, h: 16 });
+assert.deepEqual(cri.all[32], { id: 'hotbar.0', x: 71, y: 164, w: 16, h: 16 });
+assert.equal(cri.selectedTab.title, 'Inventory');
+assert.equal(CREATIVE_TABS.length, 14);
+
+const wb = buttonLayout({ x: 10, y: 20, state: 'hovered' });
+assert.deepEqual([wb.x, wb.y, wb.w, wb.h], [10, 20, 200, 20]);
+assert.equal(wb.texture, 'minecraft:widget/button_highlighted');
+assert.equal(buttonLayout({ state: 'disabled' }).texture, 'minecraft:widget/button_disabled');
+
+const we = editBoxLayout({ x: 10, y: 20, w: 100, focused: true });
+assert.equal(we.texture, 'minecraft:widget/text_field_highlighted');
+assert.deepEqual(we.text, { x: 14, y: 26, w: 92, h: 8 });
+assert.equal(editBoxLayout({ x: 0, y: 0, h: 9 }).text.y, 0, '9 px search box text at y+0');
+
+const ws = sliderLayout({ x: 10, y: 20, w: 100, value: 0.5 });
+assert.deepEqual(ws.handle, { x: 56, y: 20, w: 8, h: 20 });
+assert.equal(ws.value, 0.5);
+assert.equal(sliderLayout({ value: 2 }).value, 1, 'slider clamps');
+
+assert.equal(checkboxLayout({ checked: true }).texture, 'minecraft:widget/checkbox_selected');
+const showcase = widgetShowcaseLayout(320, 240, { width: 200, focused: true });
+assert.equal(showcase.buttons.length, 3);
+assert.equal(showcase.editBoxes[1].focused, true);
+
+
+/* H4 叠加层：Boss 条 / 效果列 / Toast / 定位条。 */
+const boss = bossBarLayout(480, 320, [
+  { title: 'Ender Dragon', color: 'pink', overlay: 'notched_6', progress: 0.72 },
+  { title: 'Wither', color: 'purple', overlay: 'notched_10', progress: 0.42 },
+]);
+assert.equal(boss.x, 149);
+assert.equal(boss.bars[0].y, 12);
+assert.equal(boss.bars[0].progressWidth, 131);
+assert.equal(boss.bars[0].titleY, 3);
+assert.equal(boss.bars[0].background, 'minecraft:boss_bar/pink_background');
+assert.equal(boss.bars[0].overlayBackground, 'minecraft:boss_bar/notched_6_background');
+assert.equal(boss.bars[1].y, 31);
+assert.equal(boss.bars[1].progressWidth, 76);
+assert.equal(boss.nextY, 50);
+assert.equal(bossBarLayout(480, 240, Array.from({ length: 8 }, () => ({ progress: 1 }))).bars.length, 4, 'Boss 条只画到 guiHeight/3');
+
+const effInv = inventoryLayout(480, 320);
+assert.deepEqual([effInv.x, effInv.y], [152, 77]);
+const effects = effectsLayout(480, 320, effInv, [
+  { name: 'Speed', duration: '1:30', icon: 'minecraft:mob_effect/speed' },
+  { name: 'Regeneration', duration: '0:45', icon: 'minecraft:mob_effect/regeneration' },
+  { name: 'Night Vision', duration: '3:00', icon: 'minecraft:mob_effect/night_vision' },
+  { name: 'Absorption', duration: '2:00', icon: 'minecraft:mob_effect/absorption' },
+  { name: 'Poison', duration: '0:12', icon: 'minecraft:mob_effect/poison' },
+]);
+assert.equal(effects.visible, true);
+assert.deepEqual([effects.x, effects.space, effects.w, effects.gap], [330, 150, 143, 33]);
+assert.deepEqual(effects.rows[0].iconBox, { x: 337, y: 84, w: 18, h: 18 });
+assert.deepEqual(effects.rows[0].nameBox, { x: 362, y: 84, maxWidth: 104 });
+assert.deepEqual(effects.rows[0].durationBox, { x: 362, y: 93, maxWidth: 104 });
+assert.equal(effects.rows[4].y, 209);
+const invisibleEffects = effectsLayout(320, 240, { x: 300, y: 37, w: 176, h: 166 }, [{ name: 'Speed', duration: '1:30' }]);
+assert.equal(invisibleEffects.visible, false, 'space < 32 不画');
+const narrowButVisible = effectsLayout(320, 240, inventoryLayout(320, 240), [{ name: 'Speed', duration: '1:30' }]);
+assert.equal(narrowButVisible.w, 32, 'space < 120 只留 32 宽图标列');
+assert.equal(narrowButVisible.rows[0].nameBox.maxWidth, 0);
+const manyEffects = effectsLayout(480, 320, effInv, Array.from({ length: 6 }, (_, i) => ({ name: `e${i}` })));
+assert.equal(manyEffects.gap, 26, '超过 5 个时 132/(n-1)');
+
+assert.equal(systemToastHeight(1, 0), 32);
+assert.equal(systemToastHeight(1, 1), 32);
+assert.equal(systemToastHeight(2, 1), 44);
+assert.equal(systemToastWidth(0), 190);
+assert.equal(systemToastWidth(100), 190);
+assert.equal(systemToastWidth(201), 231);
+assert.deepEqual(toastLayout(480, { width: 160, height: 32, slot: 2, visiblePortion: 1 }), {
+  kind: 'system', x: 320, y: 64, w: 160, h: 32, slot: 2, visiblePortion: 1,
+});
+assert.equal(toastLayout(480, { width: 160, height: 32, slot: 0, visiblePortion: 0.5 }).x, 400);
+assert.equal(toastLayout(480, { kind: 'now_playing', width: 160, height: 30, visiblePortion: 1 }).x, 0);
+assert.equal(toastLayout(480, { kind: 'now_playing', width: 160, height: 30, visiblePortion: 0.5 }).x, -80);
+
+const loc = locatorBarLayout(480, 320, [
+  { yaw: -60, pitch: 'down', dot: 'minecraft:hud/locator_bar_dot/default_0' },
+  { yaw: 0, pitch: 'up', dot: 'minecraft:hud/locator_bar_dot/default_1' },
+  { yaw: 60, pitch: null, dot: 'minecraft:hud/locator_bar_dot/default_2' },
+  { yaw: 61, dot: 'minecraft:hud/locator_bar_dot/default_3' },
+]);
+assert.deepEqual([loc.x, loc.y, loc.w, loc.h], [149, 291, 182, 5]);
+assert.equal(loc.dots.length, 3, '±60° 外不画');
+assert.deepEqual(loc.dots[0].dotBox, { x: 149, y: 289, w: 9, h: 9 });
+assert.deepEqual(loc.dots[0].arrow, { id: 'minecraft:hud/locator_bar_arrow_down', x: 150, y: 297, w: 7, h: 5 });
+assert.deepEqual(loc.dots[1].dotBox, { x: 236, y: 289, w: 9, h: 9 });
+assert.deepEqual(loc.dots[1].arrow, { id: 'minecraft:hud/locator_bar_arrow_up', x: 237, y: 285, w: 7, h: 5 });
+assert.equal(loc.dots[2].arrow, null);
+
+/* 26.4 九宫格：边最多占目标高/宽的一半；SystemToast 32 高时 top 30 -> 16。 */
+const nineCalls = [];
+const nineCtx = { drawImage(...args) { nineCalls.push(args); } };
+const nineAssets = {
+  get: () => ({ width: 160, height: 64 }),
+  asset: () => ({ meta: { gui: { scaling: { type: 'nine_slice', border: { left: 17, top: 30, right: 4, bottom: 4 } } } } }),
+};
+const nine = drawNineSlice(nineCtx, nineAssets, 'toast/system', 0, 0, 190, 32);
+assert.equal(nine.h, 32, '九宫格目标高保持 32');
+assert.equal(nineCalls.length, 9, '九宫格 3×3 块');
+
+calls.length = 0;
+labels.length = 0;
+const bl = drawBossBars(ctx, { assets, guiWidth: 480, guiHeight: 320, bars: [{ title: 'Ender Dragon', color: 'pink', overlay: 'notched_6', progress: 0.72 }] });
+assert.equal(calls[0][0], 'minecraft:boss_bar/pink_background');
+assert.deepEqual(calls[0].slice(1), [149, 12, 182, 5]);
+assert.equal(calls.filter((c) => c[0] === 'minecraft:boss_bar/pink_progress').length, 1);
+assert.equal(bl.bars[0].progressWidth, 131);
+
+calls.length = 0;
+labels.length = 0;
+const el = drawEffectsPanel(ctx, { assets, guiWidth: 480, guiHeight: 320, container: effInv, effects: [{ name: 'Speed', duration: '1:30', icon: 'minecraft:mob_effect/speed' }] });
+assert.equal(el.visible, true);
+assert.equal(calls[0][0], 'minecraft:container/inventory/effect_background');
+assert.equal(calls[1][0], 'minecraft:mob_effect/speed');
+assert.ok(labels.some((l) => l[0] === 'Speed'));
+
+calls.length = 0;
+labels.length = 0;
+const tl = drawToasts(ctx, { assets, guiWidth: 480, toasts: [
+  { kind: 'system', slot: 0, title: 'World Saved', message: 'Minecraft saved the world', visiblePortion: 1 },
+  { kind: 'advancement', slot: 1, type: 'Advancement Made!', title: 'Stone Age', visiblePortion: 1 },
+  { kind: 'recipe', slot: 2, title: 'Recipe Unlocked', description: 'New recipes are available', visiblePortion: 1 },
+] });
+assert.equal(tl.length, 3);
+assert.equal(tl[0].w, 190, 'SystemToast 最低 190 宽');
+assert.equal(tl[0].h, 32);
+assert.ok(labels.some((l) => l[0] === 'World Saved'));
+assert.ok(labels.some((l) => l[0] === 'Advancement Made!'));
+assert.ok(labels.some((l) => l[0] === 'Recipe Unlocked'));
+
+calls.length = 0;
+const ll = drawLocatorBar(ctx, { assets, guiWidth: 480, guiHeight: 320, points: [{ yaw: 0, pitch: 'up', dot: 'minecraft:hud/locator_bar_dot/default_1' }] });
+assert.equal(calls[0][0], 'minecraft:hud/locator_bar_background');
+assert.equal(calls[1][0], 'minecraft:hud/locator_bar_dot/default_1');
+assert.equal(calls[2][0], 'minecraft:hud/locator_bar_arrow_up');
+assert.equal(ll.dots.length, 1);
+
+console.log(`hud layout: hotbar 9 / inventory 46 / status 10 hearts / ${CONTAINER_IDS.length} containers / creative 195x136 / 14 tabs / widgets / boss/effects/toast/locator · 坐标通过`);

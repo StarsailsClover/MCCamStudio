@@ -131,7 +131,47 @@ are converted with `Block.getDrops` defaults (grass → dirt, glass → nothing)
 `ItemEntity.PICKUP_DELAY` of 10 ticks; the dropped-item entity itself is drawn by the entity line, so the current port
 skips the visual and keeps the timing.
 
-Still owned by other lines: the `E` inventory screen and container menus (HUDStudio), the item entity renderer
+### Third-person camera collision
+
+The play camera now runs `Camera.getMaxZoom`. Instead of one ray from the eye, it builds the near-plane corner length
+(`sqrt(near² + halfH² + halfW²)`, ~0.115 for fov 0.9 at 16:9) and casts eight rays from the look target offset by
+(±jitter, ±jitter, ±jitter), clipping the third-person distance to the nearest block hit. Orbit/studio cameras are left
+alone — those are deliberate framing positions and are allowed to sit inside geometry.
+
+### Water and lava
+
+`PlayerBody.tick` now samples the fluid volume the same way `EntityFluidInteraction.update` does — every fluid cell
+overlapping the AABB contributes `blockY + height − feetY`, with `height = LEVEL/9` (source = 8/9). Water and lava take
+the `travelInFluid` branch instead of `travelInAir`:
+
+- **Swim up** — holding Space adds `jumpInLiquid` 0.04 per tick while the submerged depth is above
+  `getFluidJumpThreshold` 0.4; on the bottom in shallow water it is still a normal `jumpFromGround`.
+- **Dive** — Shift adds `goDownInWater` −0.04, matching `LocalPlayer.aiStep`.
+- **Drag** — horizontal 0.8 (0.9 while sprinting), vertical 0.8, plus `getFluidFallingAdjustedMovement`'s
+  `−gravity/16` per tick, so idle sinking is a slow 0.025 blocks/tick instead of free fall.
+- **Swimming pose** — sprinting with the eyes under the surface sets `Pose.SWIMMING`: the eye height drops to 0.4 and
+  `Player.travel`'s look-pitch compensation kicks in (±0.06/0.085 per tick toward the look vector), which is what lets
+  you steer up and down with the camera.
+- **Climbing out** — `jumpOutOfFluid` gives the 0.3 vertical pop when you push against a wall with Space held.
+
+Lava uses drag 0.5, the shallow-lava `x/z × 0.5, y × 0.8` branch, and the extra `−gravity/4` per tick.
+
+### Inventory screen (`E`)
+
+`InventoryScreen.jsx` draws HUDStudio's 176×166 player inventory (`inventoryLayout` + `drawInventory`) over the world
+and maps the 36 `Inventory` slots onto the `main.*` / `hotbar.*` slot ids. Stack handling lives in `slotops.js` as pure
+functions — `slotMove` covers pick-up / place / merge / swap and the right-button half-stack rules, `quickMove` is the
+Shift transfer between hotbar and main (merge first, then first empty). The stack in hand follows the cursor and is
+dumped back into the inventory on close, so nothing is destroyed by closing the screen.
+
+Opening the screen pauses the controller (`setPaused`) and releases the pointer lock — the vanilla behaviour is that
+you neither walk nor turn while a container is open. `E` toggles, `Esc` closes.
+
+The 50×72 entity-preview hole is filled with `skinDoll.js`: a flat front-view doll assembled from the player's own
+64×64 skin pixels (legs → body → arms → head, outer layers on top). It is explicitly a stand-in until an offscreen
+3D entity render exists; it never draws a generic Steve.
+
+Still owned by other lines: container menus (chest / furnace / crafting table screens), the item entity renderer
 (EntityStudio/ItemStudio), villager offers (save data + UI).
 
 Two orientation details follow the vanilla model: the body yaw tracks the **camera**, not the movement vector

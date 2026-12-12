@@ -71,9 +71,14 @@ void main(){
   else if (bi == ${BONE_INDEX.larm}) { ang = uBend.y; by = uBendY.x; }
   else if (bi == ${BONE_INDEX.rleg}) { ang = uBend.z; by = uBendY.y; }
   else if (bi == ${BONE_INDEX.lleg}) { ang = uBend.w; by = uBendY.y; }
+  /* 折点以下整段 smoothstep 过渡到全角（臂 4 格、腿 6 格），
+   * 只过渡 2～3 格时下半段仍是直的，侧壁看起来是 L 形硬拐。 */
   if (ang != 0.0 && q.y < by) {
+    float rng = (bi == ${BONE_INDEX.rleg} || bi == ${BONE_INDEX.lleg}) ? 6.0 : 4.0;
+    float t = clamp((by - q.y) / rng, 0.0, 1.0);
+    float a = ang * (t * t * (3.0 - 2.0 * t));
     vec3 d = q - vec3(0.0, by, 0.0);
-    float c = cos(ang), s = sin(ang);
+    float c = cos(a), s = sin(a);
     d = vec3(d.x, c * d.y - s * d.z, s * d.y + c * d.z);
     q = d + vec3(0.0, by, 0.0);
   }

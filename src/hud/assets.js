@@ -21,7 +21,7 @@ export class HudAssets {
   constructor(manifest, base) {
     this.manifest = manifest;
     this.base = base;
-    this.byId = new Map(manifest.assets.map((a) => [a.id, a]));
+    this.byId = new Map([...manifest.assets, ...(manifest.effects || [])].map((a) => [a.id, a]));
     this.images = new Map();
   }
 
@@ -106,6 +106,39 @@ export const H3_CONTAINER_ASSETS = Object.freeze([
   'minecraft:container/slot/saddle',
   'minecraft:container/slot/horse_armor',
   'minecraft:container/slot/nautilus_armor_inventory',
+  'mccs:gui/container/creative_inventory/tab_items',
+  'mccs:gui/container/creative_inventory/tab_item_search',
+  'mccs:gui/container/creative_inventory/tab_inventory',
+  'minecraft:container/creative_inventory/scroller',
+  'minecraft:container/creative_inventory/scroller_disabled',
+  'minecraft:container/creative_inventory/tab_top_selected_1',
+  'minecraft:container/creative_inventory/tab_top_selected_2',
+  'minecraft:container/creative_inventory/tab_top_selected_3',
+  'minecraft:container/creative_inventory/tab_top_selected_4',
+  'minecraft:container/creative_inventory/tab_top_selected_5',
+  'minecraft:container/creative_inventory/tab_top_selected_6',
+  'minecraft:container/creative_inventory/tab_top_selected_7',
+  'minecraft:container/creative_inventory/tab_top_unselected_1',
+  'minecraft:container/creative_inventory/tab_top_unselected_2',
+  'minecraft:container/creative_inventory/tab_top_unselected_3',
+  'minecraft:container/creative_inventory/tab_top_unselected_4',
+  'minecraft:container/creative_inventory/tab_top_unselected_5',
+  'minecraft:container/creative_inventory/tab_top_unselected_6',
+  'minecraft:container/creative_inventory/tab_top_unselected_7',
+  'minecraft:container/creative_inventory/tab_bottom_selected_1',
+  'minecraft:container/creative_inventory/tab_bottom_selected_2',
+  'minecraft:container/creative_inventory/tab_bottom_selected_3',
+  'minecraft:container/creative_inventory/tab_bottom_selected_4',
+  'minecraft:container/creative_inventory/tab_bottom_selected_5',
+  'minecraft:container/creative_inventory/tab_bottom_selected_6',
+  'minecraft:container/creative_inventory/tab_bottom_selected_7',
+  'minecraft:container/creative_inventory/tab_bottom_unselected_1',
+  'minecraft:container/creative_inventory/tab_bottom_unselected_2',
+  'minecraft:container/creative_inventory/tab_bottom_unselected_3',
+  'minecraft:container/creative_inventory/tab_bottom_unselected_4',
+  'minecraft:container/creative_inventory/tab_bottom_unselected_5',
+  'minecraft:container/creative_inventory/tab_bottom_unselected_6',
+  'minecraft:container/creative_inventory/tab_bottom_unselected_7',
   'minecraft:container/furnace/lit_progress',
   'minecraft:container/furnace/burn_progress',
   'minecraft:container/blast_furnace/lit_progress',
@@ -136,4 +169,30 @@ export const H3_ASSETS = Object.freeze([
         [false, true].map((blinking) =>
           `minecraft:hud/heart/${prefix}${hardcore ? 'hardcore_' : ''}${half}${blinking ? '_blinking' : ''}`)))),
   ...H3_CONTAINER_ASSETS,
+]);
+
+/** H4 控件层：按钮/输入框/滑杆/复选框；九宫格元数据在 manifest 的 meta.gui.scaling。 */
+export const H4_ASSETS = Object.freeze([
+  'minecraft:widget/button', 'minecraft:widget/button_highlighted', 'minecraft:widget/button_disabled',
+  'minecraft:widget/text_field', 'minecraft:widget/text_field_highlighted',
+  'minecraft:widget/slider', 'minecraft:widget/slider_highlighted',
+  'minecraft:widget/slider_handle', 'minecraft:widget/slider_handle_highlighted',
+  'minecraft:widget/checkbox', 'minecraft:widget/checkbox_highlighted',
+  'minecraft:widget/checkbox_selected', 'minecraft:widget/checkbox_selected_highlighted',
+  ...['pink', 'blue', 'red', 'green', 'yellow', 'purple', 'white'].flatMap((c) => [
+    `minecraft:boss_bar/${c}_background`, `minecraft:boss_bar/${c}_progress`,
+  ]),
+  ...['notched_6', 'notched_10', 'notched_12', 'notched_20'].flatMap((o) => [
+    `minecraft:boss_bar/${o}_background`, `minecraft:boss_bar/${o}_progress`,
+  ]),
+  'minecraft:toast/system', 'minecraft:toast/advancement', 'minecraft:toast/recipe', 'minecraft:toast/now_playing',
+  'minecraft:icon/music_notes',
+  'minecraft:container/inventory/effect_background',
+  'minecraft:container/inventory/effect_background_ambient',
+  'minecraft:hud/locator_bar_background',
+  'minecraft:hud/locator_bar_arrow_up', 'minecraft:hud/locator_bar_arrow_down',
+  'minecraft:hud/locator_bar_dot/default_0', 'minecraft:hud/locator_bar_dot/default_1',
+  'minecraft:hud/locator_bar_dot/default_2', 'minecraft:hud/locator_bar_dot/default_3',
+  'minecraft:mob_effect/speed', 'minecraft:mob_effect/regeneration',
+  'minecraft:mob_effect/night_vision', 'minecraft:mob_effect/absorption', 'minecraft:mob_effect/poison',
 ]);

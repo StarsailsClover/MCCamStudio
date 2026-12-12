@@ -21,6 +21,12 @@ const screen = kv('screen') || 'crafting_table';
 const lit = kv('lit') || '0.65';
 const burn = kv('burn') || '0.45';
 const storage = kv('storage') || '5';
+const tab = kv('tab') || '0';
+const scroll = kv('scroll') || '0';
+const overlay = kv('overlay') || 'effects';
+const boss = kv('boss') || '0.72';
+const slide = kv('slide') || '1';
+const yaw = kv('yaw') || '0';
 
 const MIME = {
   '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png',
@@ -59,7 +65,7 @@ page.on('console', (m) => { if (m.type() === 'error') console.log('CONSOLE', m.t
 page.on('response', (r) => {
   if (r.status() >= 400) console.log('HTTP', r.status(), r.url().replace(/^http:\/\/[^/]+/, ''));
 });
-const base = `http://127.0.0.1:${server.address().port}/hud.html?mode=${encodeURIComponent(mode)}&scale=${encodeURIComponent(scale)}&slot=${encodeURIComponent(slot)}&screen=${encodeURIComponent(screen)}&lit=${encodeURIComponent(lit)}&burn=${encodeURIComponent(burn)}&storage=${encodeURIComponent(storage)}`;
+const base = `http://127.0.0.1:${server.address().port}/hud.html?mode=${encodeURIComponent(mode)}&scale=${encodeURIComponent(scale)}&slot=${encodeURIComponent(slot)}&screen=${encodeURIComponent(screen)}&lit=${encodeURIComponent(lit)}&burn=${encodeURIComponent(burn)}&storage=${encodeURIComponent(storage)}&tab=${encodeURIComponent(tab)}&scroll=${encodeURIComponent(scroll)}&overlay=${encodeURIComponent(overlay)}&boss=${encodeURIComponent(boss)}&slide=${encodeURIComponent(slide)}&yaw=${encodeURIComponent(yaw)}`;
 await page.goto(base, { waitUntil: 'load' });
 await page.waitForFunction('window.__hudReady === true', { timeout: 60000 });
 const err = await page.evaluate(() => window.__hudError || '');

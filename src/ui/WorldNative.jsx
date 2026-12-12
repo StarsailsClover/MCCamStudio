@@ -18,6 +18,7 @@ import { encodeCanvas } from '../lib/encode.js';
 import { attachPlayerController } from '../world/controller.js';
 import { defaultInventory } from '../world/inventory.js';
 import Hotbar from '../world/Hotbar.jsx';
+import InventoryScreen from '../world/InventoryScreen.jsx';
 import WorldTrack from './WorldTrack.jsx';
 import { Globe, Sun, Crosshair, Camera, Image as ImageIcon, RefreshCw, RotateCw, Gauge, Layers, Package, PersonStanding, Upload, AudioLines, Clapperboard } from './icons.jsx';
 
@@ -71,6 +72,7 @@ export default function WorldNative({ node, ctx }) {
   const playRef = useRef(false);
   const padRef = useRef(null);
   const invRef = useRef(null);
+  const skinPixelsRef = useRef(null);
   if (!invRef.current) invRef.current = defaultInventory();
 
   const [prefer, setPrefer] = useState('auto');
@@ -106,6 +108,7 @@ export default function WorldNative({ node, ctx }) {
   const [playMode, setPlayMode] = useState(false);
   const [hbVersion, setHbVersion] = useState(0);
   const [digPct, setDigPct] = useState(0);
+  const [invOpen, setInvOpen] = useState(false);
   const [playing, setPlaying] = useState(true);
   const [stageTime, setStageTime] = useState(0);
   const playingRef = useRef(true);
@@ -340,7 +343,7 @@ export default function WorldNative({ node, ctx }) {
   const applySkin = async () => {
     const scene = sceneRef.current;
     if (!scene) return;
-    try { scene.setSkin(await fetchSkin(skin)); setStatus('皮肤已更新 · ' + skin); }
+    try { const pixels = await fetchSkin(skin); scene.setSkin(pixels); skinPixelsRef.current = pixels; setStatus('皮肤已更新 · ' + skin); }
     catch (e) { setStatus('皮肤失败：' + e.message); }
   };
   const uploadSkin = async (e) => {
@@ -541,6 +544,7 @@ export default function WorldNative({ node, ctx }) {
       sceneRef.current?.digCancel?.();
       setDigPct(0);
       document.exitPointerLock?.();
+      setInvOpen(false);
       setPlayMode(false);
       delete window.__wnPad;
       return;
@@ -549,6 +553,41 @@ export default function WorldNative({ node, ctx }) {
     setTimeout(() => canvasRef.current?.requestPointerLock?.(), 0);
   };
 
+  /* 背包开合与旧世界页同口径：E 开、E/Esc 关；打开时暂停操控并放开指针锁。 */
+  useEffect(() => {
+    if (!playMode) { setInvOpen(false); return undefined; }
+    const onKey = (e) => {
+      if (e.code === 'KeyE' && !e.repeat) {
+        e.preventDefault();
+        setInvOpen((v) => !v);
+      } else if (e.code === 'Escape') {
+        setInvOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [playMode]);
+
+  /* 背包屏的正面小人要同一张皮肤；世界首帧不一定经过「取皮肤」按钮，先取默认角色。 */
+  useEffect(() => {
+    let alive = true;
+    fetchSkin('character').then((pixels) => {
+      if (!alive) return;
+      skinPixelsRef.current = pixels;
+      setHbVersion((v) => v + 1);
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!playMode || !padRef.current) return;
+    padRef.current.setPaused(invOpen);
+    if (invOpen) {
+      document.exitPointerLock?.();
+      setHbVersion((v) => v + 1);
+    }
+  }, [invOpen, playMode]);
+
   /* 无头钩子：断言/截图只读这里，不靠翻 DOM 猜状态 */
   useEffect(() => {
     window.__worldNative = () => ({ ready, backend, stats, scene: sceneRef.current, paste: pasteStructure,
@@ -556,9 +595,9 @@ export default function WorldNative({ node, ctx }) {
       trackOpen, playing, time: stageTime, trackData,
       setTrack: (tr) => { applyTrackData(tr); setTrackOpen(true); setPlaying(false); clockRef.current.t = 0; setStageTime(0); },
       voice: voice && { name: voice.name, n: voice.n, dur: voice.dur }, speaking,
-      play: playMode, pad: !!padRef.current, hotbar: invRef.current.slots.slice(0, 9).map((s) => s && { id: s.id, count: s.count }) });
+      play: playMode, invOpen, pad: !!padRef.current, hotbar: invRef.current.slots.slice(0, 9).map((s) => s && { id: s.id, count: s.count }) });
     return () => { delete window.__worldNative; };
-  }, [ready, backend, stats, track, voice, speaking, trackOpen, playing, stageTime, trackData, playMode, hbVersion]);
+  }, [ready, backend, stats, track, voice, speaking, trackOpen, playing, stageTime, trackData, playMode, invOpen, hbVersion]);
   return (
     <div className="world-panel">
       <AreaHeader
@@ -606,6 +645,15 @@ export default function WorldNative({ node, ctx }) {
               />
               <div className="wn-play-hint">点击画面锁定鼠标 · WASD / Shift / Ctrl · 左键挖打 · 右键放置 · 1–9 / 滚轮换格 · Esc 释放</div>
             </div>
+          ) : null}
+          {playMode && invOpen ? (
+            <InventoryScreen
+              inv={invRef.current}
+              skinPixels={skinPixelsRef.current}
+              version={hbVersion}
+              onChange={() => setHbVersion((v) => v + 1)}
+              onClose={() => setInvOpen(false)}
+            />
           ) : null}
           {!ready && status ? <div className="wn-empty">{status}</div> : null}
           {busy ? (

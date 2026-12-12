@@ -14,11 +14,11 @@
       <div class="hud-brand">
         <span class="hud-mark"></span>
         <strong>HUDStudio</strong>
-        <span class="hud-tag">H3 · 26.4 GUI</span>
+        <span class="hud-tag">H4 · 26.4 GUI</span>
       </div>
       <div class="hud-top-meta">
         <span id="asset-count">assets…</span>
-        <span>GUI 320×240</span>
+        <span id="gui-size">GUI 320×240</span>
       </div>
     </header>
 
@@ -27,10 +27,12 @@
         <section class="hud-block">
           <h2>预览</h2>
           <div class="hud-seg" role="group" aria-label="预览类型">
-            <button type="button" data-mode="hud">状态 HUD</button>
-            <button type="button" data-mode="hotbar">快捷栏</button>
-            <button type="button" data-mode="inventory">物品栏</button>
+            <button type="button" data-mode="hud">状态</button>
+            <button type="button" data-mode="hotbar">快捷</button>
+            <button type="button" data-mode="inventory">物品</button>
             <button type="button" data-mode="container">容器</button>
+            <button type="button" data-mode="widgets">控件</button>
+            <button type="button" data-mode="overlays">叠加</button>
           </div>
         </section>
 
@@ -59,6 +61,9 @@
               <option value="dropper">投掷器</option>
               <option value="brewing_stand">酿造台</option>
             </optgroup>
+            <optgroup label="创造模式">
+              <option value="creative">创造模式物品栏</option>
+            </optgroup>
             <optgroup label="坐骑">
               <option value="horse">马 / 羊驼</option>
               <option value="nautilus">鹦鹉螺</option>
@@ -82,11 +87,43 @@
             <label class="hud-row" for="burn"><span>烧炼</span><output id="burn-out">0.45</output></label>
             <input id="burn" type="range" min="0" max="1" step="0.01" value="0.45" />
           </div>
+          <div id="creative-controls" hidden>
+            <label class="hud-row" for="creative-tab"><span>标签页</span></label>
+            <select id="creative-tab"></select>
+            <label class="hud-row" for="creative-scroll"><span>滚动</span><output id="creative-scroll-out">0.00</output></label>
+            <input id="creative-scroll" type="range" min="0" max="1" step="0.01" value="0" />
+          </div>
           <div id="horse-controls" hidden>
             <label class="hud-row" for="storage"><span>储物列</span><output id="storage-out">5</output></label>
             <input id="storage" type="range" min="0" max="5" step="1" value="5" />
           </div>
           <p class="hud-hint">背景按 Screen 可见区 blit；槽位来自对应 Menu；熔炉火焰/进度来自 AbstractFurnaceScreen。</p>
+        </section>
+
+        <section class="hud-block" id="overlay-controls" hidden>
+          <h2>叠加层</h2>
+          <label class="hud-row" for="overlay-kind"><span>场景</span></label>
+          <select id="overlay-kind">
+            <option value="boss">Boss 条</option>
+            <option value="effects">效果图标</option>
+            <option value="toasts">Toast</option>
+            <option value="locator">定位条</option>
+          </select>
+          <label class="hud-row" for="boss-progress"><span>Boss 进度</span><output id="boss-progress-out">0.72</output></label>
+          <input id="boss-progress" type="range" min="0" max="1" step="0.01" value="0.72" />
+          <label class="hud-row" for="toast-slide"><span>Toast 滑入</span><output id="toast-slide-out">1.00</output></label>
+          <input id="toast-slide" type="range" min="0" max="1" step="0.01" value="1" />
+          <label class="hud-row" for="waypoint-yaw"><span>定位 yaw</span><output id="waypoint-yaw-out">0°</output></label>
+          <input id="waypoint-yaw" type="range" min="-60" max="60" step="1" value="0" />
+          <p class="hud-hint">Boss 条 182×5 / 行距 19；效果列贴容器右侧；Toast 从右滑入；定位点 ±60°。只画样例，不追踪实体/队列。</p>
+        </section>
+
+        <section class="hud-block" id="widget-controls" hidden>
+          <h2>控件</h2>
+          <label class="hud-row" for="widget-width"><span>宽度</span><output id="widget-width-out">200</output></label>
+          <input id="widget-width" type="range" min="80" max="280" step="10" value="200" />
+          <label class="hud-check"><input id="widget-focus" type="checkbox" checked /> 输入框聚焦</label>
+          <p class="hud-hint">按钮/输入框/滑杆/复选框按 26.4 widget sprite + nine_slice 元数据绘制；点击与文本编辑归 UI 线。</p>
         </section>
 
         <section class="hud-block" id="hotbar-controls">
@@ -152,7 +189,7 @@
 
         <section class="hud-block hud-notes">
           <h2>边界</h2>
-          <p>H2 交付快捷栏与玩家物品栏；H3 交付生命/护甲/饥饿/氧气/经验条与准星。物品图标与玩家 3D 预览留给玩法线和实体线。</p>
+          <p>H2 交付快捷栏与玩家物品栏；H3 交付状态条与准星；H4 交付控件与 Boss/效果/Toast/定位条叠加层。物品图标与玩家 3D 预览留给玩法线和实体线。</p>
           <p>资产：<code>public/hud/assets.json</code>；绘制：<code>src/hud/draw.js</code>。</p>
         </section>
       </aside>

@@ -1,8 +1,8 @@
 # HUDStudio 锚点
 
-状态：**H1 资产真值、H2 快捷栏 + 玩家物品栏、H3 状态条/准星、H3.6 全部标准容器 + 熔炉进度、H3.7 马/鹦鹉螺坐骑容器、H5 资源包/组合定义导出完成**。写于 2026-12-12，基线 `26.2.0-alpha.56`。
+状态：**H1 资产真值、H2 快捷栏 + 玩家物品栏、H3 状态条/准星、H3.6 全部标准容器 + 熔炉进度、H3.7 马/鹦鹉螺坐骑容器、H3.8 创造模式物品栏、H4.0 基础控件、H4.1 Boss/效果/Toast/定位条叠加层完成、H5 资源包/组合定义导出完成**。写于 2026-12-12，基线 `26.2.0-alpha.58`。
 
-当前已落地：`public/hud/gui/**`（572 PNG / 55 mcmeta / 48 个九宫格）、`public/hud/assets.json`、`src/hud/catalog.js`（29 条人工命名）、`public/hud/curated.json`、`src/ui/HudStudio.jsx`（UI 线第八工作区），以及 H2 的 `src/hud/layout.js` / `assets.js` / `draw.js` 与独立验收页 `hud.html`。H3 已落生命/护甲/饥饿/氧气/经验条与准星；H3.6 已补齐 26 个标准容器 id 的布局与背景绘制（含熔炉燃烧/烧炼进度），H3.7 补马/鹦鹉螺坐骑容器，合计 28 个 id。UI 工作区的槽位蒙版已改为消费上游 `inventoryLayout()` / `containerLayout()`，不再保留第二套坐标。H5 已落地 `src/hud/compose.js` / `src/hud/pack.js`：所选资产或当前分类可导出原版路径资源包（PNG + .mcmeta），九宫格/槽位/动画元数据可导出定义 JSON，9 格快捷栏与状态条可导出组合 JSON；动画资产已从只显示首帧改为按帧表循环播放。
+当前已落地：`public/hud/gui/**`（572 PNG / 55 mcmeta / 48 个九宫格）+ `public/hud/mob_effect/**`（41 个 18×18 状态图标，单独 manifest 表，不计入 GUI 572）、`public/hud/assets.json`、`src/hud/catalog.js`（29 条人工命名）、`public/hud/curated.json`、`src/ui/HudStudio.jsx`（UI 线第八工作区），以及 H2 的 `src/hud/layout.js` / `assets.js` / `draw.js` 与独立验收页 `hud.html`。H3 已落生命/护甲/饥饿/氧气/经验条与准星；H3.6 已补齐 26 个标准容器 id 的布局与背景绘制（含熔炉燃烧/烧炼进度），H3.7 补马/鹦鹉螺坐骑容器，合计 28 个 id。UI 工作区的槽位蒙版已改为消费上游 `inventoryLayout()` / `containerLayout()`，不再保留第二套坐标。H5 已落地 `src/hud/compose.js` / `src/hud/pack.js`：所选资产或当前分类可导出原版路径资源包（PNG + .mcmeta），九宫格/槽位/动画元数据可导出定义 JSON，9 格快捷栏与状态条可导出组合 JSON；动画资产已从只显示首帧改为按帧表循环播放。
 
 HUDStudio 是第四条资产线：把 26.4 的 HUD、物品栏/容器界面、原版控件从客户端资源里取出，
 做成可预览、可组合、可导出的 2D GUI 资产。**不是玩法线**，也不接管 UI 线的外壳与交互。
@@ -215,7 +215,7 @@ drawHotbar(ctx, { assets, guiWidth: 320, guiHeight: 240, selectedSlot: 2 });
   - 进度：24×16，`pixels=ceil(burn*24)`，自左向右裁剪；dest `(x+79, y+34)`。
   - 三个炉子分别使用 `minecraft:container/{furnace,blast_furnace,smoker}/...` sprite。
 - `hud.html` 的「容器」模式扩成 28 项选择，并带燃烧/烧炼滑杆；截图覆盖熔炉、漏斗、信标、商人、锻造台、酿造台等。
-- 仍未做：创造模式物品栏、信标效果标签与按钮、商人交易列表、容器内文字输入框；坐骑的实体预览与马/鹦鹉螺自定义名称见 H3.7。
+- 仍未做：信标效果标签与按钮、商人交易列表、容器内文字输入框；坐骑的实体预览与马/鹦鹉螺自定义名称见 H3.7。
 
 ### H3.7 马 / 鹦鹉螺坐骑容器（已完成，alpha.55）
 
@@ -232,12 +232,53 @@ drawHotbar(ctx, { assets, guiWidth: 320, guiHeight: 240, selectedSlot: 2 });
 - 左侧黑色区域是原版实体预览区；HUDStudio 只画容器资产，不画实体/假马，实体渲染留给实体线。
 - 未做：坐骑自定义显示名（当前用 `Horse` / `Nautilus` 占位）、真实 `inventoryColumns` 由玩法状态驱动、坐骑属性面板。
 
+### H3.8 创造模式物品栏（已完成，alpha.56）
+
+- 源码依据 26.4 `CreativeModeInventoryScreen` / `ItemPickerMenu` / `CreativeModeTabs`：
+  - 背景 195×136；物品格 5×9，从 `(9,18)` 起、步进 18；玩家快捷栏 `(9,112)`。
+  - 顶栏 `y=-28`、底栏 `y=132`；tab 26×32、间距 1，左组从 `leftPos` 排、右组从 `leftPos+195-rightWidth` 排。
+  - 14 个 tab：顶部 Building Blocks/Colored Blocks/Natural Blocks/Functional Blocks/Redstone Blocks，右侧 Hotbar/Search；
+    底部 Tools & Utilities/Combat/Food & Drinks/Ingredients/Spawn Eggs，右侧 Operator Utilities/Inventory。
+  - 滚动条 `(175,18)` 12×15，轨道高 112，thumb y = `18 + (112-15)*scroll`。
+  - 搜索框 `(82,6)` 80×9，仅 search tab 可见；背景图 `tab_item_search` 已烘焙输入框。
+  - Inventory tab 的 41 个槽：四护甲 `(54,6)/(54,33)/(81,6)/(81,33)`、副手 `(35,20)`、主背包 3×9 `(9,54)`、快捷栏 `(9,112)`。
+- `creativeLayout(guiWidth, guiHeight, { selectedTab = 0, scroll = 0 })`：
+  返回 `tabs`、`selectedTab`、`texture`、`title`、`searchBox`、`scrollbar`、`grid`、`hotbar`、`all`。
+- `drawCreativeInventory(ctx, { assets, selectedTab, scroll, items, tabIcons, searchText })`：
+  - 先画未选中 tab，再画选中 tab 的背景，最后画选中 tab；背景会盖住 tab 与屏幕重叠的 4 px。
+  - 背景按 tab 切换 `tab_items` / `tab_item_search` / `tab_inventory`。
+  - `tabIcons` 是调用方传入的 16×16 图标（ItemStudio/UI 线），HUD 层不伪造物品图标。
+  - 不实现搜索过滤、物品内容、拖拽；这些归玩法/UI 线。
+- `hud.html` 容器模式新增 `creative`，带 14 tab 下拉与滚动滑杆；截图 `out/hud-creative*.png`。
+
+
 ### H4 控件与叠加层
 
-- 按钮/输入框/滑块/页签；Boss 条、效果图标、Toast、定位条、旁观者。
-- 九宫格与 tint 在这层统一，不在每个界面里重复写。
+- H4.0 已落 `src/hud/widgets.js`：
+  - `drawNineSlice` 直接读 manifest 的 `meta.gui.scaling.border`（数字或 left/top/right/bottom 对象）。
+  - Button 200×20，`widget/button{,_highlighted,_disabled}`，border=3；文字居中。
+  - EditBox 200×20，`widget/text_field{,_highlighted}`，border=1；文本起点 `x+4`、垂直居中，提示色 `0x707070`、正文色 `0xE0E0E0`。
+  - Slider 200×20，`widget/slider{,_highlighted}`；handle 8×20，x=`x + floor(value*(w-8))`。
+  - Checkbox 20×20 四态；`widgetShowcaseLayout` / `drawWidgetShowcase` 给独立验收页用。
+- `hud.html` 新增「控件」模式，宽度 80–280 与聚焦开关；截图 `out/hud-widgets.png`。
+- H4.1 已落 `layout.js` / `draw.js` 的 Boss 条、背包侧效果列、Toast 栈、定位条：
+  - Boss 条：`bossBarLayout` / `drawBossBars`。182×5、x=`guiWidth/2-91`、y=12、每条 +19；
+    只画到 `guiHeight/3`；7 色背景/进度 + 4 组 notched overlay；标题居中、`y-9`；进度 `floor(progress*182)`。
+  - 效果列：`effectsLayout` / `drawEffectsPanel`。贴容器右侧 2px；可用宽 <32 不画；
+    `space<120` 只留 32 宽图标列，否则 `space-7`；行距 33，超过 5 个时 `132/(n-1)`；
+    背景 `effect_background{,_ambient}` 九宫格，图标 18×18 在 `+7,+7`，名字/时长在 `+32,+7/+16`。
+  - Toast：`toastLayout` / `drawToasts`。默认 160×32；x=`guiWidth-width*visiblePortion`，
+    y=`slot*height`；System 宽 `max(160,最长行)+30`、高 `20+(titleLines-1)*12+max(1,messageLines)*12`，
+    文字 x=18；Advancement/Recipe 160×32；Now Playing 固定右上，宽 `30+text+7`、高 30。
+  - 定位条：`locatorBarLayout` / `drawLocatorBar`。背景 182×5，居中、`y=guiHeight-29`；
+    点 9×9，`x=ceil((guiWidth-9)/2)+floor(yaw*173/2/60)`，`y=top-2`；
+    箭头 7×5，`x=dotX+1`，上 `top-6`、下 `top+6`；±60° 外不画。
+- `hud.html` 新增「叠加」模式，480×320 预览、场景下拉、Boss 进度/Toast 滑入/定位 yaw 滑杆；
+  截图 `out/hud-overlay-{boss,effects,toasts,locator}.png`。
+- `drawNineSlice` 按 26.4 `blitNineSlicedSprite` 把每条边夹到目标宽/高的一半；SystemToast 32 高时 top 30→16。
+- 仍未做：旁观者菜单、工具提示/玩家列表等其它叠加层；页签/滚动列表的通用控件；文本输入/焦点/点击。
 
-### H5 导出与交接（已完成，alpha.56）
+### H5 导出与交接（已完成，alpha.58）
 
 - `src/hud/pack.js` 把当前选中资产或当前分类按 jar 内 `assets/minecraft/textures/gui/**` 路径写回 zip；`pack.mcmeta` / `README.txt` 齐全，九宫格 `gui.scaling` 与动画 `animation` 写进同名 `.mcmeta`。
 - `src/hud/compose.js` 输出 `mccs:hud-compose@1`（9 格快捷栏、心/饥饿 full|half|empty、经验、选中槽、容器槽位）和 `mccs:hud-definition@1`（九宫格 border、预览尺寸、动画、槽位）。
@@ -257,7 +298,7 @@ drawHotbar(ctx, { assets, guiWidth: 320, guiHeight: 240, selectedSlot: 2 });
 
 ## 8. 风险与边界
 
-- **坐标已落盘**：`public/hud/`、`assets.json` 与 `src/hud/layout.js` 已可用；H2 覆盖快捷栏与玩家物品栏，H3.6 覆盖 26 个标准容器与三个炉子的进度，H3.7 覆盖马/鹦鹉螺坐骑容器。
+- **坐标已落盘**：`public/hud/`、`assets.json` 与 `src/hud/layout.js` 已可用；H2 覆盖快捷栏与玩家物品栏，H3.6 覆盖 26 个标准容器与三个炉子的进度，H3.7 覆盖马/鹦鹉螺坐骑容器，H3.8 覆盖创造模式物品栏，H4.0 覆盖基础控件。
 - **GUI 缩放**：窗口尺寸、GUI scale、设备像素比三者混用会得到「看起来差不多但差 1 px」的结果；
   统一在 GUI 像素层算，最后只做整数放大。
 - **容器不只是贴图**：槽位、标题、玩家背包区、按钮都有原版坐标；只抽 PNG 不做布局等于没做。
@@ -267,13 +308,14 @@ drawHotbar(ctx, { assets, guiWidth: 320, guiHeight: 240, selectedSlot: 2 });
 
 ## 9. 已落地的 UI 切片
 
-- 第八工作区「界面」：`src/ui/HudStudio.jsx`，左栏全量 572 项资产（HUD 84 / 容器 155 / 控件 135 / 其他 198），带搜索；中间像素预览（棋盘/深/浅底、1–8×）；容器 `screen` 资产可切「裁可见区 / 全景」，裁切只取左上 blit 区，尺寸按布局自适应（176×166、176×222、176×167、230×219、276×166 等）。
+- 第八工作区「界面」：`src/ui/HudStudio.jsx`，左栏 572 项 GUI 资产（HUD 84 / 容器 155 / 控件 135 / 其他 198）+ 41 个状态效果图标（独立「效果」分类），带搜索；中间像素预览（棋盘/深/浅底、1–8×）；容器 `screen` 资产可切「裁可见区 / 全景」，裁切只取左上 blit 区，尺寸按布局自适应（176×166、176×222、176×167、230×219、276×166 等）。
 - 槽位蒙版直接消费 `inventoryLayout()` / `containerLayout()`：物品栏 46、工作台 46、熔炉 39、箱子 54 90、潜影盒 63、漏斗 41、信标 37、村民交易 39；`18×18` 底框 + `16×16` 物品区，不再维护第二套坐标。布局层 28 个 id 全有坐标；UI 已补「布局」选择器：generic_54 可切 `chest_1..chest_6`，dispenser 可切 `dropper`，villager 映射 `merchant`。箱子少于 6 行时按 Screen 两段 blit（顶段 `rows*18+17` + 玩家区），不再直接裁整张 generic_54。
 - 右栏属性、九宫格/动画元数据、快捷栏组合、导出与使用约定；快捷栏组合改为真实状态（心/饥饿/经验/选中槽滑杆），动画资产用 Canvas 按 `.mcmeta` 帧表循环；`__hudStudio.select(id)` 可跨分类选资产，`selectLayout(id)` 可切箱子行数/投掷器，`layout()` 返回当前容器的 `w/h/slots`，`exportSelected()` 可无下载地产出一个 zip 供验收。
 - 29 条人工命名在 `src/hud/catalog.js`，按 jar 内 `source` 对齐全量 manifest；其余资产回退到文件名。
 - 入口接线：`src/state/layout.js`（`界面` → `hud`）、`TopBar`、`AreaTree`、`App.jsx`。
+- H4.1 叠加层截图：`out/hud-overlay-boss.png`、`out/hud-overlay-effects.png`、`out/hud-overlay-toasts.png`、`out/hud-overlay-locator.png`（480×320 画布，2×）。
 - 回归：`scripts/ui-assert.mjs` 的「界面」用例覆盖 4 分类、≥80 行、236/286 双栏、364px 预览、画布高、4 个导出按钮、4 个组合滑杆、10 颗心、动画 canvas 28×20，并真实 fetch 选中 hotbar 打一次 zip。
-- 截图：`docs/assets/hud.png`（HUD 资产浏览器）、`docs/assets/hud-container.png`（箱子 54，176×222 + 90 槽位）、`docs/assets/hud-villager.png`（村民交易，276×166 + 39 槽位）、`docs/assets/hud-chest3.png`（箱子 3 行，176×168 + 63 槽位，两段 blit）、`docs/assets/hud-export.png`（导出区 + 组合滑杆）、`docs/assets/hud-anim.png`（2 帧定位箭头），均 1440×900、alpha.56；alpha.55 旧图归档在 `docs/assets/archive/alpha.55/`。
+- 截图：`docs/assets/hud.png`（HUD 资产浏览器）、`docs/assets/hud-container.png`（箱子 54，176×222 + 90 槽位）、`docs/assets/hud-villager.png`（村民交易，276×166 + 39 槽位）、`docs/assets/hud-chest3.png`（箱子 3 行，176×168 + 63 槽位，两段 blit）、`docs/assets/hud-export.png`（导出区 + 组合滑杆）、`docs/assets/hud-anim.png`（2 帧定位箭头）、`docs/assets/hud-effects.png`（41 个状态效果图标），均 1440×900、alpha.58；alpha.55 旧图归档在 `docs/assets/archive/alpha.55/`。
 - 资产清单：`public/hud/assets.json`（`npm run hud:assets`）；精选清单 `public/hud/curated.json`（`npm run hud:curated`）。
 
 ## 10. 交接给 UI 线

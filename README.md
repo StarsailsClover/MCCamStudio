@@ -21,7 +21,7 @@ npm run build          # static bundle in dist/
 Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x, y, z, yaw)`,
 `window.__fog(near, far)`, `window.__world()`, `window.__sec(s)`, `window.__exportB64()`.
 
-## What works today (v26.2.0-alpha.56)
+## What works today (v26.2.0-alpha.58)
 
 - **Real save → real geometry.** Region files are parsed (header table, zlib chunk, NBT), sections become a
   6-face-culled mesh with per-corner AO, one VAO per chunk. Radius 4 on the bundled save:
@@ -123,7 +123,7 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
 - **World workspace (native stage).** A seventh tab owns its own `WorldScene` and canvas: backend picker,
   radius load, day cycle, X/Y/Z teleport, skin apply/upload, orbit camera, current-frame PNG and BVH import.
   **Enter 操控** attaches the shared player controller in-place: WASD / sprint / sneak, mouse-look, dig/attack/place,
-  hotbar keys and wheel, with a crosshair, dig meter and 9-slot hotbar over the stage; leaving disposes every listener.
+  hotbar keys and wheel, with a crosshair, dig meter and 9-slot hotbar over the stage; **E** opens the native 176×166 inventory screen (`InventoryScreen` + `inventoryLayout` + `skinDoll`), pauses the controller and releases pointer lock, then E/Esc resumes. Leaving disposes every listener.
   WebGPU device loss falls back to WebGL2 by remounting the canvas. Video tracking, voice, 30/60 fps export
   and structure paste are native. The old WorldApp page is frozen and unsupported.
 - **Entity workspace.** A sixth workspace renders the real humanoid rig (head / body / arms / legs, 42 quads)

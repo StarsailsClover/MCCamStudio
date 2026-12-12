@@ -5,6 +5,7 @@
   "source": "assets/minecraft/textures/gui/",
   "generatedBy": "scripts/bake-hud.mjs",
   "count": 572,
+  "effectCount": 41,
   "mcmetaCount": 55,
   "assets": [
     {
@@ -7557,6 +7558,459 @@
       ],
       "sha256": "3e44abea010ab0a4c344c638e4688001cdda3bd7f9c6b847797327108b69603c",
       "meta": null
+    }
+  ],
+  "effects": [
+    {
+      "id": "minecraft:mob_effect/absorption",
+      "kind": "effect",
+      "path": "hud/mob_effect/absorption.png",
+      "source": "assets/minecraft/textures/mob_effect/absorption.png",
+      "size": [
+        18,
+        18
+      ],
+      "sha256": "db5d2c4bfe063b8a9028e5038c75462a58d2b5473bede52ba12b91604d243168"
+    },
+    {
+      "id": "minecraft:mob_effect/bad_omen",
+      "kind": "effect",
+      "path": "hud/mob_effect/bad_omen.png",
+      "source": "assets/minecraft/textures/mob_effect/bad_omen.png",
+      "size": [
+        18,
+        18
+      ],
+      "sha256": "5b9875ac4ae397a5ceecd0c51197b66783fc8a9f8eb1051307799b6d488a2971"
+    },
+    {
+      "id": "minecraft:mob_effect/blindness",
+      "kind": "effect",
+      "path": "hud/mob_effect/blindness.png",
+      "source": "assets/minecraft/textures/mob_effect/blindness.png",
+      "size": [
+        18,
+        18
+      ],
+      "sha256": "e6614709d980df628fda8b8703229b0e256b81fbf6d15b38a72c864cbf35a54c"
+    },
+    {
+      "id": "minecraft:mob_effect/breath_of_the_nautilus",
+      "kind": "effect",
+      "path": "hud/mob_effect/breath_of_the_nautilus.png",
+      "source": "assets/minecraft/textures/mob_effect/breath_of_the_nautilus.png",
+      "size": [
+        18,
+        18
+      ],
+      "sha256": "afe43d4b64960768b97187af96ade37b70605b084032603b5839affde40c9c44"
+    },
+    {
+      "id": "minecraft:mob_effect/conduit_power",
+      "kind": "effect",
+      "path": "hud/mob_effect/conduit_power.png",
+      "source": "assets/minecraft/textures/mob_effect/conduit_power.png",
+      "size": [
+        18,
+        18
+      ],
+      "sha256": "ec9216ac8f1b6dbdb62731d28a93d47bf5b93c139305cadb3c48c18ae2d76304"
+    },
+    {
+      "id": "minecraft:mob_effect/darkness",
+      "kind": "effect",
+      "path": "hud/mob_effect/darkness.png",
+      "source": "assets/minecraft/textures/mob_effect/darkness.png",
+      "size": [
+        18,
+        18
+      ],
+      "sha256": "06c656022a52e72dca3dc3dea721c21f2d65aa0d618127a9995f4d751cefc775"
+    },
+    {
+      "id": "minecraft:mob_effect/dolphins_grace",
+      "kind": "effect",
+      "path": "hud/mob_effect/dolphins_grace.png",
+      "source": "assets/minecraft/textures/mob_effect/dolphins_grace.png",
+      "size": [
+        18,
+        18
+      ],
+      "sha256": "7b346976b32630fb6505aef9e549fcbdc1e5934d4485ea42862f4070187012a9"
+    },
+    {
+      "id": "minecraft:mob_effect/fire_resistance",
+      "kind": "effect",
+      "path": "hud/mob_effect/fire_resistance.png",
+      "source": "assets/minecraft/textures/mob_effect/fire_resistance.png",
+      "size": [
+        18,
+        18
+      ],
+      "sha256": "df4d3bded7518b70b50e80e5e87545f62c9b287729067b2f12892bd28acfaf36"
+    },
+    {
+      "id": "minecraft:mob_effect/freezing",
+      "kind": "effect",
+      "path": "hud/mob_effect/freezing.png",
+      "source": "assets/minecraft/textures/mob_effect/freezing.png",
+      "size": [
+        18,
+        18
+      ],
+      "sha256": "bc11a1871bb0afa7c6acf7de23d840d4a2d01a7a941a6b95683076f32b727ea2"
+    },
+    {
+      "id": "minecraft:mob_effect/glowing",
+      "kind": "effect",
+      "path": "hud/mob_effect/glowing.png",
+      "source": "assets/minecraft/textures/mob_effect/glowing.png",
+      "size": [
+        18,
+        18
+      ],
+      "sha256": "99a3ebdb6109368148a64f22d6985a49446c4a8b46e09bfebff5bab7174759b2"
+    },
+    {
+      "id": "minecraft:mob_effect/haste",
+      "kind": "effect",
+      "path": "hud/mob_effect/haste.png",
+      "source": "assets/minecraft/textures/mob_effect/haste.png",
+      "size": [
+        18,
+        18
+      ],
+      "sha256": "a60bfc0cbe80713de63b4cfea69a0cd9640475e12da661cea495dad6592903b8"
+    },
+    {
+      "id": "minecraft:mob_effect/health_boost",
+      "kind": "effect",
+      "path": "hud/mob_effect/health_boost.png",
+      "source": "assets/minecraft/textures/mob_effect/health_boost.png",
+      "size": [
+        18,
+        18
+      ],
+      "sha256": "f6084cd02161f3b5b535b8926b475315abaa901af7c693f6416b2008097b3742"
+    },
+    {
+      "id": "minecraft:mob_effect/hero_of_the_village",
+      "kind": "effect",
+      "path": "hud/mob_effect/hero_of_the_village.png",
+      "source": "assets/minecraft/textures/mob_effect/hero_of_the_village.png",
+      "size": [
+        18,
+        18
+      ],
+      "sha256": "06119e021c9e48668c8e04638719f458fa59b96b635260add4eae1b00de6dc24"
+    },
+    {
+      "id": "minecraft:mob_effect/hunger",
+      "kind": "effect",
+      "path": "hud/mob_effect/hunger.png",
+      "source": "assets/minecraft/textures/mob_effect/hunger.png",
+      "size": [
+        18,
+        18
+      ],
+      "sha256": "4ccba7e988b5efd1fc6cf515217d033880c7d94ff65881d385530188c1e230a9"
+    },
+    {
+      "id": "minecraft:mob_effect/infested",
+      "kind": "effect",
+      "path": "hud/mob_effect/infested.png",
+      "source": "assets/minecraft/textures/mob_effect/infested.png",
+      "size": [
+        18,
+        18
+      ],
+      "sha256": "86c54da9bb7031dc59626211eef11ef49b2d9ff2db3b75847f88d3a48fe39f7a"
+    },
+    {
+      "id": "minecraft:mob_effect/instant_damage",
+      "kind": "effect",
+      "path": "hud/mob_effect/instant_damage.png",
+      "source": "assets/minecraft/textures/mob_effect/instant_damage.png",
+      "size": [
+        18,
+        18
+      ],
+      "sha256": "3d06cc78a6c70f0aa84c3b950956e9d7de22f4b2737d408fa32250194b6db705"
+    },
+    {
+      "id": "minecraft:mob_effect/instant_health",
+      "kind": "effect",
+      "path": "hud/mob_effect/instant_health.png",
+      "source": "assets/minecraft/textures/mob_effect/instant_health.png",
+      "size": [
+        18,
+        18
+      ],
+      "sha256": "894dbf3ac64235b33398c8f610eeffa0365d1d960bf603040faccc48fd73a775"
+    },
+    {
+      "id": "minecraft:mob_effect/invisibility",
+      "kind": "effect",
+      "path": "hud/mob_effect/invisibility.png",
+      "source": "assets/minecraft/textures/mob_effect/invisibility.png",
+      "size": [
+        18,
+        18
+      ],
+      "sha256": "897145a88521f1a91abf9ea24142c2bf20a3197df5c0e8f37100bc72c9d167a9"
+    },
+    {
+      "id": "minecraft:mob_effect/jump_boost",
+      "kind": "effect",
+      "path": "hud/mob_effect/jump_boost.png",
+      "source": "assets/minecraft/textures/mob_effect/jump_boost.png",
+      "size": [
+        18,
+        18
+      ],
+      "sha256": "1cf0ac29efe62031e0f4690192edf5113333cbe25123dd314e1b5e48987ec78e"
+    },
+    {
+      "id": "minecraft:mob_effect/levitation",
+      "kind": "effect",
+      "path": "hud/mob_effect/levitation.png",
+      "source": "assets/minecraft/textures/mob_effect/levitation.png",
+      "size": [
+        18,
+        18
+      ],
+      "sha256": "2ca40af418c5613043c0af127da49dc2be5cd630eb3c34fe5379721e0801fe58"
+    },
+    {
+      "id": "minecraft:mob_effect/luck",
+      "kind": "effect",
+      "path": "hud/mob_effect/luck.png",
+      "source": "assets/minecraft/textures/mob_effect/luck.png",
+      "size": [
+        18,
+        18
+      ],
+      "sha256": "30a242e3432fb0ce3f680bcfe4d085d3f94738c18da06d65319fe89a207c6da3"
+    },
+    {
+      "id": "minecraft:mob_effect/mining_fatigue",
+      "kind": "effect",
+      "path": "hud/mob_effect/mining_fatigue.png",
+      "source": "assets/minecraft/textures/mob_effect/mining_fatigue.png",
+      "size": [
+        18,
+        18
+      ],
+      "sha256": "5a40d5e5e5e94cb450aa6e7b4df99459e700a118e4dd8893606adc6b5065c4f6"
+    },
+    {
+      "id": "minecraft:mob_effect/nausea",
+      "kind": "effect",
+      "path": "hud/mob_effect/nausea.png",
+      "source": "assets/minecraft/textures/mob_effect/nausea.png",
+      "size": [
+        18,
+        18
+      ],
+      "sha256": "e046e4d9a0501fa1ea34e6800ffc9e06276b85c95f1d6ea1b136e7235d09162f"
+    },
+    {
+      "id": "minecraft:mob_effect/night_vision",
+      "kind": "effect",
+      "path": "hud/mob_effect/night_vision.png",
+      "source": "assets/minecraft/textures/mob_effect/night_vision.png",
+      "size": [
+        18,
+        18
+      ],
+      "sha256": "b040a6aa0f74ab87714a14ce37bc22e890d228d6e3e662538717d4979dc566b1"
+    },
+    {
+      "id": "minecraft:mob_effect/oozing",
+      "kind": "effect",
+      "path": "hud/mob_effect/oozing.png",
+      "source": "assets/minecraft/textures/mob_effect/oozing.png",
+      "size": [
+        18,
+        18
+      ],
+      "sha256": "8385b7a910e5788e5b5498fcf66548e3aa5b59d092c8e1c42bf59de7e563ab9c"
+    },
+    {
+      "id": "minecraft:mob_effect/poison",
+      "kind": "effect",
+      "path": "hud/mob_effect/poison.png",
+      "source": "assets/minecraft/textures/mob_effect/poison.png",
+      "size": [
+        18,
+        18
+      ],
+      "sha256": "e7aa674d2236999b5c50a0001ddaf71f12b5177830b1451b7a9ee85b0d4ce919"
+    },
+    {
+      "id": "minecraft:mob_effect/raid_omen",
+      "kind": "effect",
+      "path": "hud/mob_effect/raid_omen.png",
+      "source": "assets/minecraft/textures/mob_effect/raid_omen.png",
+      "size": [
+        18,
+        18
+      ],
+      "sha256": "8634e02132c1f85c92b85666059440ced03fac00a09f2b624da8a77382a2b310"
+    },
+    {
+      "id": "minecraft:mob_effect/regeneration",
+      "kind": "effect",
+      "path": "hud/mob_effect/regeneration.png",
+      "source": "assets/minecraft/textures/mob_effect/regeneration.png",
+      "size": [
+        18,
+        18
+      ],
+      "sha256": "e70573cce87561ccdbdb1bf6bc71d2ecf119460b9bdaf5f59a404ac06d9ce0b6"
+    },
+    {
+      "id": "minecraft:mob_effect/resistance",
+      "kind": "effect",
+      "path": "hud/mob_effect/resistance.png",
+      "source": "assets/minecraft/textures/mob_effect/resistance.png",
+      "size": [
+        18,
+        18
+      ],
+      "sha256": "a094882b7554439b1fd2cd9238047c3bef91d34f1d2a339993977ff1263a97ac"
+    },
+    {
+      "id": "minecraft:mob_effect/saturation",
+      "kind": "effect",
+      "path": "hud/mob_effect/saturation.png",
+      "source": "assets/minecraft/textures/mob_effect/saturation.png",
+      "size": [
+        18,
+        18
+      ],
+      "sha256": "cfa8a74654dcefdfdf12a50841e9b14fb2e554f1b57bb71f56586b550281157c"
+    },
+    {
+      "id": "minecraft:mob_effect/slow_falling",
+      "kind": "effect",
+      "path": "hud/mob_effect/slow_falling.png",
+      "source": "assets/minecraft/textures/mob_effect/slow_falling.png",
+      "size": [
+        18,
+        18
+      ],
+      "sha256": "fa34050a443d8ffa7b7e76b9ce14be933fd278c5666adaf021e922361c909fbb"
+    },
+    {
+      "id": "minecraft:mob_effect/slowness",
+      "kind": "effect",
+      "path": "hud/mob_effect/slowness.png",
+      "source": "assets/minecraft/textures/mob_effect/slowness.png",
+      "size": [
+        18,
+        18
+      ],
+      "sha256": "464cdf67291398c8e98c7e67c56c891ad923f20a51faad07d2a3a99e6ed48e2c"
+    },
+    {
+      "id": "minecraft:mob_effect/speed",
+      "kind": "effect",
+      "path": "hud/mob_effect/speed.png",
+      "source": "assets/minecraft/textures/mob_effect/speed.png",
+      "size": [
+        18,
+        18
+      ],
+      "sha256": "3745e2979516481b70ecbc8b016817003cbd0f6bc4d49498ee66a9480816617c"
+    },
+    {
+      "id": "minecraft:mob_effect/strength",
+      "kind": "effect",
+      "path": "hud/mob_effect/strength.png",
+      "source": "assets/minecraft/textures/mob_effect/strength.png",
+      "size": [
+        18,
+        18
+      ],
+      "sha256": "6aa0bfb48dc95b3f6bb296b0c6e204d4721721a441a7513a12d504a92f723f93"
+    },
+    {
+      "id": "minecraft:mob_effect/trial_omen",
+      "kind": "effect",
+      "path": "hud/mob_effect/trial_omen.png",
+      "source": "assets/minecraft/textures/mob_effect/trial_omen.png",
+      "size": [
+        18,
+        18
+      ],
+      "sha256": "a2eefd2003b119f859c7c0782f67397f261931347bf75f194648228fd179a1cd"
+    },
+    {
+      "id": "minecraft:mob_effect/unluck",
+      "kind": "effect",
+      "path": "hud/mob_effect/unluck.png",
+      "source": "assets/minecraft/textures/mob_effect/unluck.png",
+      "size": [
+        18,
+        18
+      ],
+      "sha256": "24bdd6489e99d4f74a1e26296bccb22c626b1629062da521da4710905dc232c1"
+    },
+    {
+      "id": "minecraft:mob_effect/water_breathing",
+      "kind": "effect",
+      "path": "hud/mob_effect/water_breathing.png",
+      "source": "assets/minecraft/textures/mob_effect/water_breathing.png",
+      "size": [
+        18,
+        18
+      ],
+      "sha256": "e0c085901b4004fa02e41c00fd97ec3f409dc03513b1651185440f24119ae95a"
+    },
+    {
+      "id": "minecraft:mob_effect/weakness",
+      "kind": "effect",
+      "path": "hud/mob_effect/weakness.png",
+      "source": "assets/minecraft/textures/mob_effect/weakness.png",
+      "size": [
+        18,
+        18
+      ],
+      "sha256": "ddb3f6aaca3b57b21e6973ed27c724e35a31eafc17c0c1aca5bc332505d846c8"
+    },
+    {
+      "id": "minecraft:mob_effect/weaving",
+      "kind": "effect",
+      "path": "hud/mob_effect/weaving.png",
+      "source": "assets/minecraft/textures/mob_effect/weaving.png",
+      "size": [
+        18,
+        18
+      ],
+      "sha256": "1ce5f0c61c2b21074d7e797f9c6fcea0b2fd455e2cd2eb11023cb0db58aa4e1a"
+    },
+    {
+      "id": "minecraft:mob_effect/wind_charged",
+      "kind": "effect",
+      "path": "hud/mob_effect/wind_charged.png",
+      "source": "assets/minecraft/textures/mob_effect/wind_charged.png",
+      "size": [
+        18,
+        18
+      ],
+      "sha256": "8fb3358ab8357a9c487dfc1830cbcbbf2bbadf9883c1ce88a28b9aa7e5d24514"
+    },
+    {
+      "id": "minecraft:mob_effect/wither",
+      "kind": "effect",
+      "path": "hud/mob_effect/wither.png",
+      "source": "assets/minecraft/textures/mob_effect/wither.png",
+      "size": [
+        18,
+        18
+      ],
+      "sha256": "6150072c253936bd6b89b31fe825d1505446ea14afa8ec7b78e2a1a1cc01f938"
     }
   ]
 }
