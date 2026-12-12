@@ -183,6 +183,12 @@ export const H4_ASSETS = Object.freeze([
   'minecraft:widget/tab_highlighted', 'minecraft:widget/tab_selected_highlighted',
   'minecraft:widget/scroller', 'minecraft:widget/scroller_background',
   'mccs:gui/menu_background',
+  'minecraft:container/bundle/bundle_progressbar_border',
+  'minecraft:container/bundle/bundle_progressbar_fill',
+  'minecraft:container/bundle/bundle_progressbar_full',
+  'minecraft:container/bundle/slot_background',
+  'minecraft:container/bundle/slot_highlight_back',
+  'minecraft:container/bundle/slot_highlight_front',
   ...['pink', 'blue', 'red', 'green', 'yellow', 'purple', 'white'].flatMap((c) => [
     `minecraft:boss_bar/${c}_background`, `minecraft:boss_bar/${c}_progress`,
   ]),

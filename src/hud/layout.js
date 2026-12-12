@@ -920,6 +920,62 @@ export function tooltipLayout(guiWidth, guiHeight, {
   };
 }
 
+
+export const BUNDLE_TOOLTIP = Object.freeze({
+  width: 96,
+  slot: 24,
+  gridColumns: 4,
+  maxSlots: 12,
+  progressHeight: 13,
+  progressMarginY: 4,
+});
+
+/** 26.4 ClientBundleTooltip：固定 96 宽，12 格 4×3，格子从右下往左上排。 */
+export function bundleTooltipLayout(guiWidth, guiHeight, {
+  mouseX = 0, mouseY = 0, items = [], selectedIndex = 0,
+  empty = false, emptyLines = [],
+} = {}) {
+  const shown = empty ? 0 : Math.min(BUNDLE_TOOLTIP.maxSlots, items.length);
+  const gridRows = empty ? 0 : Math.ceil(shown / BUNDLE_TOOLTIP.gridColumns);
+  const gridH = gridRows * BUNDLE_TOOLTIP.slot;
+  const descH = empty ? emptyLines.length * 9 : 0;
+  const height = (empty ? descH : gridH) + 13 + 8;
+  const base = tooltipLayout(guiWidth, guiHeight, {
+    mouseX, mouseY, width: BUNDLE_TOOLTIP.width, height,
+  });
+  const slots = [];
+  if (!empty) {
+    let ordinal = 0;
+    for (let row = 1; row <= gridRows; row++) {
+      for (let col = 1; col <= BUNDLE_TOOLTIP.gridColumns; col++) {
+        const x = base.x + BUNDLE_TOOLTIP.width - col * BUNDLE_TOOLTIP.slot;
+        const y = base.y + gridH - row * BUNDLE_TOOLTIP.slot;
+        if (items.length > BUNDLE_TOOLTIP.maxSlots && row === 1 && col === 1) {
+          const hidden = items.slice(BUNDLE_TOOLTIP.maxSlots)
+            .reduce((sum, item) => sum + Math.max(1, Number(item.count) || 1), 0);
+          slots.push({ x, y, w: 24, h: 24, kind: 'hidden', hidden });
+        } else if (ordinal < shown) {
+          const itemIndex = shown - 1 - ordinal;
+          slots.push({
+            x, y, w: 24, h: 24, kind: 'item', item: items[itemIndex], itemIndex,
+            selected: itemIndex === selectedIndex,
+          });
+          ordinal += 1;
+        }
+      }
+    }
+  }
+  return {
+    ...base,
+    empty, gridRows, gridH, slots,
+    emptyLines: empty ? emptyLines.slice() : [],
+    progress: {
+      x: base.x, y: base.y + (empty ? descH : gridH) + BUNDLE_TOOLTIP.progressMarginY,
+      w: BUNDLE_TOOLTIP.width, h: BUNDLE_TOOLTIP.progressHeight,
+    },
+  };
+}
+
 export const PLAYER_LIST = Object.freeze({
   top: 10,
   maxRows: 20,
