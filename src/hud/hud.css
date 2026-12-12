@@ -34,10 +34,10 @@ body {
 .hud-block { border-bottom: 1px solid var(--line-2); padding: 2px 0 12px; margin-bottom: 10px; }
 .hud-block:last-child { border-bottom: 0; }
 .hud-side h2 { margin: 0 0 8px; color: var(--dim); font-size: 10px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; }
-.hud-seg { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; background: var(--line); padding: 2px; }
+.hud-seg { display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; background: var(--line); padding: 2px; }
 .hud-seg button {
   height: 26px; border: 0; background: var(--panel-2); color: var(--dim); cursor: pointer;
-  font: 11px inherit; border-radius: 2px;
+  font: 10px inherit; white-space: nowrap; border-radius: 2px; min-width: 0; overflow: hidden;
 }
 .hud-seg button:hover { background: #444; color: var(--ink); }
 .hud-seg button.act { background: var(--accent); color: #fff; }
