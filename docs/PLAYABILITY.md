@@ -131,6 +131,13 @@ are converted with `Block.getDrops` defaults (grass → dirt, glass → nothing)
 `ItemEntity.PICKUP_DELAY` of 10 ticks; the dropped-item entity itself is drawn by the entity line, so the current port
 skips the visual and keeps the timing.
 
+### Third-person camera collision
+
+The play camera now runs `Camera.getMaxZoom`. Instead of one ray from the eye, it builds the near-plane corner length
+(`sqrt(near² + halfH² + halfW²)`, ~0.115 for fov 0.9 at 16:9) and casts eight rays from the look target offset by
+(±jitter, ±jitter, ±jitter), clipping the third-person distance to the nearest block hit. Orbit/studio cameras are left
+alone — those are deliberate framing positions and are allowed to sit inside geometry.
+
 ### Water and lava
 
 `PlayerBody.tick` now samples the fluid volume the same way `EntityFluidInteraction.update` does — every fluid cell

@@ -114,6 +114,13 @@ reach 4.5 / 5.0；`scene.pickFrom(origin, dir, reach)` 暴露出来，`window.__
 默认档转物品（草方块→泥土、玻璃→不掉），过 `ItemEntity.PICKUP_DELAY` 10 tick 进背包；掉落物实体本身由实体线渲染，
 所以这一版只保留时序、不画地面上的小方块。
 
+### 第三人称镜头碰撞
+
+游玩镜头接上了 `Camera.getMaxZoom`：不是从眼睛打一条射线，而是取近裁剪面左上角向量长度
+（`sqrt(near² + halfH² + halfW²)`，fov 0.9 / 16:9 时约 0.115），从注视点周围 8 个
+(±jitter, ±jitter, ±jitter) 角点各打一条射线，取最近命中把第三人称距离缩进来。
+轨道/摄影棚机位不参与——那是用户自己摆的取景位置，允许穿进方块。
+
 ### 水与岩浆
 
 `PlayerBody.tick` 现在按 `EntityFluidInteraction.update` 的口径采样流体：AABB 覆盖到的每个流体格贡献

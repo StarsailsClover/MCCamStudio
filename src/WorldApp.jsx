@@ -6,6 +6,7 @@ import { setBlock } from './world/props.js';
 import { WorldScene } from './world/scene.js';
 import { probe, wantedBackend, rememberBackend } from './world/backends/index.js';
 import { decodeSkin, holeCount } from './lib/skin.js';
+import { clipCamera } from './world/cameraClip.js';
 import { paintFaceBase } from './lib/face.js';
 import { encodeCanvas } from './lib/encode.js';
 import { idlePose } from './lib/pose.js';
@@ -1369,9 +1370,16 @@ export default function App() {
           prev = now0;
           const t = clk.t;
           const look = [pos[0], pos[1] + lookYRef.current, pos[2]];
-          const eye = [look[0] + Math.sin(az) * Math.cos(el) * dist, look[1] + Math.sin(el) * dist, look[2] + Math.cos(az) * Math.cos(el) * dist];
+          /* 第三人称镜头碰撞（Camera.getMaxZoom）：操控模式下镜头被墙挡住就缩进来，
+           * 轨道/取景模式不动——那是用户自己摆的机位，穿墙是刻意的。 */
+          const back = [Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)];
+          const camDist = playMode && sceneRef.current?.world
+            ? clipCamera(sceneRef.current.world, look, back, dist, { fov: 0.9, aspect: canvasRef.current ? canvasRef.current.width / canvasRef.current.height : 16 / 9 }).dist
+            : dist;
+          const eye = [look[0] + back[0] * camDist, look[1] + back[1] * camDist, look[2] + back[2] * camDist];
           try {
             const { pose, face } = buildPose(t);
+            if (sceneRef.current) { sceneRef.current.lastEye = eye; sceneRef.current.lastCamDist = camDist; }
             /* 操控模式下把待机姿态叠上走路/挥臂：腿和手臂跟着速度摆，站定就回待机 */
             const poseRig = playMode && padRef.current?.walkPose ? padRef.current.walkPose(pose) : pose;
             /* 洋葱皮只在暂停时出现：播放中前后帧本来就一闪而过，叠影只会糊成一片 */
