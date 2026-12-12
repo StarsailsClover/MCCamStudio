@@ -690,3 +690,13 @@
 - 新增 `scripts/webgpu-export-check.mjs` 与 `npm run test:webgpu-export`：检查后端确为 webgpu、文件 >50 KB、解码分辨率/时长/亮度，防止“静默导出空片”回归。
 - `npm run test:node` 仍为 38/40；失败项是本机缺 `ffmpeg` 的 `hole-test` 与缺 `unzip` 的 `hud-compose`，非代码失败。
 - 仍需：WebGPU 下洋葱皮/关键帧/面部眨眼与视线组合的逐项截图验收；弯折半径参数化。
+
+## 2026-12-12 第三十四批：换动作交叉淡化 + 拼接接缝相位重叠
+
+- 用户给出 BBS Next（`LingFengCW/Blockbuster-Studio-Next`）作为动作/过渡参考。读完 `EVAL_SYSTEM.md`、`TRACKS_AND_FX.md`、`ActionGroup.java`、`GroupTransitionRuntime.java`、`Envelope.java` 后确认：BBS 没有现成的单轨混合器，可借的是「片段权重 + 重叠 + 过渡曲线」语义，不是照搬 Rhino 状态机。本批只补预览换动作与单轨拼接，不引入脚本状态机。
+- 换动作：新增 `src/lib/transition.js`（`evalAction/blendPose/blendFace/transitionWeight`），`anim.pickAction` 保留旧 `{action,track}` 与切换时刻，`poseFor` 在新旧动作之间按 smoothstep 权重混合。播放中切换走 0.35s 淡化，暂停时强制硬切（权重按帧推进，钉在同一帧会停在旧动作）；`App.poseRef` 在 `act==='idle'` 且有 `transition` 时也锁帧计时，否则切回待机会被真实时钟直接推到终点。
+- 过渡结束自动清理：`App.pruneTransition` 在 `setFrame` 与播放 tick 里摘掉已完成的 transition，不写撤销历史；`pickAction` 已切到新动作，旧动作不再每帧求值。
+- 拼接：`joinTracks` 从「A 定格 → B 第一帧在 base+gap」改为「B 的相位从 base 开始走，接缝末帧取 B 在 gap 秒处的姿势」。B 在过渡段内的零散关键帧不单独落轨，避免接缝带被中间帧压窄；`fadeEnd` 合成帧保证 B 不会停着等过渡。接缝跨度仍是面板的过渡秒数，`retimeSeam`/接缝预演/多选关键帧路径不变。
+- 回归：新增 `scripts/transition-test.mjs`（23 条，权重端点/姿势与面部混合/暂停硬切/轨道切内置动作）与 `scripts/transition-gpu.mjs`（14 条，真实渲染循环里验证播放中换动作、切回待机、过渡自动清理；`out/reg-t6/transition-mid.png` 为中间帧截图）。`stitch-test` 42 pass，新增「过渡末帧 = B 在 0.35s 的求值」「接缝末帧不是 B 第一帧」「时长按重叠计」；`shell-anim` 86 pass（含接缝带/拖动/裁剪/复制粘贴）。`npm run test:node` 41/41。
+- 修正测试环境：`shell-anim` 的 Ctrl+C/V 只在「动画」工作区生效，补了切工作区；`test-all` 登记 `transition-test` 与 `transition-gpu`。
+- 仍需：云端 `navigator.gpu` 不可用，WebGPU 真机复验仍需本地 Edge；`retimeSeam` 拉长过渡时只平移后续帧，接缝末帧的 B 相位保持旧 gap 的采样（已知限制，下一步可存 B 轨并重采样）；BBS 式状态机/脚本过渡未接。
