@@ -162,6 +162,31 @@ const near = (a, b, eps = 1e-6) => Math.abs(a - b) <= eps;
   }
 }
 
+/* ── 床 ────────────────────────────────────────────────── */
+{
+  const solid = new Set(['0,46,0']);
+  const map = new Map();
+  const world = {
+    occludesAt: (x, y, z) => solid.has(`${x},${y},${z}`),
+    blockNameAtWorld: (x, y, z) => map.get(`${x},${y},${z}`)?.n || null,
+    propsAtWorld: (x, y, z) => map.get(`${x},${y},${z}`)?.p || null,
+    setBlock: (x, y, z, n, p) => { map.set(`${x},${y},${z}`, { n, p }); return true; },
+  };
+  const calls = [];
+  const scene = { setBlock: (x, y, z, n, p) => (calls.push([x, y, z, n, p]), world.setBlock(x, y, z, n, p)), rebuildAround() {} };
+  const hit = { block: [0, 46, 0], face: [0, 1, 0], y: 47, x: 0.5, z: 0.5 };
+  const at = placeBlock(scene, world, [8.5, 47, 8.5], hit, 'red_bed', { look: [1, 0, 0] });
+  ok('床放两格', at && at.join() === '0,47,0' && calls.length === 2, JSON.stringify(calls));
+  ok('床脚在放置格、头在 facing 一格',
+    calls[0][1] === 47 && calls[0][4].part === 'foot' && calls[1][0] === 1 && calls[1][1] === 47 && calls[1][4].part === 'head',
+    JSON.stringify(calls));
+  ok('床两格朝向一致、默认没被占', calls[0][4].facing === 'east' && calls[1][4].facing === 'east'
+    && calls[0][4].occupied === 'false' && calls[1][4].occupied === 'false');
+  solid.add('1,47,0');
+  const before = calls.length;
+  ok('床头被实心块挡住 → 不放', placeBlock(scene, world, [8.5, 47, 8.5], hit, 'red_bed', { look: [1, 0, 0] }) === null && calls.length === before);
+}
+
 /* ── 攻击 ───────────────────────────────────────────────── */
 {
   ok('rayBox 正前方', near(rayBox([0.5, 0.5, 0.5], [1, 0, 0], [2, 0, 0, 3, 1, 1]), 1.5));

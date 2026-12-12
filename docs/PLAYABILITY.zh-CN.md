@@ -130,7 +130,8 @@ reach 4.5 / 5.0；`scene.pickFrom(origin, dir, reach)` 暴露出来，`window.__
 门一次放两格：下层走 `DoorBlock.getStateForPlacement`（facing = 玩家视线，铰链按 `getHinge` 的实心块平衡和
 点击半边算），上层复制状态只改 `half=upper`；上层放失败会把下层回滚。右键门/活板门/栅栏门会先翻转 `open`
 （`Block.use` 在 `BlockItem` 之前），拆一半另一半跟着消失。关着的门/活板门/栅栏门按整格挡路，开着的让路——
-薄板的精确碰撞形状还没建模。床仍然拒绝——`BedBlock` 的占用/床头规则还没搬。
+薄板的精确碰撞形状还没建模。床也是两格：脚在点到的格、头沿玩家水平视线再一格（`AbstractBedBlock.getStateForPlacement` + `setPlacedBy`），
+两格都 `occupied=false`；拆一半另一半跟着消失。睡觉本身还没做——右键床目前没反应。
 
 楼梯拐角照 `StairBlock.getStairsShape`：背后（朝 `facing`）和正面（背 `facing`）的楼梯，如果异轴、同半格、
 且它再往外那格能取形状，就变成 `outer_left/right` 或 `inner_left/right`。放置或挖掉方块会重算四个水平邻居的

@@ -10,7 +10,7 @@ import { meshChunk } from './mesher.js';
 import { buildLight, lightFactor, lightBrightness } from './light.js';
 import { pick } from './raycast.js';
 import { destroyProgressPerTick, DIG_DELAY } from './dig.js';
-import { refreshStairsAround } from './stairs.js';
+import { refreshStairsAround, VEC, OPP } from './stairs.js';
 import { buildCharGeometry, BONE_COUNT, BONE_INDEX, BONES } from '../lib/charGeom.js';
 import { loadCloudCells, cloudScroll, cloudOrigin, buildCloudMesh, cameraCloudPos } from './clouds.js';
 import {
@@ -1120,6 +1120,17 @@ export class WorldScene {
     /* 双格方块一起消失（DoorBlock.playerWillDestroy / BedBlock）：拆一半另一半跟着碎 */
     if (brokenName && /_door$/.test(brokenName)) {
       const other = (brokenProps?.half === 'upper') ? [block[0], block[1] - 1, block[2]] : [block[0], block[1] + 1, block[2]];
+      if (this.world.blockNameAtWorld(...other) === brokenName) {
+        this.world.setBlock(other[0], other[1], other[2], 'minecraft:air');
+        this.world.patchLight(...other);
+      }
+    }
+    /* 床的同半：part=head 沿 facing 反向找脚，part=foot 沿 facing 找头 */
+    if (brokenName && /_bed$/.test(brokenName)) {
+      const f = brokenProps?.facing || 'north';
+      const dir = brokenProps?.part === 'head' ? OPP[f] : f;
+      const v = VEC[dir];
+      const other = [block[0] + v[0], block[1] + v[1], block[2] + v[2]];
       if (this.world.blockNameAtWorld(...other) === brokenName) {
         this.world.setBlock(other[0], other[1], other[2], 'minecraft:air');
         this.world.patchLight(...other);

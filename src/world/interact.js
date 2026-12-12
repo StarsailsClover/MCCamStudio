@@ -194,6 +194,27 @@ export function placeBlock(scene, world, playerPos, hit, itemId, { sneaking = fa
   const spot = placementFor(world, hit, blockName);
   if (!spot) return null;
   if (!canPlace(world, spot.pos, playerPos, sneaking, spot.replace ? blockName : null)) return null;
+  /* 床是两格：脚在放置格、头在 facing 方向一格（AbstractBedBlock.getStateForPlacement + setPlacedBy） */
+  if (/_bed$/.test(blockName.replace(/^minecraft:/, ''))) {
+    const facing = hdir(look);
+    const foot = spot.pos;
+    const v = VEC[facing];
+    const head = [foot[0] + v[0], foot[1] + v[1], foot[2] + v[2]];
+    if (!canPlace(world, foot, playerPos, sneaking)) return null;
+    if (!canPlace(world, head, playerPos, sneaking)) return null;
+    const base = { facing, occupied: 'false' };
+    const set = (p, props) => (scene.setBlock ? scene.setBlock(p[0], p[1], p[2], blockName, props)
+      : world.setBlock(p[0], p[1], p[2], blockName, props));
+    if (!set(foot, { ...base, part: 'foot' })) return null;
+    if (!set(head, { ...base, part: 'head' })) {
+      world.setBlock(foot[0], foot[1], foot[2], 'minecraft:air');
+      return null;
+    }
+    refreshStairsAround(world, foot);
+    scene.rebuildAround(...foot);
+    return foot;
+  }
+
   /* 门是两格：下层 getStateForPlacement，上层 setPlacedBy 复制状态只改 half（DoorBlock） */
   if (/_door$/.test(blockName.replace(/^minecraft:/, ''))) {
     const lower = spot.pos;
