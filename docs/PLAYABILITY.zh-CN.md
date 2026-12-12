@@ -114,6 +114,22 @@ reach 4.5 / 5.0；`scene.pickFrom(origin, dir, reach)` 暴露出来，`window.__
 默认档转物品（草方块→泥土、玻璃→不掉），过 `ItemEntity.PICKUP_DELAY` 10 tick 进背包；掉落物实体本身由实体线渲染，
 所以这一版只保留时序、不画地面上的小方块。
 
+### 水与岩浆
+
+`PlayerBody.tick` 现在按 `EntityFluidInteraction.update` 的口径采样流体：AABB 覆盖到的每个流体格贡献
+`blockY + height − 脚底Y`，`height = LEVEL/9`（水源 8/9）。水/岩浆走 `travelInFluid` 而不是 `travelInAir`：
+
+- **上浮**——按住空格，浸没深度超过 `getFluidJumpThreshold` 0.4 时每 tick 加 `jumpInLiquid` 0.04；
+  浅水贴底时仍然是正常的 `jumpFromGround`。
+- **下潜**——Shift 每 tick 加 `goDownInWater` −0.04，和 `LocalPlayer.aiStep` 一致。
+- **阻力**——水平 0.8（疾跑 0.9）、竖直 0.8，再叠 `getFluidFallingAdjustedMovement` 的每 tick
+  `−gravity/16`，所以静置下沉是 0.025 格/tick 的慢沉，不是自由落体。
+- **游泳姿态**——疾跑且眼睛在水面下时进入 `Pose.SWIMMING`：眼高降到 0.4，并启用 `Player.travel` 的
+  抬头/低头补偿（每 tick 朝视线方向 ±0.06/0.085），所以能用镜头控制上下游。
+- **翻出水面**——按住空格贴壁时 `jumpOutOfFluid` 给 0.3 的竖直冲量。
+
+岩浆用 0.5 阻力、浅岩浆的 `x/z × 0.5、y × 0.8` 分支，以及每 tick 额外的 `−gravity/4`。
+
 ### 背包屏（`E`）
 
 `InventoryScreen.jsx` 把 HUDStudio 的 176×166 玩家背包（`inventoryLayout` + `drawInventory`）画在世界之上，

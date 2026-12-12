@@ -94,5 +94,55 @@ ok('air uses flying speed', frictionInfluencedSpeed(false, 1.0, 0.1) === 0.02);
   ok('200-tick scenario keeps the feet on the ground', near(b.pos[1], 64, 1e-9), String(b.pos[1]));
 }
 
+/* ── 水体：travelInWater / travelInLava ───────────────────────────── */
+const pool = {
+  solid: (x, y, z) => y <= 63,
+  friction: () => 0.6,
+  fluidAt: (x, y, z) => (y >= 64 && y <= 69 ? { type: 'water', height: 8 / 9 } : null),
+};
+function waterRun(input, ticks, pos = [0.5, 64, 0.5]) {
+  const b = new PlayerBody({ pos });
+  b.onGround = true;
+  for (let i = 0; i < ticks; i++) b.tick(input, pool);
+  return b;
+}
+
+{
+  const b = waterRun({ jump: true }, 30);
+  ok('swim up by holding jump', b.pos[1] > 65, b.pos[1].toFixed(2));
+}
+{
+  const b = waterRun({}, 40, [0.5, 66, 0.5]);
+  ok('sink slowly in deep water', b.vel[1] < 0 && b.pos[1] < 65.6, `${b.vel[1].toFixed(4)} ${b.pos[1].toFixed(2)}`);
+  const s = waterRun({ sneak: true }, 40, [0.5, 66, 0.5]);
+  ok('sneak dives faster than idle', s.pos[1] < b.pos[1], `${s.pos[1].toFixed(2)} < ${b.pos[1].toFixed(2)}`);
+}
+{
+  const walk = waterRun({ forward: 1 }, 60);
+  const z0 = walk.pos[2];
+  for (let i = 0; i < 20; i++) walk.tick({ forward: 1 }, pool);
+  const vWalk = Math.abs(walk.pos[2] - z0) / 20 * 20;
+  const sprint = waterRun({ forward: 1, sprint: true }, 60);
+  const z1 = sprint.pos[2];
+  for (let i = 0; i < 20; i++) sprint.tick({ forward: 1, sprint: true }, pool);
+  const vSprint = Math.abs(sprint.pos[2] - z1) / 20 * 20;
+  ok('water walk ~1.96 m/s', near(vWalk, 1.96, 0.06), vWalk.toFixed(3));
+  ok('sprint swim faster than walk swim', vSprint > vWalk * 1.5, vSprint.toFixed(3));
+  ok('swimming pose eye height 0.4', sprint.swimming === true && near(sprint.eyeHeight, 0.4, 1e-9));
+}
+{
+  const shallow = {
+    solid: (x, y, z) => y <= 63,
+    friction: () => 0.6,
+    fluidAt: (x, y, z) => (y === 64 ? { type: 'water', height: 0.3 } : null),
+  };
+  const b = new PlayerBody({ pos: [0.5, 64, 0.5] });
+  b.onGround = true;
+  b.tick({ jump: true }, shallow);
+  /* 浅水（深度 < 0.4）走 jumpFromGround，但同一 tick 仍要过 travelInWater 的 0.8 阻力：
+   * 0.42 × 0.8 − 0.005 = 0.331，原版跳浅水就是这个数，不是陆地的 0.42。 */
+  ok('shallow water jump is damped by water drag', near(b.vel[1], 0.331, 1e-9), b.vel[1].toFixed(3));
+}
+
 console.log(`motion-test: ${pass} pass, ${fail} fail`);
 if (fail) process.exit(1);

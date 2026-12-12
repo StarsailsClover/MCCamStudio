@@ -64,6 +64,7 @@ export function attachPlayerController({ scene, charRef, camRef, inv, window: wi
   const phys = {
     solid: (x, y, z) => !!world()?.occludesAt(Math.floor(x), Math.floor(y), Math.floor(z)),
     friction: (x, y, z) => (world()?.friction ? world().friction(Math.floor(x), Math.floor(y), Math.floor(z)) : 0.6),
+    fluidAt: (x, y, z) => (world()?.fluidAt ? world().fluidAt(Math.floor(x), Math.floor(y), Math.floor(z)) : null),
   };
 
   const lookRay = () => {
@@ -234,7 +235,6 @@ export function attachPlayerController({ scene, charRef, camRef, inv, window: wi
     const sprint = sprintKey && f > 0 && !sneak;
     state.sneaking = sneak;
     state.sprinting = sprint;
-    state.eye = sneak ? PHYS.sneakEye : PHYS.eye;
 
     /* 原版玩家的身体朝向跟着镜头（不是跟着移动方向）：横着走是身体正对前方侧移。
      * motion 的 yaw 约定是「前 = (sinθ, −cosθ)」，镜头正前方 = (−sin az, −cos az)，
@@ -245,7 +245,14 @@ export function attachPlayerController({ scene, charRef, camRef, inv, window: wi
      * π + az。π − az 会把 x 分量翻反，az≠0 时角色朝反方向迈步（前后/左右都反）。 */
     c.yaw = Math.PI + cam.az;
 
-    body.tick({ forward: f, strafe: s, jump: keys.has('Space'), sneak, sprint }, phys);
+    body.tick({
+      forward: f, strafe: s, jump: keys.has('Space'), sneak, sprint,
+      lookY: -Math.sin(cam.el),
+    }, phys);
+    /* 眼高：潜行 1.27、游泳 0.4，由 body 按本 tick 的姿态给出（Entity.getEyeHeight） */
+    state.eye = body.eyeHeight;
+    state.swimming = body.swimming;
+    state.inWater = body.fluid ? body.fluid.water > 0 : false;
     c.pos = body.pos.slice();
     c.eye = state.eye;
 

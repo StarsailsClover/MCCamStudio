@@ -131,6 +131,24 @@ are converted with `Block.getDrops` defaults (grass → dirt, glass → nothing)
 `ItemEntity.PICKUP_DELAY` of 10 ticks; the dropped-item entity itself is drawn by the entity line, so the current port
 skips the visual and keeps the timing.
 
+### Water and lava
+
+`PlayerBody.tick` now samples the fluid volume the same way `EntityFluidInteraction.update` does — every fluid cell
+overlapping the AABB contributes `blockY + height − feetY`, with `height = LEVEL/9` (source = 8/9). Water and lava take
+the `travelInFluid` branch instead of `travelInAir`:
+
+- **Swim up** — holding Space adds `jumpInLiquid` 0.04 per tick while the submerged depth is above
+  `getFluidJumpThreshold` 0.4; on the bottom in shallow water it is still a normal `jumpFromGround`.
+- **Dive** — Shift adds `goDownInWater` −0.04, matching `LocalPlayer.aiStep`.
+- **Drag** — horizontal 0.8 (0.9 while sprinting), vertical 0.8, plus `getFluidFallingAdjustedMovement`'s
+  `−gravity/16` per tick, so idle sinking is a slow 0.025 blocks/tick instead of free fall.
+- **Swimming pose** — sprinting with the eyes under the surface sets `Pose.SWIMMING`: the eye height drops to 0.4 and
+  `Player.travel`'s look-pitch compensation kicks in (±0.06/0.085 per tick toward the look vector), which is what lets
+  you steer up and down with the camera.
+- **Climbing out** — `jumpOutOfFluid` gives the 0.3 vertical pop when you push against a wall with Space held.
+
+Lava uses drag 0.5, the shallow-lava `x/z × 0.5, y × 0.8` branch, and the extra `−gravity/4` per tick.
+
 ### Inventory screen (`E`)
 
 `InventoryScreen.jsx` draws HUDStudio's 176×166 player inventory (`inventoryLayout` + `drawInventory`) over the world

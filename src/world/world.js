@@ -308,6 +308,21 @@ export class WorldModel {
     }
   }
 
+  /* 流体：BlockState.getFluidState 的最小版。
+   * 名字只认原版的四个 id；高度按 FlowingFluid.getOwnHeight = LEVEL/9（水源 8/9=0.8889），
+   * 有 level 属性时用存档里的流动等级，没属性当水源。 */
+  fluidAt(wx, wy, wz) {
+    const nm = this.blockNameAtWorld(wx, wy, wz);
+    if (!nm) return null;
+    const water = nm === 'minecraft:water' || nm === 'minecraft:flowing_water';
+    const lava = nm === 'minecraft:lava' || nm === 'minecraft:flowing_lava';
+    if (!water && !lava) return null;
+    const pr = this.propsAtWorld(wx, wy, wz);
+    const lv = pr && typeof pr.level === 'number' ? pr.level : 8;
+    const height = Math.max(1, Math.min(9, lv)) / 9;
+    return { type: water ? 'water' : 'lava', height: height || 8 / 9 };
+  }
+
   /* 某一列最高的实体方块（脚下地面），找不到返回 null（带缓存，热路径） */
   topSolid(wx, wz) {
     const key = wx + ',' + wz;
