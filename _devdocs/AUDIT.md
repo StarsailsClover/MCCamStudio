@@ -667,4 +667,5 @@
 - 着色器过渡半径从 2 格扩到整段下半肢（臂 4 格、腿 6 格），让掌/脚处到达全角；两端 `WGSL_CHAR` 和 GL2 `VS_CHAR` 同步。
 - 回归：`npm run test:node` 39/39 通过。本地 WebGL2 单臂 1.55 rad 弯折截图确认肘部为连续弧面、无空腔；本机 Intel 核显未启 WebGPU，走 WebGL2 验证。
 - 仍需：真机 WebGPU 截图复验；面层眼睛仍被原皮肤刘海遮住大部分，按用户“不要自画眼”原则保持皮肤像素，不改图层顺序。
+- 云端 WebGL2/SwiftShader 复验（`out/gl2-front.png`、`out/gl2-bend-arm.png`、`out/gl2-bend-leg.png`）：单臂 1.55 rad 与单腿 0.9 rad 的折点都是连续弧面，无空腔/断面；正面双臂材质完整，3/4 视角的粉色列来自头侧长发与躯干侧面遮挡，不是右臂 UV 采样。
 
