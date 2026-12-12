@@ -71,9 +71,12 @@ void main(){
   else if (bi == ${BONE_INDEX.larm}) { ang = uBend.y; by = uBendY.x; }
   else if (bi == ${BONE_INDEX.rleg}) { ang = uBend.z; by = uBendY.y; }
   else if (bi == ${BONE_INDEX.lleg}) { ang = uBend.w; by = uBendY.y; }
+  /* 折点下方 2 格内用 smoothstep 过渡到全角；硬阈值会让侧壁在折点断成两截。 */
   if (ang != 0.0 && q.y < by) {
+    float t = clamp((by - q.y) / 2.0, 0.0, 1.0);
+    float a = ang * (t * t * (3.0 - 2.0 * t));
     vec3 d = q - vec3(0.0, by, 0.0);
-    float c = cos(ang), s = sin(ang);
+    float c = cos(a), s = sin(a);
     d = vec3(d.x, c * d.y - s * d.z, s * d.y + c * d.z);
     q = d + vec3(0.0, by, 0.0);
   }

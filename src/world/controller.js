@@ -240,8 +240,10 @@ export function attachPlayerController({ scene, charRef, camRef, inv, window: wi
      * motion 的 yaw 约定是「前 = (sinθ, −cosθ)」，镜头正前方 = (−sin az, −cos az)，
      * 所以 θ = −az；场景里的 charYaw 用 az 本身（0 面向 −z）。 */
     body.yaw = (-cam.az * 180) / Math.PI;
-    /* 场景里的 charYaw 是 MC 口径（0 = 朝 +z）：镜头正前方是 −z 方向，所以是 π − az */
-    c.yaw = Math.PI - cam.az;
+    /* 场景里的 charYaw 是模型空间口径（0 = 朝 +z）；镜头正前方是
+     * (−sin az, −cos az)，要让角色背对镜头、朝镜头看的方向走，yaw 必须是
+     * π + az。π − az 会把 x 分量翻反，az≠0 时角色朝反方向迈步（前后/左右都反）。 */
+    c.yaw = Math.PI + cam.az;
 
     body.tick({ forward: f, strafe: s, jump: keys.has('Space'), sneak, sprint }, phys);
     c.pos = body.pos.slice();
