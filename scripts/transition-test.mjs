@@ -53,6 +53,18 @@ console.log('换动作');
   ok('同一个动作不重建', pickAction(a0, 'wave', 0.4, 1) === a0);
 }
 
+console.log('过渡中再换动作');
+{
+  const a0 = { ...initialAnim, action: 'wave' };
+  const a1 = pickAction(a0, 'nod', 0.4, 1);
+  const before = poseFor(a1, 1.2);
+  const a2 = pickAction(a1, 'jump', 0.4, 1.2);
+  ok('新过渡记住了切换瞬间的姿势', !!a2.transition.fromPose && !!a2.transition.fromFace);
+  const at = poseFor(a2, 1.2);
+  ok('不会从 B 的起点重新跳一次', near(at.pose.rarm.rz || 0, before.pose.rarm.rz || 0, 1e-9)
+    && near(at.face.gaze.x || 0, before.face.gaze.x || 0, 1e-9));
+}
+
 console.log('从可编辑轨道切到内置动作');
 {
   const track = { duration: 1, loop: false, keys: [

@@ -108,6 +108,8 @@ const t0 = await transition();
 await page.evaluate((f) => window.__frame(f), fMid);
 await sleep(160);
 const p1 = await rz();
+const expMid = await page.evaluate((f) => window.__poseAt(f).pose.rarm.rz || 0, fMid);
+ok('导出同一帧也走过渡（不是只改视口）', Math.abs(expMid - p1) < 1e-6, `${expMid} vs ${p1}`);
 await page.screenshot({ path: path.join(out, 'transition-mid.png') });
 await page.evaluate((f) => window.__frame(f), fEnd);
 await sleep(200);

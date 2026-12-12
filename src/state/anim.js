@@ -28,7 +28,7 @@ export function poseFor(anim, t) {
   if (!tr) return now;
   const w = transitionWeight(tr, t);
   if (w >= 1) return now;
-  const old = evalAction(tr.action, tr.track, t);
+  const old = tr.fromPose ? { pose: tr.fromPose, face: tr.fromFace } : evalAction(tr.action, tr.track, t);
   return {
     pose: blendPose(old.pose, now.pose, w),
     face: blendFace(old.face, now.face, w),
@@ -50,7 +50,14 @@ export function pickAction(anim, id, blend = 0.3, at = 0) {
   const old = { action: anim.action, track: anim.track };
   const next = { ...dropTrack(anim), action: id };
   if (blend > 0 && Number.isFinite(at)) {
-    next.transition = { ...old, start: at, duration: Math.min(2, blend) };
+    /* 上一段过渡还没走完又换动作：起点不能取 anim.action（那是新动作，
+     * 会把当前混合姿势直接跳掉），而要把「此刻画面上的姿势」快照下来。 */
+    const tr = anim.transition;
+    const from = tr && at < tr.start + tr.duration ? poseFor(anim, at) : null;
+    next.transition = {
+      ...old, start: at, duration: Math.min(2, blend),
+      fromPose: from?.pose || null, fromFace: from?.face || null,
+    };
   }
   return next;
 }
