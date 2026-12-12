@@ -8,7 +8,7 @@ import {
   hotbarLayout, inventoryLayout, INVENTORY, statusLayout, heartSprite, foodSprite, armorSprite, airSprite,
   containerLayout, creativeLayout, CONTAINER_IDS, CREATIVE_TABS,
   bossBarLayout, effectsLayout, toastLayout, systemToastWidth, systemToastHeight, locatorBarLayout,
-  tooltipLayout, playerListLayout, spectatorLayout, jumpBarLayout, createHealthState, updateHealthState, isHealthStateBlinking,
+  tooltipLayout, bundleTooltipLayout, playerListLayout, spectatorLayout, jumpBarLayout, createHealthState, updateHealthState, isHealthStateBlinking,
 } from '../src/hud/layout.js';
 import { H3_ASSETS, H4_ASSETS } from '../src/hud/assets.js';
 import { buttonLayout, editBoxLayout, sliderLayout, checkboxLayout, tabLayout, scrollAreaLayout, widgetShowcaseLayout, drawNineSlice } from '../src/hud/widgets.js';
@@ -483,6 +483,20 @@ const tabHeader = playerListLayout(480, 320, [{ name: 'Alex' }], { headerLines: 
 assert.deepEqual([tabHeader.header.y, tabHeader.rowsTop], [9, 20]);
 const tabMany = playerListLayout(480, 320, Array.from({ length: 21 }, (_, i) => ({ name: `p${i}` })));
 assert.deepEqual([tabMany.cols, tabMany.rows], [2, 11], '21 人分两列');
+const bundle = bundleTooltipLayout(480, 320, {
+  mouseX: 168, mouseY: 92, items: Array.from({ length: 9 }, (_, i) => ({ count: i + 1 })),
+});
+assert.deepEqual([bundle.x, bundle.y, bundle.w, bundle.h], [180, 80, 96, 93]);
+assert.equal(bundle.gridRows, 3);
+assert.deepEqual([bundle.gridH, bundle.progress.x, bundle.progress.y], [72, 180, 156]);
+assert.deepEqual(
+  [bundle.slots[0].x, bundle.slots[0].y, bundle.slots[0].itemIndex],
+  [252, 128, 8],
+  '收纳袋从右下开始排，第一个格子是最后一个物品',
+);
+const bundleEmpty = bundleTooltipLayout(480, 320, { mouseX: 168, mouseY: 92, empty: true, emptyLines: ['Empty', 'Bundle'] });
+assert.equal(bundleEmpty.h, 39);
+assert.equal(bundleEmpty.progress.y, 102);
 const tabHearts = playerListLayout(480, 320, [{ name: 'Alex', health: 17 }], { objectiveType: 'hearts' });
 assert.equal(tabHearts.columnWidth, 136);
 assert.deepEqual([tabHearts.startX, tabHearts.cells[0].scoreBox.w], [172, 90]);
@@ -555,4 +569,4 @@ assert.equal(jumpDraw.progressWidth, 131);
 assert.equal(calls[0][0], 'minecraft:hud/jump_bar_background');
 assert.equal(calls[1][0], 'minecraft:hud/jump_bar_progress');
 
-console.log(`hud layout: hotbar 9 / inventory 46 / status 10 hearts / ${CONTAINER_IDS.length} containers / creative 195x136 / 14 tabs / widgets / boss/effects/toast/locator / tooltip/playerlist/spectator/jumpbar · 坐标通过`);
+console.log(`hud layout: hotbar 9 / inventory 46 / status 10 hearts / ${CONTAINER_IDS.length} containers / creative 195x136 / 14 tabs / widgets / boss/effects/toast/locator / tooltip+bundle/playerlist/spectator/jumpbar · 坐标通过`);

@@ -1,7 +1,8 @@
 /* HUDStudio：H2 快捷栏/物品栏 + H3 状态条预览，不接玩法状态。 */
 //    GitHub@StarsailsClover
 import { loadHudAssets, H2_ASSETS, H3_ASSETS, H4_ASSETS } from './assets.js';
-import { drawHotbar, drawInventory, drawHud, drawContainer, drawCreativeInventory, drawBossBars, drawEffectsPanel, drawToasts, drawLocatorBar, drawTooltip, drawPlayerList, drawSpectatorMenu, drawJumpBar } from './draw.js';
+import { drawHotbar, drawInventory, drawHud, drawContainer, drawCreativeInventory, drawBossBars, drawEffectsPanel, drawToasts, drawLocatorBar, drawTooltip, drawBundleTooltip, drawPlayerList, drawSpectatorMenu, drawJumpBar } from './draw.js';
+import { itemIcon } from '../world/icons.js';
 import { drawWidgetShowcase } from './widgets.js';
 import { inventoryLayout, hotbarLayout, statusLayout, containerLayout, creativeLayout, CONTAINER_IDS, CREATIVE_TABS } from './layout.js';
 
@@ -42,7 +43,7 @@ let creativeTab = Math.max(0, Math.min(CREATIVE_TABS.length - 1, Number(q.get('t
 let creativeScroll = Math.max(0, Math.min(1, Number(q.get('scroll')) || 0));
 let widgetWidth = Math.max(80, Math.min(280, Number(q.get('widgetWidth')) || 200));
 let widgetFocused = q.get('widgetFocus') !== '0';
-let overlayKind = ['boss', 'effects', 'toasts', 'locator', 'tooltip', 'playerlist', 'spectator', 'jumpbar'].includes(q.get('overlay')) ? q.get('overlay') : 'effects';
+let overlayKind = ['boss', 'effects', 'toasts', 'locator', 'tooltip', 'bundle', 'playerlist', 'spectator', 'jumpbar'].includes(q.get('overlay')) ? q.get('overlay') : 'effects';
 let bossProgress = Math.max(0, Math.min(1, Number(q.get('boss')) || 0.72));
 let toastSlide = Math.max(0, Math.min(1, Number(q.get('slide') ?? 1)));
 let waypointYaw = Math.max(-60, Math.min(60, Number(q.get('yaw') ?? 0) || 0));
@@ -225,6 +226,7 @@ const OVERLAY_TOASTS = Object.freeze([
 ]);
 
 let playerSkins = [];
+let bundleItems = [];
 
 const OVERLAY_PLAYERS = [
   { name: 'Alex', latency: 42, health: 20 },
@@ -246,6 +248,18 @@ const OVERLAY_TOOLTIP = {
     '',
   ],
 };
+
+const BUNDLE_ITEMS = [
+  { id: 'diamond_sword', count: 1 },
+  { id: 'golden_apple', count: 2 },
+  { id: 'bread', count: 8 },
+  { id: 'diamond', count: 12 },
+  { id: 'emerald', count: 4 },
+  { id: 'coal', count: 16 },
+  { id: 'iron_ingot', count: 6 },
+  { id: 'redstone', count: 9 },
+  { id: 'paper', count: 3 },
+];
 
 const OVERLAY_SPECTATOR = [
   { kind: 'close', enabled: true, keyLabel: '1' },
@@ -297,6 +311,13 @@ function drawOverlayScene(context, guiWidth, guiHeight) {
     drawTooltip(context, {
       assets, guiWidth, guiHeight, mouseX: 168, mouseY: 92,
       title: OVERLAY_TOOLTIP.title, lines: OVERLAY_TOOLTIP.lines, extraAfterTitle: true,
+    });
+    return;
+  }
+  if (overlayKind === 'bundle') {
+    drawBundleTooltip(context, {
+      assets, guiWidth, guiHeight, mouseX: 168, mouseY: 92,
+      items: bundleItems, selectedIndex: 1, progress: 0.67,
     });
     return;
   }
@@ -413,6 +434,8 @@ async function boot() {
     assets = await loadHudAssets();
     await assets.preload([...H2_ASSETS, ...H3_ASSETS, ...H4_ASSETS, ...(assets.manifest.effects || []).map((a) => a.id)]);
     playerSkins = await Promise.all(['/skins/character.png', '/skins/default.png', '/skins/test_a.png', '/skins/test_b.png'].map(loadImage));
+    bundleItems = (await Promise.all(BUNDLE_ITEMS.map((item) => itemIcon(item.id, 16).catch(() => null))))
+      .map((icon, i) => ({ ...BUNDLE_ITEMS[i], icon }));
     await document.fonts.load('8px "MC Bitmap"');
     await document.fonts.load('8px "MC Unifont"');
     document.getElementById('asset-count').textContent = `${assets.manifest.count} assets · ${assets.manifest.mcmetaCount} meta · ${assets.manifest.effectCount} effects`;

@@ -9,7 +9,7 @@ import {
   hotbarLayout, inventoryLayout, containerLayout, creativeLayout, statusLayout as layoutStatus,
   heartSprite as heartId, foodSprite as foodId, armorSprite as armorId, airSprite as airId,
   bossBarLayout, effectsLayout, toastLayout, systemToastWidth, systemToastHeight, locatorBarLayout,
-  tooltipLayout, playerListLayout, spectatorLayout, jumpBarLayout, TOOLTIP, PLAYER_LIST,
+  tooltipLayout, bundleTooltipLayout, playerListLayout, spectatorLayout, jumpBarLayout, TOOLTIP, PLAYER_LIST,
 } from './layout.js';
 import { drawNineSlice } from './widgets.js';
 
@@ -893,6 +893,74 @@ export function drawTooltip(ctx, {
   for (const line of bodyLines) { shadowText(ctx, line, L.x, y, '#ffffff'); y += 10; }
   ctx.restore();
   return { ...L, titleLines, bodyLines };
+}
+
+
+/** 26.4 ClientBundleTooltip：12 格物品网格 + 收纳进度条；物品图标由调用方注入。 */
+export function drawBundleTooltip(ctx, {
+  assets, guiWidth = 480, guiHeight = 320, mouseX = 0, mouseY = 0,
+  items = [], selectedIndex = 0, empty = false, emptyLines = [],
+  progress = 0,
+} = {}) {
+  if (!assets) throw new Error('drawBundleTooltip: assets required');
+  const L = bundleTooltipLayout(guiWidth, guiHeight, {
+    mouseX, mouseY, items, selectedIndex, empty, emptyLines,
+  });
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  ctx.font = HUD_FONT;
+  ctx.textBaseline = 'top';
+  ctx.textAlign = 'left';
+  drawNineSlice(ctx, assets, L.backgroundSprite, L.background.x, L.background.y, L.background.w, L.background.h);
+  drawNineSlice(ctx, assets, L.frameSprite, L.background.x, L.background.y, L.background.w, L.background.h);
+  if (empty) {
+    ctx.fillStyle = '#aaaaaa';
+    L.emptyLines.forEach((line, i) => ctx.fillText(line, L.x, L.y + i * 9, 96));
+  } else {
+    for (const slot of L.slots) {
+      if (slot.kind === 'hidden') {
+        ctx.drawImage(assets.get('minecraft:container/bundle/slot_background'), slot.x, slot.y, 24, 24);
+        const text = `+${slot.hidden}`;
+        const w = ctx.measureText(text).width;
+        shadowText(ctx, text, slot.x + 12 - Math.floor(w / 2), slot.y + 8, '#ffffff');
+        continue;
+      }
+      const item = slot.item || {};
+      const selected = !!slot.selected;
+      if (selected) {
+        ctx.drawImage(assets.get('minecraft:container/bundle/slot_highlight_back'), slot.x, slot.y, 24, 24);
+      } else {
+        ctx.drawImage(assets.get('minecraft:container/bundle/slot_background'), slot.x, slot.y, 24, 24);
+      }
+      const icon = imageOf(item.icon || item);
+      if (icon) ctx.drawImage(icon, slot.x + 4, slot.y + 4, 16, 16);
+      const count = Number(item.count) || 1;
+      if (count > 1) {
+        const text = String(count);
+        const w = ctx.measureText(text).width;
+        shadowText(ctx, text, slot.x + 20 - w, slot.y + 13, '#ffffff');
+      }
+      if (selected) {
+        ctx.drawImage(assets.get('minecraft:container/bundle/slot_highlight_front'), slot.x, slot.y, 24, 24);
+      }
+    }
+  }
+  const p = Math.max(0, Math.min(1, Number(progress) || 0));
+  const fillW = Math.max(0, Math.min(94, Math.floor(p * 94)));
+  if (fillW > 0) {
+    const sprite = p >= 1
+      ? 'minecraft:container/bundle/bundle_progressbar_full'
+      : 'minecraft:container/bundle/bundle_progressbar_fill';
+    drawNineSlice(ctx, assets, sprite, L.progress.x + 1, L.progress.y, fillW, 13);
+  }
+  drawNineSlice(ctx, assets, 'minecraft:container/bundle/bundle_progressbar_border', L.progress.x, L.progress.y, 96, 13);
+  if (p >= 1) {
+    const label = 'Full';
+    const w = ctx.measureText(label).width;
+    shadowText(ctx, label, L.progress.x + 48 - Math.floor(w / 2), L.progress.y + 3, '#ffffff');
+  }
+  ctx.restore();
+  return L;
 }
 
 /** 坐骑跳跃条：cooldown 时画冷却条，否则按 progress 缩放进度条。 */

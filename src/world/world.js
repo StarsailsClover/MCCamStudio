@@ -293,6 +293,13 @@ export class WorldModel {
       const pr = this.propsAtWorld(wx, wy, wz);
       if (pr && pr.type === 'double') return true;
     }
+    /* 开着的门/活板门不再挡路（DoorBlock/TrapDoorBlock 的碰撞形状随 OPEN 变；
+     * 这里只分「挡/不挡」两档，薄板的精确形状还没进碰撞盒） */
+    if (/_door$|_trapdoor$|_fence_gate$/.test(nm)) {
+      const pr = this.propsAtWorld(wx, wy, wz);
+      const open = pr && (pr.open === true || pr.open === 'true');
+      return !open;   /* 关着 → 挡（按整格近似）；开着 → 让路 */
+    }
     return this.occludes(nm);
   }
 
@@ -333,7 +340,19 @@ export class WorldModel {
       case 'minecraft:cave_vines_plant':
         return 'vine';
       case 'minecraft:scaffolding': return 'scaffolding';
-      default: return null;
+      default: {
+        /* LivingEntity.trapdoorUsableAsLadder：打开、且正下方是「同朝向」的梯子 → 当梯子 */
+        if (/_trapdoor$/.test(nm)) {
+          const pr = this.propsAtWorld(wx, wy, wz);
+          const open = pr && (pr.open === true || pr.open === 'true');
+          if (!open) return null;
+          const below = this.blockNameAtWorld(wx, wy - 1, wz);
+          if (below !== 'minecraft:ladder') return null;
+          const lp = this.propsAtWorld(wx, wy - 1, wz);
+          return (lp?.facing || 'north') === (pr.facing || 'north') ? 'ladder' : null;
+        }
+        return null;
+      }
     }
   }
 

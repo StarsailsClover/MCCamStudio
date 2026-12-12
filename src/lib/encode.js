@@ -41,11 +41,23 @@ export async function encodeCanvas(canvas, { draw, seconds = 8, fps = 30, bitrat
   const target = new ArrayBufferTarget();
   const muxer = new Muxer({ target, video: { codec: 'avc', width: W, height: H, frameRate: fps }, fastStart: 'in-memory' });
 
-  let src = canvas, blitCtx = null;
+  let src = canvas, blitCtx = null, captureBlob = false;
   if (blit) {
     src = document.createElement('canvas');
     src.width = W; src.height = H;
     blitCtx = src.getContext('2d', { alpha: false });
+    /* WebGPU 画布的 drawImage / createImageBitmap / VideoFrame 在部分 Chromium
+     * （含当前 Edge 159 无头）里拿到全黑，toDataURL / toBlob 却是正常画面。
+     * 先探一次：直接 drawImage 全黑、而 PNG 有内容，就走 toBlob → ImageBitmap。
+     * 只在探测命中时付这个代价，正常浏览器仍然是零拷贝的 drawImage。 */
+    const probe = document.createElement('canvas');
+    probe.width = 32; probe.height = 24;
+    const pc = probe.getContext('2d', { alpha: false, willReadFrequently: true });
+    pc.drawImage(canvas, 0, 0, 32, 24);
+    const pd = pc.getImageData(0, 0, 32, 24).data;
+    let psum = 0;
+    for (let i = 0; i < pd.length; i += 4) psum += pd[i] + pd[i + 1] + pd[i + 2];
+    captureBlob = psum === 0 && canvas.toDataURL().length > 4096;
   }
 
   /* 先问一句「这个配置支持吗」。不支持就立刻抛：`configure` 失败时 Chrome
@@ -73,7 +85,17 @@ export async function encodeCanvas(canvas, { draw, seconds = 8, fps = 30, bitrat
   for (let i = 0; i < frames; i++) {
     if (signal && signal.aborted) throw stop();
     draw(i / fps);
-    if (blitCtx) blitCtx.drawImage(canvas, 0, 0);
+    if (blitCtx) {
+      if (captureBlob) {
+        const png = await new Promise((r) => canvas.toBlob(r, 'image/png'));
+        if (!png) throw new Error('WebGPU 画布 toBlob 失败，无法导出');
+        const bmp = await createImageBitmap(png);
+        blitCtx.drawImage(bmp, 0, 0);
+        bmp.close();
+      } else {
+        blitCtx.drawImage(canvas, 0, 0);
+      }
+    }
     const vf = new VideoFrame(src, { timestamp: Math.round((i * 1e6) / fps), duration: Math.round(1e6 / fps) });
     /* 关键帧按「每秒一个」而不是每 60 帧：60 fps 导出时后者是两秒一个，
      * 拖进度条会明显感觉到回退变糊 */

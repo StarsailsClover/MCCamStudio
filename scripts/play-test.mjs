@@ -5,7 +5,7 @@ import {
   Inventory, HOTBAR_SIZE, MAX_STACK,
 } from '../src/world/inventory.js';
 import {
-  placementFor, canPlace, placeBlock, pickEntity, rayBox, mobBox,
+  placementFor, canPlace, placeBlock, pickEntity, rayBox, mobBox, toggleOpenable, doorHinge,
   attackStrength, attackAmount, knockbackVector, dropOfBlock, REACH_ENTITY,
 } from '../src/world/interact.js';
 import { attackDamage, attackCooldownTicks, blockOfItem } from '../src/world/items.js';
@@ -119,6 +119,47 @@ const near = (a, b, eps = 1e-6) => Math.abs(a - b) <= eps;
   ok('活板门侧面 → facing=命中面', r.call[1]?.facing === 'south', JSON.stringify(r.call));
   r = run('stone', onTop, [0, 0, 1]);
   ok('普通方块没有 props', r.call[1] === null);
+}
+
+/* ── 门 / 活板门 ─────────────────────────────────────────── */
+{
+  const solid = new Set(['0,46,0']);
+  const names = new Map([['0,46,0', 'minecraft:stone']]);
+  const map = new Map();
+  const world = {
+    occludesAt: (x, y, z) => solid.has(`${x},${y},${z}`),
+    blockNameAtWorld: (x, y, z) => map.get(`${x},${y},${z}`)?.n || names.get(`${x},${y},${z}`) || null,
+    propsAtWorld: (x, y, z) => map.get(`${x},${y},${z}`)?.p || null,
+    setBlock: (x, y, z, n, p) => { map.set(`${x},${y},${z}`, { n, p }); solid.delete(`${x},${y},${z}`); if (n !== 'minecraft:air') solid.add(`${x},${y},${z}`); return true; },
+  };
+  const calls = [];
+  const scene = { setBlock: (x, y, z, n, p) => (calls.push([x, y, z, n, p]), world.setBlock(x, y, z, n, p)), rebuildAround() {} };
+  const at = placeBlock(scene, world, [8.5, 47, 8.5], { block: [0, 46, 0], face: [0, 1, 0], y: 47, x: 0.5, z: 0.5 }, 'oak_door', { look: [1, 0, 0] });
+  ok('门放两格', at && at.join() === '0,47,0' && calls.length === 2, JSON.stringify(calls));
+  ok('门下层 half=lower / 上层 half=upper',
+    calls[0][4].half === 'lower' && calls[1][4].half === 'upper'
+    && calls[0][4].facing === calls[1][4].facing && calls[0][4].hinge === calls[1][4].hinge,
+    JSON.stringify(calls));
+  ok('门默认关着', calls[0][4].open === 'false' && calls[1][4].open === 'false');
+  ok('门铰链有值', ['left', 'right'].includes(calls[0][4].hinge));
+  ok('门下面必须有实心块', placeBlock(scene, world, [8.5, 47, 8.5], { block: [0, 60, 0], face: [0, 1, 0], y: 61 }, 'oak_door', { look: [1, 0, 0] }) === null);
+
+  /* 开合：两层一起翻 */
+  const t = { blockNameAtWorld: (x, y, z) => (x === 0 && z === 0 ? 'minecraft:oak_door' : null), propsAtWorld: (x, y, z) => (y === 47 ? { half: 'lower', open: 'false' } : y === 48 ? { half: 'upper', open: 'false' } : null), setBlock: (...a) => calls.push(a) };
+  ok('右键门开合', toggleOpenable(t, [0, 47, 0]) && calls.at(-2)[4].open === 'true' && calls.at(-1)[4].open === 'true', JSON.stringify(calls.slice(-2)));
+
+  /* 活板门当梯子：打开 + 正下方同朝向梯子 */
+  const climbWorld = (open, tf, lf) => ({
+    blockNameAtWorld: (x, y, z) => (y === 70 ? 'minecraft:oak_trapdoor' : y === 69 ? 'minecraft:ladder' : null),
+    propsAtWorld: (x, y, z) => (y === 70 ? { facing: tf, open } : y === 69 ? { facing: lf } : null),
+  });
+  const { climbable } = await import('../src/world/world.js').then((m) => ({ climbable: m.WorldModel?.prototype?.climbable })).catch(() => ({}));
+  ok('World.climbable 有实现', typeof climbable === 'function');
+  if (typeof climbable === 'function') {
+    ok('打开的活板门 + 同向梯子 → ladder', climbable.call(climbWorld('true', 'east', 'east'), 0, 70, 0) === 'ladder');
+    ok('关着的活板门 → 不算', climbable.call(climbWorld('false', 'east', 'east'), 0, 70, 0) === null);
+    ok('朝向不同 → 不算', climbable.call(climbWorld('true', 'east', 'north'), 0, 70, 0) === null);
+  }
 }
 
 /* ── 攻击 ───────────────────────────────────────────────── */

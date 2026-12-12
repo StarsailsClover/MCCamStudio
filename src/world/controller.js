@@ -13,7 +13,7 @@
 import { PlayerBody, PHYS } from './motion.js';
 import {
   REACH_BLOCK, REACH_ENTITY, placeBlock, pickEntity, attackAmount, attackStrength,
-  knockbackVector, dropOfBlock,
+  knockbackVector, dropOfBlock, toggleOpenable,
 } from './interact.js';
 import { attackCooldownTicks, attackDamage } from './items.js';
 
@@ -197,6 +197,8 @@ export function attachPlayerController({ scene, charRef, camRef, inv, window: wi
     const { origin, dir } = lookRay();
     const hit = scene.pickFrom(origin, dir, REACH_BLOCK);
     if (!hit) return false;
+    /* 原版右键先走 Block.use：门/活板门/栅栏门开合；潜行时才跳过交互去放置 */
+    if (!state.sneaking && toggleOpenable(world(), hit.block)) { startSwing(); return true; }
     const id = inv.heldId;
     const placed = placeBlock(scene, world(), body.pos, hit, id, { sneaking: state.sneaking, look: dir });
     if (!placed) return false;

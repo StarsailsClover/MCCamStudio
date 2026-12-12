@@ -55,7 +55,7 @@ export function attackCooldownTicks(itemId) {
  * ITEM_BLOCKS 只留作早期手动名单，真正的判定走 HARDNESS，楼梯/台阶/原木/活板门
  * 这些以前点不出来的方块现在也能放了。 */
 /* 双格方块（门/床/高草）要先做「两格一起放」的规则，没做之前不放，免得只放半截。 */
-const TWO_CELL = /(_door|_bed)$|^(sunflower|tall_grass|large_fern|rose_bush|peony|lilac|tall_seagrass)$/;
+const TWO_CELL = /_bed$|^(sunflower|tall_grass|large_fern|rose_bush|peony|lilac|tall_seagrass)$/;
 
 export function blockOfItem(itemId) {
   if (!itemId) return null;
