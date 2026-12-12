@@ -333,7 +333,19 @@ export class WorldModel {
       case 'minecraft:cave_vines_plant':
         return 'vine';
       case 'minecraft:scaffolding': return 'scaffolding';
-      default: return null;
+      default: {
+        /* LivingEntity.trapdoorUsableAsLadder：打开、且正下方是「同朝向」的梯子 → 当梯子 */
+        if (/_trapdoor$/.test(nm)) {
+          const pr = this.propsAtWorld(wx, wy, wz);
+          const open = pr && (pr.open === true || pr.open === 'true');
+          if (!open) return null;
+          const below = this.blockNameAtWorld(wx, wy - 1, wz);
+          if (below !== 'minecraft:ladder') return null;
+          const lp = this.propsAtWorld(wx, wy - 1, wz);
+          return (lp?.facing || 'north') === (pr.facing || 'north') ? 'ladder' : null;
+        }
+        return null;
+      }
     }
   }
 

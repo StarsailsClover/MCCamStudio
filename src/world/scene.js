@@ -1114,7 +1114,17 @@ export class WorldScene {
 
   breakAt(block) {
     if (!this.world) return;
+    const brokenName = this.world.blockNameAtWorld(...block);
+    const brokenProps = this.world.propsAtWorld ? this.world.propsAtWorld(...block) : null;
     this.world.setBlock(block[0], block[1], block[2], 'minecraft:air');
+    /* 双格方块一起消失（DoorBlock.playerWillDestroy / BedBlock）：拆一半另一半跟着碎 */
+    if (brokenName && /_door$/.test(brokenName)) {
+      const other = (brokenProps?.half === 'upper') ? [block[0], block[1] - 1, block[2]] : [block[0], block[1] + 1, block[2]];
+      if (this.world.blockNameAtWorld(...other) === brokenName) {
+        this.world.setBlock(other[0], other[1], other[2], 'minecraft:air');
+        this.world.patchLight(...other);
+      }
+    }
     /* 先补光再重烘，否则新露出来的面全按 0 亮度上色（挖出来是个黑洞） */
     this.world.patchLight(block[0], block[1], block[2]);
     refreshStairsAround(this.world, block);

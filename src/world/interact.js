@@ -15,7 +15,7 @@
 
 import { PHYS } from './motion.js';
 import { REPLACEABLE, blockOfItem } from './items.js';
-import { stairShapeAt, refreshStairsAround } from './stairs.js';
+import { stairShapeAt, refreshStairsAround, VEC, CCW } from './stairs.js';
 
 export const REACH_ENTITY = 3.0;        /* Player.getAttackRange */
 export const REACH_BLOCK = 4.5;         /* survival 的方块交互距离 */
@@ -66,6 +66,60 @@ export function canPlace(world, pos, playerPos, sneaking = false, replaceInto = 
   if (nm && !REPLACEABLE.has(nm) && nm !== replaceInto) return false;
   const cell = [pos[0], pos[1], pos[2], pos[0] + 1, pos[1] + 1, pos[2] + 1];
   return !overlaps(cell, playerBox(playerPos, sneaking));
+}
+
+/* 门的铰链：DoorBlock.getHinge。左/右上下的实心块计 −1/+1，邻门优先，最后按点击在门框的哪半边。 */
+const CW = { north: 'east', east: 'south', south: 'west', west: 'north' };
+function isDoorLower(world, p) {
+  const n = world?.blockNameAtWorld ? world.blockNameAtWorld(...p) : null;
+  if (!n || !/_door$/.test(n)) return false;
+  const pr = world.propsAtWorld ? world.propsAtWorld(...p) : null;
+  return (pr?.half || 'lower') === 'lower';
+}
+export function doorHinge(world, pos, facing, hit) {
+  const left = CCW[facing], right = CW[facing];
+  const lv = VEC[left], rv = VEC[right];
+  const occ = (x, y, z) => (world?.occludesAt ? world.occludesAt(x, y, z) : false);
+  const lp = [pos[0] + lv[0], pos[1], pos[2] + lv[2]];
+  const rp = [pos[0] + rv[0], pos[1], pos[2] + rv[2]];
+  const balance = (occ(lp[0], lp[1], lp[2]) ? -1 : 0) + (occ(lp[0], lp[1] + 1, lp[2]) ? -1 : 0)
+    + (occ(rp[0], rp[1], rp[2]) ? 1 : 0) + (occ(rp[0], rp[1] + 1, rp[2]) ? 1 : 0);
+  const dl = isDoorLower(world, lp), dr = isDoorLower(world, rp);
+  if ((!dl || dr) && balance <= 0) {
+    if ((!dr || dl) && balance >= 0) {
+      const [sx, , sz] = VEC[facing];
+      const cx = (hit?.x != null ? hit.x : pos[0] + 0.5) - pos[0];
+      const cz = (hit?.z != null ? hit.z : pos[2] + 0.5) - pos[2];
+      const leftSide = (sx >= 0 || !(cz < 0.5)) && (sx <= 0 || !(cz > 0.5))
+        && (sz >= 0 || !(cx > 0.5)) && (sz <= 0 || !(cx < 0.5));
+      return leftSide ? 'left' : 'right';
+    }
+    return 'left';
+  }
+  return 'right';
+}
+
+/* 门/活板门/栅栏门的开合：右键先试交互，再试放置（原版 InteractionResult 的顺序） */
+export function toggleOpenable(world, pos) {
+  const nm = world?.blockNameAtWorld ? world.blockNameAtWorld(...pos) : null;
+  if (!nm) return false;
+  const pr = world.propsAtWorld ? world.propsAtWorld(...pos) : null;
+  const open = !(pr && (pr.open === true || pr.open === 'true'));
+  const val = open ? 'true' : 'false';
+  if (/_door$/.test(nm)) {
+    const half = pr?.half || 'lower';
+    const a = half === 'upper' ? [pos[0], pos[1] - 1, pos[2]] : [pos[0], pos[1] + 1, pos[2]];
+    world.setBlock(pos[0], pos[1], pos[2], nm, { ...(pr || {}), open: val });
+    const nb = world.blockNameAtWorld(...a);
+    const np = world.propsAtWorld ? world.propsAtWorld(...a) : null;
+    if (nb === nm) world.setBlock(a[0], a[1], a[2], nb, { ...(np || {}), open: val });
+    return true;
+  }
+  if (/_trapdoor$|_fence_gate$/.test(nm)) {
+    world.setBlock(pos[0], pos[1], pos[2], nm, { ...(pr || {}), open: val });
+    return true;
+  }
+  return false;
 }
 
 /* 放置状态：照 26.4 的 Block.getStateForPlacement 那几条，按方块类分派。
@@ -140,6 +194,28 @@ export function placeBlock(scene, world, playerPos, hit, itemId, { sneaking = fa
   const spot = placementFor(world, hit, blockName);
   if (!spot) return null;
   if (!canPlace(world, spot.pos, playerPos, sneaking, spot.replace ? blockName : null)) return null;
+  /* 门是两格：下层 getStateForPlacement，上层 setPlacedBy 复制状态只改 half（DoorBlock） */
+  if (/_door$/.test(blockName.replace(/^minecraft:/, ''))) {
+    const lower = spot.pos;
+    const upper = [lower[0], lower[1] + 1, lower[2]];
+    if (!world.occludesAt(lower[0], lower[1] - 1, lower[2])) return null;
+    if (!canPlace(world, lower, playerPos, sneaking)) return null;
+    if (!canPlace(world, upper, playerPos, sneaking)) return null;
+    const facing = hdir(look);
+    const hinge = doorHinge(world, lower, facing, hit);
+    const base = { facing, hinge, open: 'false', powered: 'false' };
+    const set = (p, props) => (scene.setBlock ? scene.setBlock(p[0], p[1], p[2], blockName, props)
+      : world.setBlock(p[0], p[1], p[2], blockName, props));
+    if (!set(lower, { ...base, half: 'lower' })) return null;
+    if (!set(upper, { ...base, half: 'upper' })) {
+      world.setBlock(lower[0], lower[1], lower[2], 'minecraft:air');
+      return null;
+    }
+    refreshStairsAround(world, lower);
+    scene.rebuildAround(...lower);
+    return lower;
+  }
+
   const props = placementProps(world, spot.pos, blockName, hit, look);
   const ok = scene.setBlock ? scene.setBlock(spot.pos[0], spot.pos[1], spot.pos[2], blockName, props)
     : world.setBlock(spot.pos[0], spot.pos[1], spot.pos[2], blockName, props);

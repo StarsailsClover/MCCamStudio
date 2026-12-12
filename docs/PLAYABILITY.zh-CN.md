@@ -125,7 +125,11 @@ reach 4.5 / 5.0；`scene.pickFrom(origin, dir, reach)` 暴露出来，`window.__
 - 熔炉/箱子一族：`facing = 玩家视线反面`；发射器/投掷器/木桶：最近视线方向的反面（含上下）
 
 方块物品改成按 26.4 全量 blockstate 表判定（`src/assets/blockitems.js`，由 `scripts/extract-blockids.mjs` 生成），
-楼梯、半砖、活板门这些以前拿在手里放不出来的方块现在都能放。门和床仍然拒绝——它们要两格一起放的规则。
+楼梯、半砖、活板门这些以前拿在手里放不出来的方块现在都能放。
+
+门一次放两格：下层走 `DoorBlock.getStateForPlacement`（facing = 玩家视线，铰链按 `getHinge` 的实心块平衡和
+点击半边算），上层复制状态只改 `half=upper`；上层放失败会把下层回滚。右键门/活板门/栅栏门会先翻转 `open`
+（`Block.use` 在 `BlockItem` 之前），拆一半另一半跟着消失。床仍然拒绝——`BedBlock` 的占用/床头规则还没搬。
 
 楼梯拐角照 `StairBlock.getStairsShape`：背后（朝 `facing`）和正面（背 `facing`）的楼梯，如果异轴、同半格、
 且它再往外那格能取形状，就变成 `outer_left/right` 或 `inner_left/right`。放置或挖掉方块会重算四个水平邻居的
@@ -144,7 +148,7 @@ F5 按「背后 → 正面 → 第一人称」循环，对应 `Camera.setup`。�
 给 0.2 的攀爬冲量——和 `handleRelativeFrictionAndCalculateMovement` 同一位置；`travelInWater` 撞到梯子也给 0.2。
 0.2 是过重力前的值：这一 tick 末尾减 0.08、乘 0.98 后是 0.1176，合起来约 2.3 m/s 的爬梯速度。
 
-活板门当梯子的分支还没做（要判活板门铰链朝向和背面有没有梯子）。
+打开的活板门、正下方是同朝向梯子时算梯子——这是 `LivingEntity.trapdoorUsableAsLadder`，不是铰链检查。
 
 ### 视场角
 
