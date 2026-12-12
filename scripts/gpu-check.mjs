@@ -102,6 +102,9 @@ for (const want of backends) {
   const rec = { ok: false };
   try {
     await page.goto(`${base}/world.html?gpu=${want}`, { waitUntil: 'load' });
+    /* 世界面板已改为手动载入；直接等 stats 会永远等不到。 */
+    await page.waitForFunction('window.__load', { timeout: 120000 });
+    await page.evaluate(() => window.__load());
     await page.waitForFunction('window.__world && window.__world().stats', { timeout: 240000 });
     const info = await page.evaluate(() => window.__backend());
     rec.label = info?.info?.label || info?.name;
@@ -120,14 +123,14 @@ for (const want of backends) {
       window.__char(p[0], p[1], p[2], 0.4);
       window.__cam(0.72, 0.22, 6.2);
       window.__freeze(0);
-      window.__frame(0);
-      window.__hud(false);
+      if (window.__frame) window.__frame(0);
+      if (window.__hud) window.__hud(false);
     });
     await new Promise((r) => setTimeout(r, WAIT));
     rec.fps = await page.evaluate(() => window.__backend().fps ?? null);
     rec.view = await page.evaluate(() => window.__charState());
     rec.caps = await page.evaluate(() => window.__backend().caps ?? null);
-    const el = await page.$('canvas');
+    const el = await page.$('canvas.view');
     const box = await el.boundingBox();
     rec.size = [Math.round(box.width), Math.round(box.height)];
     await el.screenshot({ path: `${OUT}-${want}.png` });
