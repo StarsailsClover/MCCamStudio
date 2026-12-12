@@ -5,6 +5,7 @@ import { drawHotbar, drawInventory, drawHud, drawContainer, drawCreativeInventor
 import { itemIcon } from '../world/icons.js';
 import { drawWidgetShowcase } from './widgets.js';
 import { inventoryLayout, hotbarLayout, statusLayout, containerLayout, creativeLayout, CONTAINER_IDS, CREATIVE_TABS } from './layout.js';
+import { itemNameLine, enchantmentLine, effectLine, whenAppliedLine, attributeLine, emptyLine } from './text.js';
 
 const BASE_GUI = Object.freeze({ w: 320, h: 240 });
 const OVERLAY_GUI = Object.freeze({ w: 480, h: 320 });
@@ -43,7 +44,7 @@ let creativeTab = Math.max(0, Math.min(CREATIVE_TABS.length - 1, Number(q.get('t
 let creativeScroll = Math.max(0, Math.min(1, Number(q.get('scroll')) || 0));
 let widgetWidth = Math.max(80, Math.min(280, Number(q.get('widgetWidth')) || 200));
 let widgetFocused = q.get('widgetFocus') !== '0';
-let overlayKind = ['boss', 'effects', 'toasts', 'locator', 'tooltip', 'bundle', 'activeplayers', 'playerlist', 'spectator', 'jumpbar'].includes(q.get('overlay')) ? q.get('overlay') : 'effects';
+let overlayKind = ['boss', 'effects', 'toasts', 'locator', 'tooltip', 'tooltipenchanted', 'tooltippotion', 'bundle', 'activeplayers', 'playerlist', 'spectator', 'jumpbar'].includes(q.get('overlay')) ? q.get('overlay') : 'effects';
 let bossProgress = Math.max(0, Math.min(1, Number(q.get('boss')) || 0.72));
 let toastSlide = Math.max(0, Math.min(1, Number(q.get('slide') ?? 1)));
 let waypointYaw = Math.max(-60, Math.min(60, Number(q.get('yaw') ?? 0) || 0));
@@ -249,6 +250,28 @@ const OVERLAY_TOOLTIP = {
   ],
 };
 
+/* 26.4 附魔/药水工具提示：标题按 Rarity + CUSTOM_NAME，正文按
+ * Enchantment#getFullname / PotionContents#addPotionTooltip 的样式。 */
+const OVERLAY_TOOLTIP_ENCHANTED = {
+  title: itemNameLine('Excalibur', { rarity: 'epic', custom: true }),
+  lines: [
+    enchantmentLine('Sharpness', 5, { maxLevel: 5 }),
+    enchantmentLine('Unbreaking', 3, { maxLevel: 3 }),
+    enchantmentLine('Mending', 1, { maxLevel: 1 }),
+    enchantmentLine('Curse of Vanishing', 1, { maxLevel: 1, curse: true }),
+  ],
+};
+
+const OVERLAY_TOOLTIP_POTION = {
+  title: itemNameLine('Potion of Strength'),
+  lines: [
+    effectLine('Strength (3:00)', 'beneficial'),
+    emptyLine(),
+    whenAppliedLine(),
+    attributeLine('+3 Attack Damage'),
+  ],
+};
+
 const ACTIVE_PLAYERS = [
   { name: 'Alex' },
   { name: 'Steve' },
@@ -317,6 +340,20 @@ function drawOverlayScene(context, guiWidth, guiHeight) {
     drawTooltip(context, {
       assets, guiWidth, guiHeight, mouseX: 168, mouseY: 92,
       title: OVERLAY_TOOLTIP.title, lines: OVERLAY_TOOLTIP.lines, extraAfterTitle: true,
+    });
+    return;
+  }
+  if (overlayKind === 'tooltipenchanted') {
+    drawTooltip(context, {
+      assets, guiWidth, guiHeight, mouseX: 168, mouseY: 78,
+      title: OVERLAY_TOOLTIP_ENCHANTED.title, lines: OVERLAY_TOOLTIP_ENCHANTED.lines, extraAfterTitle: true,
+    });
+    return;
+  }
+  if (overlayKind === 'tooltippotion') {
+    drawTooltip(context, {
+      assets, guiWidth, guiHeight, mouseX: 168, mouseY: 92,
+      title: OVERLAY_TOOLTIP_POTION.title, lines: OVERLAY_TOOLTIP_POTION.lines, extraAfterTitle: true,
     });
     return;
   }

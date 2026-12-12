@@ -1,6 +1,6 @@
 # HUDStudio 锚点
 
-状态：**H1 资产真值、H2 快捷栏 + 玩家物品栏、H3 状态条/准星、H3.6 全部标准容器 + 熔炉进度、H3.7 马/鹦鹉螺坐骑容器、H3.8 创造模式物品栏、H4.0 基础控件、H4.1 Boss/效果/Toast/定位条、H4.2 工具提示/玩家列表/旁观者/跳跃条、H4.3 页签/滚动条、H4.4 玩家列表心形显示状态、H4.5 收纳袋工具提示、H4.6 活跃玩家工具提示完成、H5 资源包/组合定义导出完成**。写于 2026-12-12，基线 `26.2.0-alpha.63`。
+状态：**H1 资产真值、H2 快捷栏 + 玩家物品栏、H3 状态条/准星、H3.6 全部标准容器 + 熔炉进度、H3.7 马/鹦鹉螺坐骑容器、H3.8 创造模式物品栏、H4.0 基础控件、H4.1 Boss/效果/Toast/定位条、H4.2 工具提示/玩家列表/旁观者/跳跃条、H4.3 页签/滚动条、H4.4 玩家列表心形显示状态、H4.5 收纳袋工具提示、H4.6 活跃玩家工具提示、H4.7 附魔/药水文本样式完成、H5 资源包/组合定义导出完成**。写于 2026-12-12，基线 `26.2.0-alpha.64`。
 
 当前已落地：`public/hud/gui/**`（572 PNG / 55 mcmeta / 48 个九宫格）+ `public/hud/mob_effect/**`（41 个 18×18 状态图标，单独 manifest 表，不计入 GUI 572）、`public/hud/assets.json`、`src/hud/catalog.js`（29 条人工命名）、`public/hud/curated.json`、`src/ui/HudStudio.jsx`（UI 线第八工作区），以及 H2 的 `src/hud/layout.js` / `assets.js` / `draw.js` 与独立验收页 `hud.html`（自 `alpha.59` 起仅 `build:legacy` 产出）。H3 已落生命/护甲/饥饿/氧气/经验条与准星；H3.6 已补齐 26 个标准容器 id 的布局与背景绘制（含熔炉燃烧/烧炼进度），H3.7 补马/鹦鹉螺坐骑容器，合计 28 个 id。UI 工作区的槽位蒙版已改为消费上游 `inventoryLayout()` / `containerLayout()`，不再保留第二套坐标。H5 已落地 `src/hud/compose.js` / `src/hud/pack.js`：所选资产或当前分类可导出原版路径资源包（PNG + .mcmeta），九宫格/槽位/动画元数据可导出定义 JSON，9 格快捷栏与状态条可导出组合 JSON；动画资产已从只显示首帧改为按帧表循环播放。
 
@@ -282,6 +282,17 @@ drawHotbar(ctx, { assets, guiWidth: 320, guiHeight: 240, selectedSlot: 2 });
   - 行高 12、头像 10×10 位于 `x+2`，名字在头像右侧 `x+14`、`y+2`；
   - 宽 `maxNameWidth+16`，高 `players.length*12+2`；头像仍从调用方的 64×64 皮肤裁正面/帽子层；
     无玩家时只剩 2px 高空提示，不生成占位行。
+- H4.7 附魔/药水文本样式（`src/hud/text.js`）：
+  - 16 色使用 26.4 `TextColor` 的真实 RGB；`Rarity` 为 common white / uncommon yellow /
+    rare aqua / epic light_purple，`ItemStack#getStyledHoverName` 有 `CUSTOM_NAME` 时再 italic；
+  - `Enchantment#getFullname` 普通附魔 gray、cursed red；等级不是 1 或 maxLevel 不是 1 时
+    追加 `enchantment.level.N`（1..10 为 I..X）；
+  - `PotionContents#addPotionTooltip` 效果行按 `MobEffectCategory`（beneficial/neutral blue、
+    harmful red），`potion.whenDrank` dark_purple，正面属性 blue、负面属性 red；
+  - `Font$PreparedTextBuilder#getShadowColor`：阴影为文字 RGB*0.25；粗体每个非空白字形推进 +1px；
+    `drawTooltip` 的 `title` / `lines` 接受字符串或 span 数组，按 170px 折行并保留空行；
+  - 新增 `tooltipenchanted` / `tooltippotion` 场景；截图 `out/hud-overlay-tooltip-enchanted.png`、
+    `out/hud-overlay-tooltip-potion.png`。
 - H4.1 已落 `layout.js` / `draw.js` 的 Boss 条、背包侧效果列、Toast 栈、定位条：
   - Boss 条：`bossBarLayout` / `drawBossBars`。182×5、x=`guiWidth/2-91`、y=12、每条 +19；
     只画到 `guiHeight/3`；7 色背景/进度 + 4 组 notched overlay；标题居中、`y-9`；进度 `floor(progress*182)`。
@@ -312,7 +323,7 @@ drawHotbar(ctx, { assets, guiWidth: 320, guiHeight: 240, selectedSlot: 2 });
     冷却优先画 `jump_bar_cooldown`，否则按 `floor(progress*182)` 缩放 `jump_bar_progress`。
 - `hud.html` 叠加模式新增工具提示/玩家列表/旁观者/跳跃条场景；截图
   `out/hud-overlay-{tooltip,playerlist,spectator,jumpbar}.png`。
-- 仍未做：效果/物品 tooltip 的富组件（物品图标、附魔行、药水效果图标）；文本输入/焦点/点击。
+- 仍未做：效果/物品 tooltip 的物品图标、附魔图标、药水效果图标；文本输入/焦点/点击。
 
 ### H5 导出与交接（已完成，alpha.58）
 
@@ -359,6 +370,7 @@ drawHotbar(ctx, { assets, guiWidth: 320, guiHeight: 240, selectedSlot: 2 });
 - H4.2 叠加层截图：`out/hud-overlay-tooltip.png`、`out/hud-overlay-playerlist.png`、`out/hud-overlay-spectator.png`、`out/hud-overlay-jumpbar.png`（480×320 画布，2×）。
 - H4.5 收纳袋截图：`docs/assets/hud-overlay-bundle.png`（统一外壳右栏 120×117，2× 预览）；独立验收截图 `out/hud-overlay-bundle.png`（480×320 画布，2×）。
 - H4.6 活跃玩家截图：`out/hud-overlay-activeplayers.png`（480×320 画布，2×）。
+- H4.7 附魔/药水截图：`out/hud-overlay-tooltip-enchanted.png`、`out/hud-overlay-tooltip-potion.png`（480×320 画布，2×）。
 - 回归：`scripts/ui-assert.mjs` 的「界面」用例覆盖 4 分类、≥80 行、236/286 双栏、364px 预览、画布高、4 个导出按钮、4 个组合滑杆、10 颗心、动画 canvas 28×20，并真实 fetch 选中 hotbar 打一次 zip。
 - 截图：`docs/assets/hud-widgets.png`（控件组合）、`docs/assets/hud-furnace.png`（熔炉进度与容器状态滑杆）、`docs/assets/hud-horse.png`（马 5 列储物）、`docs/assets/hud-creative.png`（创造物品栏，Search tab）、`docs/assets/hud-creative-inventory.png`（Inventory tab，41 槽 + 皮肤预览）、`docs/assets/hud.png`（HUD 资产浏览器）、`docs/assets/hud-container.png`（箱子 54，176×222 + 90 槽位）、`docs/assets/hud-villager.png`（村民交易，276×166 + 39 槽位）、`docs/assets/hud-chest3.png`（箱子 3 行，176×168 + 63 槽位，两段 blit）、`docs/assets/hud-export.png`（导出区 + 组合滑杆）、`docs/assets/hud-anim.png`（2 帧定位箭头）、`docs/assets/hud-effects.png`（41 个状态效果图标）、`docs/assets/hud-overlay.png`（Boss/效果/Toast/定位条叠层）、`docs/assets/hud-overlay-h42.png`（H4.2 四项全开 + 玩家心形）、`docs/assets/hud-overlay-bundle.png`（H4.5 收纳袋单独开启），均 1440×900；HUD 主图批次为 alpha.59–alpha.62（本轮 `hud-widgets` 为 alpha.61，`hud-overlay-h42` / `hud-overlay-bundle` 为 alpha.62），alpha.55 旧图归档在 `docs/assets/archive/alpha.55/`。
 - 资产清单：`public/hud/assets.json`（`npm run hud:assets`）；精选清单 `public/hud/curated.json`（`npm run hud:curated`）。

@@ -12,6 +12,7 @@ import {
   tooltipLayout, bundleTooltipLayout, activePlayersTooltipLayout, playerListLayout, spectatorLayout, jumpBarLayout, TOOLTIP, PLAYER_LIST,
 } from './layout.js';
 import { drawNineSlice } from './widgets.js';
+import { lineSpans, wrapSpans, measureSpans, drawSpans } from './text.js';
 
 const imageOf = (v) => (v && (v.image || v)) || null;
 
@@ -867,7 +868,7 @@ export function drawSpectatorMenu(ctx, {
   return L;
 }
 
-/** 工具提示：内容宽按 170 折行；背景/边框九宫格。 */
+/** 工具提示：内容宽按 170 折行；背景/边框九宫格；行可带 26.4 文本样式。 */
 export function drawTooltip(ctx, {
   assets, guiWidth = 320, guiHeight = 240, mouseX = 0, mouseY = 0,
   title = '', lines = [], extraAfterTitle = false,
@@ -877,20 +878,24 @@ export function drawTooltip(ctx, {
   ctx.font = HUD_FONT;
   ctx.textBaseline = 'top';
   ctx.textAlign = 'left';
-  const titleLines = wrapLines(ctx, title, TOOLTIP.maxWidth);
-  const bodyLines = lines.flatMap((line) => wrapLines(ctx, line, TOOLTIP.maxWidth));
+  const titleLines = wrapSpans(ctx, lineSpans(title), TOOLTIP.maxWidth);
+  const bodyLines = lines.flatMap((line) => {
+    const spans = lineSpans(line);
+    const wrapped = wrapSpans(ctx, spans, TOOLTIP.maxWidth);
+    return wrapped.length ? wrapped : (spans.length ? [] : [[]]);
+  });
   const all = [...titleLines, ...bodyLines];
   if (!all.length) { ctx.restore(); return null; }
-  const width = Math.max(1, Math.ceil(maxLineWidth(ctx, all)));
+  const width = Math.max(1, Math.ceil(all.reduce((max, line) => Math.max(max, measureSpans(ctx, line)), 0)));
   const height = -2 + all.length * TOOLTIP.lineHeight
     + (extraAfterTitle && titleLines.length ? TOOLTIP.extraAfterTitle : 0);
   const L = tooltipLayout(guiWidth, guiHeight, { mouseX, mouseY, width, height });
   drawNineSlice(ctx, assets, L.backgroundSprite, L.background.x, L.background.y, L.background.w, L.background.h);
   drawNineSlice(ctx, assets, L.frameSprite, L.background.x, L.background.y, L.background.w, L.background.h);
   let y = L.y;
-  for (const line of titleLines) { shadowText(ctx, line, L.x, y, '#ffffff'); y += 10; }
+  for (const line of titleLines) { drawSpans(ctx, line, L.x, y); y += 10; }
   if (extraAfterTitle && titleLines.length) y += 2;
-  for (const line of bodyLines) { shadowText(ctx, line, L.x, y, '#ffffff'); y += 10; }
+  for (const line of bodyLines) { drawSpans(ctx, line, L.x, y); y += 10; }
   ctx.restore();
   return { ...L, titleLines, bodyLines };
 }
