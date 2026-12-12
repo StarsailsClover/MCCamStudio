@@ -8,6 +8,7 @@ import {
   hotbarLayout, inventoryLayout, INVENTORY, statusLayout, heartSprite, foodSprite, armorSprite, airSprite,
   containerLayout, creativeLayout, CONTAINER_IDS, CREATIVE_TABS,
   bossBarLayout, effectsLayout, toastLayout, systemToastWidth, systemToastHeight, locatorBarLayout,
+  tooltipLayout, playerListLayout, spectatorLayout, jumpBarLayout,
 } from '../src/hud/layout.js';
 import { H3_ASSETS, H4_ASSETS } from '../src/hud/assets.js';
 import { buttonLayout, editBoxLayout, sliderLayout, checkboxLayout, widgetShowcaseLayout, drawNineSlice } from '../src/hud/widgets.js';
@@ -63,12 +64,13 @@ for (const id of H3_ASSETS) assert.ok(manifestIds.has(id), `H3 asset missing: ${
 for (const id of H4_ASSETS) assert.ok(manifestIds.has(id) || effectIds.has(id), `H4 asset missing: ${id}`);
 
 /* 绘制顺序：背景先画，槽位/空图标后画。用假 ctx 记录 drawImage。 */
-const { drawHotbar, drawInventory, drawStatus, drawContainer, drawBossBars, drawEffectsPanel, drawToasts, drawLocatorBar } = await import('../src/hud/draw.js');
+const { drawHotbar, drawInventory, drawStatus, drawContainer, drawBossBars, drawEffectsPanel, drawToasts, drawLocatorBar, drawTooltip, drawPlayerList, drawSpectatorMenu, drawJumpBar } = await import('../src/hud/draw.js');
 const calls = [];
 const labels = [];
 const ctx = {
   save() {}, restore() {}, imageSmoothingEnabled: true, font: '', textBaseline: '', textAlign: '', fillStyle: '',
-  beginPath() {}, rect() {}, clip() {}, translate() {}, scale() {},
+  beginPath() {}, rect() {}, clip() {}, translate() {}, rotate() {}, scale() {}, fillRect(...args) { calls.push(['fillRect', ...args]); },
+  globalAlpha: 1,
   drawImage(img, ...args) { calls.push([img.id, ...args]); },
   measureText(text) { return { width: String(text).length * 6 }; },
   fillText(text, x, y) { labels.push([text, x, y]); },
@@ -444,4 +446,88 @@ assert.equal(calls[1][0], 'minecraft:hud/locator_bar_dot/default_1');
 assert.equal(calls[2][0], 'minecraft:hud/locator_bar_arrow_up');
 assert.equal(ll.dots.length, 1);
 
-console.log(`hud layout: hotbar 9 / inventory 46 / status 10 hearts / ${CONTAINER_IDS.length} containers / creative 195x136 / 14 tabs / widgets / boss/effects/toast/locator · 坐标通过`);
+
+/* H4.2 工具提示 / 玩家列表 / 旁观者 / 跳跃条。 */
+const tip = tooltipLayout(480, 320, { mouseX: 168, mouseY: 92, width: 100, height: 30 });
+assert.deepEqual([tip.x, tip.y, tip.w, tip.h], [180, 80, 100, 30]);
+assert.deepEqual(tip.background, { x: 168, y: 68, w: 124, h: 54 });
+assert.equal(tooltipLayout(480, 320, { mouseX: 450, mouseY: 92, width: 100, height: 30 }).x, 326);
+assert.equal(tooltipLayout(480, 320, { mouseX: 168, mouseY: 300, width: 100, height: 30 }).y, 287);
+
+const tab = playerListLayout(480, 320, [
+  { name: 'Alex', scoreText: '7' }, { name: 'Steve', scoreText: '12' },
+  { name: 'Noor', scoreText: '3' }, { name: 'Kai', scoreText: '19' },
+  { name: 'Mina', scoreText: '1' }, { name: 'Rin', scoreText: '8' },
+  { name: 'Tao', scoreText: '15' }, { name: 'Yuki', scoreText: '4' },
+], { onlineMode: true, objectiveType: 'integer' });
+assert.equal(tab.columnWidth, 64);
+assert.equal(tab.tabWidth, 64);
+assert.equal(tab.startX, 208);
+assert.deepEqual([tab.rowsTop, tab.rows], [10, 8]);
+assert.deepEqual(tab.cells[0].face, { x: 208, y: 10, w: 8, h: 8 });
+assert.deepEqual(tab.cells[0].nameBox, { x: 217, y: 10, w: 30, h: 9 });
+assert.deepEqual(tab.cells[0].scoreBox, { x: 248, y: 10, w: 12, h: 9 });
+assert.deepEqual(tab.cells[0].pingBox, { x: 270, y: 10, w: 10, h: 8 });
+const tabHeader = playerListLayout(480, 320, [{ name: 'Alex' }], { headerLines: ['Players'] });
+assert.deepEqual([tabHeader.header.y, tabHeader.rowsTop], [9, 20]);
+const tabMany = playerListLayout(480, 320, Array.from({ length: 21 }, (_, i) => ({ name: `p${i}` })));
+assert.deepEqual([tabMany.cols, tabMany.rows], [2, 11], '21 人分两列');
+const tabHearts = playerListLayout(480, 320, [{ name: 'Alex', health: 17 }], { objectiveType: 'hearts' });
+assert.equal(tabHearts.columnWidth, 136);
+assert.deepEqual([tabHearts.startX, tabHearts.cells[0].scoreBox.w], [172, 90]);
+
+const spec = spectatorLayout(480, 320, { selectedSlot: 4, alpha: 1, items: Array.from({ length: 9 }, () => ({ enabled: true })) });
+assert.deepEqual([spec.hotbar.x, spec.hotbar.y, spec.hotbar.w, spec.hotbar.h], [149, 298, 182, 22]);
+assert.deepEqual(spec.selection, { x: 228, y: 297, w: 24, h: 23 });
+assert.deepEqual([spec.slots[0].x, spec.slots[0].y], [152, 301]);
+assert.equal(spec.slots[8].x, 312);
+assert.equal(spec.action.y, 285);
+
+const jump = jumpBarLayout(480, 320, { progress: 0.72 });
+assert.deepEqual([jump.x, jump.y, jump.w, jump.h, jump.progressWidth], [149, 291, 182, 5, 131]);
+
+calls.length = 0;
+labels.length = 0;
+const tipDraw = drawTooltip(ctx, { assets, guiWidth: 480, guiHeight: 320, mouseX: 168, mouseY: 92, title: 'Title', lines: ['line one', 'line two'], extraAfterTitle: true });
+assert.ok(tipDraw);
+assert.equal(calls[0][0], 'minecraft:tooltip/background');
+assert.equal(calls[1][0], 'minecraft:tooltip/frame');
+assert.ok(labels.some((l) => l[0] === 'Title'));
+
+calls.length = 0;
+labels.length = 0;
+const tabDraw = drawPlayerList(ctx, { assets, guiWidth: 480, guiHeight: 320, players: [
+  { name: 'Alex', latency: 42, scoreText: '7', skin: { id: 'skin.alex', width: 64, height: 64 } },
+  { name: 'Steve', latency: 210, scoreText: '12', skin: { id: 'skin.steve', width: 64, height: 64 } },
+], headerLines: ['Players'], objectiveType: 'integer' });
+assert.equal(tabDraw.cells.length, 2);
+assert.ok(calls.some((c) => c[0] === 'skin.alex'));
+assert.ok(calls.some((c) => c[0] === 'minecraft:icon/ping_5'));
+assert.ok(labels.some((l) => l[0] === 'Alex'));
+calls.length = 0;
+const tabHeartsDraw = drawPlayerList(ctx, { assets, guiWidth: 480, guiHeight: 320, players: [{ name: 'Alex', latency: 42, health: 17, skin: { id: 'skin.alex', width: 64, height: 64 } }], objectiveType: 'hearts' });
+assert.ok(tabHeartsDraw.cells[0].scoreBox);
+assert.ok(calls.some((c) => c[0] === 'minecraft:hud/heart/container'));
+assert.ok(calls.some((c) => c[0] === 'minecraft:hud/heart/full'));
+assert.ok(calls.some((c) => c[0] === 'minecraft:hud/heart/half'));
+
+calls.length = 0;
+labels.length = 0;
+const specDraw = drawSpectatorMenu(ctx, { assets, guiWidth: 480, guiHeight: 320, selectedSlot: 4, items: [
+  { kind: 'close', enabled: true, keyLabel: '1' },
+  { kind: 'player', enabled: true, keyLabel: '2', skin: { id: 'skin.player', width: 64, height: 64 } },
+  { kind: 'teleport_player', enabled: true, keyLabel: '3' },
+], actionLabel: 'Teleport' });
+assert.equal(specDraw.slots.length, 9);
+assert.ok(calls.some((c) => c[0] === 'minecraft:hud/hotbar'));
+assert.ok(calls.some((c) => c[0] === 'minecraft:spectator/close'));
+assert.ok(calls.some((c) => c[0] === 'skin.player'));
+assert.ok(labels.some((l) => l[0] === 'Teleport'));
+
+calls.length = 0;
+const jumpDraw = drawJumpBar(ctx, { assets, guiWidth: 480, guiHeight: 320, progress: 0.72 });
+assert.equal(jumpDraw.progressWidth, 131);
+assert.equal(calls[0][0], 'minecraft:hud/jump_bar_background');
+assert.equal(calls[1][0], 'minecraft:hud/jump_bar_progress');
+
+console.log(`hud layout: hotbar 9 / inventory 46 / status 10 hearts / ${CONTAINER_IDS.length} containers / creative 195x136 / 14 tabs / widgets / boss/effects/toast/locator / tooltip/playerlist/spectator/jumpbar · 坐标通过`);

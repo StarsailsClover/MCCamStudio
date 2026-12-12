@@ -874,3 +874,215 @@ export function locatorBarLayout(guiWidth, guiHeight, points = []) {
     dots,
   };
 }
+
+/* -------------------------------------------------------------------------
+ * H4.2 其余叠加层：工具提示 / 玩家列表 / 旁观者菜单 / 坐骑跳跃条
+ *
+ * 出处（26.4 client.jar）：
+ *   - TooltipRenderUtil#extractTooltipBackground：内容原点 (x,y)，背景
+ *     (x-12,y-12,w+24,h+24)；PADDING=3，MARGIN=9；tooltip/background 与
+ *     tooltip/frame 都是九宫格（100×100，border 9 / 10）。
+ *   - DefaultTooltipPositioner：x=mouseX+12,y=mouseY-12；右/下溢出时分别
+ *     回退到 max(mouseX-24-w,4) / guiHeight-h-3。
+ *   - PlayerTabOverlay#extractContents：行高 9，最多 20 行；列宽按
+ *     skinWidth+maxNameWidth+scoreSpace+13 计算；列间距 5；名单顶 y=10。
+ *   - SpectatorGui#extractPage：快捷栏 182×22，位于 guiWidth/2-91、
+ *     floor(guiHeight-22*alpha)；9 个槽从 guiWidth/2-90+2 起，步进 20；
+ *     选中框 24×23 在 -1,-1；动作名 y=guiHeight-35。
+ *   - JumpableVehicleBar：182×5，与经验条同一 ContextualBar 位置。
+ * ---------------------------------------------------------------------- */
+
+export const TOOLTIP = Object.freeze({
+  maxWidth: 170,
+  mouseOffsetX: 12,
+  mouseOffsetY: -12,
+  padding: 3,
+  margin: 9,
+  backgroundInset: 12,
+  lineHeight: 10,
+  extraAfterTitle: 2,
+});
+
+/** 工具提示内容框；返回背景框（向外扩 12px）。 */
+export function tooltipLayout(guiWidth, guiHeight, {
+  mouseX = 0, mouseY = 0, width = 0, height = 0,
+} = {}) {
+  let x = mouseX + TOOLTIP.mouseOffsetX;
+  let y = mouseY + TOOLTIP.mouseOffsetY;
+  if (x + width > guiWidth) x = Math.max(mouseX - 24 - width, 4);
+  if (y + 3 + height > guiHeight) y = guiHeight - height - 3;
+  const inset = TOOLTIP.backgroundInset;
+  return {
+    x, y, w: width, h: height,
+    background: { x: x - inset, y: y - inset, w: width + inset * 2, h: height + inset * 2 },
+    backgroundSprite: 'minecraft:tooltip/background',
+    frameSprite: 'minecraft:tooltip/frame',
+  };
+}
+
+export const PLAYER_LIST = Object.freeze({
+  top: 10,
+  maxRows: 20,
+  rowHeight: 9,
+  columnGap: 5,
+  faceSize: 8,
+  skinWidth: 9,
+  cellPadding: 13,
+  pingWidth: 10,
+  pingHeight: 8,
+  headerBackground: 0x80000000,
+  rowBackground: 0x80000000,
+});
+
+/**
+ * 玩家列表。measureName/measureScore 接收字符串；header/footer 已按行给。
+ * objectiveType='hearts' 时分数列按原版 90px；否则按最长分数字符串。
+ */
+export function playerListLayout(guiWidth, guiHeight, players = [], {
+  onlineMode = true,
+  objectiveType = null,
+  measureName = (s) => String(s).length * 6,
+  measureScore = (s) => String(s).length * 6,
+  headerLines = [],
+  footerLines = [],
+} = {}) {
+  const maxNameWidth = players.reduce((max, p) => Math.max(max, measureName(p.name || '')), 0);
+  const maxScoreWidth = players.reduce((max, p) => Math.max(max, measureScore(p.scoreText || '')), 0);
+  const scoreSpace = objectiveType === 'hearts' ? 90 : maxScoreWidth;
+  const count = players.length;
+  let rows = count;
+  let cols = 1;
+  while (rows > PLAYER_LIST.maxRows) {
+    cols += 1;
+    rows = Math.ceil(count / cols);
+  }
+  const totalColumnWidth = (onlineMode ? PLAYER_LIST.skinWidth : 0) + maxNameWidth + scoreSpace + PLAYER_LIST.cellPadding;
+  const columnWidth = Math.floor(Math.min(cols * totalColumnWidth, Math.max(0, guiWidth - 50)) / cols);
+  const tabWidth = columnWidth * cols + (cols - 1) * PLAYER_LIST.columnGap;
+  const headerWidth = headerLines.reduce((max, line) => Math.max(max, measureName(line)), 0);
+  const footerWidth = footerLines.reduce((max, line) => Math.max(max, measureName(line)), 0);
+  const contentWidth = Math.max(tabWidth, headerWidth, footerWidth);
+  const center = intDiv2(guiWidth);
+  const startX = center - intDiv2(tabWidth);
+  let y = PLAYER_LIST.top;
+  let header = null;
+  if (headerLines.length) {
+    header = {
+      x: center - intDiv2(contentWidth) - 1, y: y - 1,
+      w: contentWidth + 2, h: headerLines.length * PLAYER_LIST.rowHeight,
+      color: PLAYER_LIST.headerBackground, lines: headerLines.slice(),
+    };
+    y += headerLines.length * PLAYER_LIST.rowHeight + 1;
+  }
+  const rowsTop = y;
+  const rowsRect = {
+    x: startX - 1, y: y - 1, w: contentWidth + 2, h: rows * PLAYER_LIST.rowHeight,
+    color: PLAYER_LIST.headerBackground,
+  };
+  const cells = players.map((player, i) => {
+    const col = Math.floor(i / rows);
+    const row = i % rows;
+    const x = startX + col * columnWidth + col * PLAYER_LIST.columnGap;
+    const cellY = rowsTop + row * PLAYER_LIST.rowHeight;
+    const nameX = x + (onlineMode ? PLAYER_LIST.skinWidth : 0);
+    return {
+      ...player,
+      index: i, col, row,
+      x, y: cellY, w: columnWidth, h: PLAYER_LIST.rowHeight,
+      face: onlineMode ? { x, y: cellY, w: 8, h: 8 } : null,
+      nameBox: { x: nameX, y: cellY, w: maxNameWidth, h: PLAYER_LIST.rowHeight },
+      scoreBox: objectiveType ? {
+        x: nameX + maxNameWidth + 1, y: cellY, w: scoreSpace, h: PLAYER_LIST.rowHeight,
+      } : null,
+      pingBox: {
+        x: nameX + columnWidth - 11, y: cellY,
+        w: PLAYER_LIST.pingWidth, h: PLAYER_LIST.pingHeight,
+      },
+      nameColor: player.gameMode === 'spectator' ? 0x90FFFFFF : 0xFFFFFFFF,
+    };
+  });
+  y = rowsTop + rows * PLAYER_LIST.rowHeight;
+  let footer = null;
+  if (footerLines.length) {
+    y += 1;
+    footer = {
+      x: center - intDiv2(contentWidth) - 1, y: y - 1,
+      w: contentWidth + 2, h: footerLines.length * PLAYER_LIST.rowHeight,
+      color: PLAYER_LIST.headerBackground, lines: footerLines.slice(),
+    };
+  }
+  return {
+    x: startX, y: PLAYER_LIST.top, w: tabWidth, h: rows * PLAYER_LIST.rowHeight,
+    center, startX, columnWidth, cols, rows, tabWidth, contentWidth, rowsTop,
+    maxNameWidth, maxScoreWidth, scoreSpace, onlineMode, objectiveType,
+    header, rowsRect, footer, cells,
+    background: 0x20FFFFFF,
+  };
+}
+
+export const SPECTATOR = Object.freeze({
+  hotbarW: 182,
+  hotbarH: 22,
+  slotCount: 9,
+  slotStep: 20,
+  slotXOffset: 90,
+  slotYOffset: 3,
+  iconSize: 16,
+  selectionW: 24,
+  selectionH: 23,
+  actionYFromBottom: 35,
+});
+
+/** 旁观者菜单快捷栏。items 0..8；alpha 为整个菜单淡入。 */
+export function spectatorLayout(guiWidth, guiHeight, {
+  selectedSlot = 0, alpha = 1, items = [], actionLabel = '',
+} = {}) {
+  const a = clamp01(alpha);
+  const center = intDiv2(guiWidth);
+  const y = Math.floor(guiHeight - SPECTATOR.hotbarH * a);
+  const hotbar = { x: center - 91, y, w: 182, h: 22 };
+  const selection = selectedSlot >= 0 && selectedSlot < SPECTATOR.slotCount ? {
+    x: hotbar.x - 1 + selectedSlot * SPECTATOR.slotStep,
+    y: y - 1, w: SPECTATOR.selectionW, h: SPECTATOR.selectionH,
+  } : null;
+  const slots = Array.from({ length: SPECTATOR.slotCount }, (_, i) => {
+    const item = items[i] || null;
+    const enabled = item ? item.enabled !== false : false;
+    const x = center - SPECTATOR.slotXOffset + i * SPECTATOR.slotStep + 2;
+    return {
+      index: i,
+      x, y: y + SPECTATOR.slotYOffset,
+      w: SPECTATOR.iconSize, h: SPECTATOR.iconSize,
+      item, enabled,
+      alpha: a * (enabled ? 1 : 0.25),
+      keyLabel: item?.keyLabel || String((i + 1) % 10),
+      keyLabelX: x + 17,
+      keyLabelY: y + 9,
+    };
+  });
+  return {
+    x: center, y, alpha: a, hotbar, selection, slots,
+    action: { x: center, y: guiHeight - SPECTATOR.actionYFromBottom, label: actionLabel },
+  };
+}
+
+export const JUMP_BAR = Object.freeze({
+  width: 182, height: 5, marginBottom: 24,
+});
+
+/** 坐骑跳跃条与经验条/定位条共用 ContextualBar 位置。 */
+export function jumpBarLayout(guiWidth, guiHeight, {
+  progress = 0, cooldown = false,
+} = {}) {
+  return {
+    x: intDiv2(guiWidth) - 91,
+    y: guiHeight - JUMP_BAR.marginBottom - JUMP_BAR.height,
+    w: JUMP_BAR.width, h: JUMP_BAR.height,
+    progress: clamp01(progress),
+    progressWidth: Math.floor(clamp01(progress) * JUMP_BAR.width),
+    cooldown: !!cooldown,
+    background: 'minecraft:hud/jump_bar_background',
+    cooldownSprite: 'minecraft:hud/jump_bar_cooldown',
+    progressSprite: 'minecraft:hud/jump_bar_progress',
+  };
+}

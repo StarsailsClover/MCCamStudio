@@ -1,6 +1,6 @@
 # HUDStudio 锚点
 
-状态：**H1 资产真值、H2 快捷栏 + 玩家物品栏、H3 状态条/准星、H3.6 全部标准容器 + 熔炉进度、H3.7 马/鹦鹉螺坐骑容器、H3.8 创造模式物品栏、H4.0 基础控件、H4.1 Boss/效果/Toast/定位条叠加层完成、H5 资源包/组合定义导出完成**。写于 2026-12-12，基线 `26.2.0-alpha.58`。
+状态：**H1 资产真值、H2 快捷栏 + 玩家物品栏、H3 状态条/准星、H3.6 全部标准容器 + 熔炉进度、H3.7 马/鹦鹉螺坐骑容器、H3.8 创造模式物品栏、H4.0 基础控件、H4.1 Boss/效果/Toast/定位条、H4.2 工具提示/玩家列表/旁观者/跳跃条完成、H5 资源包/组合定义导出完成**。写于 2026-12-12，基线 `26.2.0-alpha.59`。
 
 当前已落地：`public/hud/gui/**`（572 PNG / 55 mcmeta / 48 个九宫格）+ `public/hud/mob_effect/**`（41 个 18×18 状态图标，单独 manifest 表，不计入 GUI 572）、`public/hud/assets.json`、`src/hud/catalog.js`（29 条人工命名）、`public/hud/curated.json`、`src/ui/HudStudio.jsx`（UI 线第八工作区），以及 H2 的 `src/hud/layout.js` / `assets.js` / `draw.js` 与独立验收页 `hud.html`。H3 已落生命/护甲/饥饿/氧气/经验条与准星；H3.6 已补齐 26 个标准容器 id 的布局与背景绘制（含熔炉燃烧/烧炼进度），H3.7 补马/鹦鹉螺坐骑容器，合计 28 个 id。UI 工作区的槽位蒙版已改为消费上游 `inventoryLayout()` / `containerLayout()`，不再保留第二套坐标。H5 已落地 `src/hud/compose.js` / `src/hud/pack.js`：所选资产或当前分类可导出原版路径资源包（PNG + .mcmeta），九宫格/槽位/动画元数据可导出定义 JSON，9 格快捷栏与状态条可导出组合 JSON；动画资产已从只显示首帧改为按帧表循环播放。
 
@@ -276,7 +276,23 @@ drawHotbar(ctx, { assets, guiWidth: 320, guiHeight: 240, selectedSlot: 2 });
 - `hud.html` 新增「叠加」模式，480×320 预览、场景下拉、Boss 进度/Toast 滑入/定位 yaw 滑杆；
   截图 `out/hud-overlay-{boss,effects,toasts,locator}.png`。
 - `drawNineSlice` 按 26.4 `blitNineSlicedSprite` 把每条边夹到目标宽/高的一半；SystemToast 32 高时 top 30→16。
-- 仍未做：旁观者菜单、工具提示/玩家列表等其它叠加层；页签/滚动列表的通用控件；文本输入/焦点/点击。
+- H4.2 已落 `layout.js` / `draw.js` 的其余叠加层：
+  - 工具提示：`tooltipLayout` / `drawTooltip`。内容原点 `(mouseX+12,mouseY-12)`；右/下溢出回退
+    `max(mouseX-24-w,4)` / `guiHeight-h-3`；背景与边框 `tooltip/background`、`tooltip/frame` 九宫格，
+    背景向外扩 12px；最大文本宽 170，行高 10，标题后额外 2px。
+  - 玩家列表：`playerListLayout` / `drawPlayerList`。行高 9、最多 20 行；列宽
+    `(online?9:0)+maxNameWidth+scoreSpace+13`，列间距 5；表头/表尾黑底居中；
+    整数计分右对齐；`objectiveType:'hearts'` 时分数列 90px，画 9×9 心形容器 + 满/半心；
+    头像只从调用方给的 64×64 皮肤裁 `(8,8)` 正面与 `(40,8)` 帽子层，不重绘皮肤。
+  - 旁观者菜单：`spectatorLayout` / `drawSpectatorMenu`。快捷栏 182×22 位于底部
+    `floor(guiHeight-22*alpha)`；9 个槽从 `guiWidth/2-90+2` 起、步进 20；选中框 24×23
+    在 `-1,-1`；动作名 `y=guiHeight-35`；关闭/左右翻页/传送图标原样用 `spectator/*`。
+  - 坐骑跳跃条：`jumpBarLayout` / `drawJumpBar`。182×5，和经验条/定位条同一 ContextualBar 位置；
+    冷却优先画 `jump_bar_cooldown`，否则按 `floor(progress*182)` 缩放 `jump_bar_progress`。
+- `hud.html` 叠加模式新增工具提示/玩家列表/旁观者/跳跃条场景；截图
+  `out/hud-overlay-{tooltip,playerlist,spectator,jumpbar}.png`。
+- 仍未做：效果/物品 tooltip 的富组件（物品图标、附魔行、药水效果图标）；玩家列表心形的闪烁动画
+  只保留静态满/半心；页签/滚动列表的通用控件；文本输入/焦点/点击。
 
 ### H5 导出与交接（已完成，alpha.58）
 
@@ -316,6 +332,7 @@ drawHotbar(ctx, { assets, guiWidth: 320, guiHeight: 240, selectedSlot: 2 });
 - 29 条人工命名在 `src/hud/catalog.js`，按 jar 内 `source` 对齐全量 manifest；其余资产回退到文件名。
 - 入口接线：`src/state/layout.js`（`界面` → `hud`）、`TopBar`、`AreaTree`、`App.jsx`。
 - H4.1 叠加层截图：`out/hud-overlay-boss.png`、`out/hud-overlay-effects.png`、`out/hud-overlay-toasts.png`、`out/hud-overlay-locator.png`（480×320 画布，2×）。
+- H4.2 叠加层截图：`out/hud-overlay-tooltip.png`、`out/hud-overlay-playerlist.png`、`out/hud-overlay-spectator.png`、`out/hud-overlay-jumpbar.png`（480×320 画布，2×）。
 - 回归：`scripts/ui-assert.mjs` 的「界面」用例覆盖 4 分类、≥80 行、236/286 双栏、364px 预览、画布高、4 个导出按钮、4 个组合滑杆、10 颗心、动画 canvas 28×20，并真实 fetch 选中 hotbar 打一次 zip。
 - 截图：`docs/assets/hud-creative.png`（创造物品栏，Search tab）、`docs/assets/hud-creative-inventory.png`（Inventory tab，41 槽 + 皮肤预览）、`docs/assets/hud.png`（HUD 资产浏览器）、`docs/assets/hud-container.png`（箱子 54，176×222 + 90 槽位）、`docs/assets/hud-villager.png`（村民交易，276×166 + 39 槽位）、`docs/assets/hud-chest3.png`（箱子 3 行，176×168 + 63 槽位，两段 blit）、`docs/assets/hud-export.png`（导出区 + 组合滑杆）、`docs/assets/hud-anim.png`（2 帧定位箭头）、`docs/assets/hud-effects.png`（41 个状态效果图标）、`docs/assets/hud-overlay.png`（Boss/效果/Toast/定位条叠层）、`docs/assets/hud-creative-inventory.png`（Inventory tab），均 1440×900、alpha.58；alpha.55 旧图归档在 `docs/assets/archive/alpha.55/`。
 - 资产清单：`public/hud/assets.json`（`npm run hud:assets`）；精选清单 `public/hud/curated.json`（`npm run hud:curated`）。
