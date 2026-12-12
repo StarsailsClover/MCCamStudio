@@ -531,6 +531,28 @@ for (const c of CASES) {
     if (!hudEffect.ok) fails.push('HUD 效果分类选不中 speed');
     else if (hudEffect.count < 40) fails.push(`HUD 效果图标 ${hudEffect.count}<40`);
     else if (hudEffect.w !== 18 || hudEffect.h !== 18) fails.push(`HUD 效果预览 ${hudEffect.w}×${hudEffect.h}≠18×18`);
+
+    /* 全屏叠层：四个开关 + 真实 sprite 版式，关掉 Toast 必须立刻消失 */
+    const hudOverlay = await page.evaluate(async () => {
+      await new Promise((r) => setTimeout(r, 300));
+      const toggles = [...document.querySelectorAll('.hud-ov-toggle')];
+      const demo = !!document.querySelector('.hud-overlay-demo');
+      const boss = document.querySelector('.hud-ov-boss-bar > img')?.naturalWidth || 0;
+      const toast = document.querySelector('.hud-ov-toast-bg')?.naturalWidth || 0;
+      const fx = document.querySelector('.hud-ov-effect-icon')?.naturalWidth || 0;
+      const toastBtn = toggles.find((b) => b.textContent.includes('Toast'));
+      toastBtn?.click();
+      await new Promise((r) => setTimeout(r, 200));
+      const toastOff = !document.querySelector('.hud-ov-toast');
+      toastBtn?.click();
+      return { toggles: toggles.length, demo, boss, toast, fx, toastOff };
+    });
+    if (hudOverlay.toggles !== 4) fails.push(`HUD 叠层开关 ${hudOverlay.toggles}≠4`);
+    if (!hudOverlay.demo) fails.push('HUD 叠层预览没挂上');
+    if (hudOverlay.boss !== 182) fails.push(`Boss 条宽 ${hudOverlay.boss}≠182`);
+    if (hudOverlay.toast !== 160) fails.push(`Toast 宽 ${hudOverlay.toast}≠160`);
+    if (hudOverlay.fx !== 18) fails.push(`效果图标 ${hudOverlay.fx}≠18`);
+    if (!hudOverlay.toastOff) fails.push('HUD Toast 开关没生效');
     await page.evaluate(() => window.__hudStudio?.select('minecraft:hud/hotbar'));
   }
   if (c.ws === '世界') {

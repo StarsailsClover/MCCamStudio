@@ -121,6 +121,50 @@ function HotbarComposite({ health, food, xp, selectedSlot }) {
 }
 
 
+/* 全屏叠层：Boss 条 / 状态效果 / Toast / 定位条都用 26.4 jar 内的真实 sprite 拼，
+ * 不是另画一套“概念图”。坐标按原版 GUI 习惯：Boss 居中偏上、效果列右对齐、Toast 右上、定位条底部居中。 */
+function HudOverlayPreview({ ov }) {
+  const HUD = './hud/gui/sprites';
+  return (
+    <div className="hud-overlay-demo" aria-label="HUD 全屏叠层预览">
+      <div className="hud-ov-sky" />
+      {ov.boss ? (
+        <div className="hud-ov-boss">
+          <span className="hud-ov-boss-name">末影龙</span>
+          <span className="hud-ov-boss-bar">
+            <img src={`${HUD}/boss_bar/red_background.png`} alt="" draggable={false} />
+            <i style={{ width: '63%' }}><img src={`${HUD}/boss_bar/red_progress.png`} alt="" draggable={false} /></i>
+          </span>
+        </div>
+      ) : null}
+      {ov.effects ? (
+        <div className="hud-ov-effects">
+          <span className="hud-ov-effect"><img src={`${HUD}/hud/effect_background.png`} alt="" draggable={false} /><img className="hud-ov-effect-icon" src="./hud/mob_effect/speed.png" alt="" draggable={false} /></span>
+          <span className="hud-ov-effect"><img src={`${HUD}/hud/effect_background.png`} alt="" draggable={false} /><img className="hud-ov-effect-icon" src="./hud/mob_effect/regeneration.png" alt="" draggable={false} /></span>
+          <span className="hud-ov-effect-txt">迅捷 II · 1:32<br />生命恢复 I · 0:18</span>
+        </div>
+      ) : null}
+      {ov.toast ? (
+        <div className="hud-ov-toast">
+          <img className="hud-ov-toast-bg" src={`${HUD}/toast/tutorial.png`} alt="" draggable={false} />
+          <img className="hud-ov-toast-icon" src={`${HUD}/toast/recipe_book.png`} alt="" draggable={false} />
+          <span className="hud-ov-toast-txt"><b>新的配方</b><em>工作台配方已解锁</em></span>
+        </div>
+      ) : null}
+      {ov.locator ? (
+        <div className="hud-ov-locator">
+          <span className="hud-ov-locator-bg" style={{ backgroundImage: `url(${HUD}/hud/locator_bar_background.png)` }} />
+          <img className="hud-ov-dot" style={{ left: 58 }} src={`${HUD}/hud/locator_bar_dot/default_0.png`} alt="" draggable={false} />
+          <img className="hud-ov-dot" style={{ left: 104 }} src={`${HUD}/hud/locator_bar_dot/default_1.png`} alt="" draggable={false} />
+          <img className="hud-ov-arrow" src={`${HUD}/hud/locator_bar_arrow_up.png`} alt="" draggable={false} />
+        </div>
+      ) : null}
+      <span className="hud-ov-scaletag mono">320×180 预览 · 非玩法状态</span>
+    </div>
+  );
+}
+
+
 function ContainerImage({ asset, layout, screenKey, scale }) {
   const ref = useRef(null);
   useEffect(() => {
@@ -248,6 +292,7 @@ export default function HudStudio({ node, ctx }) {
   const [food, setFood] = useState(16);
   const [xp, setXp] = useState(0.45);
   const [selectedSlot, setSelectedSlot] = useState(0);
+  const [ov, setOv] = useState({ boss: true, effects: true, toast: true, locator: true });
   const [exporting, setExporting] = useState(false);
   const [exportMsg, setExportMsg] = useState('');
 
@@ -559,6 +604,17 @@ export default function HudStudio({ node, ctx }) {
               <label>经验 <input type="range" min={0} max={1} step={0.01} value={xp} onChange={(e) => setXp(+e.target.value)} /><b className="mono">{Math.round(xp * 100)}%</b></label>
               <label>选中 <input type="range" min={0} max={8} step={1} value={selectedSlot} onChange={(e) => setSelectedSlot(+e.target.value)} /><b className="mono">{selectedSlot + 1}</b></label>
             </div>
+          </section>
+
+          <section className="hud-sec">
+            <h4><Layers size={11} /> 全屏叠层</h4>
+            <div className="hud-ovtoggles">
+              {[['boss', 'Boss 条'], ['effects', '状态效果'], ['toast', 'Toast'], ['locator', '定位条']].map(([k, name]) => (
+                <button key={k} type="button" className={`hud-ov-toggle ${ov[k] ? 'on' : ''}`} onClick={() => setOv((v) => ({ ...v, [k]: !v[k] }))}>{name}</button>
+              ))}
+            </div>
+            <HudOverlayPreview ov={ov} />
+            <div className="hud-hint">26.4 原版 sprite 叠层：Boss 条 182×5、效果背景 24×24 / 图标 18×18、Toast 160×32、定位条 12×5 平铺。开关只改预览。</div>
           </section>
 
           <section className="hud-sec">

@@ -283,7 +283,7 @@ drawHotbar(ctx, { assets, guiWidth: 320, guiHeight: 240, selectedSlot: 2 });
 - `src/hud/pack.js` 把当前选中资产或当前分类按 jar 内 `assets/minecraft/textures/gui/**` 路径写回 zip；`pack.mcmeta` / `README.txt` 齐全，九宫格 `gui.scaling` 与动画 `animation` 写进同名 `.mcmeta`。
 - `src/hud/compose.js` 输出 `mccs:hud-compose@1`（9 格快捷栏、心/饥饿 full|half|empty、经验、选中槽、容器槽位）和 `mccs:hud-definition@1`（九宫格 border、预览尺寸、动画、槽位）。
 - UI 右栏「导出」提供所选 zip / 当前分类 zip / 组合 JSON / 定义 JSON 四个入口；组合滑杆可改心、饥饿、经验、选中槽。
-- `scripts/hud-compose-test.mjs` 在 node 里校验组合规则、容器槽位、九宫格定义与 zip 条目/CRC；`ui:assert` 会真实 fetch 选中的 hotbar 并打一次 zip。
+- `scripts/hud-compose-test.mjs` 在 node 里校验组合规则、容器槽位、九宫格定义与 zip 条目/CRC；`ui:assert` 会真实 fetch 选中的 hotbar 并打一次 zip；全屏叠层另有 4 开关 / sprite 宽度 / 开关生效断言。
 - `npm run hud:assets` 生成资产清单；`npm run hud:shot` 出固定样例截图。
 - 资源包导出只在资产层做，不把 HUDStudio 的预览状态写进包。
 
@@ -310,7 +310,8 @@ drawHotbar(ctx, { assets, guiWidth: 320, guiHeight: 240, selectedSlot: 2 });
 
 - 第八工作区「界面」：`src/ui/HudStudio.jsx`，左栏 572 项 GUI 资产（HUD 84 / 容器 155 / 控件 135 / 其他 198）+ 41 个状态效果图标（独立「效果」分类），带搜索；中间像素预览（棋盘/深/浅底、1–8×）；容器 `screen` 资产可切「裁可见区 / 全景」，裁切只取左上 blit 区，尺寸按布局自适应（176×166、176×222、176×167、230×219、276×166 等）。
 - 槽位蒙版直接消费 `inventoryLayout()` / `containerLayout()`：物品栏 46、工作台 46、熔炉 39、箱子 54 90、潜影盒 63、漏斗 41、信标 37、村民交易 39；`18×18` 底框 + `16×16` 物品区，不再维护第二套坐标。布局层 28 个 id 全有坐标；UI 已补「布局」选择器：generic_54 可切 `chest_1..chest_6`，dispenser 可切 `dropper`，villager 映射 `merchant`。箱子少于 6 行时按 Screen 两段 blit（顶段 `rows*18+17` + 玩家区），不再直接裁整张 generic_54。
-- 右栏属性、九宫格/动画元数据、快捷栏组合、导出与使用约定；快捷栏组合改为真实状态（心/饥饿/经验/选中槽滑杆），动画资产用 Canvas 按 `.mcmeta` 帧表循环；`__hudStudio.select(id)` 可跨分类选资产，`selectLayout(id)` 可切箱子行数/投掷器，`layout()` 返回当前容器的 `w/h/slots`，`exportSelected()` 可无下载地产出一个 zip 供验收。
+- 右栏属性、九宫格/动画元数据、快捷栏组合、全屏叠层、导出与使用约定；快捷栏组合改为真实状态（心/饥饿/经验/选中槽滑杆），动画资产用 Canvas 按 `.mcmeta` 帧表循环；`__hudStudio.select(id)` 可跨分类选资产，`selectLayout(id)` 可切箱子行数/投掷器，`layout()` 返回当前容器的 `w/h/slots`，`exportSelected()` 可无下载地产出一个 zip 供验收。
+- H5.2 全屏叠层：右栏新增「全屏叠层」区，Boss 条 182×5、效果背景 24×24 / 图标 18×18、Toast 160×32、定位条 12×5 平铺全部消费 26.4 sprite；四个开关只切预览，不改资产；320×180 画布按原版习惯排位（Boss 居中偏上、效果右上、Toast 右上、定位条底部居中）。`ui:assert` 检查 4 个开关、Boss/Toast/效果的原始宽度与 Toast 关闭立即消失；截图 `docs/assets/hud-overlay.png`。
 - 29 条人工命名在 `src/hud/catalog.js`，按 jar 内 `source` 对齐全量 manifest；其余资产回退到文件名。
 - 入口接线：`src/state/layout.js`（`界面` → `hud`）、`TopBar`、`AreaTree`、`App.jsx`。
 - H4.1 叠加层截图：`out/hud-overlay-boss.png`、`out/hud-overlay-effects.png`、`out/hud-overlay-toasts.png`、`out/hud-overlay-locator.png`（480×320 画布，2×）。

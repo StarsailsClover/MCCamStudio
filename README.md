@@ -43,7 +43,7 @@ Debug hooks for headless capture: `window.__cam(az, el, dist)`, `window.__char(x
   texel there means "no shell here", not a hole. `holeCount()` / `__holes()` read the texture that is
   actually on screen, so the regression is a number (`hole-test`, 17 cases), not a screenshot verdict.
 - **HUDStudio asset workspace.** The eighth workspace indexes all **572 GUI PNGs / 55 mcmeta / 48 nine-slice**
-  extracted from the 26.4 client jar: HUD 84, container 155, widget 135, misc 198. Integer-scale pixel preview,
+  extracted from the 26.4 client jar: HUD 84, container 155, widget 135, misc 198, plus 41 status-effect icons. Integer-scale pixel preview,
   checker/dark/light backdrops, nine-slice stretch preview, animated sprite playback, live hotbar/hearts/food/XP
   composition, and 28 container layouts with 18 px slot overlays. Selected assets or a full category can be
   exported as a vanilla resource-pack zip (PNG + `.mcmeta`), and the composition / nine-slice definition can be
