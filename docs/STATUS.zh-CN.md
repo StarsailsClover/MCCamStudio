@@ -369,7 +369,7 @@ GLSL 是照着 `#version 330 compatibility` 写的。现在的向前渲染器装
 `textures/gui/**` 原样落盘：`public/hud/gui/**` + `public/hud/assets.json`，共 **572 PNG / 55 mcmeta /
 6 动画 / 48 九宫格**；`npm run hud:assets` 可重抽，`npm run hud:test` 逐张校验字节与尺寸。
 
-H2 已接快捷栏与玩家物品栏：`hud.html` 独立预览页、`src/hud/layout.js` 原版坐标、`drawHotbar` /
+H2 已接快捷栏与玩家物品栏：`src/ui/HudStudio.jsx` 统一界面工作区（旧 `hud.html` 仅作 LEGACY 夹具）、`src/hud/layout.js` 原版坐标、`drawHotbar` /
 `drawInventory`。快捷栏 182×22 / 9 槽 / 选中框 24×23；物品栏 176×166 / 46 槽 / 空盔甲与副手图标。
 H3 落生命/护甲/饥饿/氧气/经验条与准星（护甲与氧气同行），H3.6 落 26 个标准容器：
 `containerLayout` + `drawContainer`，含工作台、三个炉子、箱子 1–6 行、潜影盒、漏斗、发射器/投掷器、酿造台、

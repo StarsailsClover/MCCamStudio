@@ -5,10 +5,10 @@
 import fs from 'node:fs';
 
 const bad = [];
-for (const f of ['dist/item.html', 'dist/world.html']) {
+for (const f of ['dist/item.html', 'dist/world.html', 'dist/hud.html']) {
   if (fs.existsSync(f)) bad.push(`默认构建仍产出 ${f}`);
 }
-for (const f of ['item.html', 'world.html']) {
+for (const f of ['item.html', 'world.html', 'hud.html']) {
   if (!fs.existsSync(f)) { bad.push(`源文件缺失：${f}`); continue; }
   const s = fs.readFileSync(f, 'utf8');
   if (!/LEGACY|已停止支持/.test(s)) bad.push(`${f} 缺 LEGACY 标记`);

@@ -869,6 +869,9 @@ input[type="range"]:hover::-webkit-slider-thumb { background: #e6e6e6; }
 .hud-slots { position: absolute; inset: 0; pointer-events: none; }
 .hud-slot { position: absolute; border: 1px solid #49c7ffcc; box-shadow: inset 0 0 0 1px #0008; }
 .hud-shot img { max-width: none; max-height: none; }
+.hud-progress-lit, .hud-progress-burn { position: absolute; overflow: hidden; pointer-events: none; }
+.hud-progress-lit img { position: absolute; left: 0; bottom: 0; }
+.hud-progress-burn img { position: absolute; left: 0; top: 0; }
 .hud-container-canvas { display: block; image-rendering: pixelated; }
 .hud-axis { position: absolute; left: 12px; right: 12px; bottom: 9px; display: flex; justify-content: space-between; color: var(--tx-3); font: 8px/1 ui-monospace, monospace; opacity: .65; }
 .hud-stagefoot { display: flex; align-items: center; gap: 5px; min-height: 24px; padding: 0 10px; border-top: 1px solid var(--line); color: var(--tx-3); font-size: 8.5px; }
@@ -903,6 +906,13 @@ input[type="range"]:hover::-webkit-slider-thumb { background: #e6e6e6; }
 .hud-compose-fields label { display: grid; grid-template-columns: 26px 1fr 26px; align-items: center; gap: 4px; color: var(--tx-3); font-size: 8px; }
 .hud-compose-fields input[type="range"] { width: 100%; height: 12px; margin: 0; accent-color: var(--sel); }
 .hud-compose-fields b { color: var(--tx-2); font-size: 8px; font-weight: 500; text-align: right; }
+
+.hud-widget-wrap { position: relative; display: grid; place-items: center; min-height: 148px; padding: 7px; border: 1px solid var(--line); background: #202124; overflow: hidden; }
+.hud-widget-canvas { display: block; width: 100%; max-width: 320px; height: auto; image-rendering: pixelated; }
+.hud-widget-state { position: absolute; inset: auto 6px 5px; color: var(--tx-3); font-size: 8px; text-align: right; }
+.hud-widget-fields { grid-template-columns: 1fr 1fr; }
+.hud-widget-fields .hud-widget-focus { display: flex; align-items: center; justify-content: flex-end; gap: 4px; grid-template-columns: none; }
+.hud-widget-fields .hud-widget-focus input { width: 12px; height: 12px; margin: 0; accent-color: var(--sel); }
 .hud-export-row { display: flex; gap: 5px; margin-bottom: 5px; }
 .hud-export, .hud-open-creative, .hud-creative-reset { display: inline-flex; align-items: center; gap: 4px; height: 23px; padding: 0 7px; border: 1px solid var(--line-2); border-radius: 3px; background: var(--c-3); color: var(--tx-2); font-size: 8.5px; cursor: pointer; }
 .hud-export:hover, .hud-open-creative:hover, .hud-creative-reset:hover { border-color: var(--tx-3); color: var(--tx); }

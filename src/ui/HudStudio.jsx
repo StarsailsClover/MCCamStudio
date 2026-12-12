@@ -7,11 +7,13 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AreaHeader } from './AreaTree.jsx';
 import { HUD_ASSETS } from '../hud/catalog.js';
 import { CONTAINER_IDS, containerSize, inventoryLayout, containerLayout } from '../hud/layout.js';
+import { loadHudAssets, H4_ASSETS } from '../hud/assets.js';
+import { drawWidgetShowcase } from '../hud/widgets.js';
 import { buildHudCompose, buildHudDefinition } from '../hud/compose.js';
 import { buildHudPack, downloadBytes } from '../hud/pack.js';
 import CreativeInventory from './CreativeInventory.jsx';
 import {
-  Check, Copy, Download, FileText, Grid3x3, Image as ImageIcon, Layers, Maximize2, Package, Search, SlidersHorizontal, ZoomIn,
+  Check, Copy, Download, FileText, Gauge, Grid3x3, Image as ImageIcon, Layers, Maximize2, Package, Search, SlidersHorizontal, ZoomIn,
 } from './icons.jsx';
 
 const LAYOUT_LABELS = {
@@ -310,6 +312,40 @@ function AnimatedAsset({ asset, scale }) {
   return <canvas ref={ref} className="hud-anim" />;
 }
 
+let widgetAssetsPromise = null;
+function widgetAssets() {
+  if (!widgetAssetsPromise) widgetAssetsPromise = loadHudAssets().then((a) => a.preload(H4_ASSETS));
+  return widgetAssetsPromise;
+}
+
+/* 旧 hud.html widgets 模式搬进统一外壳：320×240 原版控件组合，2× 背板。 */
+function WidgetPreview({ width, focused }) {
+  const ref = useRef(null);
+  const [state, setState] = useState('loading');
+  useEffect(() => {
+    let alive = true;
+    widgetAssets().then((assets) => {
+      if (!alive || !ref.current) return;
+      const ctx = ref.current.getContext('2d');
+      ctx.setTransform(2, 0, 0, 2, 0, 0);
+      ctx.clearRect(0, 0, 320, 240);
+      ctx.imageSmoothingEnabled = false;
+      drawWidgetShowcase(ctx, { assets, guiWidth: 320, guiHeight: 240, width, focused });
+      setState('ready');
+    }).catch((e) => {
+      widgetAssetsPromise = null;
+      if (alive) setState(`error: ${e?.message || e}`);
+    });
+    return () => { alive = false; };
+  }, [width, focused]);
+  return (
+    <div className="hud-widget-wrap">
+      <canvas ref={ref} width={640} height={480} className="hud-widget-canvas" aria-label="26.4 原版控件预览" />
+      {state !== 'ready' ? <span className="hud-widget-state">{state === 'loading' ? '加载 sprite…' : state}</span> : null}
+    </div>
+  );
+}
+
 export default function HudStudio({ node, ctx }) {
   const [manifest, setManifest] = useState(null);
   const [cat, setCat] = useState('hud');
@@ -327,6 +363,11 @@ export default function HudStudio({ node, ctx }) {
   const [food, setFood] = useState(16);
   const [xp, setXp] = useState(0.45);
   const [selectedSlot, setSelectedSlot] = useState(0);
+  const [lit, setLit] = useState(0.65);
+  const [burn, setBurn] = useState(0.45);
+  const [storageColumns, setStorageColumns] = useState(5);
+  const [widgetWidth, setWidgetWidth] = useState(200);
+  const [widgetFocused, setWidgetFocused] = useState(true);
   const [ov, setOv] = useState({ boss: true, effects: true, toast: true, locator: true, tooltip: false, players: false, jump: false, spectator: false });
   const [creativeOpen, setCreativeOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -423,13 +464,15 @@ export default function HudStudio({ node, ctx }) {
       openCreative: () => { setCreativeOpen(true); return true; },
       closeCreative: () => { setCreativeOpen(false); return true; },
       creativeOpen: () => creativeOpen,
+      containerState: () => ({ lit, burn, storageColumns, progress: !!layout?.progress }),
+      widgetState: () => ({ width: widgetWidth, focused: widgetFocused }),
       exportSelected: async () => {
         const out = await buildHudPack([selected], { name: `mccs-hud-${base(selected.path)}` });
         return { count: out.count, bytes: out.bytes };
       },
     };
     return () => { delete window.__hudStudio; };
-  }, [all, selected.path, layoutId, creativeOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [all, selected.path, layoutId, creativeOpen, lit, burn, storageColumns, widgetWidth, widgetFocused]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const guiCount = manifest?.count || (manifest?.assets || all).length;
   const effectCount = manifest?.effectCount || (manifest?.effects || []).length;
@@ -457,7 +500,7 @@ export default function HudStudio({ node, ctx }) {
   const size = CONTAINER_IDS.includes(activeKey) ? containerSize(activeKey) : null;
   const layout = activeKey === 'inventory'
     ? inventoryLayout(176, 166)
-    : (size ? containerLayout(activeKey, size.w, size.h) : null);
+    : (size ? containerLayout(activeKey, size.w, size.h, { storageColumns }) : null);
   const isScreen = selected.kind === 'screen' && (!!layout || (selected.size[0] === 256 && selected.size[1] === 256));
   const cropW = layout?.w || 176;
   const cropH = layout?.h || 166;
@@ -571,6 +614,26 @@ export default function HudStudio({ node, ctx }) {
                     style={{ width: px(selected.size[0] * scale), height: px(selected.size[1] * scale), imageRendering: 'pixelated' }}
                   />
                 )}
+                {layout?.progress && crop ? (() => {
+                  const p = layout.progress;
+                  const litPx = lit > 0 ? Math.min(14, Math.ceil(lit * 13) + 1) : 0;
+                  const burnPx = burn > 0 ? Math.min(24, Math.ceil(burn * 24)) : 0;
+                  const base = `./hud/gui/sprites/container/${p.kind}`;
+                  return (
+                    <>
+                      {litPx > 0 ? (
+                        <span className="hud-progress-lit" style={{ left: (p.lit.x - layout.x) * scale, top: (p.lit.y - layout.y + 14 - litPx) * scale, width: 14 * scale, height: litPx * scale }}>
+                          <img src={`${base}/lit_progress.png`} alt="" draggable={false} style={{ width: 14 * scale, height: 14 * scale }} />
+                        </span>
+                      ) : null}
+                      {burnPx > 0 ? (
+                        <span className="hud-progress-burn" style={{ left: (p.burn.x - layout.x) * scale, top: (p.burn.y - layout.y) * scale, width: burnPx * scale, height: 16 * scale }}>
+                          <img src={`${base}/burn_progress.png`} alt="" draggable={false} style={{ width: 24 * scale, height: 16 * scale }} />
+                        </span>
+                      ) : null}
+                    </>
+                  );
+                })() : null}
                 {layout && showSlots && crop ? (
                   <div className="hud-slots" aria-hidden="true">
                     {layout.all.map((sl) => (
@@ -620,6 +683,34 @@ export default function HudStudio({ node, ctx }) {
               </div>
             ) : null}
             <div className="hud-note">{selected.note || (selected.kind === 'screen' ? `${selected.size[0]}×${selected.size[1]} 图集；原版只 blit 左上 ${cropW}×${cropH} 可见区` : '来自 26.4 client.jar，未重绘、未换色。')}</div>
+          </section>
+
+          {layout?.progress || activeKey === 'horse' ? (
+            <section className="hud-sec">
+              <h4><Gauge size={11} /> 容器状态</h4>
+              {layout?.progress ? (
+                <div className="hud-compose-fields hud-container-fields">
+                  <label>燃烧 <input type="range" min={0} max={1} step={0.01} value={lit} onChange={(e) => setLit(+e.target.value)} /><b className="mono">{lit.toFixed(2)}</b></label>
+                  <label>烧炼 <input type="range" min={0} max={1} step={0.01} value={burn} onChange={(e) => setBurn(+e.target.value)} /><b className="mono">{burn.toFixed(2)}</b></label>
+                </div>
+              ) : null}
+              {activeKey === 'horse' ? (
+                <div className="hud-compose-fields hud-container-fields">
+                  <label>储物列 <input type="range" min={0} max={5} step={1} value={storageColumns} onChange={(e) => setStorageColumns(+e.target.value)} /><b className="mono">{storageColumns}</b></label>
+                </div>
+              ) : null}
+              <p className="hud-hint">{layout?.progress ? '火焰 14×14 自下而上裁切，烧炼 24×16 自左向右裁切；只画样例进度，不跑熔炉规则。' : '马/羊驼储物列 0–5；0 列时隐藏 chest_slots 覆盖层。'}</p>
+            </section>
+          ) : null}
+
+          <section className="hud-sec">
+            <h4><SlidersHorizontal size={11} /> 控件预览</h4>
+            <WidgetPreview width={widgetWidth} focused={widgetFocused} />
+            <div className="hud-compose-fields hud-widget-fields">
+              <label>宽 <input type="range" min={80} max={280} step={10} value={widgetWidth} onChange={(e) => setWidgetWidth(+e.target.value)} /><b className="mono">{widgetWidth}</b></label>
+              <label className="hud-widget-focus"><input type="checkbox" checked={widgetFocused} onChange={(e) => setWidgetFocused(e.target.checked)} /> 聚焦</label>
+            </div>
+            <p className="hud-hint">按钮 normal/hovered/disabled、输入框、滑杆、复选框按 26.4 widget sprite + nine_slice 绘制；只预览，不接管点击和文本编辑。</p>
           </section>
 
           {nine ? (

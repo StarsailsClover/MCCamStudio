@@ -244,7 +244,7 @@ for (const c of CASES) {
       hudPreviewW: w('.hud-preview img'),
       hudCanvasH: h('.hud-canvas'),
       hudExports: document.querySelectorAll('.hud-export').length,
-      hudSliders: document.querySelectorAll('.hud-compose-fields input[type="range"]').length,
+      hudSliders: document.querySelectorAll('.hud-compose-fields:not(.hud-widget-fields) input[type="range"]').length,
       hudComposeHearts: document.querySelectorAll('.hud-compose .hud-hearts img').length,
       worldBackend: window.__worldNative?.().backend || '',
       worldSections: document.querySelectorAll('.wn-sec').length,
@@ -482,6 +482,52 @@ for (const c of CASES) {
     if (hudLayoutPick.chest3Layout?.h !== 168) fails.push(`HUD chest_3 高 ${hudLayoutPick.chest3Layout?.h}≠168`);
     if (!hudLayoutPick.dropper) fails.push('HUD 布局选择器选不中 dropper');
     if (hudLayoutPick.dropperLayout?.slots !== 45) fails.push(`HUD dropper 槽位 ${hudLayoutPick.dropperLayout?.slots}≠45`);
+    const hudContainerState = await page.evaluate(async () => {
+      const out = {};
+      window.__hudStudio?.select('mccs:gui/container/furnace');
+      await new Promise((r) => setTimeout(r, 220));
+      out.furnace = {
+        state: window.__hudStudio?.containerState?.(),
+        lit: document.querySelector('.hud-progress-lit img')?.naturalWidth || 0,
+        burn: document.querySelector('.hud-progress-burn img')?.naturalWidth || 0,
+        section: !!document.querySelector('.hud-container-fields'),
+      };
+      window.__hudStudio?.select('mccs:gui/container/horse');
+      await new Promise((r) => setTimeout(r, 220));
+      out.horse5 = window.__hudStudio?.slots();
+      const range = document.querySelector('.hud-container-fields input[type=range]');
+      if (range) {
+        const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+        set.call(range, '0');
+        range.dispatchEvent(new Event('input', { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 220));
+      }
+      out.horse0 = window.__hudStudio?.slots();
+      out.storage = window.__hudStudio?.containerState?.().storageColumns;
+      return out;
+    });
+    if (!hudContainerState.furnace.section) fails.push('HUD 容器状态控件没挂上');
+    if (hudContainerState.furnace.lit !== 14) fails.push(`HUD 火焰 sprite ${hudContainerState.furnace.lit}≠14`);
+    if (hudContainerState.furnace.burn !== 24) fails.push(`HUD 烧炼 sprite ${hudContainerState.furnace.burn}≠24`);
+    if (hudContainerState.horse5 !== 53) fails.push(`HUD 马 5 列槽位 ${hudContainerState.horse5}≠53`);
+    if (hudContainerState.horse0 !== 38) fails.push(`HUD 马 0 列槽位 ${hudContainerState.horse0}≠38`);
+    if (hudContainerState.storage !== 0) fails.push(`HUD 储物列 ${hudContainerState.storage}≠0`);
+
+    const hudWidget = await page.evaluate(async () => {
+      const ok = window.__hudStudio?.select('minecraft:widget/button');
+      await new Promise((r) => setTimeout(r, 1000));
+      const cv = document.querySelector('.hud-widget-canvas');
+      if (!cv) return { ok, exists: false };
+      const g = cv.getContext('2d');
+      const d = g ? g.getImageData(0, 0, cv.width, cv.height).data : [];
+      let n = 0;
+      for (let i = 3; i < d.length; i += 4) if (d[i] > 8) n++;
+      return { ok, exists: true, w: cv.width, h: cv.height, painted: n, state: window.__hudStudio?.widgetState?.() };
+    });
+    if (!hudWidget.exists) fails.push('HUD 控件预览没挂上');
+    else if (hudWidget.w !== 640 || hudWidget.h !== 480) fails.push(`HUD 控件预览 ${hudWidget.w}×${hudWidget.h}≠640×480`);
+    else if (hudWidget.painted < 1000) fails.push(`HUD 控件预览像素 ${hudWidget.painted}<1000`);
+
     const hudNine = await page.evaluate(async () => {
       const ok = window.__hudStudio?.select('minecraft:widget/button');
       await new Promise((r) => setTimeout(r, 450));
