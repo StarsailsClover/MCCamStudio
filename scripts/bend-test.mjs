@@ -64,6 +64,13 @@ console.log('真顶点');
   let cnt = 0;
   for (let i = 0; i < verts.length; i += stride) if (Math.round(verts[i + 6]) === BONE_INDEX.rarm) cnt++;
   ok('右臂顶点数 > 被折数', cnt > nArm, `total=${cnt} bent=${nArm}`);
+  /* 折点以下必须真有行：只有上下两个顶点时，GPU 再 smoothstep 也是一条直边 */
+  const rows = new Set();
+  for (let i = 0; i < verts.length; i += stride) {
+    if (Math.round(verts[i + 6]) === BONE_INDEX.rarm) rows.add(Math.round(verts[i + 1] * 100) / 100);
+  }
+  ok('右臂折点以下逐格有顶点（能弯成弧）', [12, 13, 14, 15, 16].every((y) => rows.has(y)), [...rows].sort((a, b) => a - b).join(','));
+  ok('右臂细分行数明显多于盒体 2 行', rows.size >= 8, `rows=${rows.size}`);
 }
 
 console.log(`\n${pass} 通过 / ${fail} 失败`);
