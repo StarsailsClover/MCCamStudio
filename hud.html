@@ -108,6 +108,10 @@
             <option value="effects">效果图标</option>
             <option value="toasts">Toast</option>
             <option value="locator">定位条</option>
+            <option value="tooltip">工具提示</option>
+            <option value="playerlist">玩家列表</option>
+            <option value="spectator">旁观者菜单</option>
+            <option value="jumpbar">坐骑跳跃条</option>
           </select>
           <label class="hud-row" for="boss-progress"><span>Boss 进度</span><output id="boss-progress-out">0.72</output></label>
           <input id="boss-progress" type="range" min="0" max="1" step="0.01" value="0.72" />
@@ -115,7 +119,7 @@
           <input id="toast-slide" type="range" min="0" max="1" step="0.01" value="1" />
           <label class="hud-row" for="waypoint-yaw"><span>定位 yaw</span><output id="waypoint-yaw-out">0°</output></label>
           <input id="waypoint-yaw" type="range" min="-60" max="60" step="1" value="0" />
-          <p class="hud-hint">Boss 条 182×5 / 行距 19；效果列贴容器右侧；Toast 从右滑入；定位点 ±60°。只画样例，不追踪实体/队列。</p>
+          <p class="hud-hint">Boss 条 182×5 / 行距 19；效果列贴容器右侧；Toast 从右滑入；定位点 ±60°；Tab 列表最多 20 行；旁观者槽 20px 步进；工具提示外扩 12px。只画样例，不追踪实体/队列。</p>
         </section>
 
         <section class="hud-block" id="widget-controls" hidden>

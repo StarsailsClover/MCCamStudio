@@ -9,6 +9,7 @@ import {
   hotbarLayout, inventoryLayout, containerLayout, creativeLayout, statusLayout as layoutStatus,
   heartSprite as heartId, foodSprite as foodId, armorSprite as armorId, airSprite as airId,
   bossBarLayout, effectsLayout, toastLayout, systemToastWidth, systemToastHeight, locatorBarLayout,
+  tooltipLayout, playerListLayout, spectatorLayout, jumpBarLayout, TOOLTIP, PLAYER_LIST,
 } from './layout.js';
 import { drawNineSlice } from './widgets.js';
 
@@ -688,6 +689,209 @@ export function drawLocatorBar(ctx, {
   for (const dot of L.dots) {
     ctx.drawImage(assets.get(dot.dot), dot.dotBox.x, dot.dotBox.y, 9, 9);
     if (dot.arrow) spriteFrame(ctx, assets, dot.arrow.id, arrowFrame, dot.arrow.x, dot.arrow.y, dot.arrow.w, dot.arrow.h);
+  }
+  ctx.restore();
+  return L;
+}
+
+
+/* -------------------------------------------------------------------------
+ * H4.2：工具提示 / 玩家列表 / 旁观者菜单 / 坐骑跳跃条
+ * ---------------------------------------------------------------------- */
+
+function argbCss(argb) {
+  const a = ((Number(argb) >>> 24) & 255) / 255;
+  const r = (Number(argb) >>> 16) & 255;
+  const g = (Number(argb) >>> 8) & 255;
+  const b = Number(argb) & 255;
+  return `rgba(${r},${g},${b},${a})`;
+}
+
+/** 从 64×64 皮肤裁出正面头（8,8）与帽子层（40,8）；不重绘皮肤。 */
+export function drawSkinFace(ctx, skin, x, y, size = 8, {
+  hat = true, alpha = 1, upsideDown = false,
+} = {}) {
+  if (!skin) return;
+  ctx.save();
+  ctx.globalAlpha *= alpha;
+  ctx.translate(x + size / 2, y + size / 2);
+  if (upsideDown) ctx.rotate(Math.PI);
+  ctx.drawImage(skin, 8, 8, 8, 8, -size / 2, -size / 2, size, size);
+  if (hat) ctx.drawImage(skin, 40, 8, 8, 8, -size / 2, -size / 2, size, size);
+  ctx.restore();
+}
+
+function pingForLatency(latency) {
+  if (latency == null || latency < 0) return 'minecraft:icon/ping_unknown';
+  if (latency < 150) return 'minecraft:icon/ping_5';
+  if (latency < 300) return 'minecraft:icon/ping_4';
+  if (latency < 600) return 'minecraft:icon/ping_3';
+  if (latency < 1000) return 'minecraft:icon/ping_2';
+  return 'minecraft:icon/ping_1';
+}
+
+/** 玩家列表（Tab）。分数只支持调用方给的 scoreText；头像取真实皮肤。 */
+export function drawPlayerList(ctx, {
+  assets, guiWidth = 320, guiHeight = 240, players = [], headerLines = [], footerLines = [],
+  onlineMode = true, objectiveType = null,
+} = {}) {
+  if (!assets) throw new Error('drawPlayerList: assets required');
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  ctx.font = HUD_FONT;
+  ctx.textBaseline = 'top';
+  ctx.textAlign = 'left';
+  const L = playerListLayout(guiWidth, guiHeight, players, {
+    onlineMode, objectiveType, headerLines, footerLines,
+    measureName: (text) => ctx.measureText(text).width,
+    measureScore: (text) => ctx.measureText(text).width,
+  });
+  if (L.header) {
+    ctx.fillStyle = argbCss(L.header.color);
+    ctx.fillRect(L.header.x, L.header.y, L.header.w, L.header.h);
+    L.header.lines.forEach((line, i) => {
+      const w = ctx.measureText(line).width;
+      shadowText(ctx, line, Math.floor(L.center - w / 2), L.header.y + 1 + i * 9, '#ffffff');
+    });
+  }
+  ctx.fillStyle = argbCss(L.rowsRect.color);
+  ctx.fillRect(L.rowsRect.x, L.rowsRect.y, L.rowsRect.w, L.rowsRect.h);
+  for (const cell of L.cells) {
+    ctx.fillStyle = argbCss(L.background);
+    ctx.fillRect(cell.x, cell.y, cell.w, 8);
+    if (cell.face && cell.skin) drawSkinFace(ctx, cell.skin, cell.face.x, cell.face.y, 8, { hat: cell.showHat !== false });
+    const nameColor = cell.nameColor === 0x90FFFFFF ? 'rgba(255,255,255,0.56)' : '#ffffff';
+    clippedText(ctx, cell.name || '', cell.nameBox.x, cell.nameBox.y, cell.nameBox.w, nameColor);
+    const ping = pingForLatency(cell.latency);
+    ctx.drawImage(assets.get(ping), cell.pingBox.x, cell.pingBox.y, 10, 8);
+    if (L.objectiveType === 'hearts' && cell.health != null) {
+      const total = 10;
+      const heartW = Math.min(9, Math.floor((cell.scoreBox.w - 4) / total));
+      if (heartW <= 3) {
+        const text = String(cell.health / 2);
+        const sw = ctx.measureText(text).width;
+        shadowText(ctx, text, cell.scoreBox.x + Math.floor(cell.scoreBox.w / 2) - Math.floor(sw / 2), cell.scoreBox.y, '#ffffff');
+      } else {
+        const full = Math.max(0, Math.min(total, Math.ceil(cell.health / 2)));
+        for (let i = 0; i < total; i++) {
+          ctx.drawImage(assets.get('minecraft:hud/heart/container'), cell.scoreBox.x + i * heartW, cell.scoreBox.y, 9, 9);
+        }
+        for (let i = 0; i < full; i++) {
+          const sprite = cell.health === i * 2 + 1 ? 'minecraft:hud/heart/half' : 'minecraft:hud/heart/full';
+          ctx.drawImage(assets.get(sprite), cell.scoreBox.x + i * heartW, cell.scoreBox.y, 9, 9);
+        }
+      }
+    } else if (L.objectiveType && cell.scoreText && L.objectiveType !== 'hearts') {
+      const sw = ctx.measureText(cell.scoreText).width;
+      shadowText(ctx, cell.scoreText, cell.scoreBox.x + cell.scoreBox.w - sw, cell.scoreBox.y, '#ffffff');
+    }
+  }
+  if (L.footer) {
+    ctx.fillStyle = argbCss(L.footer.color);
+    ctx.fillRect(L.footer.x, L.footer.y, L.footer.w, L.footer.h);
+    L.footer.lines.forEach((line, i) => {
+      const w = ctx.measureText(line).width;
+      shadowText(ctx, line, Math.floor(L.center - w / 2), L.footer.y + 1 + i * 9, '#ffffff');
+    });
+  }
+  ctx.restore();
+  return L;
+}
+
+/** 旁观者菜单：9 格快捷栏、选中框、页图标、动作名。 */
+export function drawSpectatorMenu(ctx, {
+  assets, guiWidth = 320, guiHeight = 240, selectedSlot = 0, alpha = 1,
+  items = [], actionLabel = '',
+} = {}) {
+  if (!assets) throw new Error('drawSpectatorMenu: assets required');
+  const L = spectatorLayout(guiWidth, guiHeight, { selectedSlot, alpha, items, actionLabel });
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  ctx.font = HUD_FONT;
+  ctx.textBaseline = 'top';
+  ctx.textAlign = 'left';
+  ctx.globalAlpha = L.alpha;
+  ctx.drawImage(assets.get('minecraft:hud/hotbar'), L.hotbar.x, L.hotbar.y, 182, 22);
+  if (L.selection) ctx.drawImage(assets.get('minecraft:hud/hotbar_selection'), L.selection.x, L.selection.y, 24, 23);
+  for (const slot of L.slots) {
+    if (!slot.item) continue;
+    ctx.globalAlpha = slot.alpha;
+    const item = slot.item;
+    if (item.kind === 'player') {
+      drawSkinFace(ctx, item.skin, slot.x + 2, slot.y + 2, 12, {
+        hat: item.showHat !== false, alpha: 1, upsideDown: !!item.upsideDown,
+      });
+    } else if (item.kind === 'close') {
+      ctx.drawImage(assets.get('minecraft:spectator/close'), slot.x, slot.y, 16, 16);
+    } else if (item.kind === 'scroll_left') {
+      ctx.drawImage(assets.get('minecraft:spectator/scroll_left'), slot.x, slot.y, 16, 16);
+    } else if (item.kind === 'scroll_right') {
+      ctx.drawImage(assets.get('minecraft:spectator/scroll_right'), slot.x, slot.y, 16, 16);
+    } else if (item.kind === 'teleport_player') {
+      ctx.drawImage(assets.get('minecraft:spectator/teleport_to_player'), slot.x, slot.y, 16, 16);
+    } else if (item.kind === 'teleport_team') {
+      ctx.drawImage(assets.get('minecraft:spectator/teleport_to_team'), slot.x, slot.y, 16, 16);
+    } else if (item.icon) {
+      ctx.drawImage(assets.get(item.icon), slot.x, slot.y, 16, 16);
+    }
+    if (slot.enabled) {
+      const kw = ctx.measureText(slot.keyLabel).width;
+      ctx.globalAlpha = L.alpha;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(slot.keyLabel, slot.keyLabelX - kw, slot.keyLabelY);
+    }
+  }
+  ctx.globalAlpha = L.alpha;
+  if (L.action.label) {
+    const w = ctx.measureText(L.action.label).width;
+    ctx.fillStyle = 'rgba(0,0,0,0.5)';
+    ctx.fillRect(Math.floor(L.action.x - w / 2) - 1, L.action.y - 1, w + 2, 11);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(L.action.label, Math.floor(L.action.x - w / 2), L.action.y);
+  }
+  ctx.restore();
+  return L;
+}
+
+/** 工具提示：内容宽按 170 折行；背景/边框九宫格。 */
+export function drawTooltip(ctx, {
+  assets, guiWidth = 320, guiHeight = 240, mouseX = 0, mouseY = 0,
+  title = '', lines = [], extraAfterTitle = false,
+} = {}) {
+  if (!assets) throw new Error('drawTooltip: assets required');
+  ctx.save();
+  ctx.font = HUD_FONT;
+  ctx.textBaseline = 'top';
+  ctx.textAlign = 'left';
+  const titleLines = wrapLines(ctx, title, TOOLTIP.maxWidth);
+  const bodyLines = lines.flatMap((line) => wrapLines(ctx, line, TOOLTIP.maxWidth));
+  const all = [...titleLines, ...bodyLines];
+  if (!all.length) { ctx.restore(); return null; }
+  const width = Math.max(1, Math.ceil(maxLineWidth(ctx, all)));
+  const height = -2 + all.length * TOOLTIP.lineHeight
+    + (extraAfterTitle && titleLines.length ? TOOLTIP.extraAfterTitle : 0);
+  const L = tooltipLayout(guiWidth, guiHeight, { mouseX, mouseY, width, height });
+  drawNineSlice(ctx, assets, L.backgroundSprite, L.background.x, L.background.y, L.background.w, L.background.h);
+  drawNineSlice(ctx, assets, L.frameSprite, L.background.x, L.background.y, L.background.w, L.background.h);
+  let y = L.y;
+  for (const line of titleLines) { shadowText(ctx, line, L.x, y, '#ffffff'); y += 10; }
+  if (extraAfterTitle && titleLines.length) y += 2;
+  for (const line of bodyLines) { shadowText(ctx, line, L.x, y, '#ffffff'); y += 10; }
+  ctx.restore();
+  return { ...L, titleLines, bodyLines };
+}
+
+/** 坐骑跳跃条：cooldown 时画冷却条，否则按 progress 缩放进度条。 */
+export function drawJumpBar(ctx, { assets, guiWidth = 320, guiHeight = 240, progress = 0, cooldown = false } = {}) {
+  if (!assets) throw new Error('drawJumpBar: assets required');
+  const L = jumpBarLayout(guiWidth, guiHeight, { progress, cooldown });
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(assets.get(L.background), L.x, L.y, L.w, L.h);
+  if (L.cooldown) {
+    ctx.drawImage(assets.get(L.cooldownSprite), L.x, L.y, L.w, L.h);
+  } else if (L.progressWidth > 0) {
+    ctx.drawImage(assets.get(L.progressSprite), 0, 0, L.w, L.h, L.x, L.y, L.progressWidth, L.h);
   }
   ctx.restore();
   return L;

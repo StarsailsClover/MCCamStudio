@@ -1,7 +1,7 @@
 /* HUDStudio：H2 快捷栏/物品栏 + H3 状态条预览，不接玩法状态。 */
 //    GitHub@StarsailsClover
 import { loadHudAssets, H2_ASSETS, H3_ASSETS, H4_ASSETS } from './assets.js';
-import { drawHotbar, drawInventory, drawHud, drawContainer, drawCreativeInventory, drawBossBars, drawEffectsPanel, drawToasts, drawLocatorBar } from './draw.js';
+import { drawHotbar, drawInventory, drawHud, drawContainer, drawCreativeInventory, drawBossBars, drawEffectsPanel, drawToasts, drawLocatorBar, drawTooltip, drawPlayerList, drawSpectatorMenu, drawJumpBar } from './draw.js';
 import { drawWidgetShowcase } from './widgets.js';
 import { inventoryLayout, hotbarLayout, statusLayout, containerLayout, creativeLayout, CONTAINER_IDS, CREATIVE_TABS } from './layout.js';
 
@@ -42,7 +42,7 @@ let creativeTab = Math.max(0, Math.min(CREATIVE_TABS.length - 1, Number(q.get('t
 let creativeScroll = Math.max(0, Math.min(1, Number(q.get('scroll')) || 0));
 let widgetWidth = Math.max(80, Math.min(280, Number(q.get('widgetWidth')) || 200));
 let widgetFocused = q.get('widgetFocus') !== '0';
-let overlayKind = ['boss', 'effects', 'toasts', 'locator'].includes(q.get('overlay')) ? q.get('overlay') : 'effects';
+let overlayKind = ['boss', 'effects', 'toasts', 'locator', 'tooltip', 'playerlist', 'spectator', 'jumpbar'].includes(q.get('overlay')) ? q.get('overlay') : 'effects';
 let bossProgress = Math.max(0, Math.min(1, Number(q.get('boss')) || 0.72));
 let toastSlide = Math.max(0, Math.min(1, Number(q.get('slide') ?? 1)));
 let waypointYaw = Math.max(-60, Math.min(60, Number(q.get('yaw') ?? 0) || 0));
@@ -224,6 +224,52 @@ const OVERLAY_TOASTS = Object.freeze([
   { kind: 'recipe', slot: 2, title: 'Recipe Unlocked', description: 'New recipes are available' },
 ]);
 
+let playerSkins = [];
+
+const OVERLAY_PLAYERS = [
+  { name: 'Alex', latency: 42, health: 20 },
+  { name: 'Steve', latency: 180, health: 17 },
+  { name: 'Noor', latency: 340, health: 12 },
+  { name: 'Kai', latency: 720, health: 8 },
+  { name: 'Mina', latency: 1200, health: 4 },
+  { name: 'Rin', latency: -1, health: 19 },
+  { name: 'Tao', latency: 90, health: 20, gameMode: 'spectator' },
+  { name: 'Yuki', latency: 250, health: 6 },
+];
+
+const OVERLAY_TOOLTIP = {
+  title: 'Enchanted Golden Apple',
+  lines: [
+    'When eaten, grants Resistance,',
+    'Fire Resistance, Regeneration,',
+    'Absorption and Night Vision.',
+    '',
+    'Minecraft 26.4 · tooltip/background + frame',
+  ],
+};
+
+const OVERLAY_SPECTATOR = [
+  { kind: 'close', enabled: true, keyLabel: '1' },
+  { kind: 'scroll_left', enabled: false, keyLabel: '2' },
+  { kind: 'teleport_player', enabled: true, keyLabel: '3' },
+  { kind: 'player', enabled: true, keyLabel: '4', name: 'Alex' },
+  { kind: 'player', enabled: true, keyLabel: '5', name: 'Steve' },
+  { kind: 'player', enabled: true, keyLabel: '6', name: 'Noor' },
+  { kind: 'teleport_team', enabled: true, keyLabel: '7' },
+  { kind: 'player', enabled: true, keyLabel: '8', name: 'Kai' },
+  { kind: 'scroll_right', enabled: true, keyLabel: '9' },
+];
+
+function loadImage(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error(`skin failed: ${src}`));
+    img.src = src;
+  });
+}
+
+
 function drawOverlayScene(context, guiWidth, guiHeight) {
   if (overlayKind === 'boss') {
     drawBossBars(context, {
@@ -246,6 +292,37 @@ function drawOverlayScene(context, guiWidth, guiHeight) {
       assets, guiWidth,
       toasts: OVERLAY_TOASTS.map((t) => ({ ...t, visiblePortion: toastSlide })),
     });
+    return;
+  }
+  if (overlayKind === 'tooltip') {
+    drawTooltip(context, {
+      assets, guiWidth, guiHeight, mouseX: 168, mouseY: 92,
+      title: OVERLAY_TOOLTIP.title, lines: OVERLAY_TOOLTIP.lines, extraAfterTitle: true,
+    });
+    return;
+  }
+  if (overlayKind === 'playerlist') {
+    drawPlayerList(context, {
+      assets, guiWidth, guiHeight,
+      players: OVERLAY_PLAYERS.map((p, i) => ({ ...p, skin: playerSkins[i % Math.max(1, playerSkins.length)] })),
+      headerLines: ['Players · 8'], footerLines: ['Minecraft 26.4 · tab list'],
+      objectiveType: 'hearts', onlineMode: true,
+    });
+    return;
+  }
+  if (overlayKind === 'spectator') {
+    drawSpectatorMenu(context, {
+      assets, guiWidth, guiHeight, selectedSlot: 4, alpha: 1,
+      items: OVERLAY_SPECTATOR.map((item) => (item.kind === 'player'
+        ? { ...item, skin: playerSkins[(item.keyLabel.charCodeAt(0) - 49) % Math.max(1, playerSkins.length)] }
+        : item)),
+      actionLabel: 'Teleport to Steve',
+    });
+    return;
+  }
+  if (overlayKind === 'jumpbar') {
+    drawHotbar(context, { assets, guiWidth, guiHeight, selectedSlot });
+    drawJumpBar(context, { assets, guiWidth, guiHeight, progress: bossProgress });
     return;
   }
   drawHotbar(context, { assets, guiWidth, guiHeight, selectedSlot });
@@ -336,6 +413,7 @@ async function boot() {
     }
     assets = await loadHudAssets();
     await assets.preload([...H2_ASSETS, ...H3_ASSETS, ...H4_ASSETS, ...(assets.manifest.effects || []).map((a) => a.id)]);
+    playerSkins = await Promise.all(['/skins/character.png', '/skins/default.png', '/skins/test_a.png', '/skins/test_b.png'].map(loadImage));
     await document.fonts.load('8px "MC Bitmap"');
     await document.fonts.load('8px "MC Unifont"');
     document.getElementById('asset-count').textContent = `${assets.manifest.count} assets · ${assets.manifest.mcmetaCount} meta · ${assets.manifest.effectCount} effects`;
