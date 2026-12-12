@@ -733,7 +733,7 @@ function pingForLatency(latency) {
 /** 玩家列表（Tab）。分数只支持调用方给的 scoreText；头像取真实皮肤。 */
 export function drawPlayerList(ctx, {
   assets, guiWidth = 320, guiHeight = 240, players = [], headerLines = [], footerLines = [],
-  onlineMode = true, objectiveType = null,
+  onlineMode = true, objectiveType = null, guiTicks = 0, healthStates = null,
 } = {}) {
   if (!assets) throw new Error('drawPlayerList: assets required');
   ctx.save();
@@ -742,7 +742,7 @@ export function drawPlayerList(ctx, {
   ctx.textBaseline = 'top';
   ctx.textAlign = 'left';
   const L = playerListLayout(guiWidth, guiHeight, players, {
-    onlineMode, objectiveType, headerLines, footerLines,
+    onlineMode, objectiveType, headerLines, footerLines, guiTicks, healthStates,
     measureName: (text) => ctx.measureText(text).width,
     measureScore: (text) => ctx.measureText(text).width,
   });
@@ -765,20 +765,34 @@ export function drawPlayerList(ctx, {
     const ping = pingForLatency(cell.latency);
     ctx.drawImage(assets.get(ping), cell.pingBox.x, cell.pingBox.y, 10, 8);
     if (L.objectiveType === 'hearts' && cell.health != null) {
-      const total = 10;
+      const raw = Number(cell.health) || 0;
+      const displayed = cell.displayedHealth == null ? raw : Number(cell.displayedHealth) || 0;
+      const maxHealth = Math.max(raw, displayed);
+      const total = Math.max(1, Math.max(maxHealth, 20) >> 1);
+      const full = Math.max(0, Math.min(total, Math.ceil(maxHealth / 2)));
       const heartW = Math.min(9, Math.floor((cell.scoreBox.w - 4) / total));
+      const blinking = !!cell.blinking;
       if (heartW <= 3) {
-        const text = String(cell.health / 2);
+        const text = String(displayed / 2);
         const sw = ctx.measureText(text).width;
         shadowText(ctx, text, cell.scoreBox.x + Math.floor(cell.scoreBox.w / 2) - Math.floor(sw / 2), cell.scoreBox.y, '#ffffff');
-      } else {
-        const full = Math.max(0, Math.min(total, Math.ceil(cell.health / 2)));
+      } else if (full > 0) {
+        const containerSprite = blinking ? 'minecraft:hud/heart/container_blinking' : 'minecraft:hud/heart/container';
         for (let i = 0; i < total; i++) {
-          ctx.drawImage(assets.get('minecraft:hud/heart/container'), cell.scoreBox.x + i * heartW, cell.scoreBox.y, 9, 9);
+          ctx.drawImage(assets.get(containerSprite), cell.scoreBox.x + i * heartW, cell.scoreBox.y, 9, 9);
         }
         for (let i = 0; i < full; i++) {
-          const sprite = cell.health === i * 2 + 1 ? 'minecraft:hud/heart/half' : 'minecraft:hud/heart/full';
-          ctx.drawImage(assets.get(sprite), cell.scoreBox.x + i * heartW, cell.scoreBox.y, 9, 9);
+          const edge = i * 2 + 1;
+          let sprite;
+          if (blinking) {
+            if (edge < displayed) sprite = 'minecraft:hud/heart/full_blinking';
+            else if (edge === displayed) sprite = 'minecraft:hud/heart/half_blinking';
+          } else if (edge < raw) {
+            sprite = i < 10 ? 'minecraft:hud/heart/full' : 'minecraft:hud/heart/absorbing_full_blinking';
+          } else if (edge === raw) {
+            sprite = i < 10 ? 'minecraft:hud/heart/half' : 'minecraft:hud/heart/absorbing_half_blinking';
+          }
+          if (sprite) ctx.drawImage(assets.get(sprite), cell.scoreBox.x + i * heartW, cell.scoreBox.y, 9, 9);
         }
       }
     } else if (L.objectiveType && cell.scoreText && L.objectiveType !== 'hearts') {

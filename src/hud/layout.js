@@ -938,6 +938,33 @@ export const PLAYER_LIST = Object.freeze({
  * 玩家列表。measureName/measureScore 接收字符串；header/footer 已按行给。
  * objectiveType='hearts' 时分数列按原版 90px；否则按最长分数字符串。
  */
+
+/** 26.4 PlayerTabOverlay.HealthState：分数的显示值与闪烁都按 gui tick 推进。 */
+export function createHealthState(health = 0) {
+  const h = Math.max(0, Math.floor(Number(health) || 0));
+  return { lastValue: h, displayedValue: h, lastUpdateTick: 0, blinkUntil: 0 };
+}
+
+export function updateHealthState(state, health, guiTicks = 0) {
+  if (!state) return state;
+  const h = Math.max(0, Math.floor(Number(health) || 0));
+  const tick = Math.max(0, Math.floor(Number(guiTicks) || 0));
+  if (h !== state.lastValue) {
+    const duration = h < state.lastValue ? 20 : 10;
+    state.blinkUntil = tick + duration;
+    state.lastValue = h;
+    state.lastUpdateTick = tick;
+  }
+  if (tick - state.lastUpdateTick > 20) state.displayedValue = h;
+  return state;
+}
+
+export function isHealthStateBlinking(state, guiTicks = 0) {
+  if (!state) return false;
+  const tick = Math.max(0, Math.floor(Number(guiTicks) || 0));
+  return state.blinkUntil > tick && (state.blinkUntil - tick) % 6 >= 3;
+}
+
 export function playerListLayout(guiWidth, guiHeight, players = [], {
   onlineMode = true,
   objectiveType = null,
@@ -945,6 +972,8 @@ export function playerListLayout(guiWidth, guiHeight, players = [], {
   measureScore = (s) => String(s).length * 6,
   headerLines = [],
   footerLines = [],
+  guiTicks = 0,
+  healthStates = null,
 } = {}) {
   const maxNameWidth = players.reduce((max, p) => Math.max(max, measureName(p.name || '')), 0);
   const maxScoreWidth = players.reduce((max, p) => Math.max(max, measureScore(p.scoreText || '')), 0);
@@ -979,6 +1008,9 @@ export function playerListLayout(guiWidth, guiHeight, players = [], {
     x: startX - 1, y: y - 1, w: contentWidth + 2, h: rows * PLAYER_LIST.rowHeight,
     color: PLAYER_LIST.headerBackground,
   };
+  const stateFor = (player) => (healthStates instanceof Map
+    ? healthStates.get(player.uuid || player.name)
+    : healthStates?.[player.uuid || player.name]);
   const cells = players.map((player, i) => {
     const col = Math.floor(i / rows);
     const row = i % rows;
@@ -999,6 +1031,16 @@ export function playerListLayout(guiWidth, guiHeight, players = [], {
         w: PLAYER_LIST.pingWidth, h: PLAYER_LIST.pingHeight,
       },
       nameColor: player.gameMode === 'spectator' ? 0x90FFFFFF : 0xFFFFFFFF,
+    displayedHealth: (() => {
+      const state = stateFor(player);
+      if (!state) return player.displayedHealth ?? player.health;
+      updateHealthState(state, player.health, guiTicks);
+      return state.displayedValue;
+    })(),
+    blinking: (() => {
+      const state = stateFor(player);
+      return state ? isHealthStateBlinking(state, guiTicks) : !!player.blinking;
+    })(),
     };
   });
   y = rowsTop + rows * PLAYER_LIST.rowHeight;

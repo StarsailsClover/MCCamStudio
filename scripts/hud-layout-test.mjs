@@ -8,7 +8,7 @@ import {
   hotbarLayout, inventoryLayout, INVENTORY, statusLayout, heartSprite, foodSprite, armorSprite, airSprite,
   containerLayout, creativeLayout, CONTAINER_IDS, CREATIVE_TABS,
   bossBarLayout, effectsLayout, toastLayout, systemToastWidth, systemToastHeight, locatorBarLayout,
-  tooltipLayout, playerListLayout, spectatorLayout, jumpBarLayout,
+  tooltipLayout, playerListLayout, spectatorLayout, jumpBarLayout, createHealthState, updateHealthState, isHealthStateBlinking,
 } from '../src/hud/layout.js';
 import { H3_ASSETS, H4_ASSETS } from '../src/hud/assets.js';
 import { buttonLayout, editBoxLayout, sliderLayout, checkboxLayout, tabLayout, scrollAreaLayout, widgetShowcaseLayout, drawNineSlice } from '../src/hud/widgets.js';
@@ -521,6 +521,20 @@ assert.ok(tabHeartsDraw.cells[0].scoreBox);
 assert.ok(calls.some((c) => c[0] === 'minecraft:hud/heart/container'));
 assert.ok(calls.some((c) => c[0] === 'minecraft:hud/heart/full'));
 assert.ok(calls.some((c) => c[0] === 'minecraft:hud/heart/half'));
+const hs = createHealthState(20);
+updateHealthState(hs, 8, 0);
+assert.equal(hs.displayedValue, 20, '首次掉血先保留显示值');
+assert.equal(isHealthStateBlinking(hs, 4), true, 'blinkUntil - tick 的 6 tick 周期');
+updateHealthState(hs, 8, 21);
+assert.equal(hs.displayedValue, 8, '超过 20 tick 后追上真实值');
+calls.length = 0;
+drawPlayerList(ctx, {
+  assets, guiWidth: 480, guiHeight: 320,
+  players: [{ name: 'Blink', latency: 42, health: 8, displayedHealth: 20, blinking: true }],
+  objectiveType: 'hearts',
+});
+assert.ok(calls.some((c) => c[0] === 'minecraft:hud/heart/container_blinking'));
+assert.ok(calls.some((c) => c[0] === 'minecraft:hud/heart/full_blinking'));
 
 calls.length = 0;
 labels.length = 0;
