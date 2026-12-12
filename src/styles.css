@@ -996,11 +996,12 @@ input[type="range"]:hover::-webkit-slider-thumb { background: #e6e6e6; }
 .hud-creative-hotrow b { width: 10px; color: var(--tx-3); font-size: 8px; }
 .hud-creative-hotrow em { color: var(--tx-2); font-size: 9px; font-style: normal; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hud-creative-hotrow canvas { width: 16px; height: 16px; image-rendering: pixelated; flex: none; }
-.hud-ov-tooltip { position: absolute; left: 4px; top: 96px; width: 112px; height: 40px; z-index: 5; }
-.hud-ov-tooltip > canvas { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
-.hud-ov-tooltip-txt { position: absolute; left: 7px; top: 4px; color: #fff; font-size: 7px; line-height: 1.5; text-shadow: 1px 1px #3f3f3f; display: flex; flex-direction: column; white-space: nowrap; }
-.hud-ov-tooltip-txt b { font-size: 8px; font-weight: 500; }
-.hud-ov-tooltip-txt em { font-style: normal; color: #a0a0a0; }
+.hud-ov-kind { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: -2px 0 8px; color: var(--tx-3); font-size: 9px; }
+.hud-ov-kind select { height: 22px; min-width: 132px; border: 1px solid var(--line); background: var(--c-2); color: var(--tx); font-size: 9px; }
+.hud-ov-layer-canvas { position: absolute; z-index: 5; height: auto; image-rendering: pixelated; pointer-events: none; }
+.hud-ov-tooltip-canvas { left: 18%; top: 18%; width: 60%; }
+.hud-ov-activeplayers-canvas { left: 12%; top: 18%; width: 52%; }
+.hud-ov-layer-state { position: absolute; left: 6px; top: 6px; z-index: 6; color: #ffffffb0; font-size: 8px; text-shadow: 1px 1px #000; }
 .hud-ov-bundle { position: absolute; left: 128px; top: 20px; z-index: 6; width: 120px; }
 .hud-ov-bundle-canvas { display: block; width: 120px; height: auto; image-rendering: pixelated; }
 .hud-ov-bundle-state { position: absolute; left: 4px; bottom: 2px; color: var(--tx-3); font-size: 7px; }
