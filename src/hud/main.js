@@ -1,12 +1,12 @@
 /* HUDStudio：H2 快捷栏/物品栏 + H3 状态条预览，不接玩法状态。 */
 //    GitHub@StarsailsClover
 import { loadHudAssets, H2_ASSETS, H3_ASSETS, H4_ASSETS } from './assets.js';
-import { drawHotbar, drawInventory, drawHud, drawContainer, drawCreativeInventory } from './draw.js';
+import { drawHotbar, drawInventory, drawHud, drawContainer, drawCreativeInventory, drawBossBars, drawEffectsPanel, drawToasts, drawLocatorBar } from './draw.js';
 import { drawWidgetShowcase } from './widgets.js';
 import { inventoryLayout, hotbarLayout, statusLayout, containerLayout, creativeLayout, CONTAINER_IDS, CREATIVE_TABS } from './layout.js';
 
-const GUI_W = 320;
-const GUI_H = 240;
+const BASE_GUI = Object.freeze({ w: 320, h: 240 });
+const OVERLAY_GUI = Object.freeze({ w: 480, h: 320 });
 const q = new URLSearchParams(location.search);
 const canvas = document.getElementById('hud-canvas');
 const ctx = canvas.getContext('2d');
@@ -23,9 +23,13 @@ const creativeTabInput = document.getElementById('creative-tab');
 const creativeScrollInput = document.getElementById('creative-scroll');
 const widgetWidthInput = document.getElementById('widget-width');
 const widgetFocusInput = document.getElementById('widget-focus');
+const overlayKindInput = document.getElementById('overlay-kind');
+const bossProgressInput = document.getElementById('boss-progress');
+const toastSlideInput = document.getElementById('toast-slide');
+const waypointYawInput = document.getElementById('waypoint-yaw');
 
 let assets = null;
-const validMode = ['hotbar', 'inventory', 'hud', 'container', 'widgets'];
+const validMode = ['hotbar', 'inventory', 'hud', 'container', 'widgets', 'overlays'];
 let mode = validMode.includes(q.get('mode')) ? q.get('mode') : 'hud';
 let scale = Math.max(2, Math.min(4, Number(q.get('scale')) || 3));
 let selectedSlot = Math.max(0, Math.min(8, Number(q.get('slot')) || 0));
@@ -38,6 +42,10 @@ let creativeTab = Math.max(0, Math.min(CREATIVE_TABS.length - 1, Number(q.get('t
 let creativeScroll = Math.max(0, Math.min(1, Number(q.get('scroll')) || 0));
 let widgetWidth = Math.max(80, Math.min(280, Number(q.get('widgetWidth')) || 200));
 let widgetFocused = q.get('widgetFocus') !== '0';
+let overlayKind = ['boss', 'effects', 'toasts', 'locator'].includes(q.get('overlay')) ? q.get('overlay') : 'effects';
+let bossProgress = Math.max(0, Math.min(1, Number(q.get('boss')) || 0.72));
+let toastSlide = Math.max(0, Math.min(1, Number(q.get('slide') ?? 1)));
+let waypointYaw = Math.max(-60, Math.min(60, Number(q.get('yaw') ?? 0) || 0));
 let state = {
   health: Math.max(0, Math.min(40, Number(q.get('health')) || 16)),
   absorption: Math.max(0, Math.min(20, Number(q.get('absorption')) || 4)),
@@ -87,6 +95,11 @@ function render() {
   if (!assets) return;
   const s = stateOfInputs();
   state = s;
+  const GU = mode === 'overlays' ? OVERLAY_GUI : BASE_GUI;
+  const GUI_W = GU.w;
+  const GUI_H = GU.h;
+  const guiSize = document.getElementById('gui-size');
+  if (guiSize) guiSize.textContent = `GUI ${GUI_W}×${GUI_H}`;
   canvas.width = GUI_W * scale;
   canvas.height = GUI_H * scale;
   backdrop();
@@ -95,6 +108,8 @@ function render() {
   ctx.imageSmoothingEnabled = false;
   if (mode === 'hotbar') {
     drawHotbar(ctx, { assets, guiWidth: GUI_W, guiHeight: GUI_H, selectedSlot });
+  } else if (mode === 'overlays') {
+    drawOverlayScene(ctx, GUI_W, GUI_H);
   } else if (mode === 'widgets') {
     drawWidgetShowcase(ctx, { assets, guiWidth: GUI_W, guiHeight: GUI_H, width: widgetWidth, focused: widgetFocused });
   } else if (mode === 'inventory') {
@@ -118,9 +133,20 @@ function render() {
   document.querySelectorAll('[data-mode]').forEach((b) => {
     b.classList.toggle('act', b.dataset.mode === mode);
   });
-  document.getElementById('hotbar-controls').hidden = mode === 'inventory' || mode === 'container' || mode === 'widgets';
+  document.getElementById('hotbar-controls').hidden = mode === 'inventory' || mode === 'container' || mode === 'widgets' || mode === 'overlays';
+  document.getElementById('overlay-controls').hidden = mode !== 'overlays';
   document.getElementById('widget-controls').hidden = mode !== 'widgets';
   if (widgetWidthInput) widgetWidthInput.value = String(widgetWidth);
+  if (overlayKindInput) overlayKindInput.value = overlayKind;
+  if (bossProgressInput) bossProgressInput.value = String(bossProgress);
+  if (toastSlideInput) toastSlideInput.value = String(toastSlide);
+  if (waypointYawInput) waypointYawInput.value = String(waypointYaw);
+  const bossProgressOut = document.getElementById('boss-progress-out');
+  const toastSlideOut = document.getElementById('toast-slide-out');
+  const waypointYawOut = document.getElementById('waypoint-yaw-out');
+  if (bossProgressOut) bossProgressOut.value = bossProgress.toFixed(2);
+  if (toastSlideOut) toastSlideOut.value = toastSlide.toFixed(2);
+  if (waypointYawOut) waypointYawOut.value = `${waypointYaw}°`;
   if (widgetFocusInput) widgetFocusInput.checked = widgetFocused;
   const widgetWidthOut = document.getElementById('widget-width-out');
   if (widgetWidthOut) widgetWidthOut.value = String(widgetWidth);
@@ -150,20 +176,24 @@ function render() {
   scaleInput.value = String(scale);
 
   const L = mode === 'hotbar'
-    ? hotbarLayout(GUI_W, GUI_H, selectedSlot)
+    ? hotbarLayout(BASE_GUI.w, BASE_GUI.h, selectedSlot)
     : mode === 'widgets'
-      ? { w: GUI_W, h: GUI_H, width: widgetWidth }
+      ? { w: BASE_GUI.w, h: BASE_GUI.h, width: widgetWidth }
+      : mode === 'overlays'
+        ? { w: OVERLAY_GUI.w, h: OVERLAY_GUI.h }
       : mode === 'inventory'
-      ? inventoryLayout(GUI_W, GUI_H)
+      ? inventoryLayout(BASE_GUI.w, BASE_GUI.h)
       : mode === 'container'
         ? (screenId === 'creative'
-          ? creativeLayout(GUI_W, GUI_H, { selectedTab: creativeTab, scroll: creativeScroll })
-          : containerLayout(screenId, GUI_W, GUI_H, { storageColumns }))
-        : statusLayout(GUI_W, GUI_H, { ...s, attackIndicator: 'crosshair' });
+          ? creativeLayout(BASE_GUI.w, BASE_GUI.h, { selectedTab: creativeTab, scroll: creativeScroll })
+          : containerLayout(screenId, BASE_GUI.w, BASE_GUI.h, { storageColumns }))
+        : statusLayout(BASE_GUI.w, BASE_GUI.h, { ...s, attackIndicator: 'crosshair' });
   if (mode === 'hotbar') {
     status.textContent = `快捷栏 · ${L.w}×${L.h} · 选中 ${selectedSlot} · selection ${L.selection.w}×${L.selection.h} · ${scale}×`;
   } else if (mode === 'widgets') {
     status.textContent = `控件 · 26.4 widget · 宽度 ${widgetWidth} · 九宫格 · ${scale}×`;
+  } else if (mode === 'overlays') {
+    status.textContent = `叠加 · ${overlayKind} · ${OVERLAY_GUI.w}×${OVERLAY_GUI.h} · Boss ${bossProgress.toFixed(2)} · Toast ${toastSlide.toFixed(2)} · yaw ${waypointYaw}° · ${scale}×`;
   } else if (mode === 'inventory') {
     status.textContent = `物品栏 · ${L.w}×${L.h} · ${L.all.length} 槽 · 槽位步进 18 · ${scale}×`;
   } else if (mode === 'container') {
@@ -176,7 +206,57 @@ function render() {
     status.textContent = `状态 HUD · 生命 ${s.health}/20 · 护甲 ${s.armor} · 饥饿 ${s.food}/20 · 氧气 ${s.airSupply}/300 · XP ${Math.round(s.xpProgress * 100)}% · ${scale}×`;
   }
   screenInput.value = screenId;
-  window.__hudState = { mode, scale, selectedSlot, screenId, litProgress, burnProgress, storageColumns, creativeTab, creativeScroll, widgetWidth, widgetFocused, ...s };
+  window.__hudState = { mode, scale, selectedSlot, screenId, litProgress, burnProgress, storageColumns, creativeTab, creativeScroll, widgetWidth, widgetFocused, overlayKind, bossProgress, toastSlide, waypointYaw, ...s };
+}
+
+
+const OVERLAY_EFFECTS = Object.freeze([
+  { name: 'Speed', duration: '1:30', icon: 'minecraft:mob_effect/speed' },
+  { name: 'Regeneration', duration: '0:45', icon: 'minecraft:mob_effect/regeneration' },
+  { name: 'Night Vision', duration: '3:00', icon: 'minecraft:mob_effect/night_vision' },
+  { name: 'Absorption', duration: '2:00', icon: 'minecraft:mob_effect/absorption' },
+  { name: 'Poison', duration: '0:12', icon: 'minecraft:mob_effect/poison' },
+]);
+
+const OVERLAY_TOASTS = Object.freeze([
+  { kind: 'system', slot: 0, title: 'World Saved', message: 'Minecraft saved the world' },
+  { kind: 'advancement', slot: 1, type: 'Advancement Made!', title: 'Stone Age' },
+  { kind: 'recipe', slot: 2, title: 'Recipe Unlocked', description: 'New recipes are available' },
+]);
+
+function drawOverlayScene(context, guiWidth, guiHeight) {
+  if (overlayKind === 'boss') {
+    drawBossBars(context, {
+      assets, guiWidth, guiHeight,
+      bars: [
+        { title: 'Ender Dragon', color: 'pink', overlay: 'notched_6', progress: bossProgress },
+        { title: 'Wither', color: 'purple', overlay: 'notched_10', progress: 0.42 },
+      ],
+    });
+    return;
+  }
+  if (overlayKind === 'effects') {
+    const container = inventoryLayout(guiWidth, guiHeight);
+    drawInventory(context, { assets, guiWidth, guiHeight, labels: { title: 'Crafting' } });
+    drawEffectsPanel(context, { assets, guiWidth, guiHeight, container, effects: OVERLAY_EFFECTS });
+    return;
+  }
+  if (overlayKind === 'toasts') {
+    drawToasts(context, {
+      assets, guiWidth,
+      toasts: OVERLAY_TOASTS.map((t) => ({ ...t, visiblePortion: toastSlide })),
+    });
+    return;
+  }
+  drawHotbar(context, { assets, guiWidth, guiHeight, selectedSlot });
+  drawLocatorBar(context, {
+    assets, guiWidth, guiHeight,
+    points: [
+      { yaw: -42, pitch: 'down', dot: 'minecraft:hud/locator_bar_dot/default_0' },
+      { yaw: waypointYaw, pitch: 'up', dot: 'minecraft:hud/locator_bar_dot/default_1' },
+      { yaw: 38, pitch: null, dot: 'minecraft:hud/locator_bar_dot/default_2' },
+    ],
+  });
 }
 
 function bind() {
@@ -226,6 +306,22 @@ function bind() {
     widgetFocused = widgetFocusInput.checked;
     render();
   });
+  if (overlayKindInput) overlayKindInput.addEventListener('change', () => {
+    overlayKind = overlayKindInput.value;
+    render();
+  });
+  if (bossProgressInput) bossProgressInput.addEventListener('input', () => {
+    bossProgress = Math.max(0, Math.min(1, Number(bossProgressInput.value) || 0));
+    render();
+  });
+  if (toastSlideInput) toastSlideInput.addEventListener('input', () => {
+    toastSlide = Math.max(0, Math.min(1, Number(toastSlideInput.value) || 0));
+    render();
+  });
+  if (waypointYawInput) waypointYawInput.addEventListener('input', () => {
+    waypointYaw = Math.max(-60, Math.min(60, Number(waypointYawInput.value) || 0));
+    render();
+  });
   document.querySelectorAll('[data-stat], #stat-effect').forEach((el) => {
     el.addEventListener('input', render);
     el.addEventListener('change', render);
@@ -239,10 +335,11 @@ async function boot() {
       creativeTabInput.value = String(creativeTab);
     }
     assets = await loadHudAssets();
-    await assets.preload([...H2_ASSETS, ...H3_ASSETS, ...H4_ASSETS]);
+    await assets.preload([...H2_ASSETS, ...H3_ASSETS, ...H4_ASSETS, ...(assets.manifest.effects || []).map((a) => a.id)]);
     await document.fonts.load('8px "MC Bitmap"');
     await document.fonts.load('8px "MC Unifont"');
-    document.getElementById('asset-count').textContent = `${assets.manifest.count} assets · ${assets.manifest.mcmetaCount} meta`;
+    document.getElementById('asset-count').textContent = `${assets.manifest.count} assets · ${assets.manifest.mcmetaCount} meta · ${assets.manifest.effectCount} effects`;
+  document.getElementById('gui-size').textContent = `GUI ${OVERLAY_GUI.w}×${OVERLAY_GUI.h}`;
     bind();
     render();
     window.__hud = { render, get mode() { return mode; }, get scale() { return scale; }, get slot() { return selectedSlot; }, get state() { return state; }, assets };

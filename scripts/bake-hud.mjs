@@ -28,8 +28,10 @@ const jarCandidates = [
 ].filter(Boolean);
 const CLIENT_JAR = jarCandidates.find((p) => fs.existsSync(p)) || jarCandidates[0];
 const GUI_PREFIX = 'assets/minecraft/textures/gui/';
+const EFFECT_PREFIX = 'assets/minecraft/textures/mob_effect/';
 const OUT = 'public/hud';
 const OUT_GUI = path.join(OUT, 'gui');
+const OUT_EFFECTS = path.join(OUT, 'mob_effect');
 
 if (!fs.existsSync(CLIENT_JAR)) {
   console.error(`HUD assets: client jar not found: ${CLIENT_JAR}`);
@@ -49,6 +51,7 @@ const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 const entries = listJar().filter((n) => n.startsWith(GUI_PREFIX) && (n.endsWith('.png') || n.endsWith('.mcmeta')));
 const pngEntries = entries.filter((n) => n.endsWith('.png')).sort();
 const mcmetaEntries = new Set(entries.filter((n) => n.endsWith('.mcmeta')));
+const effectEntries = listJar().filter((n) => n.startsWith(EFFECT_PREFIX) && n.endsWith('.png')).sort();
 
 if (!pngEntries.length) {
   console.error(`HUD assets: no PNG under ${GUI_PREFIX} in ${CLIENT_JAR}`);
@@ -82,6 +85,7 @@ const animationInfo = (anim, h) => {
 };
 
 fs.rmSync(OUT_GUI, { recursive: true, force: true });
+fs.rmSync(OUT_EFFECTS, { recursive: true, force: true });
 const assets = [];
 for (const source of pngEntries) {
   const rel = source.slice(GUI_PREFIX.length);
@@ -128,6 +132,26 @@ for (const source of mcmetaEntries) {
   fs.writeFileSync(dest, readJar(source));
 }
 
+/* mob_effect 不在 textures/gui 下，但 H4 效果面板需要原版状态图标；单独表，保持 GUI count 不变。 */
+const effects = [];
+for (const source of effectEntries) {
+  const rel = source.slice(EFFECT_PREFIX.length);
+  const dest = path.join(OUT_EFFECTS, rel);
+  const buf = readJar(source);
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  fs.writeFileSync(dest, buf);
+  const img = PNG.sync.read(buf);
+  effects.push({
+    id: `minecraft:mob_effect/${rel.slice(0, -4)}`,
+    kind: 'effect',
+    path: `hud/mob_effect/${rel}`,
+    source,
+    size: [img.width, img.height],
+    sha256: sha256(buf),
+  });
+}
+
+effects.sort((a, b) => a.id.localeCompare(b.id));
 assets.sort((a, b) => a.path.localeCompare(b.path));
 const manifest = {
   schema: 1,
@@ -136,13 +160,15 @@ const manifest = {
   source: GUI_PREFIX,
   generatedBy: 'scripts/bake-hud.mjs',
   count: assets.length,
+  effectCount: effects.length,
   mcmetaCount: mcmetaEntries.size,
   assets,
+  effects,
 };
 fs.mkdirSync(OUT, { recursive: true });
 fs.writeFileSync(path.join(OUT, 'assets.json'), JSON.stringify(manifest, null, 2) + '\n');
 
 const animated = assets.filter((a) => a.meta?.animationInfo).length;
 const nineSlice = assets.filter((a) => a.meta?.gui?.scaling).length;
-console.log(`hud assets: ${manifest.count} PNG / ${manifest.mcmetaCount} mcmeta / ${animated} animated / ${nineSlice} nine-slice`);
-console.log(`wrote ${path.join(OUT, 'assets.json')} and ${OUT_GUI}/`);
+console.log(`hud assets: ${manifest.count} GUI PNG / ${manifest.effectCount} mob-effect PNG / ${manifest.mcmetaCount} mcmeta / ${animated} animated / ${nineSlice} nine-slice`);
+console.log(`wrote ${path.join(OUT, 'assets.json')}, ${OUT_GUI}/ and ${OUT_EFFECTS}/`);

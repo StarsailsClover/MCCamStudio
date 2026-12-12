@@ -21,7 +21,7 @@ export class HudAssets {
   constructor(manifest, base) {
     this.manifest = manifest;
     this.base = base;
-    this.byId = new Map(manifest.assets.map((a) => [a.id, a]));
+    this.byId = new Map([...manifest.assets, ...(manifest.effects || [])].map((a) => [a.id, a]));
     this.images = new Map();
   }
 
@@ -179,4 +179,20 @@ export const H4_ASSETS = Object.freeze([
   'minecraft:widget/slider_handle', 'minecraft:widget/slider_handle_highlighted',
   'minecraft:widget/checkbox', 'minecraft:widget/checkbox_highlighted',
   'minecraft:widget/checkbox_selected', 'minecraft:widget/checkbox_selected_highlighted',
+  ...['pink', 'blue', 'red', 'green', 'yellow', 'purple', 'white'].flatMap((c) => [
+    `minecraft:boss_bar/${c}_background`, `minecraft:boss_bar/${c}_progress`,
+  ]),
+  ...['notched_6', 'notched_10', 'notched_12', 'notched_20'].flatMap((o) => [
+    `minecraft:boss_bar/${o}_background`, `minecraft:boss_bar/${o}_progress`,
+  ]),
+  'minecraft:toast/system', 'minecraft:toast/advancement', 'minecraft:toast/recipe', 'minecraft:toast/now_playing',
+  'minecraft:icon/music_notes',
+  'minecraft:container/inventory/effect_background',
+  'minecraft:container/inventory/effect_background_ambient',
+  'minecraft:hud/locator_bar_background',
+  'minecraft:hud/locator_bar_arrow_up', 'minecraft:hud/locator_bar_arrow_down',
+  'minecraft:hud/locator_bar_dot/default_0', 'minecraft:hud/locator_bar_dot/default_1',
+  'minecraft:hud/locator_bar_dot/default_2', 'minecraft:hud/locator_bar_dot/default_3',
+  'minecraft:mob_effect/speed', 'minecraft:mob_effect/regeneration',
+  'minecraft:mob_effect/night_vision', 'minecraft:mob_effect/absorption', 'minecraft:mob_effect/poison',
 ]);

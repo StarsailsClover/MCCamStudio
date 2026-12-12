@@ -36,7 +36,11 @@ export function drawNineSlice(ctx, assets, id, x, y, w, h) {
     ctx.drawImage(img, x, y, w, h);
     return { x, y, w, h, border: null };
   }
-  const { left, top, right, bottom } = border;
+  /* 26.4 GuiGraphicsExtractor#blitNineSlicedSprite：每条边最多占目标宽/高的 1/2。 */
+  const left = Math.min(border.left, Math.floor(w / 2));
+  const right = Math.min(border.right, Math.floor(w / 2));
+  const top = Math.min(border.top, Math.floor(h / 2));
+  const bottom = Math.min(border.bottom, Math.floor(h / 2));
   const sw = img.width;
   const sh = img.height;
   const dw = Math.max(w, left + right);
