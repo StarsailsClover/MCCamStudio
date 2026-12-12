@@ -1001,9 +1001,12 @@ input[type="range"]:hover::-webkit-slider-thumb { background: #e6e6e6; }
 .hud-ov-tooltip-txt { position: absolute; left: 7px; top: 4px; color: #fff; font-size: 7px; line-height: 1.5; text-shadow: 1px 1px #3f3f3f; display: flex; flex-direction: column; white-space: nowrap; }
 .hud-ov-tooltip-txt b { font-size: 8px; font-weight: 500; }
 .hud-ov-tooltip-txt em { font-style: normal; color: #a0a0a0; }
-.hud-ov-players { position: absolute; left: 5px; top: 42px; z-index: 4; width: 108px; padding: 2px 3px; background: #0006; }
-.hud-ov-player { display: flex; align-items: center; gap: 3px; height: 10px; color: #fff; font-size: 7px; text-shadow: 1px 1px #000; }
-.hud-ov-player b { flex: 1; font-weight: 400; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.hud-ov-players { position: absolute; left: 5px; top: 42px; z-index: 4; width: 118px; padding: 2px 3px; background: #0006; }
+.hud-ov-player { display: flex; align-items: flex-start; gap: 3px; min-height: 15px; color: #fff; font-size: 7px; text-shadow: 1px 1px #000; }
+.hud-ov-player-main { display: grid; flex: 1; min-width: 0; gap: 1px; }
+.hud-ov-player b { display: block; font-weight: 400; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.hud-ov-hp { display: flex; gap: 0; height: 5px; }
+.hud-ov-hp img { width: 5px; height: 5px; image-rendering: pixelated; }
 .hud-ov-player img { width: 10px; height: 8px; image-rendering: pixelated; }
 .hud-ov-face { display: block; width: 8px; height: 8px; background-size: 512px 512px; background-position: -64px -64px; image-rendering: pixelated; }
 .hud-ov-face.alt { background-position: -64px -64px; filter: hue-rotate(170deg); }

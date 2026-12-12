@@ -598,6 +598,8 @@ for (const c of CASES) {
       const h42 = {
         tooltip: !!document.querySelector('.hud-ov-tooltip canvas'),
         players: document.querySelectorAll('.hud-ov-player').length,
+        hearts: document.querySelectorAll('.hud-ov-hp img').length,
+        heartW: document.querySelector('.hud-ov-hp img')?.naturalWidth || 0,
         jump: document.querySelector('.hud-ov-jump > img')?.naturalWidth || 0,
         spectator: document.querySelector('.hud-ov-sp-hotbar')?.naturalWidth || 0,
       };
@@ -611,6 +613,8 @@ for (const c of CASES) {
     if (!hudOverlay.toastOff) fails.push('HUD Toast 开关没生效');
     if (!hudOverlay.h42.tooltip) fails.push('HUD 工具提示没挂上');
     if (hudOverlay.h42.players !== 3) fails.push(`HUD 玩家列表 ${hudOverlay.h42.players}≠3`);
+    if (hudOverlay.h42.hearts !== 30) fails.push(`HUD 玩家列表心形 ${hudOverlay.h42.hearts}≠30`);
+    if (hudOverlay.h42.heartW !== 9) fails.push(`HUD 玩家列表心形宽 ${hudOverlay.h42.heartW}≠9`);
     if (hudOverlay.h42.jump !== 182) fails.push(`HUD 跳跃条宽 ${hudOverlay.h42.jump}≠182`);
     if (hudOverlay.h42.spectator !== 182) fails.push(`HUD 旁观者快捷栏 ${hudOverlay.h42.spectator}≠182`);
 

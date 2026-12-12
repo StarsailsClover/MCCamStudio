@@ -174,9 +174,22 @@ function HudOverlayPreview({ ov, manifest }) {
       ) : null}
       {ov.players ? (
         <div className="hud-ov-players">
-          <span className="hud-ov-player"><i className="hud-ov-face" style={{ backgroundImage: 'url(./skins/character.png)' }} /><b>Steve</b><img src={`${HUD}/icon/ping_5.png`} alt="" /></span>
-          <span className="hud-ov-player"><i className="hud-ov-face alt" style={{ backgroundImage: 'url(./skins/character.png)' }} /><b>Alex</b><img src={`${HUD}/icon/ping_4.png`} alt="" /></span>
-          <span className="hud-ov-player"><i className="hud-ov-face alt2" style={{ backgroundImage: 'url(./skins/default.png)' }} /><b>Herobrine</b><img src={`${HUD}/icon/ping_unknown.png`} alt="" /></span>
+          {[['Steve', 20, 'character.png', '', 'ping_5'], ['Alex', 15, 'character.png', 'alt', 'ping_4'], ['Herobrine', 7, 'default.png', 'alt2', 'ping_unknown']].map(([name, hp, skin, faceClass, ping]) => (
+            <span className="hud-ov-player" key={name}>
+              <i className={`hud-ov-face ${faceClass}`} style={{ backgroundImage: `url(./skins/${skin})` }} />
+              <span className="hud-ov-player-main">
+                <b>{name}</b>
+                <span className="hud-ov-hp">
+                  {Array.from({ length: 10 }).map((_, i) => {
+                    const left = Math.max(0, Math.min(20, hp) - i * 2);
+                    const state = left >= 2 ? 'full' : left === 1 ? 'half' : 'container';
+                    return <img key={i} src={`${HUD}/hud/heart/${state}.png`} alt="" draggable={false} />;
+                  })}
+                </span>
+              </span>
+              <img src={`${HUD}/icon/${ping}.png`} alt="" />
+            </span>
+          ))}
         </div>
       ) : null}
       {ov.jump ? (
@@ -241,25 +254,33 @@ function NineSlice({ asset, w, h, border }) {
     const img = new Image();
     img.onload = () => {
       if (!alive) return;
-      const S = 2, B = border, W = w * S, H = h * S;
+      const S = 2;
+      const b = typeof border === 'number'
+        ? { left: border, top: border, right: border, bottom: border }
+        : (border || { left: 0, top: 0, right: 0, bottom: 0 });
+      const W = w * S, H = h * S;
       cv.width = W; cv.height = H;
       const g = cv.getContext('2d');
       g.imageSmoothingEnabled = false;
       g.clearRect(0, 0, W, H);
       const sw = img.naturalWidth, sh = img.naturalHeight;
-      const midW = Math.max(1, W - B * 2 * S), midH = Math.max(1, H - B * 2 * S);
-      const srcW = Math.max(1, sw - B * 2), srcH = Math.max(1, sh - B * 2);
-      /* 四角不拉伸 */
-      g.drawImage(img, 0, 0, B, B, 0, 0, B * S, B * S);
-      g.drawImage(img, sw - B, 0, B, B, W - B * S, 0, B * S, B * S);
-      g.drawImage(img, 0, sh - B, B, B, 0, H - B * S, B * S, B * S);
-      g.drawImage(img, sw - B, sh - B, B, B, W - B * S, H - B * S, B * S, B * S);
-      /* 四边只在一个方向拉伸 */
-      g.drawImage(img, B, 0, srcW, B, B * S, 0, midW, B * S);
-      g.drawImage(img, B, sh - B, srcW, B, B * S, H - B * S, midW, B * S);
-      g.drawImage(img, 0, B, B, srcH, 0, B * S, B * S, midH);
-      g.drawImage(img, sw - B, B, B, srcH, W - B * S, B * S, B * S, midH);
-      g.drawImage(img, B, B, srcW, srcH, B * S, B * S, midW, midH);
+      const left = Math.min(b.left || 0, Math.floor(w / 2));
+      const right = Math.min(b.right || 0, Math.floor(w / 2));
+      const top = Math.min(b.top || 0, Math.floor(h / 2));
+      const bottom = Math.min(b.bottom || 0, Math.floor(h / 2));
+      const xs = [0, left, sw - right, sw];
+      const ys = [0, top, sh - bottom, sh];
+      const dxs = [0, left * S, (w - right) * S, W];
+      const dys = [0, top * S, (h - bottom) * S, H];
+      for (let row = 0; row < 3; row++) {
+        for (let col = 0; col < 3; col++) {
+          const sx = xs[col], sy = ys[row], sWidth = xs[col + 1] - sx, sHeight = ys[row + 1] - sy;
+          const dx = dxs[col], dy = dys[row], dWidth = dxs[col + 1] - dx, dHeight = dys[row + 1] - dy;
+          if (sWidth > 0 && sHeight > 0 && dWidth > 0 && dHeight > 0) {
+            g.drawImage(img, sx, sy, sWidth, sHeight, dx, dy, dWidth, dHeight);
+          }
+        }
+      }
     };
     img.src = `./${asset.path}`;
     return () => { alive = false; };
@@ -478,12 +499,16 @@ export default function HudStudio({ node, ctx }) {
   const effectCount = manifest?.effectCount || (manifest?.effects || []).length;
   const total = guiCount + effectCount;
   const nine = selected.meta?.gui?.scaling;
+  const nineBorder = nine ? (typeof nine.border === 'number'
+    ? { left: nine.border, top: nine.border, right: nine.border, bottom: nine.border }
+    : (nine.border ? { left: nine.border.left || 0, top: nine.border.top || 0, right: nine.border.right || 0, bottom: nine.border.bottom || 0 } : null)) : null;
+  const borderMax = nineBorder ? Math.max(nineBorder.left, nineBorder.top, nineBorder.right, nineBorder.bottom) : 0;
   const anim = selected.meta?.animation;
   useEffect(() => {
     if (!nine) return;
-    setNineW(Math.max(nine.border * 2 + 2, Math.min(140, selected.size[0] + 24)));
-    setNineH(Math.max(nine.border * 2 + 2, Math.min(64, selected.size[1] + 18)));
-  }, [selected.id, nine?.border, selected.size[0], selected.size[1]]);
+    setNineW(Math.max(borderMax * 2 + 2, Math.min(140, selected.size[0] + 24)));
+    setNineH(Math.max(borderMax * 2 + 2, Math.min(64, selected.size[1] + 18)));
+  }, [selected.id, borderMax, selected.size[0], selected.size[1]]);
   const rawKey = selected.id.startsWith('mccs:gui/container/') ? selected.id.slice('mccs:gui/container/'.length) : '';
   const screenKey = rawKey === 'villager' ? 'merchant' : rawKey;
   const layoutOptions = useMemo(() => {
@@ -672,7 +697,7 @@ export default function HudStudio({ node, ctx }) {
             <div className="hud-kv"><span>尺寸</span><code>{selected.size[0]} × {selected.size[1]} px</code></div>
             <div className="hud-kv"><span>类别</span><span>{CATS.find((c) => c.id === selected.cat)?.name}</span></div>
             <div className="hud-kv"><span>默认倍率</span><code>{selected.scale}×</code></div>
-            <div className="hud-kv"><span>九宫格</span><code>{nine ? `${nine.border}px` : '—'}</code></div>
+            <div className="hud-kv"><span>九宫格</span><code>{nineBorder ? `${nineBorder.left}/${nineBorder.top}/${nineBorder.right}/${nineBorder.bottom}px` : '—'}</code></div>
             <div className="hud-kv"><span>动画</span><code>{anim ? `${anim.frames?.length || '?'} 帧` : '单帧'}</code></div>
             <div className="hud-kv"><span>槽位</span><code>{layout ? `${layout.all.length} 个` : '—'}</code></div>
             {layoutOptions.length > 1 ? (
@@ -717,11 +742,11 @@ export default function HudStudio({ node, ctx }) {
             <section className="hud-sec">
               <h4><Maximize2 size={11} /> 九宫格拉伸</h4>
               <div className="hud-nine-fields">
-                <label>W <input className="mono" type="number" min={nine.border * 2 + 2} max={360} value={nineW} onChange={(e) => setNineW(Math.max(nine.border * 2 + 2, Math.min(360, +e.target.value || 0)))} /></label>
-                <label>H <input className="mono" type="number" min={nine.border * 2 + 2} max={160} value={nineH} onChange={(e) => setNineH(Math.max(nine.border * 2 + 2, Math.min(160, +e.target.value || 0)))} /></label>
+                <label>W <input className="mono" type="number" min={borderMax * 2 + 2} max={360} value={nineW} onChange={(e) => setNineW(Math.max(nine.border * 2 + 2, Math.min(360, +e.target.value || 0)))} /></label>
+                <label>H <input className="mono" type="number" min={borderMax * 2 + 2} max={160} value={nineH} onChange={(e) => setNineH(Math.max(nine.border * 2 + 2, Math.min(160, +e.target.value || 0)))} /></label>
               </div>
-              <div className="hud-nine-wrap"><NineSlice asset={selected} w={nineW} h={nineH} border={nine.border} /></div>
-              <div className="hud-hint">border {nine.border}px · 四角不拉伸，四边单轴拉伸，中间双向拉伸；2× 最近邻预览。</div>
+              <div className="hud-nine-wrap"><NineSlice asset={selected} w={nineW} h={nineH} border={nineBorder} /></div>
+              <div className="hud-hint">border {nineBorder.left}/{nineBorder.top}/{nineBorder.right}/{nineBorder.bottom}px · 四角不拉伸，四边单轴拉伸，中间双向拉伸；2× 最近邻预览。</div>
             </section>
           ) : null}
 
