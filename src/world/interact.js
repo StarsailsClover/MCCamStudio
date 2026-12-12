@@ -16,6 +16,7 @@
 import { PHYS } from './motion.js';
 import { REPLACEABLE, blockOfItem } from './items.js';
 import { stairShapeAt, refreshStairsAround, VEC, CCW } from './stairs.js';
+import { canSurvive } from './survival.js';
 
 export const REACH_ENTITY = 3.0;        /* Player.getAttackRange */
 export const REACH_BLOCK = 4.5;         /* survival 的方块交互距离 */
@@ -162,6 +163,10 @@ export function placementProps(world, pos, blockName, hit, look = null) {
   const face = faceName(hit?.face);
   const frac = (hit?.y != null ? hit.y : pos[1] + 0.5) - pos[1];
   const lowHalf = face !== 'down' && (face === 'up' || frac <= 0.5);
+  if (nm === 'wall_torch' || nm === 'redstone_wall_torch' || nm === 'soul_wall_torch') {
+    return { facing: face === 'up' || face === 'down' ? OPP[hdir(look)] : face };
+  }
+  if (nm === 'ladder') return { facing: face === 'up' || face === 'down' ? OPP[hdir(look)] : face };
   if (/_stairs$/.test(nm)) {
     const facing = hdir(look);
     const half = lowHalf ? 'bottom' : 'top';
@@ -189,8 +194,12 @@ export function placementProps(world, pos, blockName, hit, look = null) {
 
 /* 放一个方块：成功返回 true（调用方负责扣物品/重烘/播动作） */
 export function placeBlock(scene, world, playerPos, hit, itemId, { sneaking = false, look = null } = {}) {
-  const blockName = blockOfItem(itemId);
+  let blockName = blockOfItem(itemId);
   if (!blockName) return null;
+  /* 火把点到侧面 → 变成墙上的 wall_torch（BlockItem 里 getStateForPlacement 的分支） */
+  const faceN = faceName(hit?.face);
+  if (blockName === 'minecraft:torch' && faceN !== 'up' && faceN !== 'down') blockName = 'minecraft:wall_torch';
+  if (blockName === 'minecraft:redstone_torch' && faceN !== 'up' && faceN !== 'down') blockName = 'minecraft:redstone_wall_torch';
   const spot = placementFor(world, hit, blockName);
   if (!spot) return null;
   if (!canPlace(world, spot.pos, playerPos, sneaking, spot.replace ? blockName : null)) return null;
@@ -238,6 +247,7 @@ export function placeBlock(scene, world, playerPos, hit, itemId, { sneaking = fa
   }
 
   const props = placementProps(world, spot.pos, blockName, hit, look);
+  if (!canSurvive(world, spot.pos, blockName, props)) return null;
   const ok = scene.setBlock ? scene.setBlock(spot.pos[0], spot.pos[1], spot.pos[2], blockName, props)
     : world.setBlock(spot.pos[0], spot.pos[1], spot.pos[2], blockName, props);
   if (!ok) return null;

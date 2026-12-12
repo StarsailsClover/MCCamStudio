@@ -114,6 +114,14 @@ reach 4.5 / 5.0；`scene.pickFrom(origin, dir, reach)` 暴露出来，`window.__
 默认档转物品（草方块→泥土、玻璃→不掉），过 `ItemEntity.PICKUP_DELAY` 10 tick 进背包；掉落物实体本身由实体线渲染，
 所以这一版只保留时序、不画地面上的小方块。
 
+### 支撑规则
+
+`canSurvive`（`Block.canSurvive` 的裁剪版）同时管放置和「失去支撑就掉」：火把要下面有实心块（墙上火把要背后有墙），
+梯子要贴墙，灯笼要上或下有实心块，地毯/压力板/雪/花盆/铁轨要实心地面，花和树苗要泥土类，作物要耕地，
+甘蔗要沙/土且脚下一层临水（照 `SugarCaneBlock.canSurvive` 看 `pos.below()` 的四邻），仙人掌要沙子且水平四邻为空。
+挖掉方块会对六个邻居跑 `dropUnsupported`，所以垫在火把下面的块一拆火把就跟着掉。支撑按整格判定，半砖/台阶的
+顶面还没建模。
+
 ### 放置状态
 
 `placeBlock` 现在按 `Block.getStateForPlacement` 推状态，不再一律用默认状态：
@@ -122,6 +130,7 @@ reach 4.5 / 5.0；`scene.pickFrom(origin, dir, reach)` 暴露出来，`window.__
 - 半砖：拿同一块半砖点半砖，原地替换成 `type=double`（`SlabBlock.canBeReplaced`）；否则按同样的半格规则给 `bottom/top`
 - 原木/菌柄/木：`axis` 取命中面的轴
 - 活板门：侧面命中 → `facing=命中面`，否则取玩家视线反面；`half` 看命中面/高度
+- 火把：点侧面会换成 `wall_torch`、`facing=命中面`；梯子用命中面当 `facing`
 - 熔炉/箱子一族：`facing = 玩家视线反面`；发射器/投掷器/木桶：最近视线方向的反面（含上下）
 
 方块物品改成按 26.4 全量 blockstate 表判定（`src/assets/blockitems.js`，由 `scripts/extract-blockids.mjs` 生成），

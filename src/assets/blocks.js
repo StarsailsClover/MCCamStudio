@@ -153,7 +153,8 @@ export function makePalette(defs) {
       }
       /* facing 不是独立模型，而是整体绕 y 转 90° 的整数倍（east 为基准） */
       const k = SPIN[props.facing] || 0;
-      if (k) faces = spinFaces(faces, k);
+      /* 十字/多部件模型（梯子、藤）没有 faces，只有 cross/parts：别拿 undefined 去转 */
+      if (k && faces) faces = spinFaces(faces, k);
       /* 立牌 / 旗帜的 rotation 是 22.5° 一档；之前世界端只改文字不改模型，
        * 旋转过的木板和字会错位。 */
       const rot = Number(props.rotation);

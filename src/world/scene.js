@@ -11,6 +11,7 @@ import { buildLight, lightFactor, lightBrightness } from './light.js';
 import { pick } from './raycast.js';
 import { destroyProgressPerTick, DIG_DELAY } from './dig.js';
 import { refreshStairsAround, VEC, OPP } from './stairs.js';
+import { dropUnsupported } from './survival.js';
 import { buildCharGeometry, BONE_COUNT, BONE_INDEX, BONES } from '../lib/charGeom.js';
 import { loadCloudCells, cloudScroll, cloudOrigin, buildCloudMesh, cameraCloudPos } from './clouds.js';
 import {
@@ -1139,6 +1140,7 @@ export class WorldScene {
     /* 先补光再重烘，否则新露出来的面全按 0 亮度上色（挖出来是个黑洞） */
     this.world.patchLight(block[0], block[1], block[2]);
     refreshStairsAround(this.world, block);
+    dropUnsupported(this.world, block);
     this.rebuildAround(block[0], block[1], block[2]);
   }
 
