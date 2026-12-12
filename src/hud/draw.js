@@ -9,7 +9,7 @@ import {
   hotbarLayout, inventoryLayout, containerLayout, creativeLayout, statusLayout as layoutStatus,
   heartSprite as heartId, foodSprite as foodId, armorSprite as armorId, airSprite as airId,
   bossBarLayout, effectsLayout, toastLayout, systemToastWidth, systemToastHeight, locatorBarLayout,
-  tooltipLayout, bundleTooltipLayout, playerListLayout, spectatorLayout, jumpBarLayout, TOOLTIP, PLAYER_LIST,
+  tooltipLayout, bundleTooltipLayout, activePlayersTooltipLayout, playerListLayout, spectatorLayout, jumpBarLayout, TOOLTIP, PLAYER_LIST,
 } from './layout.js';
 import { drawNineSlice } from './widgets.js';
 
@@ -958,6 +958,31 @@ export function drawBundleTooltip(ctx, {
     const label = 'Full';
     const w = ctx.measureText(label).width;
     shadowText(ctx, label, L.progress.x + 48 - Math.floor(w / 2), L.progress.y + 3, '#ffffff');
+  }
+  ctx.restore();
+  return L;
+}
+
+
+/** 26.4 ClientActivePlayersTooltip：头像 10×10 + 名字，行高 12。 */
+export function drawActivePlayersTooltip(ctx, {
+  assets, guiWidth = 480, guiHeight = 320, mouseX = 0, mouseY = 0,
+  players = [],
+} = {}) {
+  if (!assets) throw new Error('drawActivePlayersTooltip: assets required');
+  const L = activePlayersTooltipLayout(guiWidth, guiHeight, {
+    mouseX, mouseY, players,
+    measureName: (text) => ctx.measureText(text).width,
+  });
+  ctx.save();
+  ctx.font = HUD_FONT;
+  ctx.textBaseline = 'top';
+  ctx.textAlign = 'left';
+  drawNineSlice(ctx, assets, L.backgroundSprite, L.background.x, L.background.y, L.background.w, L.background.h);
+  drawNineSlice(ctx, assets, L.frameSprite, L.background.x, L.background.y, L.background.w, L.background.h);
+  for (const player of L.players) {
+    if (player.skin) drawSkinFace(ctx, player.skin, player.face.x, player.face.y, 10, { hat: player.showHat !== false });
+    shadowText(ctx, player.name || '', player.namePos.x, player.namePos.y, '#ffffff');
   }
   ctx.restore();
   return L;

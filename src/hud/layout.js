@@ -976,6 +976,42 @@ export function bundleTooltipLayout(guiWidth, guiHeight, {
   };
 }
 
+
+export const ACTIVE_PLAYERS_TOOLTIP = Object.freeze({
+  rowHeight: 12,
+  faceSize: 10,
+  padding: 2,
+  textX: 14,
+  widthPadding: 16,
+});
+
+/** 26.4 ClientActivePlayersTooltip：每行 12px，头像 10×10，名字在头像右侧 2px。 */
+export function activePlayersTooltipLayout(guiWidth, guiHeight, {
+  mouseX = 0, mouseY = 0, players = [], measureName = (s) => String(s).length * 6,
+} = {}) {
+  const maxName = players.reduce((max, p) => Math.max(max, measureName(p.name || '')), 0);
+  const width = maxName + ACTIVE_PLAYERS_TOOLTIP.widthPadding;
+  const height = players.length * ACTIVE_PLAYERS_TOOLTIP.rowHeight + 2;
+  const base = tooltipLayout(guiWidth, guiHeight, { mouseX, mouseY, width, height });
+  return {
+    ...base,
+    players: players.map((player, i) => ({
+      ...player,
+      index: i,
+      face: {
+        x: base.x + ACTIVE_PLAYERS_TOOLTIP.padding,
+        y: base.y + 2 + i * ACTIVE_PLAYERS_TOOLTIP.rowHeight,
+        w: ACTIVE_PLAYERS_TOOLTIP.faceSize,
+        h: ACTIVE_PLAYERS_TOOLTIP.faceSize,
+      },
+      namePos: {
+        x: base.x + ACTIVE_PLAYERS_TOOLTIP.textX,
+        y: base.y + 4 + i * ACTIVE_PLAYERS_TOOLTIP.rowHeight,
+      },
+    })),
+  };
+}
+
 export const PLAYER_LIST = Object.freeze({
   top: 10,
   maxRows: 20,

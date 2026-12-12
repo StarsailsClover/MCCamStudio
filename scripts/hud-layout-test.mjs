@@ -8,7 +8,7 @@ import {
   hotbarLayout, inventoryLayout, INVENTORY, statusLayout, heartSprite, foodSprite, armorSprite, airSprite,
   containerLayout, creativeLayout, CONTAINER_IDS, CREATIVE_TABS,
   bossBarLayout, effectsLayout, toastLayout, systemToastWidth, systemToastHeight, locatorBarLayout,
-  tooltipLayout, bundleTooltipLayout, playerListLayout, spectatorLayout, jumpBarLayout, createHealthState, updateHealthState, isHealthStateBlinking,
+  tooltipLayout, bundleTooltipLayout, activePlayersTooltipLayout, playerListLayout, spectatorLayout, jumpBarLayout, createHealthState, updateHealthState, isHealthStateBlinking,
 } from '../src/hud/layout.js';
 import { H3_ASSETS, H4_ASSETS } from '../src/hud/assets.js';
 import { buttonLayout, editBoxLayout, sliderLayout, checkboxLayout, tabLayout, scrollAreaLayout, widgetShowcaseLayout, drawNineSlice } from '../src/hud/widgets.js';
@@ -497,6 +497,13 @@ assert.deepEqual(
 const bundleEmpty = bundleTooltipLayout(480, 320, { mouseX: 168, mouseY: 92, empty: true, emptyLines: ['Empty', 'Bundle'] });
 assert.equal(bundleEmpty.h, 39);
 assert.equal(bundleEmpty.progress.y, 102);
+const activePlayers = activePlayersTooltipLayout(480, 320, {
+  mouseX: 168, mouseY: 92, players: [{ name: 'Alex' }, { name: 'Steve' }, { name: 'Noor' }],
+  measureName: (text) => text.length * 6,
+});
+assert.deepEqual([activePlayers.x, activePlayers.y, activePlayers.w, activePlayers.h], [180, 80, 46, 38]);
+assert.deepEqual(activePlayers.players[0].face, { x: 182, y: 82, w: 10, h: 10 });
+assert.deepEqual(activePlayers.players[1].namePos, { x: 194, y: 96 });
 const tabHearts = playerListLayout(480, 320, [{ name: 'Alex', health: 17 }], { objectiveType: 'hearts' });
 assert.equal(tabHearts.columnWidth, 136);
 assert.deepEqual([tabHearts.startX, tabHearts.cells[0].scoreBox.w], [172, 90]);
@@ -569,4 +576,4 @@ assert.equal(jumpDraw.progressWidth, 131);
 assert.equal(calls[0][0], 'minecraft:hud/jump_bar_background');
 assert.equal(calls[1][0], 'minecraft:hud/jump_bar_progress');
 
-console.log(`hud layout: hotbar 9 / inventory 46 / status 10 hearts / ${CONTAINER_IDS.length} containers / creative 195x136 / 14 tabs / widgets / boss/effects/toast/locator / tooltip+bundle/playerlist/spectator/jumpbar · 坐标通过`);
+console.log(`hud layout: hotbar 9 / inventory 46 / status 10 hearts / ${CONTAINER_IDS.length} containers / creative 195x136 / 14 tabs / widgets / boss/effects/toast/locator / tooltip+bundle+activeplayers/playerlist/spectator/jumpbar · 坐标通过`);

@@ -1,7 +1,7 @@
 /* HUDStudio：H2 快捷栏/物品栏 + H3 状态条预览，不接玩法状态。 */
 //    GitHub@StarsailsClover
 import { loadHudAssets, H2_ASSETS, H3_ASSETS, H4_ASSETS } from './assets.js';
-import { drawHotbar, drawInventory, drawHud, drawContainer, drawCreativeInventory, drawBossBars, drawEffectsPanel, drawToasts, drawLocatorBar, drawTooltip, drawBundleTooltip, drawPlayerList, drawSpectatorMenu, drawJumpBar } from './draw.js';
+import { drawHotbar, drawInventory, drawHud, drawContainer, drawCreativeInventory, drawBossBars, drawEffectsPanel, drawToasts, drawLocatorBar, drawTooltip, drawBundleTooltip, drawActivePlayersTooltip, drawPlayerList, drawSpectatorMenu, drawJumpBar } from './draw.js';
 import { itemIcon } from '../world/icons.js';
 import { drawWidgetShowcase } from './widgets.js';
 import { inventoryLayout, hotbarLayout, statusLayout, containerLayout, creativeLayout, CONTAINER_IDS, CREATIVE_TABS } from './layout.js';
@@ -43,7 +43,7 @@ let creativeTab = Math.max(0, Math.min(CREATIVE_TABS.length - 1, Number(q.get('t
 let creativeScroll = Math.max(0, Math.min(1, Number(q.get('scroll')) || 0));
 let widgetWidth = Math.max(80, Math.min(280, Number(q.get('widgetWidth')) || 200));
 let widgetFocused = q.get('widgetFocus') !== '0';
-let overlayKind = ['boss', 'effects', 'toasts', 'locator', 'tooltip', 'bundle', 'playerlist', 'spectator', 'jumpbar'].includes(q.get('overlay')) ? q.get('overlay') : 'effects';
+let overlayKind = ['boss', 'effects', 'toasts', 'locator', 'tooltip', 'bundle', 'activeplayers', 'playerlist', 'spectator', 'jumpbar'].includes(q.get('overlay')) ? q.get('overlay') : 'effects';
 let bossProgress = Math.max(0, Math.min(1, Number(q.get('boss')) || 0.72));
 let toastSlide = Math.max(0, Math.min(1, Number(q.get('slide') ?? 1)));
 let waypointYaw = Math.max(-60, Math.min(60, Number(q.get('yaw') ?? 0) || 0));
@@ -249,6 +249,12 @@ const OVERLAY_TOOLTIP = {
   ],
 };
 
+const ACTIVE_PLAYERS = [
+  { name: 'Alex' },
+  { name: 'Steve' },
+  { name: 'Noor' },
+];
+
 const BUNDLE_ITEMS = [
   { id: 'diamond_sword', count: 1 },
   { id: 'golden_apple', count: 2 },
@@ -318,6 +324,13 @@ function drawOverlayScene(context, guiWidth, guiHeight) {
     drawBundleTooltip(context, {
       assets, guiWidth, guiHeight, mouseX: 168, mouseY: 92,
       items: bundleItems, selectedIndex: 1, progress: 0.67,
+    });
+    return;
+  }
+  if (overlayKind === 'activeplayers') {
+    drawActivePlayersTooltip(context, {
+      assets, guiWidth, guiHeight, mouseX: 168, mouseY: 92,
+      players: ACTIVE_PLAYERS.map((p, i) => ({ ...p, skin: playerSkins[i % Math.max(1, playerSkins.length)] })),
     });
     return;
   }

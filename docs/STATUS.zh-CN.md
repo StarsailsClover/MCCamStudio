@@ -30,7 +30,7 @@
 | 世界动作轨道（原生） | 完成 | 视频追踪轨道在 `WorldTrack` 打开；`ui:assert` 检查 8 通道、曲线、scrub 与播放，`world-track.png` 对照 |
 | 世界 BVH（原生） | 完成 | 右栏“导入 BVH”走 `parseBVH` + `retarget`，真实上传 `wave.bvh` 后 20 帧 / 15fps 进 `WorldTrack`；`ui:assert` 检查轨道打开与帧数，`world-bvh.png` 对照 |
 | 世界 60fps 输出（原生） | 完成 | “输出”区 30 / 60fps 分段、当前帧 PNG、MP4；`world-output.png` 对照 |
-| HUDStudio（H1–H4.5） | 完成 | 572 GUI PNG + 41 效果图标；快捷栏/物品栏/28 容器/创造模式/控件/页签/滚动条/Boss/效果/Toast/定位条/工具提示/收纳袋/玩家列表含心形闪烁/旁观者/跳跃条；`hud:test` 坐标与字节回归 |
+| HUDStudio（H1–H4.6） | 完成 | 572 GUI PNG + 41 效果图标；快捷栏/物品栏/28 容器/创造模式/控件/页签/滚动条/Boss/效果/Toast/定位条/工具提示/收纳袋/活跃玩家/玩家列表含心形闪烁/旁观者/跳跃条；`hud:test` 坐标与字节回归 |
 
 ## 二、自查出来的问题
 
