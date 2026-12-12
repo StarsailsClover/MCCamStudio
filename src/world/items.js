@@ -13,6 +13,9 @@
  */
 //    GitHub@StarsailsClover
 
+import { HARDNESS } from './hardness.js';
+import { BLOCK_IDS } from '../assets/blockitems.js';
+
 /* 手上物品 → 可放置的方块名。方块名就是 `minecraft:<item id>`（26.x 的物品/方块同名），
  * 这里只登记「物品栏里会出现、且场景 blocks.js 里有定义」的那批。 */
 export const ITEM_BLOCKS = new Set([
@@ -48,9 +51,18 @@ export function attackCooldownTicks(itemId) {
 }
 
 /* 物品 → 方块名；不是方块物品返回 null */
+/* 26.x 里方块与 BlockItem 同名，所以「硬度表里有的方块」都能当方块物品放。
+ * ITEM_BLOCKS 只留作早期手动名单，真正的判定走 HARDNESS，楼梯/台阶/原木/活板门
+ * 这些以前点不出来的方块现在也能放了。 */
+/* 双格方块（门/床/高草）要先做「两格一起放」的规则，没做之前不放，免得只放半截。 */
+const TWO_CELL = /(_door|_bed)$|^(sunflower|tall_grass|large_fern|rose_bush|peony|lilac|tall_seagrass)$/;
+
 export function blockOfItem(itemId) {
-  if (!itemId || !ITEM_BLOCKS.has(itemId)) return null;
-  return 'minecraft:' + itemId;
+  if (!itemId) return null;
+  if (TWO_CELL.test(itemId)) return null;
+  const name = 'minecraft:' + itemId;
+  if (ITEM_BLOCKS.has(itemId) || HARDNESS[name] != null || BLOCK_IDS.has(itemId)) return name;
+  return null;
 }
 
 /* 26.4 `BlockBehaviour` 里 replaceable 的那几类（放置时会被直接替换掉） */

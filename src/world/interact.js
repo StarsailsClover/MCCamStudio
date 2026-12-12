@@ -15,6 +15,7 @@
 
 import { PHYS } from './motion.js';
 import { REPLACEABLE, blockOfItem } from './items.js';
+import { stairShapeAt, refreshStairsAround } from './stairs.js';
 
 export const REACH_ENTITY = 3.0;        /* Player.getAttackRange */
 export const REACH_BLOCK = 4.5;         /* survival 的方块交互距离 */
@@ -34,10 +35,22 @@ const overlaps = (a, b) => a[0] < b[3] - 1e-7 && a[3] > b[0] + 1e-7
 
 /* 放置目标格：命中格 replaceable → 命中的那一格；否则按命中面偏移一格。
  * 返回 { pos:[x,y,z], replace:boolean } 或 null（没有视线命中）。 */
-export function placementFor(world, hit) {
+export function placementFor(world, hit, itemBlock = null) {
   if (!hit || !hit.block) return null;
   const nm = world?.blockNameAtWorld ? world.blockNameAtWorld(...hit.block) : null;
   if (nm && REPLACEABLE.has(nm)) return { pos: hit.block.slice(), replace: true };
+  /* SlabBlock.canBeReplaced：点在同一半砖上、手里也是这块半砖 → 直接叠成双层。
+   * bottom 要「顶面命中」或「上半格 + 侧面命中」；top 反过来。 */
+  if (itemBlock && /_slab$/.test(itemBlock) && nm === itemBlock) {
+    const pr = world?.propsAtWorld ? world.propsAtWorld(...hit.block) : null;
+    const type = pr?.type || 'bottom';
+    const above = (hit.y != null ? hit.y : hit.block[1] + 0.5) - hit.block[1] > 0.5;
+    const f = hit.face || [0, 0, 0];
+    const horiz = !f[1];
+    if (type === 'bottom' ? (f[1] > 0 || (above && horiz)) : (f[1] < 0 || (!above && horiz))) {
+      return { pos: hit.block.slice(), replace: true };
+    }
+  }
   const f = hit.face || [0, 0, 0];
   if (!f[0] && !f[1] && !f[2]) return null;
   return { pos: [hit.block[0] + f[0], hit.block[1] + f[1], hit.block[2] + f[2]], replace: false };
@@ -45,25 +58,93 @@ export function placementFor(world, hit) {
 
 /* 能不能放：格子里得是空气（或 replaceable），且不能和玩家自己重叠。
  * 原版还会跑 `BlockState.canSurvive`，这里只做「整块方块」这一档。 */
-export function canPlace(world, pos, playerPos, sneaking = false) {
+export function canPlace(world, pos, playerPos, sneaking = false, replaceInto = null) {
   if (!world) return false;
   if (world.occludesAt(...pos)) return false;
   const nm = world.blockNameAtWorld(...pos);
-  if (nm && !REPLACEABLE.has(nm)) return false;
+  /* replaceInto：半砖叠半砖这种「点在自己身上」的替换，原版由 canBeReplaced 放行 */
+  if (nm && !REPLACEABLE.has(nm) && nm !== replaceInto) return false;
   const cell = [pos[0], pos[1], pos[2], pos[0] + 1, pos[1] + 1, pos[2] + 1];
   return !overlaps(cell, playerBox(playerPos, sneaking));
 }
 
+/* 放置状态：照 26.4 的 Block.getStateForPlacement 那几条，按方块类分派。
+ *   StairBlock：FACING = getHorizontalDirection()（玩家看向），HALF 看命中面/点击高度
+ *   SlabBlock：点在同一半砖上 → TYPE=double，否则按面/高度给 bottom|top
+ *   RotatedPillarBlock：AXIS = 命中面的轴
+ *   TrapDoorBlock：侧面命中 → FACING=命中面；否则 FACING=玩家朝向的反面，HALF 看命中面
+ *   AbstractFurnaceBlock / ChestBlock：FACING = 玩家水平朝向的反面
+ *   DispenserBlock / BarrelBlock：FACING = 最近视线方向的反面（含上下）
+ * 楼梯的 inner/outer SHAPE 还没算（要先看四邻），先给 straight。 */
+const OPP = { north: 'south', south: 'north', east: 'west', west: 'east', up: 'down', down: 'up' };
+const HORIZ_FACING = new Set(['furnace', 'blast_furnace', 'smoker', 'chest', 'trapped_chest', 'ender_chest']);
+const ANY_FACING = new Set(['dispenser', 'dropper', 'barrel']);
+
+function faceName(f) {
+  if (!f) return 'up';
+  if (f[1] > 0) return 'up';
+  if (f[1] < 0) return 'down';
+  if (f[0] > 0) return 'east';
+  if (f[0] < 0) return 'west';
+  if (f[2] > 0) return 'south';
+  return 'north';
+}
+
+function hdir(look) {
+  if (!look) return 'south';
+  return Math.abs(look[0]) > Math.abs(look[2]) ? (look[0] > 0 ? 'east' : 'west') : (look[2] > 0 ? 'south' : 'north');
+}
+
+function nearDir(look) {
+  if (!look) return 'south';
+  const [x, y, z] = look;
+  const ax = Math.abs(x), ay = Math.abs(y), az = Math.abs(z);
+  if (ay >= ax && ay >= az) return y < 0 ? 'down' : 'up';
+  return ax > az ? (x > 0 ? 'east' : 'west') : (z > 0 ? 'south' : 'north');
+}
+
+export function placementProps(world, pos, blockName, hit, look = null) {
+  const nm = blockName.replace(/^minecraft:/, '');
+  const face = faceName(hit?.face);
+  const frac = (hit?.y != null ? hit.y : pos[1] + 0.5) - pos[1];
+  const lowHalf = face !== 'down' && (face === 'up' || frac <= 0.5);
+  if (/_stairs$/.test(nm)) {
+    const facing = hdir(look);
+    const half = lowHalf ? 'bottom' : 'top';
+    return { facing, half, shape: stairShapeAt(world, pos, facing, half) };
+  }
+  if (/_slab$/.test(nm)) {
+    const cur = world?.blockNameAtWorld ? world.blockNameAtWorld(...pos) : null;
+    const cp = world?.propsAtWorld ? world.propsAtWorld(...pos) : null;
+    if (cur === blockName && cp && cp.type !== 'double') return { type: 'double' };
+    return { type: lowHalf ? 'bottom' : 'top' };
+  }
+  if (/(_log|_wood|_stem|_hyphae)$/.test(nm) || nm === 'bamboo_block') {
+    return { axis: face === 'up' || face === 'down' ? 'y' : (face === 'east' || face === 'west' ? 'x' : 'z') };
+  }
+  if (/_trapdoor$/.test(nm)) {
+    return {
+      facing: face !== 'up' && face !== 'down' && !hit?.replace ? face : OPP[hdir(look)],
+      half: face === 'up' ? 'bottom' : face === 'down' ? 'top' : (frac > 0.5 ? 'top' : 'bottom'),
+    };
+  }
+  if (HORIZ_FACING.has(nm.replace(/^.*:/, ''))) return { facing: OPP[hdir(look)] };
+  if (ANY_FACING.has(nm)) return { facing: OPP[nearDir(look)] };
+  return null;
+}
+
 /* 放一个方块：成功返回 true（调用方负责扣物品/重烘/播动作） */
-export function placeBlock(scene, world, playerPos, hit, itemId, { sneaking = false } = {}) {
+export function placeBlock(scene, world, playerPos, hit, itemId, { sneaking = false, look = null } = {}) {
   const blockName = blockOfItem(itemId);
   if (!blockName) return null;
-  const spot = placementFor(world, hit);
+  const spot = placementFor(world, hit, blockName);
   if (!spot) return null;
-  if (!canPlace(world, spot.pos, playerPos, sneaking)) return null;
-  const ok = scene.setBlock ? scene.setBlock(spot.pos[0], spot.pos[1], spot.pos[2], blockName)
-    : world.setBlock(spot.pos[0], spot.pos[1], spot.pos[2], blockName);
+  if (!canPlace(world, spot.pos, playerPos, sneaking, spot.replace ? blockName : null)) return null;
+  const props = placementProps(world, spot.pos, blockName, hit, look);
+  const ok = scene.setBlock ? scene.setBlock(spot.pos[0], spot.pos[1], spot.pos[2], blockName, props)
+    : world.setBlock(spot.pos[0], spot.pos[1], spot.pos[2], blockName, props);
   if (!ok) return null;
+  refreshStairsAround(world, spot.pos);
   scene.rebuildAround(...spot.pos);
   return spot.pos;
 }

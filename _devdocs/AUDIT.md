@@ -669,3 +669,13 @@
 - 仍需：真机 WebGPU 截图复验；面层眼睛仍被原皮肤刘海遮住大部分，按用户“不要自画眼”原则保持皮肤像素，不改图层顺序。
 - 云端 WebGL2/SwiftShader 复验（`out/gl2-front.png`、`out/gl2-bend-arm.png`、`out/gl2-bend-leg.png`）：单臂 1.55 rad 与单腿 0.9 rad 的折点都是连续弧面，无空腔/断面；正面双臂材质完整，3/4 视角的粉色列来自头侧长发与躯干侧面遮挡，不是右臂 UV 采样。
 
+## 2026-12-12 第三十二批：WebGPU 真机恢复（重复 uniform 修复）
+
+- 真机 `?gpu=webgpu` 之前一直静默回落 WebGL2。根因是 `WGSL_BREAK` 在 `${U_STRUCT}` 之后又手写了一次 `@group(0) @binding(0) var<uniform> u: U;`，而 `U_STRUCT` 已自带这条声明，设备报 `WGSL 32: redeclaration of 'u'`，整个后端创建失败。
+- 修复：删掉 `WGSL_BREAK` 里的重复声明；`wgsl-layout-test` 新增静态断言“全文件只允许一条 `var<uniform> u: U;`”，避免以后复制 shader 时再犯。
+- 真机复验（本地 Edge 159 / Intel Iris Xe gen-12lp，`--enable-unsafe-webgpu`）：`__backend().name === 'webgpu'`，MSAA 4×，角色场景稳定 238–240 fps，控制台无 WGSL/设备错误。
+- 视觉：`wgpu-bend-arm.png`、`wgpu-bend-leg.png` 的折点与 WebGL2 一致，为连续弧面；`wgpu-face-open.png` / `wgpu-face-blink.png` 验证 WebGPU 下 decal 虹膜、眼皮与眨眼路径正常，没有底板回退或眼层丢失。
+- 同日发现本地 Vite dev 下世界载入报 `Offset is outside the bounds of the DataView`：`entities/r.x.z.mca` 不存在时 dev server 回落 `index.html` 200，`loadEntityRegion` 把它当 region 解析。按 `content-type: text/html` 识别假响应并返回 null；修复后两个后端都载入 65 区块 / 182,171 面。
+- 完整世界 WebGPU 截图 `wgpu-world2.png`：WebGPU 191 fps、地形/花草/光照/角色/云全部正常，控制台无错。`vram 47.2MB`。
+- 仍需：WebGPU 下全量动作/导出回归；面层仍严格使用皮肤原像素（刘海遮挡属于皮肤本身，不改成自绘眼）。
+

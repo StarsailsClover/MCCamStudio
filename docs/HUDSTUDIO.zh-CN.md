@@ -1,6 +1,6 @@
 # HUDStudio 锚点
 
-状态：**H1 资产真值、H2 快捷栏 + 玩家物品栏、H3 状态条/准星、H3.6 全部标准容器 + 熔炉进度、H3.7 马/鹦鹉螺坐骑容器、H3.8 创造模式物品栏、H4.0 基础控件、H4.1 Boss/效果/Toast/定位条、H4.2 工具提示/玩家列表/旁观者/跳跃条完成、H5 资源包/组合定义导出完成**。写于 2026-12-12，基线 `26.2.0-alpha.59`。
+状态：**H1 资产真值、H2 快捷栏 + 玩家物品栏、H3 状态条/准星、H3.6 全部标准容器 + 熔炉进度、H3.7 马/鹦鹉螺坐骑容器、H3.8 创造模式物品栏、H4.0 基础控件、H4.1 Boss/效果/Toast/定位条、H4.2 工具提示/玩家列表/旁观者/跳跃条、H4.3 页签/滚动条、H4.4 玩家列表心形显示状态完成、H5 资源包/组合定义导出完成**。写于 2026-12-12，基线 `26.2.0-alpha.61`。
 
 当前已落地：`public/hud/gui/**`（572 PNG / 55 mcmeta / 48 个九宫格）+ `public/hud/mob_effect/**`（41 个 18×18 状态图标，单独 manifest 表，不计入 GUI 572）、`public/hud/assets.json`、`src/hud/catalog.js`（29 条人工命名）、`public/hud/curated.json`、`src/ui/HudStudio.jsx`（UI 线第八工作区），以及 H2 的 `src/hud/layout.js` / `assets.js` / `draw.js` 与独立验收页 `hud.html`（自 `alpha.59` 起仅 `build:legacy` 产出）。H3 已落生命/护甲/饥饿/氧气/经验条与准星；H3.6 已补齐 26 个标准容器 id 的布局与背景绘制（含熔炉燃烧/烧炼进度），H3.7 补马/鹦鹉螺坐骑容器，合计 28 个 id。UI 工作区的槽位蒙版已改为消费上游 `inventoryLayout()` / `containerLayout()`，不再保留第二套坐标。H5 已落地 `src/hud/compose.js` / `src/hud/pack.js`：所选资产或当前分类可导出原版路径资源包（PNG + .mcmeta），九宫格/槽位/动画元数据可导出定义 JSON，9 格快捷栏与状态条可导出组合 JSON；动画资产已从只显示首帧改为按帧表循环播放。
 
@@ -260,7 +260,19 @@ drawHotbar(ctx, { assets, guiWidth: 320, guiHeight: 240, selectedSlot: 2 });
   - EditBox 200×20，`widget/text_field{,_highlighted}`，border=1；文本起点 `x+4`、垂直居中，提示色 `0x707070`、正文色 `0xE0E0E0`。
   - Slider 200×20，`widget/slider{,_highlighted}`；handle 8×20，x=`x + floor(value*(w-8))`。
   - Checkbox 20×20 四态；`widgetShowcaseLayout` / `drawWidgetShowcase` 给独立验收页用。
-- `hud.html` 新增「控件」模式，宽度 80–280 与聚焦开关；截图 `out/hud-widgets.png`。
+- H4.3 补页签与滚动条（`src/hud/widgets.js`）：
+  - `tabLayout` / `drawTab`：`widget/tab{,_selected,_highlighted,_selected_highlighted}`，130×24，
+    九宫格 border 左/上/右 2、下 0；选中态先铺 `mccs:gui/menu_background`，未选中文字下移 3px。
+  - `scrollAreaLayout` / `drawScrollArea`：`widget/scroller` / `widget/scroller_background`，宽 6、最小高 32；
+    `scrollerH = clamp(floor(h*h/contentHeight), max(32,h-8), h)`，`y` 按 `scrollAmount/maxScroll` 落在轨道内；
+    内容不足时不画轨道和 scroller。只计算/绘制，不接管滚动输入。
+- `hud.html` 新增「控件」模式，宽度 80–280 与聚焦开关；H4.3 验收页加入三枚页签和右侧滚动条；
+  截图 `out/hud-widgets.png`。
+- H4.4 玩家列表心形显示状态（`createHealthState` / `updateHealthState` / `isHealthStateBlinking`）：
+  - 掉血闪烁 20 tick、回血闪烁 10 tick；显示值在最后一次变化后超过 20 tick 才追平真实值；
+  - `isBlinking` 在 `blinkUntil - guiTicks` 的 6 tick 周期内取后半段；
+  - `drawPlayerList` 接收 `guiTicks` / `healthStates`，按显示值画满/半心与 `*_blinking` 容器；
+    没有状态对象时退回静态 `health` / `displayedHealth`。
 - H4.1 已落 `layout.js` / `draw.js` 的 Boss 条、背包侧效果列、Toast 栈、定位条：
   - Boss 条：`bossBarLayout` / `drawBossBars`。182×5、x=`guiWidth/2-91`、y=12、每条 +19；
     只画到 `guiHeight/3`；7 色背景/进度 + 4 组 notched overlay；标题居中、`y-9`；进度 `floor(progress*182)`。
@@ -291,8 +303,7 @@ drawHotbar(ctx, { assets, guiWidth: 320, guiHeight: 240, selectedSlot: 2 });
     冷却优先画 `jump_bar_cooldown`，否则按 `floor(progress*182)` 缩放 `jump_bar_progress`。
 - `hud.html` 叠加模式新增工具提示/玩家列表/旁观者/跳跃条场景；截图
   `out/hud-overlay-{tooltip,playerlist,spectator,jumpbar}.png`。
-- 仍未做：效果/物品 tooltip 的富组件（物品图标、附魔行、药水效果图标）；玩家列表心形的闪烁动画
-  只保留静态满/半心；页签/滚动列表的通用控件；文本输入/焦点/点击。
+- 仍未做：效果/物品 tooltip 的富组件（物品图标、附魔行、药水效果图标）；文本输入/焦点/点击。
 
 ### H5 导出与交接（已完成，alpha.58）
 

@@ -198,7 +198,7 @@ export function attachPlayerController({ scene, charRef, camRef, inv, window: wi
     const hit = scene.pickFrom(origin, dir, REACH_BLOCK);
     if (!hit) return false;
     const id = inv.heldId;
-    const placed = placeBlock(scene, world(), body.pos, hit, id, { sneaking: state.sneaking });
+    const placed = placeBlock(scene, world(), body.pos, hit, id, { sneaking: state.sneaking, look: dir });
     if (!placed) return false;
     if (inv.consumeSelected(1)) notify();
     startSwing();

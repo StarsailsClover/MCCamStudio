@@ -77,6 +77,8 @@ export default function App() {
   const [invOpen, setInvOpen] = useState(false);
   const skinPixelsRef = useRef(null);
   const fovRef = useRef({ mod: 1, value: 0.9, last: 0 });
+  /* F5：1 第三人称背后 → 2 第三人称正面 → 0 第一人称 → 1（Camera.setup 的循环） */
+  const camModeRef = useRef(1);
   const secRef = useRef(6);
   /* 无头取片用 __cam/__char 钉住的机位： reload 不许把它按回默认机位 */
   const pinRef = useRef({ cam: false, char: false });
@@ -1374,10 +1376,29 @@ export default function App() {
           /* 第三人称镜头碰撞（Camera.getMaxZoom）：操控模式下镜头被墙挡住就缩进来，
            * 轨道/取景模式不动——那是用户自己摆的机位，穿墙是刻意的。 */
           const back = [Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)];
-          const camDist = playMode && sceneRef.current?.world
-            ? clipCamera(sceneRef.current.world, look, back, dist, { fov: 0.9, aspect: canvasRef.current ? canvasRef.current.width / canvasRef.current.height : 16 / 9 }).dist
-            : dist;
-          const eye = [look[0] + back[0] * camDist, look[1] + back[1] * camDist, look[2] + back[2] * camDist];
+          const fwd = [-Math.sin(az) * Math.cos(el), -Math.sin(el), -Math.cos(az) * Math.cos(el)];
+          const cmode = playMode ? camModeRef.current : 1;
+          const eyeH0 = charRef.current.eye ?? 1.62;
+          const aspect0 = canvasRef.current ? canvasRef.current.width / canvasRef.current.height : 16 / 9;
+          let camDist = dist;
+          let eye;
+          if (cmode === 0) {
+            /* 第一人称：相机就在眼睛上，角色本体不画 */
+            camDist = 0;
+            eye = [pos[0], pos[1] + eyeH0, pos[2]];
+          } else if (cmode === 2) {
+            /* 正面第三人称：机位在镜头前方向前推，看向角色；碰撞用反方向射线 */
+            camDist = playMode && sceneRef.current?.world
+              ? clipCamera(sceneRef.current.world, look, fwd, dist, { fov: 0.9, aspect: aspect0 }).dist
+              : dist;
+            eye = [look[0] - fwd[0] * camDist, look[1] - fwd[1] * camDist, look[2] - fwd[2] * camDist];
+          } else {
+            camDist = playMode && sceneRef.current?.world
+              ? clipCamera(sceneRef.current.world, look, back, dist, { fov: 0.9, aspect: aspect0 }).dist
+              : dist;
+            eye = [look[0] + back[0] * camDist, look[1] + back[1] * camDist, look[2] + back[2] * camDist];
+          }
+          const camView = cmode === 0 ? fwd : cmode === 2 ? [-fwd[0], -fwd[1], -fwd[2]] : [-back[0], -back[1], -back[2]];
           try {
             const { pose, face } = buildPose(t);
             /* Camera.tickFov / AbstractClientPlayer.getFieldOfViewModifier：
@@ -1400,6 +1421,7 @@ export default function App() {
               sceneRef.current.lastEye = eye;
               sceneRef.current.lastCamDist = camDist;
               sceneRef.current.lastFov = fovRef.current.value;
+              sceneRef.current.lastCamMode = cmode;
             }
             /* 操控模式下把待机姿态叠上走路/挥臂：腿和手臂跟着速度摆，站定就回待机 */
             const poseRig = playMode && padRef.current?.walkPose ? padRef.current.walkPose(pose) : pose;
@@ -1412,8 +1434,12 @@ export default function App() {
             /* 视线给选中框和挖方块用：玩家眼睛 + 相机正前方（轨道机位只是绕着看） */
             const ce = Math.cos(el);
             const eyeH = charRef.current.eye ?? 1.62;
-            const lookRay = { origin: [pos[0], pos[1] + eyeH, pos[2]], dir: [-Math.sin(az) * ce, -Math.sin(el), -Math.cos(az) * ce] };
-            scene.render({ eye, target: look, fov: fovRef.current.value, charPos: pos, charYaw: yaw, pose: poseRig, face, ghosts, t, look: lookRay });
+            const lookRay = { origin: [pos[0], pos[1] + eyeH, pos[2]], dir: camView };
+            scene.render({
+              eye, target: cmode === 0 ? [eye[0] + fwd[0], eye[1] + fwd[1], eye[2] + fwd[2]] : look,
+              fov: fovRef.current.value, charPos: pos, charYaw: yaw, pose: poseRig, face, ghosts, t, look: lookRay,
+              charVisible: cmode !== 0,
+            });
           } catch (err) {
             /* 设备在运行中丢失（驱动崩溃 / SwiftShader 掉线）：换 canvas 退 WebGL2 */
             console.error('[render]', err);
@@ -1634,6 +1660,10 @@ export default function App() {
         setInvOpen((v) => !v);
       } else if (e.code === 'Escape') {
         setInvOpen(false);
+      } else if (e.code === 'F5' && !e.repeat) {
+        /* 原版 Camera.setup：背后 → 正面 → 第一人称 → 背后 */
+        e.preventDefault();
+        if (!invOpen) camModeRef.current = camModeRef.current === 1 ? 2 : camModeRef.current === 2 ? 0 : 1;
       }
     };
     window.addEventListener('keydown', onKey);

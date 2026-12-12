@@ -8,10 +8,10 @@ import {
   hotbarLayout, inventoryLayout, INVENTORY, statusLayout, heartSprite, foodSprite, armorSprite, airSprite,
   containerLayout, creativeLayout, CONTAINER_IDS, CREATIVE_TABS,
   bossBarLayout, effectsLayout, toastLayout, systemToastWidth, systemToastHeight, locatorBarLayout,
-  tooltipLayout, playerListLayout, spectatorLayout, jumpBarLayout,
+  tooltipLayout, playerListLayout, spectatorLayout, jumpBarLayout, createHealthState, updateHealthState, isHealthStateBlinking,
 } from '../src/hud/layout.js';
 import { H3_ASSETS, H4_ASSETS } from '../src/hud/assets.js';
-import { buttonLayout, editBoxLayout, sliderLayout, checkboxLayout, widgetShowcaseLayout, drawNineSlice } from '../src/hud/widgets.js';
+import { buttonLayout, editBoxLayout, sliderLayout, checkboxLayout, tabLayout, scrollAreaLayout, widgetShowcaseLayout, drawNineSlice } from '../src/hud/widgets.js';
 
 const h0 = hotbarLayout(320, 240, 0);
 assert.equal(h0.x, 69, 'hotbar x = 160 - 91');
@@ -330,6 +330,17 @@ assert.equal(checkboxLayout({ checked: true }).texture, 'minecraft:widget/checkb
 const showcase = widgetShowcaseLayout(320, 240, { width: 200, focused: true });
 assert.equal(showcase.buttons.length, 3);
 assert.equal(showcase.editBoxes[1].focused, true);
+assert.equal(showcase.tabs.length, 3);
+assert.equal(tabLayout({ selected: true }).texture, 'minecraft:widget/tab_selected');
+assert.equal(tabLayout({ hovered: true }).texture, 'minecraft:widget/tab_highlighted');
+assert.equal(tabLayout({ selected: true, hovered: true }).texture, 'minecraft:widget/tab_selected_highlighted');
+const sc = scrollAreaLayout({ x: 10, y: 20, w: 100, h: 100, contentHeight: 300, scroll: 0.5 });
+assert.deepEqual(sc.scroller, { x: 104, y: 53, w: 6, h: 33 });
+assert.deepEqual(sc.background, { x: 104, y: 20, w: 6, h: 100 });
+assert.equal(sc.scrollable, true);
+const scShort = scrollAreaLayout({ x: 10, y: 20, w: 100, h: 100, contentHeight: 80 });
+assert.equal(scShort.scrollable, false, '内容不足时不画滚动条');
+assert.equal(scShort.scroller.h, 32);
 
 
 /* H4 叠加层：Boss 条 / 效果列 / Toast / 定位条。 */
@@ -510,6 +521,20 @@ assert.ok(tabHeartsDraw.cells[0].scoreBox);
 assert.ok(calls.some((c) => c[0] === 'minecraft:hud/heart/container'));
 assert.ok(calls.some((c) => c[0] === 'minecraft:hud/heart/full'));
 assert.ok(calls.some((c) => c[0] === 'minecraft:hud/heart/half'));
+const hs = createHealthState(20);
+updateHealthState(hs, 8, 0);
+assert.equal(hs.displayedValue, 20, '首次掉血先保留显示值');
+assert.equal(isHealthStateBlinking(hs, 4), true, 'blinkUntil - tick 的 6 tick 周期');
+updateHealthState(hs, 8, 21);
+assert.equal(hs.displayedValue, 8, '超过 20 tick 后追上真实值');
+calls.length = 0;
+drawPlayerList(ctx, {
+  assets, guiWidth: 480, guiHeight: 320,
+  players: [{ name: 'Blink', latency: 42, health: 8, displayedHealth: 20, blinking: true }],
+  objectiveType: 'hearts',
+});
+assert.ok(calls.some((c) => c[0] === 'minecraft:hud/heart/container_blinking'));
+assert.ok(calls.some((c) => c[0] === 'minecraft:hud/heart/full_blinking'));
 
 calls.length = 0;
 labels.length = 0;

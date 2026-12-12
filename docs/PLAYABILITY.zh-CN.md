@@ -114,6 +114,28 @@ reach 4.5 / 5.0；`scene.pickFrom(origin, dir, reach)` 暴露出来，`window.__
 默认档转物品（草方块→泥土、玻璃→不掉），过 `ItemEntity.PICKUP_DELAY` 10 tick 进背包；掉落物实体本身由实体线渲染，
 所以这一版只保留时序、不画地面上的小方块。
 
+### 放置状态
+
+`placeBlock` 现在按 `Block.getStateForPlacement` 推状态，不再一律用默认状态：
+
+- 楼梯：`facing = 玩家水平视线`；点在顶面或侧面的下半格 → `half=bottom`，否则 `top`
+- 半砖：拿同一块半砖点半砖，原地替换成 `type=double`（`SlabBlock.canBeReplaced`）；否则按同样的半格规则给 `bottom/top`
+- 原木/菌柄/木：`axis` 取命中面的轴
+- 活板门：侧面命中 → `facing=命中面`，否则取玩家视线反面；`half` 看命中面/高度
+- 熔炉/箱子一族：`facing = 玩家视线反面`；发射器/投掷器/木桶：最近视线方向的反面（含上下）
+
+方块物品改成按 26.4 全量 blockstate 表判定（`src/assets/blockitems.js`，由 `scripts/extract-blockids.mjs` 生成），
+楼梯、半砖、活板门这些以前拿在手里放不出来的方块现在都能放。门和床仍然拒绝——它们要两格一起放的规则。
+
+楼梯拐角照 `StairBlock.getStairsShape`：背后（朝 `facing`）和正面（背 `facing`）的楼梯，如果异轴、同半格、
+且它再往外那格能取形状，就变成 `outer_left/right` 或 `inner_left/right`。放置或挖掉方块会重算四个水平邻居的
+形状（`StairBlock.updateShape` 只认水平方向）。
+
+### 视角切换
+
+F5 按「背后 → 正面 → 第一人称」循环，对应 `Camera.setup`。正面机位沿视线方向做方块碰撞；第一人称把眼睛放在
+`pos + eyeHeight`，角色矩阵压成零矩阵，本体和影子都不画（和原版本地玩家同一处理）。
+
 ### 梯子 / 藤 / 脚手架
 
 `world.climbable()` 把 `BlockTags.CLIMBABLE` 归成 `ladder | vine | scaffolding`。脚下方块可攀爬时，

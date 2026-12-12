@@ -13,6 +13,10 @@ const bones = BONE_COUNT;
 const tail = +/const UBO_TAIL_VEC4 = (\d+);/.exec(src)[1];
 const ubo = 128 + bones * 64 + tail * 16;
 const rawStruct = /const U_STRUCT = `([\s\S]*?)`;/.exec(src)[1];
+/* U_STRUCT 自带到 `var<uniform> u`。哪个 WGSL 模块再手写一遍，整个模块会以
+ * “redeclaration of 'u'” 直接创建失败，后端静默回退 WebGL2 —— 这里静态拦住。 */
+const uDecls = [...src.matchAll(/var<uniform>\s+u:\s*U;/g)].length;
+ok('uniform u 只声明一次（模块内重复会整块编译失败）', uDecls === 1, `decls=${uDecls}`);
 /* 只有 struct U { ... } 里面才是字段；模板变量 BONE_COUNT 换成真值 */
 const boneCount = bones;
 const structBody = /struct U \{([\s\S]*?)\};/.exec(rawStruct)[1].replace(/\$\{BONE_COUNT\}/g, String(boneCount));

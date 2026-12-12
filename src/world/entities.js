@@ -48,6 +48,9 @@ export function entityFromNbt(tag) {
 export async function loadEntityRegion(url) {
   const res = await fetch(url);
   if (!res.ok) return null;
+  /* Vite dev 对不存在的 entities/*.mca 会回落到 index.html（200），
+   * 直接丢给 regionEntries 会抛 DataView 越界；按 MIME 认掉这个假响应。 */
+  if ((res.headers.get('content-type') || '').includes('text/html')) return null;
   const buf = await res.arrayBuffer();
   const out = [];
   for (const e of regionEntries(buf)) {
