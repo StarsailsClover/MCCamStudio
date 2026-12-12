@@ -15,6 +15,7 @@
 
 import { PHYS } from './motion.js';
 import { REPLACEABLE, blockOfItem } from './items.js';
+import { stairShapeAt, refreshStairsAround } from './stairs.js';
 
 export const REACH_ENTITY = 3.0;        /* Player.getAttackRange */
 export const REACH_BLOCK = 4.5;         /* survival 的方块交互距离 */
@@ -108,7 +109,9 @@ export function placementProps(world, pos, blockName, hit, look = null) {
   const frac = (hit?.y != null ? hit.y : pos[1] + 0.5) - pos[1];
   const lowHalf = face !== 'down' && (face === 'up' || frac <= 0.5);
   if (/_stairs$/.test(nm)) {
-    return { facing: hdir(look), half: lowHalf ? 'bottom' : 'top', shape: 'straight' };
+    const facing = hdir(look);
+    const half = lowHalf ? 'bottom' : 'top';
+    return { facing, half, shape: stairShapeAt(world, pos, facing, half) };
   }
   if (/_slab$/.test(nm)) {
     const cur = world?.blockNameAtWorld ? world.blockNameAtWorld(...pos) : null;
@@ -141,6 +144,7 @@ export function placeBlock(scene, world, playerPos, hit, itemId, { sneaking = fa
   const ok = scene.setBlock ? scene.setBlock(spot.pos[0], spot.pos[1], spot.pos[2], blockName, props)
     : world.setBlock(spot.pos[0], spot.pos[1], spot.pos[2], blockName, props);
   if (!ok) return null;
+  refreshStairsAround(world, spot.pos);
   scene.rebuildAround(...spot.pos);
   return spot.pos;
 }

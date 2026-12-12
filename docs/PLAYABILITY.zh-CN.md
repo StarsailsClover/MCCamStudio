@@ -126,7 +126,15 @@ reach 4.5 / 5.0；`scene.pickFrom(origin, dir, reach)` 暴露出来，`window.__
 
 方块物品改成按 26.4 全量 blockstate 表判定（`src/assets/blockitems.js`，由 `scripts/extract-blockids.mjs` 生成），
 楼梯、半砖、活板门这些以前拿在手里放不出来的方块现在都能放。门和床仍然拒绝——它们要两格一起放的规则。
-楼梯 `shape` 先恒为 `straight`，内外角要再看四邻。
+
+楼梯拐角照 `StairBlock.getStairsShape`：背后（朝 `facing`）和正面（背 `facing`）的楼梯，如果异轴、同半格、
+且它再往外那格能取形状，就变成 `outer_left/right` 或 `inner_left/right`。放置或挖掉方块会重算四个水平邻居的
+形状（`StairBlock.updateShape` 只认水平方向）。
+
+### 视角切换
+
+F5 按「背后 → 正面 → 第一人称」循环，对应 `Camera.setup`。正面机位沿视线方向做方块碰撞；第一人称把眼睛放在
+`pos + eyeHeight`，角色矩阵压成零矩阵，本体和影子都不画（和原版本地玩家同一处理）。
 
 ### 梯子 / 藤 / 脚手架
 

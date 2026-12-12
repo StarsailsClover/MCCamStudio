@@ -10,6 +10,7 @@ import { meshChunk } from './mesher.js';
 import { buildLight, lightFactor, lightBrightness } from './light.js';
 import { pick } from './raycast.js';
 import { destroyProgressPerTick, DIG_DELAY } from './dig.js';
+import { refreshStairsAround } from './stairs.js';
 import { buildCharGeometry, BONE_COUNT, BONE_INDEX, BONES } from '../lib/charGeom.js';
 import { loadCloudCells, cloudScroll, cloudOrigin, buildCloudMesh, cameraCloudPos } from './clouds.js';
 import {
@@ -577,7 +578,7 @@ export class WorldScene {
    * 仍接受旧的 headPitch / headYaw 两参数，内部合成一份只有头的 pose。
    * face：{ gaze, blinkL, blinkR }；给了就先烘一帧表情贴图再上传，否则用静态皮肤。
    */
-  render({ eye, target, fov = 0.9, charPos = [0.5, 64, 0.5], charYaw = Math.PI, pose = null, headPitch, headYaw, face = null, ghosts: ghostIn = null, t = 0, look = null }) {
+  render({ eye, target, fov = 0.9, charPos = [0.5, 64, 0.5], charYaw = Math.PI, pose = null, headPitch, headYaw, face = null, ghosts: ghostIn = null, t = 0, look = null, charVisible = true }) {
     const prof = this.prof || (this.prof = { n: 0, pre: 0, draw: 0, total: 0, lastPre: 0, lastDraw: 0, face: 0, mobs: 0, shad: 0, sky: 0, mesh: 0 });
     const _t0 = performance.now();
     const W = this.canvas.width, H = this.canvas.height;
@@ -643,7 +644,7 @@ export class WorldScene {
     /* 裂纹贴图按需拉一次（HUDStudio 那套资产里没有，走 public/world/break/） */
     if (this.dig && !this.backend.brkReady && !this.backend.brkLoading) this.backend.loadBreakStages?.();
     const breakOverlay = this.breakOverlayData();
-    const shadow = this.shadowData(charPos, eye);
+    const shadow = charVisible ? this.shadowData(charPos, eye) : null;
     const _sB = performance.now(); prof.shad += _sB - _sA;
     /* 没有世界时给一块摄影棚地面，角色才有个可以站的地方 */
     const studio = this.world ? null : this.studioFor(charPos);
@@ -678,7 +679,8 @@ export class WorldScene {
     prof.sky += performance.now() - _kA;
     const charLight = [lightFactor(cSky) * atm.skyK, lightFactor(cBlk)];
     /* 玩家 0.9375（AvatarRenderer.scale），怪物在 mobs.js 里用 1/16 */
-    const model = mat.trs(charPos, charYaw, 0.9375 / 16);
+    /* 第一人称把角色矩阵压成零矩阵：几何退化，不画本体也不投影（原版 hideGui/本地玩家） */
+    const model = charVisible ? mat.trs(charPos, charYaw, 0.9375 / 16) : new Float32Array(16);
     /* 骨矩阵：先算模型空间内的关节变换，最后统一乘 model 落到世界 */
     const p = pose || (headPitch === undefined && headYaw === undefined
       ? null
@@ -1115,6 +1117,7 @@ export class WorldScene {
     this.world.setBlock(block[0], block[1], block[2], 'minecraft:air');
     /* 先补光再重烘，否则新露出来的面全按 0 亮度上色（挖出来是个黑洞） */
     this.world.patchLight(block[0], block[1], block[2]);
+    refreshStairsAround(this.world, block);
     this.rebuildAround(block[0], block[1], block[2]);
   }
 
