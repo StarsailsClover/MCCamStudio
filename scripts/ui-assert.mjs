@@ -594,7 +594,19 @@ for (const c of CASES) {
       for (const name of ['工具提示', '玩家列表', '跳跃条', '旁观者']) {
         [...document.querySelectorAll('.hud-ov-toggle')].find((b) => b.textContent.includes(name))?.click();
       }
-      await new Promise((r) => setTimeout(r, 250));
+      await new Promise((r) => setTimeout(r, 800));
+      const tipCanvas = document.querySelector('.hud-ov-tooltip-canvas');
+      const tooltip = { w: tipCanvas?.width || 0, h: tipCanvas?.height || 0, kind: '' };
+      const kindSelect = document.querySelector('.hud-ov-tooltip-kind');
+      const kindSet = window.__hudStudio?.setTooltipKind?.('enchanted') === true;
+      await new Promise((r) => setTimeout(r, 700));
+      tooltip.kind = window.__hudStudio?.overlayState?.().tooltipKind || '';
+      const enchanted = !!document.querySelector('.hud-ov-enchanted-canvas');
+      const activeBtn = [...document.querySelectorAll('.hud-ov-toggle')].find((b) => b.textContent.includes('活跃玩家'));
+      activeBtn?.click();
+      await new Promise((r) => setTimeout(r, 1200));
+      const activeCanvas = document.querySelector('.hud-ov-activeplayers-canvas');
+      const active = { w: activeCanvas?.width || 0, h: activeCanvas?.height || 0, on: window.__hudStudio?.overlayState?.().active === true };
       const bundleBtn = [...document.querySelectorAll('.hud-ov-toggle')].find((b) => b.textContent.includes('收纳袋'));
       bundleBtn?.click();
       await new Promise((r) => setTimeout(r, 1600));
@@ -603,22 +615,27 @@ for (const c of CASES) {
       bundleBtn?.click();
       await new Promise((r) => setTimeout(r, 200));
       const h42 = {
-        tooltip: !!document.querySelector('.hud-ov-tooltip canvas'),
         players: document.querySelectorAll('.hud-ov-player').length,
         hearts: document.querySelectorAll('.hud-ov-hp img').length,
         heartW: document.querySelector('.hud-ov-hp img')?.naturalWidth || 0,
         jump: document.querySelector('.hud-ov-jump > img')?.naturalWidth || 0,
         spectator: document.querySelector('.hud-ov-sp-hotbar')?.naturalWidth || 0,
       };
-      return { toggles: toggles.length, demo, boss, toast, fx, toastOff, h42, bundle };
+      return { toggles: toggles.length, demo, boss, toast, fx, toastOff, h42, tooltip, kindSet, kindValue: kindSelect?.value || '', enchanted, active, bundle };
     });
-    if (hudOverlay.toggles !== 9) fails.push(`HUD 叠层开关 ${hudOverlay.toggles}≠9`);
+    if (hudOverlay.toggles !== 10) fails.push(`HUD 叠层开关 ${hudOverlay.toggles}≠10`);
     if (!hudOverlay.demo) fails.push('HUD 叠层预览没挂上');
     if (hudOverlay.boss !== 182) fails.push(`Boss 条宽 ${hudOverlay.boss}≠182`);
     if (hudOverlay.toast !== 160) fails.push(`Toast 宽 ${hudOverlay.toast}≠160`);
     if (hudOverlay.fx !== 18) fails.push(`效果图标 ${hudOverlay.fx}≠18`);
     if (!hudOverlay.toastOff) fails.push('HUD Toast 开关没生效');
-    if (!hudOverlay.h42.tooltip) fails.push('HUD 工具提示没挂上');
+    if (!hudOverlay.kindSet) fails.push('HUD 工具提示样式钩子不可用');
+    if (hudOverlay.kindValue !== 'enchanted') fails.push(`HUD 工具提示下拉 ${hudOverlay.kindValue}≠enchanted`);
+    if (hudOverlay.tooltip.kind !== 'enchanted') fails.push(`HUD 工具提示样式 ${hudOverlay.tooltip.kind}≠enchanted`);
+    if (hudOverlay.tooltip.w < 80 || hudOverlay.tooltip.h < 40) fails.push(`HUD 附魔工具提示裁切 ${hudOverlay.tooltip.w}×${hudOverlay.tooltip.h} 过小`);
+    if (!hudOverlay.enchanted) fails.push('HUD 附魔文本预览没切过去');
+    if (hudOverlay.active.w < 60 || hudOverlay.active.h < 30) fails.push(`HUD 活跃玩家画布 ${hudOverlay.active.w}×${hudOverlay.active.h} 过小`);
+    if (!hudOverlay.active.on) fails.push('HUD 活跃玩家开关没生效');
     if (hudOverlay.h42.players !== 3) fails.push(`HUD 玩家列表 ${hudOverlay.h42.players}≠3`);
     if (hudOverlay.h42.hearts !== 30) fails.push(`HUD 玩家列表心形 ${hudOverlay.h42.hearts}≠30`);
     if (hudOverlay.h42.heartW !== 9) fails.push(`HUD 玩家列表心形宽 ${hudOverlay.h42.heartW}≠9`);

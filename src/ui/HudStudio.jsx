@@ -9,7 +9,8 @@ import { HUD_ASSETS } from '../hud/catalog.js';
 import { CONTAINER_IDS, containerSize, inventoryLayout, containerLayout, bundleTooltipLayout } from '../hud/layout.js';
 import { loadHudAssets, H4_ASSETS } from '../hud/assets.js';
 import { drawWidgetShowcase } from '../hud/widgets.js';
-import { drawBundleTooltip } from '../hud/draw.js';
+import { drawBundleTooltip, drawTooltip, drawActivePlayersTooltip } from '../hud/draw.js';
+import { itemNameLine, enchantmentLine, effectLine, whenAppliedLine, attributeLine, emptyLine } from '../hud/text.js';
 import { itemIcon } from '../world/icons.js';
 import { buildHudCompose, buildHudDefinition } from '../hud/compose.js';
 import { buildHudPack, downloadBytes } from '../hud/pack.js';
@@ -126,13 +127,126 @@ function HotbarComposite({ health, food, xp, selectedSlot }) {
 }
 
 
+/* H4.7 的真实文本样例；行模型来自 hud/text.js，样式由 drawTooltip 按 26.4
+ * 的 rarity / enchantment / potion 规则绘制，不在 DOM 里另写一套近似字色。 */
+const TOOLTIP_SAMPLES = {
+  plain: {
+    title: 'Enchanted Golden Apple',
+    lines: [
+      'When eaten, grants Resistance,',
+      'Fire Resistance, Regeneration,',
+      'Absorption and Night Vision.',
+      '',
+    ],
+  },
+  enchanted: {
+    title: itemNameLine('Excalibur', { rarity: 'epic', custom: true }),
+    lines: [
+      enchantmentLine('Sharpness', 5, { maxLevel: 5 }),
+      enchantmentLine('Unbreaking', 3, { maxLevel: 3 }),
+      enchantmentLine('Mending', 1, { maxLevel: 1 }),
+      enchantmentLine('Curse of Vanishing', 1, { maxLevel: 1, curse: true }),
+    ],
+  },
+  potion: {
+    title: itemNameLine('Potion of Strength'),
+    lines: [
+      effectLine('Strength (3:00)', 'beneficial'),
+      emptyLine(),
+      whenAppliedLine(),
+      attributeLine('+3 Attack Damage'),
+    ],
+  },
+};
+
+const ACTIVE_PLAYER_SAMPLES = [
+  { name: 'Alex', skin: './skins/character.png' },
+  { name: 'Steve', skin: './skins/default.png' },
+  { name: 'Noor', skin: './skins/test_a.png' },
+];
+
+let previewSkinsPromise = null;
+function previewSkins() {
+  if (!previewSkinsPromise) {
+    const load = (src) => new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null);
+      img.src = src;
+    });
+    previewSkinsPromise = Promise.all([...new Set(ACTIVE_PLAYER_SAMPLES.map((p) => p.skin))].map(load));
+  }
+  return previewSkinsPromise;
+}
+
+/* 480×320、不裁切的整层画布：坐标直接交给上游 layout/draw，缩放交给 CSS。
+ * 这样 H4.6/H4.7 的位置、九宫格和字色都与 hud.html?mode=overlays 同源。 */
+function OverlayLayerPreview({ kind }) {
+  const ref = useRef(null);
+  const [state, setState] = useState('loading');
+  useEffect(() => {
+    let alive = true;
+    const skins = kind === 'activeplayers';
+    const fonts = typeof document !== 'undefined' && document.fonts ? document.fonts.ready : Promise.resolve();
+    Promise.all([widgetAssets(), fonts, skins ? previewSkins() : Promise.resolve([])])
+      .then(([assets, , loadedSkins]) => {
+        if (!alive || !ref.current) return;
+        const cv = ref.current;
+        cv.width = 480;
+        cv.height = 320;
+        const full = cv.getContext('2d');
+        full.clearRect(0, 0, 480, 320);
+        full.imageSmoothingEnabled = false;
+        const paint = (ctx) => {
+          if (kind === 'activeplayers') {
+            const bySrc = new Map([...new Set(ACTIVE_PLAYER_SAMPLES.map((p) => p.skin))]
+              .map((src, i) => [src, loadedSkins[i]]));
+            return drawActivePlayersTooltip(ctx, {
+              assets, guiWidth: 480, guiHeight: 320, mouseX: 168, mouseY: 92,
+              players: ACTIVE_PLAYER_SAMPLES.map((p) => ({ name: p.name, skin: bySrc.get(p.skin) })),
+            });
+          }
+          const sample = TOOLTIP_SAMPLES[kind] || TOOLTIP_SAMPLES.plain;
+          return drawTooltip(ctx, {
+            assets, guiWidth: 480, guiHeight: 320,
+            mouseX: 168, mouseY: kind === 'enchanted' ? 78 : 92,
+            title: sample.title, lines: sample.lines, extraAfterTitle: true,
+          });
+        };
+        /* 先整层画一次拿到 26.4 的背景框，再裁到框内放大；框的位置仍由
+         * tooltipLayout 决定，右栏只负责把这一块显示到可读尺寸。 */
+        const laid = paint(full);
+        const box = laid?.background;
+        if (box) {
+          cv.width = Math.max(1, Math.ceil(box.w));
+          cv.height = Math.max(1, Math.ceil(box.h));
+          const ctx = cv.getContext('2d');
+          ctx.translate(-box.x, -box.y);
+          ctx.imageSmoothingEnabled = false;
+          paint(ctx);
+        }
+        setState('ready');
+      })
+      .catch((e) => { if (alive) setState(`error: ${e?.message || e}`); });
+    return () => { alive = false; };
+  }, [kind]);
+  return (
+    <>
+      <canvas
+        ref={ref}
+        className={`hud-ov-layer-canvas ${kind === 'activeplayers' ? 'hud-ov-activeplayers-canvas' : 'hud-ov-tooltip-canvas'} hud-ov-${kind}-canvas`}
+        aria-label={kind === 'activeplayers' ? '活跃玩家工具提示预览' : '26.4 工具提示文本预览'}
+      />
+      {state !== 'ready' ? <span className="hud-ov-layer-state">{state === 'loading' ? '绘制叠层…' : state}</span> : null}
+    </>
+  );
+}
+
+
 /* 全屏叠层：Boss 条 / 状态效果 / Toast / 定位条都用 26.4 jar 内的真实 sprite 拼，
  * 不是另画一套“概念图”。坐标按原版 GUI 习惯：Boss 居中偏上、效果列右对齐、Toast 右上、定位条底部居中。 */
-function HudOverlayPreview({ ov, manifest }) {
+function HudOverlayPreview({ ov, tooltipKind }) {
   const HUD = './hud/gui/sprites';
-  const assetOf = (id) => (manifest?.assets || []).find((a) => a.id === id) || null;
-  const tipBg = assetOf('minecraft:tooltip/background');
-  const tipFrame = assetOf('minecraft:tooltip/frame');
   return (
     <div className="hud-overlay-demo" aria-label="HUD 全屏叠层预览">
       <div className="hud-ov-sky" />
@@ -167,13 +281,8 @@ function HudOverlayPreview({ ov, manifest }) {
           <img className="hud-ov-arrow" src={`${HUD}/hud/locator_bar_arrow_up.png`} alt="" draggable={false} />
         </div>
       ) : null}
-      {ov.tooltip && tipBg ? (
-        <div className="hud-ov-tooltip">
-          <NineSlice asset={tipBg} w={112} h={40} border={9} />
-          {tipFrame ? <NineSlice asset={tipFrame} w={112} h={40} border={10} /> : null}
-          <span className="hud-ov-tooltip-txt"><b>钻石剑</b><em>攻击伤害 7</em><em>耐久 1561 / 1561</em></span>
-        </div>
-      ) : null}
+      {ov.tooltip ? <OverlayLayerPreview kind={tooltipKind} /> : null}
+      {ov.active ? <OverlayLayerPreview kind="activeplayers" /> : null}
       {ov.bundle ? <BundleTooltipPreview /> : null}
       {ov.players ? (
         <div className="hud-ov-players">
@@ -432,7 +541,8 @@ export default function HudStudio({ node, ctx }) {
   const [storageColumns, setStorageColumns] = useState(5);
   const [widgetWidth, setWidgetWidth] = useState(200);
   const [widgetFocused, setWidgetFocused] = useState(true);
-  const [ov, setOv] = useState({ boss: true, effects: true, toast: true, locator: true, tooltip: false, players: false, jump: false, spectator: false, bundle: false });
+  const [ov, setOv] = useState({ boss: true, effects: true, toast: true, locator: true, tooltip: false, active: false, players: false, jump: false, spectator: false, bundle: false });
+  const [tooltipKind, setTooltipKind] = useState('plain');
   const [creativeOpen, setCreativeOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [exportMsg, setExportMsg] = useState('');
@@ -530,13 +640,19 @@ export default function HudStudio({ node, ctx }) {
       creativeOpen: () => creativeOpen,
       containerState: () => ({ lit, burn, storageColumns, progress: !!layout?.progress }),
       widgetState: () => ({ width: widgetWidth, focused: widgetFocused }),
+      overlayState: () => ({ ...ov, tooltipKind }),
+      setTooltipKind: (kind) => {
+        if (!['plain', 'enchanted', 'potion'].includes(kind)) return false;
+        setTooltipKind(kind);
+        return true;
+      },
       exportSelected: async () => {
         const out = await buildHudPack([selected], { name: `mccs-hud-${base(selected.path)}` });
         return { count: out.count, bytes: out.bytes };
       },
     };
     return () => { delete window.__hudStudio; };
-  }, [all, selected.path, layoutId, creativeOpen, lit, burn, storageColumns, widgetWidth, widgetFocused]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [all, selected.path, layoutId, creativeOpen, lit, burn, storageColumns, widgetWidth, widgetFocused, ov, tooltipKind]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const guiCount = manifest?.count || (manifest?.assets || all).length;
   const effectCount = manifest?.effectCount || (manifest?.effects || []).length;
@@ -815,12 +931,22 @@ export default function HudStudio({ node, ctx }) {
           <section className="hud-sec">
             <h4><Layers size={11} /> 全屏叠层</h4>
             <div className="hud-ovtoggles">
-              {[['boss', 'Boss 条'], ['effects', '状态效果'], ['toast', 'Toast'], ['locator', '定位条'], ['tooltip', '工具提示'], ['bundle', '收纳袋'], ['players', '玩家列表'], ['jump', '跳跃条'], ['spectator', '旁观者']].map(([k, name]) => (
+              {[['boss', 'Boss 条'], ['effects', '状态效果'], ['toast', 'Toast'], ['locator', '定位条'], ['tooltip', '工具提示'], ['active', '活跃玩家'], ['bundle', '收纳袋'], ['players', '玩家列表'], ['jump', '跳跃条'], ['spectator', '旁观者']].map(([k, name]) => (
                 <button key={k} type="button" className={`hud-ov-toggle ${ov[k] ? 'on' : ''}`} onClick={() => setOv((v) => ({ ...v, [k]: !v[k] }))}>{name}</button>
               ))}
             </div>
-            <HudOverlayPreview ov={ov} manifest={manifest} />
-            <div className="hud-hint">26.4 原版 sprite 叠层：Boss 条 182×5、效果背景 24×24 / 图标 18×18、Toast 160×32、定位条 12×5 平铺。开关只改预览。</div>
+            {ov.tooltip ? (
+              <label className="hud-ov-kind">
+                <span>工具提示文本</span>
+                <select className="hud-ov-tooltip-kind" value={tooltipKind} onChange={(e) => setTooltipKind(e.target.value)}>
+                  <option value="plain">普通物品</option>
+                  <option value="enchanted">附魔 · Rarity</option>
+                  <option value="potion">药水 · 效果行</option>
+                </select>
+              </label>
+            ) : null}
+            <HudOverlayPreview ov={ov} tooltipKind={tooltipKind} />
+            <div className="hud-hint">26.4 原版 sprite 叠层：Boss 条 182×5、效果背景 24×24 / 图标 18×18、Toast 160×32、定位条 12×5 平铺。工具提示按 H4.7 直接绘制 rarity / 附魔 / 药水文本，活跃玩家按 H4.6 画 10×10 头像与 12px 行高。开关只改预览。</div>
           </section>
 
           <section className="hud-sec">
