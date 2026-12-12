@@ -10,6 +10,10 @@
  *   - AbstractSliderButton：200×20；sprite widget/slider(_highlighted)；
  *             handle 8×20，x = x + (int)(value*(w-8))。
  *   - Checkbox：20×20，四态 sprite。
+ *   - MenuTabButton：130×24，widget/tab{_selected,_highlighted,_selected_highlighted}；
+ *             选中标签文字上移 3px，未选中下移 3px（等价于 24px 框内居中）。
+ *   - AbstractScrollArea：滚动条宽 6、scroller 最小高 32；背景与 scroller 都是 nine_slice；
+ *             scroller 高 = clamp(floor(h*h/contentHeight), max(32,h-8), h)（resizingScrollbar）。
  */
 //    GitHub@StarsailsClover
 
@@ -165,27 +169,38 @@ export function drawCheckbox(ctx, { assets, ...opts } = {}) {
 export function widgetShowcaseLayout(guiWidth = 320, guiHeight = 240, { width = 200, focused = true } = {}) {
   const w = Math.max(80, Math.min(280, Math.floor(Number(width) || 200)));
   const x = Math.floor((guiWidth - w) / 2);
+  const tabW = Math.max(40, Math.floor((w - 4) / 3));
+  const tabs = [
+    tabLayout({ x, y: 6, w: tabW, selected: true }),
+    tabLayout({ x: x + tabW + 2, y: 6, w: tabW }),
+    tabLayout({ x: x + (tabW + 2) * 2, y: 6, w: tabW, hovered: true }),
+  ];
   return {
+    tabs,
     buttons: [
-      buttonLayout({ x, y: 18, w, state: 'normal' }),
-      buttonLayout({ x, y: 44, w, state: 'hovered' }),
-      buttonLayout({ x, y: 70, w, state: 'disabled' }),
+      buttonLayout({ x, y: 40, w, state: 'normal' }),
+      buttonLayout({ x, y: 64, w, state: 'hovered' }),
+      buttonLayout({ x, y: 88, w, state: 'disabled' }),
     ],
     editBoxes: [
-      editBoxLayout({ x, y: 104, w }),
-      editBoxLayout({ x, y: 130, w, focused }),
+      editBoxLayout({ x, y: 116, w }),
+      editBoxLayout({ x, y: 140, w, focused }),
     ],
     sliders: [
-      sliderLayout({ x, y: 164, w, value: 0.25 }),
-      sliderLayout({ x, y: 190, w, value: 0.75, hovered: true }),
+      sliderLayout({ x, y: 168, w, value: 0.25 }),
+      sliderLayout({ x, y: 192, w, value: 0.75, hovered: true }),
     ],
     checkbox: checkboxLayout({ x, y: 216, checked: true }),
+    scrollArea: scrollAreaLayout({ x: x + w + 10, y: 40, w: 30, h: 160, contentHeight: 420, scroll: 0.35 }),
     guiWidth, guiHeight, width: w, focused,
   };
 }
 
 export function drawWidgetShowcase(ctx, { assets, guiWidth = 320, guiHeight = 240, width = 200, focused = true } = {}) {
   const L = widgetShowcaseLayout(guiWidth, guiHeight, { width, focused });
+  drawTab(ctx, { assets, ...L.tabs[0], label: 'Game' });
+  drawTab(ctx, { assets, ...L.tabs[1], label: 'Video' });
+  drawTab(ctx, { assets, ...L.tabs[2], label: 'Controls' });
   drawButton(ctx, { assets, ...L.buttons[0], label: 'Normal' });
   drawButton(ctx, { assets, ...L.buttons[1], label: 'Hovered' });
   drawButton(ctx, { assets, ...L.buttons[2], label: 'Disabled' });
@@ -199,6 +214,95 @@ export function drawWidgetShowcase(ctx, { assets, guiWidth = 320, guiHeight = 24
   ctx.textBaseline = 'middle';
   ctx.fillStyle = '#d0d0d0';
   ctx.fillText('Checkbox', L.checkbox.x + 26, L.checkbox.y + 10);
+  ctx.restore();
+  drawScrollArea(ctx, { assets, ...L.scrollArea });
+  ctx.save();
+  ctx.font = FONT;
+  ctx.textBaseline = 'top';
+  ctx.fillStyle = '#d0d0d0';
+  ctx.fillText('Scroll', L.scrollArea.x - 2, L.scrollArea.y - 14);
+  ctx.restore();
+  return L;
+}
+
+
+/** 26.4 MenuTabButton：130×24，选中/悬停四态。 */
+export function tabLayout({ x = 0, y = 0, w = 130, h = 24, selected = false, hovered = false, disabled = false } = {}) {
+  const texture = selected
+    ? (hovered ? 'minecraft:widget/tab_selected_highlighted' : 'minecraft:widget/tab_selected')
+    : (hovered ? 'minecraft:widget/tab_highlighted' : 'minecraft:widget/tab');
+  return {
+    x, y, w, h, selected, hovered, disabled, texture,
+    text: {
+      x: x + 1, y: y + (selected ? 0 : 3), w: Math.max(0, w - 1), h: Math.max(0, h - (selected ? 0 : 3)),
+      color: disabled ? '#a0a0a0' : '#ffffff',
+    },
+  };
+}
+
+export function drawTab(ctx, {
+  assets, label = '', font = FONT, menuBackground = 'mccs:gui/menu_background', ...opts
+} = {}) {
+  if (!assets) throw new Error('drawTab: assets required');
+  const L = tabLayout(opts);
+  ctx.save();
+  /* MenuTabButton 选中态会先铺一层 Screen.MENU_BACKGROUND，再画 tab 边框。 */
+  if (L.selected && menuBackground) {
+    const bg = assets.get(menuBackground);
+    if (bg) ctx.drawImage(bg, L.x + 2, L.y + 2, Math.max(0, L.w - 4), Math.max(0, L.h - 2));
+  }
+  drawNineSlice(ctx, assets, L.texture, L.x, L.y, L.w, L.h);
+  if (label) {
+    ctx.font = font;
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = L.text.color;
+    ctx.fillText(label, L.text.x + L.text.w / 2, L.text.y + L.text.h / 2);
+  }
+  ctx.restore();
+  return L;
+}
+
+/** 26.4 AbstractScrollArea 的滚动条；只算 scroller 与轨道，不接管滚动/输入。 */
+export function scrollAreaLayout({
+  x = 0, y = 0, w = 120, h = 120, contentHeight = 0, scroll = 0,
+  scrollbarWidth = 6, minScrollerHeight = 32, resizing = true,
+} = {}) {
+  const content = Math.max(0, Math.floor(Number(contentHeight) || 0));
+  const vh = Math.max(1, Math.floor(Number(h) || 0));
+  const maxScroll = Math.max(0, content - vh);
+  const scrollable = maxScroll > 0;
+  const clampedScroll = Math.max(0, Math.min(1, Number(scroll) || 0));
+  const minH = Math.max(1, Math.floor(Number(minScrollerHeight) || 32));
+  let scrollerH = minH;
+  if (resizing && scrollable) {
+    scrollerH = Math.floor((vh * vh) / Math.max(1, content));
+    const maxH = Math.max(minH, vh - 8);
+    scrollerH = Math.min(maxH, Math.max(minH, scrollerH));
+  }
+  const scrollAmount = Math.floor(clampedScroll * maxScroll);
+  const scrollerY = y + (maxScroll > 0
+    ? Math.floor((scrollAmount * (vh - scrollerH)) / maxScroll)
+    : 0);
+  const barW = Math.max(1, Math.floor(Number(scrollbarWidth) || 6));
+  return {
+    x, y, w, h: vh, contentHeight: content, scroll: clampedScroll, scrollable, maxScroll,
+    scroller: { x: x + w - barW, y: Math.max(y, scrollerY), w: barW, h: scrollerH },
+    background: { x: x + w - barW, y, w: barW, h: vh },
+    textarea: { x, y, w: Math.max(0, w - barW), h: vh },
+    scrollbarWidth: barW, minScrollerHeight: minH, resizing,
+    backgroundSprite: 'minecraft:widget/scroller_background',
+    scrollerSprite: 'minecraft:widget/scroller',
+  };
+}
+
+export function drawScrollArea(ctx, { assets, ...opts } = {}) {
+  if (!assets) throw new Error('drawScrollArea: assets required');
+  const L = scrollAreaLayout(opts);
+  if (!L.scrollable) return L;
+  ctx.save();
+  drawNineSlice(ctx, assets, L.backgroundSprite, L.background.x, L.background.y, L.background.w, L.background.h);
+  drawNineSlice(ctx, assets, L.scrollerSprite, L.scroller.x, L.scroller.y, L.scroller.w, L.scroller.h);
   ctx.restore();
   return L;
 }

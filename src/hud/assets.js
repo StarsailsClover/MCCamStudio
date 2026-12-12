@@ -179,6 +179,10 @@ export const H4_ASSETS = Object.freeze([
   'minecraft:widget/slider_handle', 'minecraft:widget/slider_handle_highlighted',
   'minecraft:widget/checkbox', 'minecraft:widget/checkbox_highlighted',
   'minecraft:widget/checkbox_selected', 'minecraft:widget/checkbox_selected_highlighted',
+  'minecraft:widget/tab', 'minecraft:widget/tab_selected',
+  'minecraft:widget/tab_highlighted', 'minecraft:widget/tab_selected_highlighted',
+  'minecraft:widget/scroller', 'minecraft:widget/scroller_background',
+  'mccs:gui/menu_background',
   ...['pink', 'blue', 'red', 'green', 'yellow', 'purple', 'white'].flatMap((c) => [
     `minecraft:boss_bar/${c}_background`, `minecraft:boss_bar/${c}_progress`,
   ]),
