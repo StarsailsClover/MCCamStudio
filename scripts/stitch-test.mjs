@@ -89,8 +89,13 @@ console.log('接缝记录');
   ok('拖接缝：后面的帧整体平移', Math.abs((R.keys[3].t - R.keys[2].t) - (J4.keys[3].t - J4.keys[2].t)) < 1e-9);
   ok('拖接缝：时长跟着变', R.duration > J4.duration, `${J4.duration} → ${R.duration}`);
   ok('拖接缝：标记留在原来那一帧', seamTimes(R)[0] === 1);
+  ok('拖接缝：末帧重采样为 B 在新 gap 的姿势', Math.abs(R.keys[2].pose.rarm.rz - evaluateTrack(B, 0.6).pose.rarm.rz) < 1e-6,
+    `${R.keys[2].pose.rarm.rz} vs ${evaluateTrack(B, 0.6).pose.rarm.rz}`);
+  ok('接缝存了 B 的源帧（供重采样）', J.keys[1].seamB?.keys?.length === 2 && !J.keys[1].seamB.keys.some((k) => k.seam), JSON.stringify(J.keys[1].seamB?.keys?.length));
   const R2 = retimeSeam(J4, seamTimes(J4)[0], 0.01);
   ok('过渡下限 0.05s', Math.abs(R2.keys[2].t - R2.keys[1].t - 0.05) < 0.006, String(R2.keys[2].t - R2.keys[1].t));
+  ok('缩短过渡也重采样 B 的早期相位', Math.abs(R2.keys[2].pose.rarm.rz - evaluateTrack(B, 0.05).pose.rarm.rz) < 1e-6,
+    `${R2.keys[2].pose.rarm.rz} vs ${evaluateTrack(B, 0.05).pose.rarm.rz}`);
   const S3 = trimTrack(B, 'second');
   const J5 = joinTracks(A, S3, { blend: 0.3 });
   ok('接上取段后的动作时长更短', J5.duration < joinTracks(A, B, { blend: 0.3 }).duration, `${J5.duration}`);

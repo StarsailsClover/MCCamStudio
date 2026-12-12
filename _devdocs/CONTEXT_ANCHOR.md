@@ -136,4 +136,4 @@ TNPmeme 参考结论：主脸走 `eraseIris` + `paintFace`/`irisQuads`；`buildE
 - 拼接：`joinTracks` 已改成重叠语义 —— B 的相位从追加点开始走，接缝末帧取 B 在 gap 秒的姿势，不再「A 定格 0.35s → B 第一帧」。B 在过渡段内的零散帧不落轨，接缝带宽度仍等于面板过渡秒数。
 - 回归：`npm run test:node` 41/41；`transition-test` 23 pass；`stitch-test` 42 pass；`shell-anim` 86 pass；`transition-gpu` 14 pass（`out/reg-t6/transition-mid.png`）。
 - WebGPU：云端无 `navigator.gpu`，真机复验仍需本地 Edge 159 / Intel Iris Xe；本地工作树 `D:\Workspace\01-Active\_mccam-eyecheck` 已快进到 `400bbd9`，但 2026-12-12 本轮切换后本地电脑离线，WebGPU 世界/动作/导出回归尚未在本轮重跑。
-- 已知限制：`retimeSeam` 拉长过渡只平移后续帧，接缝末帧的 B 相位仍是旧 gap 的采样；要彻底修需在接缝上存 B 轨并重采样。BBS 的 Rhino 状态机/脚本过渡未接。
+- 接缝拖动：接缝帧存 `seamB`（B 的源关键帧），`retimeSeam` 按新 gap 重采样末帧，拉长/缩短都不会停在旧相位。BBS 的 Rhino 状态机/脚本过渡未接。
