@@ -699,7 +699,7 @@
 - 拼接：`joinTracks` 从「A 定格 → B 第一帧在 base+gap」改为「B 的相位从 base 开始走，接缝末帧取 B 在 gap 秒处的姿势」。B 在过渡段内的零散关键帧不单独落轨，避免接缝带被中间帧压窄；`fadeEnd` 合成帧保证 B 不会停着等过渡。接缝跨度仍是面板的过渡秒数，`retimeSeam`/接缝预演/多选关键帧路径不变。
 - 回归：新增 `scripts/transition-test.mjs`（25 条，权重端点/姿势与面部混合/暂停硬切/轨道切内置动作）与 `scripts/transition-gpu.mjs`（15 条，真实渲染循环里验证播放中换动作、切回待机、过渡自动清理、导出同帧也走过渡；`out/reg-t6/transition-mid.png` 为中间帧截图）。`stitch-test` 42 pass，新增「过渡末帧 = B 在 0.35s 的求值」「接缝末帧不是 B 第一帧」「时长按重叠计」；`shell-anim` 86 pass（含接缝带/拖动/裁剪/复制粘贴）。`npm run test:node` 41/41。
 - 修正测试环境：`shell-anim` 的 Ctrl+C/V 只在「动画」工作区生效，补了切工作区；`test-all` 登记 `transition-test` 与 `transition-gpu`。
-- 世界页也接了同一套短过渡：播放中换动作从切换瞬间快照淡入 0.3s，暂停/拖动/换自定义轨道仍硬切，`__action()` 保持硬切不污染既有夹具；新增 `scripts/transition-world.mjs`（6 条）。
+- 世界页也接了同一套短过渡：播放中换动作从切换瞬间快照淡入 0.3s，暂停/拖动/换自定义轨道仍硬切，`__action()` 保持硬切不污染既有夹具；新增 `scripts/transition-world.mjs`（7 条）。
 - 补丁二：连续换动作时，新过渡以切换瞬间的混合姿势为起点（`fromPose/fromFace`），不会从上一个新动作的第一帧重新跳一次；`transition-test` 25 pass。
 - 补丁：接缝帧上存一份去元数据的 B 源关键帧（`seamB`），`retimeSeam` 在拖长/缩短过渡时按新 gap 重采样接缝末帧，B 的相位不会停在旧采样；`stitch-test` 45 pass。
 - 仍需：云端 `navigator.gpu` 不可用，WebGPU 真机复验仍需本地 Edge；BBS 式状态机/脚本过渡未接。

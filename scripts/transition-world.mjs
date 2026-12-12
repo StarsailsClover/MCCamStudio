@@ -1,7 +1,7 @@
 /* 世界页换动作的短过渡：和外壳同一套 blend，只是旧的一侧用切换瞬间快照。
  *
  * 注意世界页的 `__action()` 是回归用的硬切入口；这里测的是 UI 走的
- * `__actionSmooth()`，避免影响 actioncheck 那批按帧取姿态的测试。
+ * 真实动作下拉，避免影响 actioncheck 那批按帧取姿态的测试。
  */
 import http from 'node:http';
 import fs from 'node:fs';
@@ -44,6 +44,8 @@ await sleep(800);
 const has = await page.evaluate(() => typeof window.__actionSmooth === 'function');
 ok('世界页暴露了平滑换动作入口', has);
 if (!has) { await browser.close(); server.close(); process.exit(1); }
+const hasSelect = await page.evaluate(() => !!document.querySelector('[data-act="action"]'));
+ok('动作下拉带测试锚点', hasSelect);
 
 /* 硬切入口仍然硬切：测试夹具依赖它 */
 await page.evaluate(() => { window.__action('idle'); window.__freeze(0); window.__play(true); });
@@ -57,7 +59,7 @@ ok('__action 仍是硬切（不污染夹具）', Math.abs(hard) < 0.2, String(ha
 /* UI 平滑入口：播放中切到 jump，钉在 0 / 中 / 末三帧 */
 await page.evaluate(() => { window.__action('idle'); window.__freeze(0); window.__play(true); });
 await sleep(100);
-await page.evaluate(() => window.__actionSmooth('wave'));
+await page.select('[data-act="action"]', 'wave');
 await page.evaluate(() => window.__freeze(0));
 await sleep(120);
 const p0 = await page.evaluate(() => window.__poseNow().rarm.rz || 0);
