@@ -61,6 +61,7 @@ const TESTS = [
   { name: 'world-sign', kind: 'node', file: 'scripts/world-sign-test.mjs' },
   { name: 'hud-assets', kind: 'node', file: 'scripts/hud-assets-test.mjs' },
   { name: 'hud-layout', kind: 'node', file: 'scripts/hud-layout-test.mjs' },
+  { name: 'hud-compose', kind: 'node', file: 'scripts/hud-compose-test.mjs' },
   { name: 'biome-tint', kind: 'node', file: 'scripts/biome-tint-test.mjs' },
   { name: 'sky-env', kind: 'node', file: 'scripts/sky-env-test.mjs' },
   { name: 'sky-mesh', kind: 'node', file: 'scripts/sky-mesh-test.mjs' },

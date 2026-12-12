@@ -15,6 +15,9 @@ import { trackVideo } from '../lib/videoTrack.js';
 import { TRACK_TIERS } from '../lib/trackTiers.js';
 import { findOnsets, speakFromOnsets } from '../lib/voice.js';
 import { encodeCanvas } from '../lib/encode.js';
+import { attachPlayerController } from '../world/controller.js';
+import { defaultInventory } from '../world/inventory.js';
+import Hotbar from '../world/Hotbar.jsx';
 import WorldTrack from './WorldTrack.jsx';
 import { Globe, Sun, Crosshair, Camera, Image as ImageIcon, RefreshCw, RotateCw, Gauge, Layers, Package, PersonStanding, Upload, AudioLines, Clapperboard } from './icons.jsx';
 
@@ -65,6 +68,10 @@ export default function WorldNative({ node, ctx }) {
   const vidAbortRef = useRef(null);
   const bvhRef = useRef(null);
   const speakingRef = useRef(false);
+  const playRef = useRef(false);
+  const padRef = useRef(null);
+  const invRef = useRef(null);
+  if (!invRef.current) invRef.current = defaultInventory();
 
   const [prefer, setPrefer] = useState('auto');
   const [mount, setMount] = useState(0);
@@ -96,6 +103,9 @@ export default function WorldNative({ node, ctx }) {
   const [trackErr, setTrackErr] = useState('');
   const [voice, setVoice] = useState(null);
   const [speaking, setSpeaking] = useState(false);
+  const [playMode, setPlayMode] = useState(false);
+  const [hbVersion, setHbVersion] = useState(0);
+  const [digPct, setDigPct] = useState(0);
   const [playing, setPlaying] = useState(true);
   const [stageTime, setStageTime] = useState(0);
   const playingRef = useRef(true);
@@ -104,6 +114,7 @@ export default function WorldNative({ node, ctx }) {
   useEffect(() => { hourRef.current = hour; }, [hour]);
   useEffect(() => { speakingRef.current = speaking; }, [speaking]);
   useEffect(() => { playingRef.current = playing; }, [playing]);
+  useEffect(() => { playRef.current = playMode; }, [playMode]);
   useEffect(() => {
     if (!trackData) return undefined;
     const h = (e) => {
@@ -152,17 +163,20 @@ export default function WorldNative({ node, ctx }) {
     if (typeof ResizeObserver !== 'undefined') { ro = new ResizeObserver(resize); ro.observe(cv); }
 
     const onDown = (e) => {
+      if (playRef.current) return;
       dragRef.current = { x: e.clientX, y: e.clientY, az: camRef.current.az, el: camRef.current.el };
       cv.setPointerCapture?.(e.pointerId);
       cv.style.cursor = 'grabbing';
     };
     const onMove = (e) => {
+      if (playRef.current) return;
       const d = dragRef.current;
       if (!d) return;
       camRef.current.az = d.az - (e.clientX - d.x) * 0.008;
       camRef.current.el = Math.max(-0.2, Math.min(1.25, d.el + (e.clientY - d.y) * 0.006));
     };
     const onUp = (e) => {
+      if (playRef.current) return;
       if (!dragRef.current) return;
       dragRef.current = null;
       cv.style.cursor = 'grab';
@@ -170,6 +184,7 @@ export default function WorldNative({ node, ctx }) {
       try { cv.releasePointerCapture?.(e.pointerId); } catch { /* 已释放 */ }
     };
     const onWheel = (e) => {
+      if (playRef.current) return;
       e.preventDefault();
       camRef.current.dist = Math.max(2, Math.min(40, camRef.current.dist * (1 + Math.sign(e.deltaY) * 0.12)));
       setCam({ ...camRef.current });
@@ -206,7 +221,13 @@ export default function WorldNative({ node, ctx }) {
           try {
             if (!exportingRef.current) {
               const { pose, face } = poseAt(t);
-              scene.render({ eye, target: look, charPos: pos, charYaw: yaw, pose, face, t });
+              const poseRig = playRef.current && padRef.current?.walkPose ? padRef.current.walkPose(pose) : pose;
+              const ce = Math.cos(camRef.current.el);
+              const lookRay = playRef.current ? {
+                origin: [pos[0], pos[1] + (charRef.current.eye ?? 1.62), pos[2]],
+                dir: [-Math.sin(camRef.current.az) * ce, -Math.sin(camRef.current.el), -Math.cos(camRef.current.az) * ce],
+              } : null;
+              scene.render({ eye, target: look, charPos: pos, charYaw: yaw, pose: poseRig, face, t, look: lookRay });
             }
           } catch (e) {
             console.error('[world]', e);
@@ -222,7 +243,12 @@ export default function WorldNative({ node, ctx }) {
           }
           frames++;
           if (now - mark > 500) { setFps((frames * 1000) / (now - mark)); frames = 0; mark = now; }
-          if (trackRef.current && playingRef.current && now - uiMark > 100) { setStageTime(t); uiMark = now; }
+          if (now - uiMark > 100) {
+            if (trackRef.current && playingRef.current) setStageTime(t);
+            const dg = scene.dig;
+            setDigPct(dg ? Math.min(1, dg.progress) : 0);
+            uiMark = now;
+          }
           raf = requestAnimationFrame(tick);
         };
         raf = requestAnimationFrame(tick);
@@ -486,15 +512,53 @@ export default function WorldNative({ node, ctx }) {
 
   const backendLabel = backend === 'webgpu' ? 'WebGPU' : backend === 'webgl2' ? 'WebGL2' : '…';
 
+  /* 操控模式：只在世界载入后挂控制器；退出/切后端时 dispose，避免旧 scene 的监听残留。 */
+  useEffect(() => {
+    if (!playMode || !ready || !stats) return undefined;
+    const scene = sceneRef.current;
+    if (!scene || padRef.current) return undefined;
+    const pad = attachPlayerController({
+      scene, charRef, camRef, inv: invRef.current, window, canvas: canvasRef.current,
+      onChange: (inv) => { setHbVersion((v) => v + 1); },
+    });
+    padRef.current = pad;
+    /* 原生舞台比旧世界页更宽：拉开一点机位，别让角色挡住整块屏幕 */
+    if (camRef.current) camRef.current.dist = Math.max(camRef.current.dist || 0, 6.2);
+    window.__wnPad = pad;
+    setHbVersion((v) => v + 1);
+    return () => {
+      pad.dispose();
+      if (window.__wnPad === pad) delete window.__wnPad;
+      if (padRef.current === pad) padRef.current = null;
+    };
+  }, [playMode, ready, stats, mount]);
+
+  const togglePlay = () => {
+    if (!stats) return;
+    if (playMode) {
+      padRef.current?.dispose();
+      padRef.current = null;
+      sceneRef.current?.digCancel?.();
+      setDigPct(0);
+      document.exitPointerLock?.();
+      setPlayMode(false);
+      delete window.__wnPad;
+      return;
+    }
+    setPlayMode(true);
+    setTimeout(() => canvasRef.current?.requestPointerLock?.(), 0);
+  };
+
   /* 无头钩子：断言/截图只读这里，不靠翻 DOM 猜状态 */
   useEffect(() => {
     window.__worldNative = () => ({ ready, backend, stats, scene: sceneRef.current, paste: pasteStructure,
       track: track && { name: track.name, frames: track.frames, duration: track.duration },
       trackOpen, playing, time: stageTime, trackData,
       setTrack: (tr) => { applyTrackData(tr); setTrackOpen(true); setPlaying(false); clockRef.current.t = 0; setStageTime(0); },
-      voice: voice && { name: voice.name, n: voice.n, dur: voice.dur }, speaking });
+      voice: voice && { name: voice.name, n: voice.n, dur: voice.dur }, speaking,
+      play: playMode, pad: !!padRef.current, hotbar: invRef.current.slots.slice(0, 9).map((s) => s && { id: s.id, count: s.count }) });
     return () => { delete window.__worldNative; };
-  }, [ready, backend, stats, track, voice, speaking, trackOpen, playing, stageTime, trackData]);
+  }, [ready, backend, stats, track, voice, speaking, trackOpen, playing, stageTime, trackData, playMode, hbVersion]);
   return (
     <div className="world-panel">
       <AreaHeader
@@ -522,13 +586,27 @@ export default function WorldNative({ node, ctx }) {
       </AreaHeader>
 
       <div className="area-body world-native">
-        <div className="wn-stage">
+        <div className={`wn-stage${playMode ? ' is-play' : ''}`}>
           <canvas key={mount} ref={canvasRef} />
           <div className="wn-ovl">
             <span className="mono">{backendLabel} · {stats ? `${stats.chunks} 区块 / ${stats.quads.toLocaleString()} 面` : '未载入世界'}</span>
             <span className="mono dim">相机 {fmt(cam.az, 2)} / {fmt(cam.el, 2)} / {fmt(cam.dist, 1)}</span>
           </div>
-          <div className="wn-help">拖动旋转 · 滚轮缩放</div>
+          {!playMode ? <div className="wn-help">拖动旋转 · 滚轮缩放</div> : null}
+          {playMode ? <div className="wn-crosshair" aria-hidden="true" /> : null}
+          {playMode && digPct > 0 ? (
+            <div className="wn-dig" aria-label="挖掘进度"><i style={{ width: `${Math.round(digPct * 100)}%` }} /></div>
+          ) : null}
+          {playMode ? (
+            <div className="wn-play-hud">
+              <Hotbar
+                inv={invRef.current}
+                version={hbVersion}
+                onSelect={(i) => { padRef.current?.select(i); setHbVersion((v) => v + 1); }}
+              />
+              <div className="wn-play-hint">点击画面锁定鼠标 · WASD / Shift / Ctrl · 左键挖打 · 右键放置 · 1–9 / 滚轮换格 · Esc 释放</div>
+            </div>
+          ) : null}
           {!ready && status ? <div className="wn-empty">{status}</div> : null}
           {busy ? (
             <div className="wn-busy">
@@ -554,7 +632,10 @@ export default function WorldNative({ node, ctx }) {
             <button className="wn-btn" type="button" onClick={load} disabled={busy || !ready}>
               <RefreshCw size={12} /> {busy ? '载入中…' : '载入世界'}
             </button>
-            <p className="wn-status">{status}</p>
+            <button className={`wn-btn wn-play-btn${playMode ? ' on' : ''}`} type="button" onClick={togglePlay} disabled={!stats}>
+              <Crosshair size={12} /> {playMode ? '退出操控' : '进入操控'}
+            </button>
+            <p className="wn-status">{!stats ? '先载入世界，再进入操控' : (playMode ? '操控中 · 点击画面锁定鼠标' : '进入操控后可挖掘 / 放置 / 攻击')}</p>
             {stats ? (
               <p className="wn-mono">
                 {stats.chunks} 区块 · {stats.quads.toLocaleString()} 面<br />

@@ -717,6 +717,23 @@ input[type="range"]:hover::-webkit-slider-thumb { background: #e6e6e6; }
 .wn-busy { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); min-width: 240px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 3px; background: var(--bg-2); color: var(--tx-2); font-size: 10px; }
 .wn-busy i { display: block; height: 3px; margin-top: 5px; background: var(--bg-3); }
 .wn-busy b { display: block; height: 100%; background: var(--ac); }
+.wn-stage.is-play canvas { cursor: crosshair; }
+.wn-stage.is-play canvas:active { cursor: crosshair; }
+.wn-crosshair { position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; transform: translate(-50%, -50%); pointer-events: none; mix-blend-mode: exclusion; }
+.wn-crosshair::before, .wn-crosshair::after { content: ''; position: absolute; background: #fff; }
+.wn-crosshair::before { left: 8px; top: 0; width: 2px; height: 18px; }
+.wn-crosshair::after { left: 0; top: 8px; width: 18px; height: 2px; }
+.wn-dig { position: absolute; left: 50%; bottom: 82px; transform: translateX(-50%); width: 180px; height: 8px; border: 1px solid #ffffff66; border-radius: 4px; overflow: hidden; background: #0008; pointer-events: none; }
+.wn-dig i { display: block; height: 100%; background: #f2f2f2; transition: width .08s linear; }
+.wn-play-hud { position: absolute; inset: 0; pointer-events: none; }
+.wn-play-hud .hotbar { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); display: flex; gap: 3px; padding: 4px; border-radius: 4px; background: #0008; pointer-events: auto; }
+.wn-play-hud .hb-slot { position: relative; width: 44px; height: 44px; padding: 2px; border: 1px solid #ffffff33; border-radius: 2px; background: #1e1e1e99; cursor: pointer; }
+.wn-play-hud .hb-slot.is-on { border-color: #fff; box-shadow: 0 0 0 1px #0009, 0 0 8px #ffffff55; }
+.wn-play-hud .hb-slot canvas { display: block; width: 38px; height: 38px; image-rendering: pixelated; }
+.wn-play-hud .hb-count { position: absolute; right: 3px; bottom: 1px; color: #fff; font: 700 11px/1 ui-monospace, monospace; text-shadow: 1px 1px 0 #000; }
+.wn-play-hud .hb-key { position: absolute; left: 3px; top: 1px; color: #ffffff77; font: 600 8px/1 ui-monospace, monospace; }
+.wn-play-hint { position: absolute; left: 50%; bottom: 72px; transform: translateX(-50%); padding: 3px 7px; border-radius: 3px; background: #0007; color: #ffffff99; font-size: 9px; white-space: nowrap; pointer-events: none; }
+.wn-play-btn.on { border-color: var(--sel-hi); color: var(--sel); }
 .wn-rail { width: 252px; flex: 0 0 252px; border-left: 1px solid var(--line); background: var(--bg-2); overflow: auto; }
 /* 世界舞台的动作轨道：底部固定高度，曲线复用外壳 .curve */
 .world-track-btn.on { background: var(--c-3); color: var(--tx); border-color: var(--sel-hi); }
@@ -880,4 +897,16 @@ input[type="range"]:hover::-webkit-slider-thumb { background: #e6e6e6; }
 .hud-xp { position: relative; width: 182px; height: 5px; margin: 4px auto 0; }
 .hud-xp img { position: absolute; inset: 0; width: 182px; height: 5px; image-rendering: pixelated; }
 .hud-compose-hint { margin-top: 6px; color: var(--tx-3); font: 8px/1.4 ui-monospace, monospace; text-align: center; }
+.hud-xp-fill { position: absolute; left: 0; top: 0; bottom: 0; overflow: hidden; }
+.hud-xp-fill img { position: absolute; left: 0; top: 0; }
+.hud-compose-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 7px; margin-top: 7px; }
+.hud-compose-fields label { display: grid; grid-template-columns: 26px 1fr 26px; align-items: center; gap: 4px; color: var(--tx-3); font-size: 8px; }
+.hud-compose-fields input[type="range"] { width: 100%; height: 12px; margin: 0; accent-color: var(--sel); }
+.hud-compose-fields b { color: var(--tx-2); font-size: 8px; font-weight: 500; text-align: right; }
+.hud-export-row { display: flex; gap: 5px; margin-bottom: 5px; }
+.hud-export { display: inline-flex; align-items: center; gap: 4px; height: 23px; padding: 0 7px; border: 1px solid var(--line-2); border-radius: 3px; background: var(--c-3); color: var(--tx-2); font-size: 8.5px; cursor: pointer; }
+.hud-export:hover { border-color: var(--tx-3); color: var(--tx); }
+.hud-export.primary { border-color: var(--sel-hi); color: var(--sel); }
+.hud-export:disabled { opacity: .45; cursor: default; }
 .hud-hint { color: var(--tx-3); font-size: 9px; line-height: 1.6; }
+.hud-shot .hud-anim { display: block; image-rendering: pixelated; }

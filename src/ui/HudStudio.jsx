@@ -7,8 +7,10 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AreaHeader } from './AreaTree.jsx';
 import { HUD_ASSETS } from '../hud/catalog.js';
 import { CONTAINER_IDS, containerSize, inventoryLayout, containerLayout } from '../hud/layout.js';
+import { buildHudCompose, buildHudDefinition } from '../hud/compose.js';
+import { buildHudPack, downloadBytes } from '../hud/pack.js';
 import {
-  Check, Copy, Grid3x3, Image as ImageIcon, Layers, Maximize2, Search, SlidersHorizontal, ZoomIn,
+  Check, Copy, Download, FileText, Grid3x3, Image as ImageIcon, Layers, Maximize2, Package, Search, SlidersHorizontal, ZoomIn,
 } from './icons.jsx';
 
 const LAYOUT_LABELS = {
@@ -58,31 +60,49 @@ function Checker({ children, mode = 'checker' }) {
   return <div className={`hud-canvas hud-bg-${mode}`}>{children}</div>;
 }
 
-function HotbarComposite() {
+function HotbarComposite({ health, food, xp, selectedSlot }) {
   const hud = './hud/gui/sprites/hud';
+  const heart = (i) => {
+    const left = Math.max(0, Math.min(20, health) - i * 2);
+    return left >= 2 ? 'full' : left === 1 ? 'half' : 'container';
+  };
+  const bite = (i) => {
+    const left = Math.max(0, Math.min(20, food) - i * 2);
+    return left >= 2 ? 'full' : left === 1 ? 'half' : 'empty';
+  };
   return (
     <div className="hud-compose">
       <div className="hud-hotbar">
         <img src={`${hud}/hotbar.png`} alt="" draggable={false} />
-        <img className="hud-hotbar-sel" src={`${hud}/hotbar_selection.png`} alt="" draggable={false} />
+        <img
+          className="hud-hotbar-sel"
+          src={`${hud}/hotbar_selection.png`}
+          alt=""
+          draggable={false}
+          style={{ left: px(selectedSlot * 20 - 1) }}
+        />
       </div>
       <div className="hud-statusline">
         <span className="hud-hearts">
           {Array.from({ length: 10 }).map((_, i) => (
-            <img key={i} src={`${hud}/heart/${i < 7 ? 'full' : 'container'}.png`} alt="" draggable={false} />
+            <img key={i} src={`${hud}/heart/${heart(i)}.png`} alt="" draggable={false} />
           ))}
         </span>
         <span className="hud-food">
           {Array.from({ length: 10 }).map((_, i) => (
-            <img key={i} src={`${hud}/${i < 8 ? 'food_full' : 'food_empty'}.png`} alt="" draggable={false} />
+            <img key={i} src={`${hud}/food_${bite(i)}.png`} alt="" draggable={false} />
           ))}
         </span>
       </div>
       <div className="hud-xp">
         <img src={`${hud}/experience_bar_background.png`} alt="" draggable={false} />
-        <img src={`${hud}/experience_bar_progress.png`} alt="" draggable={false} />
+        <span className="hud-xp-fill" style={{ width: px(Math.round(xp * 182)) }}>
+          <img src={`${hud}/experience_bar_progress.png`} alt="" draggable={false} />
+        </span>
       </div>
-      <div className="hud-compose-hint">9 格快捷栏 · 7/10 心 · 8/10 饥饿 · 经验条</div>
+      <div className="hud-compose-hint">
+        9 格快捷栏 · {Math.round(health / 2)}/10 心 · {Math.round(food / 2)}/10 饥饿 · 经验 {Math.round(xp * 100)}%
+      </div>
     </div>
   );
 }
@@ -153,6 +173,51 @@ function NineSlice({ asset, w, h, border }) {
   return <canvas ref={ref} className="hud-nine" />;
 }
 
+function AnimatedAsset({ asset, scale }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const cv = ref.current;
+    if (!cv) return undefined;
+    const anim = asset.meta?.animation;
+    const frames = anim?.frames?.length ? anim.frames : [{ index: 0, time: 1 }];
+    const frameH = anim?.height || Math.max(1, Math.floor(asset.size[1] / frames.length));
+    cv.width = asset.size[0] * scale;
+    cv.height = frameH * scale;
+    const img = new Image();
+    let raf = 0;
+    let i = 0;
+    let acc = 0;
+    let last = 0;
+    const draw = () => {
+      const g = cv.getContext('2d');
+      g.imageSmoothingEnabled = false;
+      g.clearRect(0, 0, cv.width, cv.height);
+      const frame = frames[i] || frames[0];
+      const sy = (frame.index ?? 0) * frameH;
+      g.drawImage(img, 0, sy, asset.size[0], frameH, 0, 0, cv.width, cv.height);
+    };
+    const loop = (now) => {
+      if (!last) last = now;
+      acc += now - last;
+      last = now;
+      const wait = Math.max(1, frames[i]?.time || 1) * 50;
+      if (acc >= wait) {
+        acc %= wait;
+        i = (i + 1) % frames.length;
+        draw();
+      }
+      raf = requestAnimationFrame(loop);
+    };
+    img.onload = () => {
+      draw();
+      raf = requestAnimationFrame(loop);
+    };
+    img.src = `./${asset.path}`;
+    return () => { cancelAnimationFrame(raf); img.onload = null; };
+  }, [asset.path, asset.size, asset.meta, scale]);
+  return <canvas ref={ref} className="hud-anim" />;
+}
+
 export default function HudStudio({ node, ctx }) {
   const [manifest, setManifest] = useState(null);
   const [cat, setCat] = useState('hud');
@@ -166,6 +231,12 @@ export default function HudStudio({ node, ctx }) {
   const [nineW, setNineW] = useState(140);
   const [nineH, setNineH] = useState(40);
   const [copied, setCopied] = useState(false);
+  const [health, setHealth] = useState(14);
+  const [food, setFood] = useState(16);
+  const [xp, setXp] = useState(0.45);
+  const [selectedSlot, setSelectedSlot] = useState(0);
+  const [exporting, setExporting] = useState(false);
+  const [exportMsg, setExportMsg] = useState('');
 
   useEffect(() => {
     let alive = true;
@@ -209,6 +280,35 @@ export default function HudStudio({ node, ctx }) {
     setTimeout(() => setCopied(false), 1200);
   };
 
+  const exportPack = async (scope) => {
+    if (exporting) return;
+    const list = scope === 'category' ? all.filter((a) => a.cat === cat) : [selected];
+    if (!list.length) return;
+    setExporting(true);
+    setExportMsg('打包中…');
+    try {
+      const out = await buildHudPack(list, { name: scope === 'category' ? `mccs-hud-${cat}` : `mccs-hud-${base(selected.path)}` });
+      downloadBytes(out.zip, `${out.name}.zip`);
+      setExportMsg(`已生成 ${out.count} 个资产 · ${(out.bytes / 1024).toFixed(1)} KB`);
+    } catch (e) {
+      setExportMsg(`导出失败：${e.message || e}`);
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const exportDefinition = () => {
+    const def = buildHudDefinition({ asset: selected, layout, nine, nineWidth: nineW, nineHeight: nineH });
+    downloadBytes(new TextEncoder().encode(JSON.stringify(def, null, 2)), `mccs-hud-${base(selected.path)}.json`, 'application/json');
+    setExportMsg('已导出九宫格 / 槽位定义 JSON');
+  };
+
+  const exportCompose = () => {
+    const compose = buildHudCompose({ asset: selected, layout, health, food, xp, selectedSlot });
+    downloadBytes(new TextEncoder().encode(JSON.stringify(compose, null, 2)), 'mccs-hud-compose.json', 'application/json');
+    setExportMsg('已导出 9 格快捷栏 / 状态条组合 JSON');
+  };
+
   useEffect(() => {
     window.__hudStudio = {
       count: all.length,
@@ -225,6 +325,10 @@ export default function HudStudio({ node, ctx }) {
         if (!a) return false;
         pick(a);
         return true;
+      },
+      exportSelected: async () => {
+        const out = await buildHudPack([selected], { name: `mccs-hud-${base(selected.path)}` });
+        return { count: out.count, bytes: out.bytes };
       },
     };
     return () => { delete window.__hudStudio; };
@@ -258,8 +362,11 @@ export default function HudStudio({ node, ctx }) {
   const isScreen = selected.kind === 'screen' && (!!layout || (selected.size[0] === 256 && selected.size[1] === 256));
   const cropW = layout?.w || 176;
   const cropH = layout?.h || 166;
-  const shotW = (isScreen && crop ? cropW : selected.size[0]) * scale;
-  const shotH = (isScreen && crop ? cropH : selected.size[1]) * scale;
+  const animH = anim?.height || (anim ? Math.max(1, Math.floor(selected.size[1] / (anim.frames?.length || 1))) : selected.size[1]);
+  const previewW = isScreen && crop ? cropW : selected.size[0];
+  const previewH = isScreen && crop ? cropH : (anim ? animH : selected.size[1]);
+  const shotW = previewW * scale;
+  const shotH = previewH * scale;
 
   return (
     <div className="hud-studio">
@@ -322,7 +429,7 @@ export default function HudStudio({ node, ctx }) {
           <div className="hud-stagehd">
             <span className="hud-stage-name">{label(selected)}</span>
             <span className="hud-chip">{CATS.find((c) => c.id === selected.cat)?.name || selected.cat}</span>
-            <span className="mono hud-stage-dim">{selected.size[0]}×{selected.size[1]}px</span>
+            <span className="mono hud-stage-dim">{selected.size[0]}×{anim ? animH : selected.size[1]}px{anim ? ` · ${anim.frames?.length || '?'} 帧` : ''}</span>
             <span className="grow" />
             <div className="hud-zoom">
               <button type="button" title="缩小" onClick={() => setScale((s) => Math.max(1, s - 1))}>−</button>
@@ -355,6 +462,8 @@ export default function HudStudio({ node, ctx }) {
               <div className="hud-shot" style={{ width: px(shotW), height: px(shotH) }}>
                 {isScreen && crop && activeKey.startsWith('chest_') && layout ? (
                   <ContainerImage asset={selected} layout={layout} screenKey={activeKey} scale={scale} />
+                ) : anim ? (
+                  <AnimatedAsset asset={selected} scale={scale} />
                 ) : (
                   <img
                     src={`./${selected.path}`}
@@ -382,7 +491,7 @@ export default function HudStudio({ node, ctx }) {
                 ) : null}
               </div>
             </div>
-            <div className="hud-axis"><span>0</span><span>{isScreen && crop ? cropW : selected.size[0]}</span></div>
+            <div className="hud-axis"><span>0</span><span>{previewW} × {previewH}</span></div>
           </Checker>
 
           <div className="hud-stagefoot">
@@ -428,7 +537,34 @@ export default function HudStudio({ node, ctx }) {
 
           <section className="hud-sec">
             <h4><Layers size={11} /> 快捷栏组合</h4>
-            <HotbarComposite />
+            <HotbarComposite health={health} food={food} xp={xp} selectedSlot={selectedSlot} />
+            <div className="hud-compose-fields">
+              <label>心 <input type="range" min={0} max={20} step={1} value={health} onChange={(e) => setHealth(+e.target.value)} /><b className="mono">{health}</b></label>
+              <label>饥饿 <input type="range" min={0} max={20} step={1} value={food} onChange={(e) => setFood(+e.target.value)} /><b className="mono">{food}</b></label>
+              <label>经验 <input type="range" min={0} max={1} step={0.01} value={xp} onChange={(e) => setXp(+e.target.value)} /><b className="mono">{Math.round(xp * 100)}%</b></label>
+              <label>选中 <input type="range" min={0} max={8} step={1} value={selectedSlot} onChange={(e) => setSelectedSlot(+e.target.value)} /><b className="mono">{selectedSlot + 1}</b></label>
+            </div>
+          </section>
+
+          <section className="hud-sec">
+            <h4><Package size={11} /> 导出</h4>
+            <div className="hud-export-row">
+              <button type="button" className="hud-export primary" onClick={() => exportPack('selected')} disabled={exporting}>
+                <Download size={11} /> 所选 zip
+              </button>
+              <button type="button" className="hud-export" onClick={() => exportPack('category')} disabled={exporting || !counts[cat]}>
+                <Package size={11} /> 当前分类
+              </button>
+            </div>
+            <div className="hud-export-row">
+              <button type="button" className="hud-export" onClick={exportCompose}>
+                <Layers size={11} /> 组合 JSON
+              </button>
+              <button type="button" className="hud-export" onClick={exportDefinition}>
+                <FileText size={11} /> 定义 JSON
+              </button>
+            </div>
+            <p className="hud-hint">{exportMsg || '资源包按 jar 内 assets/minecraft/textures/gui 路径写回；mcmeta 一并带上。'}</p>
           </section>
 
           <section className="hud-sec">

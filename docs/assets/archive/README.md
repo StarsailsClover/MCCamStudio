@@ -21,6 +21,8 @@ without losing earlier visual states.
   browser and nine-slice preview.
 - `alpha.50/` — the two HUD shots (`hud.png`, `hud-container.png`) from before the
   `alpha.54` expanded container family merged into the unified shell.
+- `alpha.55/` — the four HUD shots (`hud.png`, `hud-container.png`, `hud-villager.png`,
+  `hud-chest3.png`) from before the `alpha.56` HUD export / animation / compose controls.
 - `alpha.36/` — the seventeen screenshots from `26.2.0-alpha.36`, kept before the
   `26.2.0-alpha.38` screenshot refresh.
 - `alpha.34/` — the ten main screenshots from `26.2.0-alpha.34`, kept before the

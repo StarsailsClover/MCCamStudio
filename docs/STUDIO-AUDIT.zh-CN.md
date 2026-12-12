@@ -1,6 +1,6 @@
-# Studio 完成度审计 · `26.2.0-alpha.46`
+# Studio 完成度审计 · `26.2.0-alpha.56`
 
-审计时间：2026-12-11 · 分支 `v26.1` · 审计对象：**ItemStudio / CubeStudio / EntityStudio**
+审计时间：2026-12-12 · 分支 `v26.1` · 审计对象：**ItemStudio / CubeStudio / EntityStudio**（HUDStudio 的 alpha.56 导出/动画见 `docs/HUDSTUDIO.zh-CN.md`）
 
 这份文档只回答一件事：三个 Studio 现在**能打开什么、不能打开什么、哪些是已知缺口**。
 数字由 `npm run studio:coverage` 从 `public/item/items.json`、`public/world/blocks.min.json`

@@ -1,8 +1,8 @@
 # HUDStudio 锚点
 
-状态：**H1 资产真值、H2 快捷栏 + 玩家物品栏、H3 状态条/准星、H3.6 全部标准容器 + 熔炉进度、H3.7 马/鹦鹉螺坐骑容器完成**。写于 2026-12-12，基线 `26.2.0-alpha.55`。
+状态：**H1 资产真值、H2 快捷栏 + 玩家物品栏、H3 状态条/准星、H3.6 全部标准容器 + 熔炉进度、H3.7 马/鹦鹉螺坐骑容器、H5 资源包/组合定义导出完成**。写于 2026-12-12，基线 `26.2.0-alpha.56`。
 
-当前已落地：`public/hud/gui/**`（572 PNG / 55 mcmeta / 48 个九宫格）、`public/hud/assets.json`、`src/hud/catalog.js`（29 条人工命名）、`public/hud/curated.json`、`src/ui/HudStudio.jsx`（UI 线第八工作区），以及 H2 的 `src/hud/layout.js` / `assets.js` / `draw.js` 与独立验收页 `hud.html`。H3 已落生命/护甲/饥饿/氧气/经验条与准星；H3.6 已补齐 26 个标准容器 id 的布局与背景绘制（含熔炉燃烧/烧炼进度），H3.7 补马/鹦鹉螺坐骑容器，合计 28 个 id。UI 工作区的槽位蒙版已改为消费上游 `inventoryLayout()` / `containerLayout()`，不再保留第二套坐标。未落地：`compose.js`、`pack.js`、资源包导出；九宫格已有拉伸预览，但还不能导出拉伸后的九宫格定义。
+当前已落地：`public/hud/gui/**`（572 PNG / 55 mcmeta / 48 个九宫格）、`public/hud/assets.json`、`src/hud/catalog.js`（29 条人工命名）、`public/hud/curated.json`、`src/ui/HudStudio.jsx`（UI 线第八工作区），以及 H2 的 `src/hud/layout.js` / `assets.js` / `draw.js` 与独立验收页 `hud.html`。H3 已落生命/护甲/饥饿/氧气/经验条与准星；H3.6 已补齐 26 个标准容器 id 的布局与背景绘制（含熔炉燃烧/烧炼进度），H3.7 补马/鹦鹉螺坐骑容器，合计 28 个 id。UI 工作区的槽位蒙版已改为消费上游 `inventoryLayout()` / `containerLayout()`，不再保留第二套坐标。H5 已落地 `src/hud/compose.js` / `src/hud/pack.js`：所选资产或当前分类可导出原版路径资源包（PNG + .mcmeta），九宫格/槽位/动画元数据可导出定义 JSON，9 格快捷栏与状态条可导出组合 JSON；动画资产已从只显示首帧改为按帧表循环播放。
 
 HUDStudio 是第四条资产线：把 26.4 的 HUD、物品栏/容器界面、原版控件从客户端资源里取出，
 做成可预览、可组合、可导出的 2D GUI 资产。**不是玩法线**，也不接管 UI 线的外壳与交互。
@@ -107,6 +107,8 @@ scripts/hud-manifest.mjs    # catalog.js → curated.json
 src/hud/layout.js           # 快捷栏 / 物品栏原版坐标
 src/hud/assets.js           # manifest + 懒加载
 src/hud/draw.js             # drawHotbar / drawInventory / drawStatus / drawHud
+src/hud/compose.js          # 9 格快捷栏 + 状态条 + 槽位定义 JSON
+src/hud/pack.js             # PNG + .mcmeta → 原版路径资源包 zip
 hud.html                    # H2 独立资产/坐标验收页（不是统一外壳）
 ```
 
@@ -170,7 +172,7 @@ drawHud(ctx, state)        // 快捷栏 + 状态条组合
 - 全量资产浏览器已接 `assets.json`：HUD 84 / 容器 155 / 控件 135 / 其他 198，支持搜索和整数倍预览。
 - UI 工作区消费同一套布局：物品栏 46 槽；H3.6/H3.7 的 28 个容器 id 全部可出槽位蒙版（箱子 1–6 行、熔炉家族、漏斗、信标、村民交易等）；槽位按 `all` 画 18×18 底框，物品区仍是 16×16。
 - 容器裁切按可见高度：工作台/熔炉 176×166、generic_54 176×222、潜影盒 176×167；九宫格在 Canvas 上按 2× 最近邻拉伸预览。
-- 槽位坐标仍只来自 `layout.js`，UI 不复制常量；拖拽物品、读写 NBT、资源包导出仍未做。
+- 槽位坐标仍只来自 `layout.js`，UI 不复制常量；拖拽物品、读写 NBT 仍未做；资源包导出见 H5。
 
 用法：
 
@@ -235,10 +237,13 @@ drawHotbar(ctx, { assets, guiWidth: 320, guiHeight: 240, selectedSlot: 2 });
 - 按钮/输入框/滑块/页签；Boss 条、效果图标、Toast、定位条、旁观者。
 - 九宫格与 tint 在这层统一，不在每个界面里重复写。
 
-### H5 导出与交接
+### H5 导出与交接（已完成，alpha.56）
 
+- `src/hud/pack.js` 把当前选中资产或当前分类按 jar 内 `assets/minecraft/textures/gui/**` 路径写回 zip；`pack.mcmeta` / `README.txt` 齐全，九宫格 `gui.scaling` 与动画 `animation` 写进同名 `.mcmeta`。
+- `src/hud/compose.js` 输出 `mccs:hud-compose@1`（9 格快捷栏、心/饥饿 full|half|empty、经验、选中槽、容器槽位）和 `mccs:hud-definition@1`（九宫格 border、预览尺寸、动画、槽位）。
+- UI 右栏「导出」提供所选 zip / 当前分类 zip / 组合 JSON / 定义 JSON 四个入口；组合滑杆可改心、饥饿、经验、选中槽。
+- `scripts/hud-compose-test.mjs` 在 node 里校验组合规则、容器槽位、九宫格定义与 zip 条目/CRC；`ui:assert` 会真实 fetch 选中的 hotbar 并打一次 zip。
 - `npm run hud:assets` 生成资产清单；`npm run hud:shot` 出固定样例截图。
-- UI 线消费 `public/hud/assets.json` + `src/hud/layout.js`；不复制贴图、不另写坐标。
 - 资源包导出只在资产层做，不把 HUDStudio 的预览状态写进包。
 
 ## 7. 验收
@@ -264,11 +269,11 @@ drawHotbar(ctx, { assets, guiWidth: 320, guiHeight: 240, selectedSlot: 2 });
 
 - 第八工作区「界面」：`src/ui/HudStudio.jsx`，左栏全量 572 项资产（HUD 84 / 容器 155 / 控件 135 / 其他 198），带搜索；中间像素预览（棋盘/深/浅底、1–8×）；容器 `screen` 资产可切「裁可见区 / 全景」，裁切只取左上 blit 区，尺寸按布局自适应（176×166、176×222、176×167、230×219、276×166 等）。
 - 槽位蒙版直接消费 `inventoryLayout()` / `containerLayout()`：物品栏 46、工作台 46、熔炉 39、箱子 54 90、潜影盒 63、漏斗 41、信标 37、村民交易 39；`18×18` 底框 + `16×16` 物品区，不再维护第二套坐标。布局层 28 个 id 全有坐标；UI 已补「布局」选择器：generic_54 可切 `chest_1..chest_6`，dispenser 可切 `dropper`，villager 映射 `merchant`。箱子少于 6 行时按 Screen 两段 blit（顶段 `rows*18+17` + 玩家区），不再直接裁整张 generic_54。
-- 右栏属性、九宫格/动画元数据、快捷栏组合与使用约定；`__hudStudio.select(id)` 可跨分类选资产，`selectLayout(id)` 可切箱子行数/投掷器，`layout()` 返回当前容器的 `w/h/slots`。
+- 右栏属性、九宫格/动画元数据、快捷栏组合、导出与使用约定；快捷栏组合改为真实状态（心/饥饿/经验/选中槽滑杆），动画资产用 Canvas 按 `.mcmeta` 帧表循环；`__hudStudio.select(id)` 可跨分类选资产，`selectLayout(id)` 可切箱子行数/投掷器，`layout()` 返回当前容器的 `w/h/slots`，`exportSelected()` 可无下载地产出一个 zip 供验收。
 - 29 条人工命名在 `src/hud/catalog.js`，按 jar 内 `source` 对齐全量 manifest；其余资产回退到文件名。
 - 入口接线：`src/state/layout.js`（`界面` → `hud`）、`TopBar`、`AreaTree`、`App.jsx`。
-- 回归：`scripts/ui-assert.mjs` 新增「界面」用例（4 分类、≥80 行、236/286 双栏、364px 预览、画布高）。
-- 截图：`docs/assets/hud.png`（HUD 资产浏览器）、`docs/assets/hud-container.png`（箱子 54，176×222 + 90 槽位）、`docs/assets/hud-villager.png`（村民交易，276×166 + 39 槽位）、`docs/assets/hud-chest3.png`（箱子 3 行，176×168 + 63 槽位，两段 blit），均 1440×900、alpha.55；alpha.50 旧图归档在 `docs/assets/archive/alpha.50/`。
+- 回归：`scripts/ui-assert.mjs` 的「界面」用例覆盖 4 分类、≥80 行、236/286 双栏、364px 预览、画布高、4 个导出按钮、4 个组合滑杆、10 颗心、动画 canvas 28×20，并真实 fetch 选中 hotbar 打一次 zip。
+- 截图：`docs/assets/hud.png`（HUD 资产浏览器）、`docs/assets/hud-container.png`（箱子 54，176×222 + 90 槽位）、`docs/assets/hud-villager.png`（村民交易，276×166 + 39 槽位）、`docs/assets/hud-chest3.png`（箱子 3 行，176×168 + 63 槽位，两段 blit）、`docs/assets/hud-export.png`（导出区 + 组合滑杆）、`docs/assets/hud-anim.png`（2 帧定位箭头），均 1440×900、alpha.56；alpha.55 旧图归档在 `docs/assets/archive/alpha.55/`。
 - 资产清单：`public/hud/assets.json`（`npm run hud:assets`）；精选清单 `public/hud/curated.json`（`npm run hud:curated`）。
 
 ## 10. 交接给 UI 线

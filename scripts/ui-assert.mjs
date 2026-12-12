@@ -243,6 +243,9 @@ for (const c of CASES) {
       hudPropsW: w('.hud-props'),
       hudPreviewW: w('.hud-preview img'),
       hudCanvasH: h('.hud-canvas'),
+      hudExports: document.querySelectorAll('.hud-export').length,
+      hudSliders: document.querySelectorAll('.hud-compose-fields input[type="range"]').length,
+      hudComposeHearts: document.querySelectorAll('.hud-compose .hud-hearts img').length,
       worldBackend: window.__worldNative?.().backend || '',
       worldSections: document.querySelectorAll('.wn-sec').length,
       worldLegacy: !!document.querySelector('.world-legacy'),
@@ -418,6 +421,9 @@ for (const c of CASES) {
     if (res.hudPropsW !== 286) fails.push(`HUD 右栏 ${res.hudPropsW}≠286`);
     if (res.hudPreviewW !== 364) fails.push(`HUD 预览宽 ${res.hudPreviewW}≠364`);
     if (res.hudCanvasH < 300) fails.push(`HUD 画布高 ${res.hudCanvasH}<300`);
+    if (res.hudExports !== 4) fails.push(`HUD 导出按钮 ${res.hudExports}≠4`);
+    if (res.hudSliders !== 4) fails.push(`HUD 组合滑杆 ${res.hudSliders}≠4`);
+    if (res.hudComposeHearts !== 10) fails.push(`HUD 组合心数 ${res.hudComposeHearts}≠10`);
     const hudCrop = await page.evaluate(async () => {
       const ok = window.__hudStudio?.select('mccs:gui/container/inventory');
       await new Promise((r) => setTimeout(r, 350));
@@ -490,6 +496,26 @@ for (const c of CASES) {
     if (!hudNine.exists) fails.push('HUD 九宫格画布没挂上');
     else if (hudNine.w !== 280 || hudNine.h !== 76) fails.push(`HUD 九宫格画布 ${hudNine.w}×${hudNine.h}≠280×76`);
     else if (hudNine.painted < 1000) fails.push(`HUD 九宫格像素 ${hudNine.painted}<1000`);
+
+    /* 资源包导出走真实 fetch：选中 hotbar 应能读 PNG 并打出一个 zip */
+    const hudPack = await page.evaluate(async () => {
+      try {
+        const out = await window.__hudStudio?.exportSelected?.();
+        return out ? { ok: true, ...out } : { ok: false, why: 'no hook' };
+      } catch (e) { return { ok: false, why: String(e?.message || e) }; }
+    });
+    if (!hudPack.ok) fails.push(`HUD 资源包导出失败：${hudPack.why}`);
+    else if (hudPack.count !== 1 || hudPack.bytes < 200) fails.push(`HUD 资源包 ${hudPack.count} 项 / ${hudPack.bytes}B 太小`);
+
+    /* 动画资产不再只看首帧：canvas 高度应是单帧高，且循环播放 */
+    const hudAnim = await page.evaluate(async () => {
+      const ok = window.__hudStudio?.select('minecraft:hud/locator_bar_arrow_down');
+      await new Promise((r) => setTimeout(r, 350));
+      const cv = document.querySelector('.hud-anim');
+      return { ok, exists: !!cv, w: cv?.width || 0, h: cv?.height || 0 };
+    });
+    if (!hudAnim.ok || !hudAnim.exists) fails.push('HUD 动画预览没挂上');
+    else if (hudAnim.w !== 28 || hudAnim.h !== 20) fails.push(`HUD 动画画布 ${hudAnim.w}×${hudAnim.h}≠28×20`);
     await page.evaluate(() => window.__hudStudio?.select('minecraft:hud/hotbar'));
   }
   if (c.ws === '世界') {
@@ -502,6 +528,43 @@ for (const c of CASES) {
     if (res.worldLegacy) fails.push('世界页仍挂着旧 WorldApp 入口（已停止支持）');
     if (!res.worldVideoInput || !res.worldVoiceInput) fails.push('世界动作区缺视频/语音入口');
     if (!res.worldActionSection) fails.push('世界动作区没挂上');
+
+    /* 原生操控：载入世界后进入 play，控制器要真的挂上并推动角色；退出后要清理 */
+    await page.evaluate(() => {
+      if (!window.__worldNative?.().stats) {
+        [...document.querySelectorAll('.wn-btn')].find((b) => b.textContent.includes('载入世界'))?.click();
+      }
+    });
+    await page.waitForFunction('window.__worldNative && window.__worldNative().stats', { timeout: 120000 });
+    const play = await page.evaluate(async () => {
+      const btn = document.querySelector('.wn-play-btn');
+      if (!btn || btn.disabled) return { ok: false };
+      btn.click();
+      await new Promise((r) => setTimeout(r, 700));
+      const pad = window.__wnPad;
+      const a = pad?.body?.pos?.slice?.() || null;
+      pad?.setKey('KeyW', true);
+      await new Promise((r) => setTimeout(r, 420));
+      pad?.setKey('KeyW', false);
+      const b = pad?.body?.pos?.slice?.() || null;
+      const state = {
+        ok: true, play: window.__worldNative?.().play, pad: !!pad,
+        slots: document.querySelectorAll('.wn-stage .hb-slot').length,
+        cross: !!document.querySelector('.wn-crosshair'),
+        moved: a && b ? Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) : 0,
+      };
+      btn.click();
+      await new Promise((r) => setTimeout(r, 250));
+      return { ...state, disposed: !window.__wnPad, off: window.__worldNative?.().play };
+    });
+    if (!play.ok) fails.push('世界操控按钮不可用');
+    else {
+      if (!play.play || !play.pad) fails.push(`世界操控未挂控制器 play=${play.play} pad=${play.pad}`);
+      if (play.slots !== 9) fails.push(`操控快捷栏 ${play.slots}≠9`);
+      if (!play.cross) fails.push('操控准星没挂上');
+      if (play.moved < 0.2) fails.push(`W 键位移 ${play.moved.toFixed(2)}<0.2`);
+      if (!play.disposed || play.off) fails.push(`退出操控未清理 pad=${play.disposed} off=${play.off}`);
+    }
     writeTestWav('out/test-voice.wav');
     const voiceInput = await page.$('.wn-file input[accept="audio/*"]');
     if (voiceInput) {
