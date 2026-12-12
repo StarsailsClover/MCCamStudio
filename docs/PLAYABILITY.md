@@ -147,7 +147,8 @@ Block items are now recognised from the full 26.4 block-state list (`src/assets/
 Doors place as a pair: the lower half comes from `DoorBlock.getStateForPlacement` (facing = player look, hinge from
 `getHinge`'s solid-block balance plus the click half), the upper half copies it with `half=upper`, and a failed upper
 placement rolls the lower half back. Right-clicking a door, trapdoor or fence gate toggles `open` before any placement
-(`Block.use` comes before `BlockItem`), and breaking one half removes the other. Beds are still rejected — their
+(`Block.use` comes before `BlockItem`), and breaking one half removes the other. A closed door/trapdoor/gate counts as a
+full blocking cube for movement and a open one does not — the thin collision shape is not modelled yet. Beds are still rejected — their
 `BedBlock` occupancy/head rules are not ported yet.
 
 Stair corners follow `StairBlock.getStairsShape`: the stair behind (towards `facing`) and the stair in front (away from
