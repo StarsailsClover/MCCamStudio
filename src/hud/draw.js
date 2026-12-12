@@ -6,7 +6,7 @@
  */
 //    GitHub@StarsailsClover
 import {
-  hotbarLayout, inventoryLayout, containerLayout, statusLayout as layoutStatus,
+  hotbarLayout, inventoryLayout, containerLayout, creativeLayout, statusLayout as layoutStatus,
   heartSprite as heartId, foodSprite as foodId, armorSprite as armorId, airSprite as airId,
 } from './layout.js';
 
@@ -352,6 +352,60 @@ function drawFurnaceProgress(ctx, assets, layout, litProgress, burnProgress) {
  * H3 容器族：标准容器背景 + 槽位 + 熔炉家族进度。
  * 物品图标仍由调用方传入；进度是样例状态，不计算烧炼规则。
  */
+export function drawCreativeInventory(ctx, {
+  assets,
+  guiWidth = 320,
+  guiHeight = 240,
+  selectedTab = 0,
+  scroll = 0,
+  items = {},
+  tabIcons = {},
+  labels = {},
+  searchText = '',
+} = {}) {
+  if (!assets) throw new Error('drawCreativeInventory: assets required');
+  const L = creativeLayout(guiWidth, guiHeight, { selectedTab, scroll });
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+
+  const drawTab = (tab) => {
+    const b = tab.button;
+    ctx.drawImage(assets.get(tab.sprite), b.x, b.y, b.w, b.h);
+    const icon = imageOf(tabIcons[tab.id] ?? tabIcons[tab.index]);
+    if (icon) ctx.drawImage(icon, b.x + 5, b.y + (tab.row === 'top' ? 9 : 7), 16, 16);
+  };
+  // 原版顺序：未选中 tab -> 选中 tab 的背景 -> 选中 tab；背景会盖住 tab 与屏幕重叠的 4 px。
+  for (const tab of L.tabs.all) if (!tab.selected) drawTab(tab);
+  ctx.drawImage(assets.get(L.texture), 0, 0, L.w, L.h, L.x, L.y, L.w, L.h);
+  drawTab(L.selectedTab);
+
+  if (L.selectedTab.scrollable) {
+    const id = L.scrollbar.enabled
+      ? 'minecraft:container/creative_inventory/scroller'
+      : 'minecraft:container/creative_inventory/scroller_disabled';
+    ctx.drawImage(assets.get(id), L.scrollbar.x, L.scrollbar.thumbY, L.scrollbar.w, L.scrollbar.h);
+  }
+
+  ctx.font = '8px "MC Bitmap", "MC Unifont", monospace';
+  ctx.textBaseline = 'top';
+  if (L.title) {
+    ctx.fillStyle = '#404040';
+    ctx.fillText(labels.title || L.selectedTab.title, L.title[0], L.title[1]);
+  }
+  if (L.searchBox.visible) {
+    const text = searchText || labels.search || 'Search Items';
+    ctx.fillStyle = searchText ? '#ffffff' : '#7f7f7f';
+    ctx.fillText(text, L.searchBox.x + 4, L.searchBox.y + 1);
+  }
+
+  for (const s of L.all) {
+    const img = imageOf(items[s.id]);
+    if (img) ctx.drawImage(img, s.x, s.y, s.w, s.h);
+  }
+  ctx.restore();
+  return L;
+}
+
 export function drawContainer(ctx, {
   assets,
   screenId = 'crafting_table',

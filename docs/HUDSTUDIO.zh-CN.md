@@ -1,6 +1,6 @@
 # HUDStudio 锚点
 
-状态：**H1 资产真值、H2 快捷栏 + 玩家物品栏、H3 状态条/准星、H3.6 全部标准容器 + 熔炉进度、H3.7 马/鹦鹉螺坐骑容器完成**。写于 2026-12-12，基线 `26.2.0-alpha.55`。
+状态：**H1 资产真值、H2 快捷栏 + 玩家物品栏、H3 状态条/准星、H3.6 全部标准容器 + 熔炉进度、H3.7 马/鹦鹉螺坐骑容器、H3.8 创造模式物品栏、H4.0 基础控件完成**。写于 2026-12-12，基线 `26.2.0-alpha.56`。
 
 当前已落地：`public/hud/gui/**`（572 PNG / 55 mcmeta / 48 个九宫格）、`public/hud/assets.json`、`src/hud/catalog.js`（29 条人工命名）、`public/hud/curated.json`、`src/ui/HudStudio.jsx`（UI 线第八工作区），以及 H2 的 `src/hud/layout.js` / `assets.js` / `draw.js` 与独立验收页 `hud.html`。H3 已落生命/护甲/饥饿/氧气/经验条与准星；H3.6 已补齐 26 个标准容器 id 的布局与背景绘制（含熔炉燃烧/烧炼进度），H3.7 补马/鹦鹉螺坐骑容器，合计 28 个 id。UI 工作区的槽位蒙版已改为消费上游 `inventoryLayout()` / `containerLayout()`，不再保留第二套坐标。未落地：`compose.js`、`pack.js`、资源包导出；九宫格已有拉伸预览，但还不能导出拉伸后的九宫格定义。
 
@@ -213,7 +213,7 @@ drawHotbar(ctx, { assets, guiWidth: 320, guiHeight: 240, selectedSlot: 2 });
   - 进度：24×16，`pixels=ceil(burn*24)`，自左向右裁剪；dest `(x+79, y+34)`。
   - 三个炉子分别使用 `minecraft:container/{furnace,blast_furnace,smoker}/...` sprite。
 - `hud.html` 的「容器」模式扩成 28 项选择，并带燃烧/烧炼滑杆；截图覆盖熔炉、漏斗、信标、商人、锻造台、酿造台等。
-- 仍未做：创造模式物品栏、信标效果标签与按钮、商人交易列表、容器内文字输入框；坐骑的实体预览与马/鹦鹉螺自定义名称见 H3.7。
+- 仍未做：信标效果标签与按钮、商人交易列表、容器内文字输入框；坐骑的实体预览与马/鹦鹉螺自定义名称见 H3.7。
 
 ### H3.7 马 / 鹦鹉螺坐骑容器（已完成，alpha.55）
 
@@ -230,10 +230,36 @@ drawHotbar(ctx, { assets, guiWidth: 320, guiHeight: 240, selectedSlot: 2 });
 - 左侧黑色区域是原版实体预览区；HUDStudio 只画容器资产，不画实体/假马，实体渲染留给实体线。
 - 未做：坐骑自定义显示名（当前用 `Horse` / `Nautilus` 占位）、真实 `inventoryColumns` 由玩法状态驱动、坐骑属性面板。
 
+### H3.8 创造模式物品栏（已完成，alpha.56）
+
+- 源码依据 26.4 `CreativeModeInventoryScreen` / `ItemPickerMenu` / `CreativeModeTabs`：
+  - 背景 195×136；物品格 5×9，从 `(9,18)` 起、步进 18；玩家快捷栏 `(9,112)`。
+  - 顶栏 `y=-28`、底栏 `y=132`；tab 26×32、间距 1，左组从 `leftPos` 排、右组从 `leftPos+195-rightWidth` 排。
+  - 14 个 tab：顶部 Building Blocks/Colored Blocks/Natural Blocks/Functional Blocks/Redstone Blocks，右侧 Hotbar/Search；
+    底部 Tools & Utilities/Combat/Food & Drinks/Ingredients/Spawn Eggs，右侧 Operator Utilities/Inventory。
+  - 滚动条 `(175,18)` 12×15，轨道高 112，thumb y = `18 + (112-15)*scroll`。
+  - 搜索框 `(82,6)` 80×9，仅 search tab 可见；背景图 `tab_item_search` 已烘焙输入框。
+  - Inventory tab 的 41 个槽：四护甲 `(54,6)/(54,33)/(81,6)/(81,33)`、副手 `(35,20)`、主背包 3×9 `(9,54)`、快捷栏 `(9,112)`。
+- `creativeLayout(guiWidth, guiHeight, { selectedTab = 0, scroll = 0 })`：
+  返回 `tabs`、`selectedTab`、`texture`、`title`、`searchBox`、`scrollbar`、`grid`、`hotbar`、`all`。
+- `drawCreativeInventory(ctx, { assets, selectedTab, scroll, items, tabIcons, searchText })`：
+  - 先画未选中 tab，再画选中 tab 的背景，最后画选中 tab；背景会盖住 tab 与屏幕重叠的 4 px。
+  - 背景按 tab 切换 `tab_items` / `tab_item_search` / `tab_inventory`。
+  - `tabIcons` 是调用方传入的 16×16 图标（ItemStudio/UI 线），HUD 层不伪造物品图标。
+  - 不实现搜索过滤、物品内容、拖拽；这些归玩法/UI 线。
+- `hud.html` 容器模式新增 `creative`，带 14 tab 下拉与滚动滑杆；截图 `out/hud-creative*.png`。
+
+
 ### H4 控件与叠加层
 
-- 按钮/输入框/滑块/页签；Boss 条、效果图标、Toast、定位条、旁观者。
-- 九宫格与 tint 在这层统一，不在每个界面里重复写。
+- H4.0 已落 `src/hud/widgets.js`：
+  - `drawNineSlice` 直接读 manifest 的 `meta.gui.scaling.border`（数字或 left/top/right/bottom 对象）。
+  - Button 200×20，`widget/button{,_highlighted,_disabled}`，border=3；文字居中。
+  - EditBox 200×20，`widget/text_field{,_highlighted}`，border=1；文本起点 `x+4`、垂直居中，提示色 `0x707070`、正文色 `0xE0E0E0`。
+  - Slider 200×20，`widget/slider{,_highlighted}`；handle 8×20，x=`x + floor(value*(w-8))`。
+  - Checkbox 20×20 四态；`widgetShowcaseLayout` / `drawWidgetShowcase` 给独立验收页用。
+- `hud.html` 新增「控件」模式，宽度 80–280 与聚焦开关；截图 `out/hud-widgets.png`。
+- 未做：Boss 条、效果图标、Toast、定位条、旁观者；页签/滚动列表的通用控件；文本输入/焦点/点击。
 
 ### H5 导出与交接
 
@@ -252,7 +278,7 @@ drawHotbar(ctx, { assets, guiWidth: 320, guiHeight: 240, selectedSlot: 2 });
 
 ## 8. 风险与边界
 
-- **坐标已落盘**：`public/hud/`、`assets.json` 与 `src/hud/layout.js` 已可用；H2 覆盖快捷栏与玩家物品栏，H3.6 覆盖 26 个标准容器与三个炉子的进度，H3.7 覆盖马/鹦鹉螺坐骑容器。
+- **坐标已落盘**：`public/hud/`、`assets.json` 与 `src/hud/layout.js` 已可用；H2 覆盖快捷栏与玩家物品栏，H3.6 覆盖 26 个标准容器与三个炉子的进度，H3.7 覆盖马/鹦鹉螺坐骑容器，H3.8 覆盖创造模式物品栏，H4.0 覆盖基础控件。
 - **GUI 缩放**：窗口尺寸、GUI scale、设备像素比三者混用会得到「看起来差不多但差 1 px」的结果；
   统一在 GUI 像素层算，最后只做整数放大。
 - **容器不只是贴图**：槽位、标题、玩家背包区、按钮都有原版坐标；只抽 PNG 不做布局等于没做。

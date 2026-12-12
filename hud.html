@@ -31,6 +31,7 @@
             <button type="button" data-mode="hotbar">快捷栏</button>
             <button type="button" data-mode="inventory">物品栏</button>
             <button type="button" data-mode="container">容器</button>
+            <button type="button" data-mode="widgets">控件</button>
           </div>
         </section>
 
@@ -59,6 +60,9 @@
               <option value="dropper">投掷器</option>
               <option value="brewing_stand">酿造台</option>
             </optgroup>
+            <optgroup label="创造模式">
+              <option value="creative">创造模式物品栏</option>
+            </optgroup>
             <optgroup label="坐骑">
               <option value="horse">马 / 羊驼</option>
               <option value="nautilus">鹦鹉螺</option>
@@ -82,11 +86,25 @@
             <label class="hud-row" for="burn"><span>烧炼</span><output id="burn-out">0.45</output></label>
             <input id="burn" type="range" min="0" max="1" step="0.01" value="0.45" />
           </div>
+          <div id="creative-controls" hidden>
+            <label class="hud-row" for="creative-tab"><span>标签页</span></label>
+            <select id="creative-tab"></select>
+            <label class="hud-row" for="creative-scroll"><span>滚动</span><output id="creative-scroll-out">0.00</output></label>
+            <input id="creative-scroll" type="range" min="0" max="1" step="0.01" value="0" />
+          </div>
           <div id="horse-controls" hidden>
             <label class="hud-row" for="storage"><span>储物列</span><output id="storage-out">5</output></label>
             <input id="storage" type="range" min="0" max="5" step="1" value="5" />
           </div>
           <p class="hud-hint">背景按 Screen 可见区 blit；槽位来自对应 Menu；熔炉火焰/进度来自 AbstractFurnaceScreen。</p>
+        </section>
+
+        <section class="hud-block" id="widget-controls" hidden>
+          <h2>控件</h2>
+          <label class="hud-row" for="widget-width"><span>宽度</span><output id="widget-width-out">200</output></label>
+          <input id="widget-width" type="range" min="80" max="280" step="10" value="200" />
+          <label class="hud-check"><input id="widget-focus" type="checkbox" checked /> 输入框聚焦</label>
+          <p class="hud-hint">按钮/输入框/滑杆/复选框按 26.4 widget sprite + nine_slice 元数据绘制；点击与文本编辑归 UI 线。</p>
         </section>
 
         <section class="hud-block" id="hotbar-controls">

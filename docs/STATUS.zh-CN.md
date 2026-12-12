@@ -362,7 +362,7 @@ GLSL 是照着 `#version 330 compatibility` 写的。现在的向前渲染器装
 最便宜且诚实的下一步是自己做一遍阴影 pass，并标明这是对原版的刻意偏离，而不是包装成「支持光影包」。
 这一轮没有落地任何代码。
 
-## 十、HUDStudio H1/H2/H3/H3.6/H3.7（已落盘）
+## 十、HUDStudio H1/H2/H3/H3.6/H3.7/H3.8/H4.0（已落盘）
 
 新开一条 2D GUI 资产线：HUD、物品栏/容器、原版控件。H1 已把 26.4 的
 `textures/gui/**` 原样落盘：`public/hud/gui/**` + `public/hud/assets.json`，共 **572 PNG / 55 mcmeta /
@@ -374,7 +374,7 @@ H3 落生命/护甲/饥饿/氧气/经验条与准星（护甲与氧气同行）�
 `containerLayout` + `drawContainer`，含工作台、三个炉子、箱子 1–6 行、潜影盒、漏斗、发射器/投掷器、酿造台、
 铁砧、附魔台、信标、切石机、织布机、制图台、砂轮、锻造台、合成器、村民交易；熔炉火焰/进度按
 `AbstractFurnaceScreen` 裁剪。H3.7 补马/鹦鹉螺坐骑容器：鞍/护甲/储物槽、`storageColumns` 0–5 动态列数、
-空槽图标与 chest_slots overlay。
+空槽图标与 chest_slots overlay；H3.8 补创造模式物品栏（195×136、5×9 格、14 tab、滚动与搜索框），H4.0 补按钮/输入框/滑杆/复选框九宫格控件。
 `npm run hud:layout` 校验坐标，`hud:shot` 出截图；物品图标与玩家 3D 预览留给玩法/实体线。
 
 外壳与交互仍归 UI 线，HUDStudio 只交付资产、布局常量与绘制函数。

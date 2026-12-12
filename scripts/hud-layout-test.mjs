@@ -6,9 +6,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
   hotbarLayout, inventoryLayout, INVENTORY, statusLayout, heartSprite, foodSprite, armorSprite, airSprite,
-  containerLayout, CONTAINER_IDS,
+  containerLayout, creativeLayout, CONTAINER_IDS, CREATIVE_TABS,
 } from '../src/hud/layout.js';
 import { H3_ASSETS } from '../src/hud/assets.js';
+import { buttonLayout, editBoxLayout, sliderLayout, checkboxLayout, widgetShowcaseLayout } from '../src/hud/widgets.js';
 
 const h0 = hotbarLayout(320, 240, 0);
 assert.equal(h0.x, 69, 'hotbar x = 160 - 91');
@@ -261,4 +262,67 @@ assert.deepEqual(calls[2], ['minecraft:container/furnace/burn_progress', 0, 0, 1
 assert.deepEqual(fp.progress.lit, { x: 128, y: 73, w: 14, h: 14 });
 assert.deepEqual(fp.progress.burn, { x: 151, y: 71, w: 24, h: 16 });
 
-console.log(`hud layout: hotbar 9 / inventory 46 / status 10 hearts / ${CONTAINER_IDS.length} containers / furnace progress · 坐标通过`);
+const cr = creativeLayout(320, 240, { selectedTab: 0, scroll: 0 });
+assert.deepEqual([cr.x, cr.y, cr.w, cr.h], [62, 52, 195, 136]);
+assert.equal(cr.tabs.top.length, 7);
+assert.equal(cr.tabs.bottom.length, 7);
+assert.deepEqual(cr.tabs.top[0].button, { x: 62, y: 24, w: 26, h: 32 });
+assert.deepEqual(cr.tabs.top[4].button, { x: 170, y: 24, w: 26, h: 32 });
+assert.deepEqual(cr.tabs.top[5].button, { x: 204, y: 24, w: 26, h: 32 });
+assert.deepEqual(cr.tabs.top[6].button, { x: 231, y: 24, w: 26, h: 32 });
+assert.deepEqual(cr.tabs.bottom[0].button, { x: 62, y: 184, w: 26, h: 32 });
+assert.deepEqual(cr.tabs.bottom[5].button, { x: 204, y: 184, w: 26, h: 32 });
+assert.deepEqual(cr.tabs.bottom[6].button, { x: 231, y: 184, w: 26, h: 32 });
+assert.deepEqual(cr.grid[0], { id: 'creative.0.0', x: 71, y: 70, w: 16, h: 16 });
+assert.deepEqual(cr.grid[44], { id: 'creative.4.8', x: 215, y: 142, w: 16, h: 16 });
+assert.deepEqual(cr.hotbar[0], { id: 'hotbar.0', x: 71, y: 164, w: 16, h: 16 });
+assert.deepEqual(cr.hotbar[8], { id: 'hotbar.8', x: 215, y: 164, w: 16, h: 16 });
+assert.equal(cr.texture, 'mccs:gui/container/creative_inventory/tab_items');
+assert.deepEqual(cr.title, [70, 58]);
+assert.equal(cr.searchBox.visible, false);
+assert.deepEqual([cr.scrollbar.x, cr.scrollbar.y, cr.scrollbar.w, cr.scrollbar.h, cr.scrollbar.trackH], [237, 70, 12, 15, 112]);
+assert.equal(cr.scrollbar.thumbY, 70);
+assert.equal(cr.all.length, 54);
+
+const crs = creativeLayout(320, 240, { selectedTab: 6, scroll: 0.5 });
+assert.equal(crs.texture, 'mccs:gui/container/creative_inventory/tab_item_search');
+assert.equal(crs.searchBox.visible, true);
+assert.equal(crs.searchBox.x, 144);
+assert.equal(crs.scrollbar.thumbY, 70 + Math.floor((112 - 15) * 0.5));
+assert.equal(crs.tabs.top[6].selected, true);
+assert.equal(crs.tabs.top[6].sprite, 'minecraft:container/creative_inventory/tab_top_selected_7');
+
+const cri = creativeLayout(320, 240, { selectedTab: 13 });
+assert.equal(cri.texture, 'mccs:gui/container/creative_inventory/tab_inventory');
+assert.equal(cri.title, null);
+assert.equal(cri.grid.length, 0);
+assert.equal(cri.all.length, 41);
+assert.deepEqual(cri.all[0], { id: 'armor.helmet', x: 116, y: 58, w: 16, h: 16 });
+assert.deepEqual(cri.all[1], { id: 'armor.chestplate', x: 116, y: 85, w: 16, h: 16 });
+assert.deepEqual(cri.all[4], { id: 'offhand', x: 97, y: 72, w: 16, h: 16 });
+assert.deepEqual(cri.all[5], { id: 'main.0.0', x: 71, y: 106, w: 16, h: 16 });
+assert.deepEqual(cri.all[32], { id: 'hotbar.0', x: 71, y: 164, w: 16, h: 16 });
+assert.equal(cri.selectedTab.title, 'Inventory');
+assert.equal(CREATIVE_TABS.length, 14);
+
+const wb = buttonLayout({ x: 10, y: 20, state: 'hovered' });
+assert.deepEqual([wb.x, wb.y, wb.w, wb.h], [10, 20, 200, 20]);
+assert.equal(wb.texture, 'minecraft:widget/button_highlighted');
+assert.equal(buttonLayout({ state: 'disabled' }).texture, 'minecraft:widget/button_disabled');
+
+const we = editBoxLayout({ x: 10, y: 20, w: 100, focused: true });
+assert.equal(we.texture, 'minecraft:widget/text_field_highlighted');
+assert.deepEqual(we.text, { x: 14, y: 26, w: 92, h: 8 });
+assert.equal(editBoxLayout({ x: 0, y: 0, h: 9 }).text.y, 0, '9 px search box text at y+0');
+
+const ws = sliderLayout({ x: 10, y: 20, w: 100, value: 0.5 });
+assert.deepEqual(ws.handle, { x: 56, y: 20, w: 8, h: 20 });
+assert.equal(ws.value, 0.5);
+assert.equal(sliderLayout({ value: 2 }).value, 1, 'slider clamps');
+
+assert.equal(checkboxLayout({ checked: true }).texture, 'minecraft:widget/checkbox_selected');
+const showcase = widgetShowcaseLayout(320, 240, { width: 200, focused: true });
+assert.equal(showcase.buttons.length, 3);
+assert.equal(showcase.editBoxes[1].focused, true);
+
+console.log(`hud layout: hotbar 9 / inventory 46 / status 10 hearts / ${CONTAINER_IDS.length} containers / creative 195x136 / 14 tabs / widgets / furnace progress · 坐标通过`);

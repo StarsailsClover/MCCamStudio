@@ -517,3 +517,168 @@ export function containerLayout(screenId, guiWidth, guiHeight, { items = {}, sto
     storageColumns: horseColumns, items, progress,
   };
 }
+
+/* ------------------------------------------------------------------------- *
+ * H3.8 创造模式物品栏：26.4 CreativeModeInventoryScreen / ItemPickerMenu
+ *
+ * 背景 195×136；物品格 5×9 从 (9,18) 起，步进 18；玩家快捷栏 (9,112)。
+ * 顶栏 y=-28、底栏 y=132，tab 26×32、间距 1；选中 tab 的 sprite 决定背景：
+ *   tab_items / tab_item_search / tab_inventory。
+ * 滚动条 (175,18) 12×15，轨道高 112；滚动范围 (112-17)*scroll。
+ * 搜索框 (82,6) 80×9，只有 search tab 可见。
+ * ------------------------------------------------------------------------- */
+export const CREATIVE = Object.freeze({
+  imageW: 195,
+  imageH: 136,
+  slotStep: 18,
+  gridOrigin: [9, 18],
+  gridCols: 9,
+  gridRows: 5,
+  hotbarOrigin: [9, 112],
+  scrollbar: { x: 175, y: 18, w: 12, h: 15, trackH: 112 },
+  searchBox: { x: 82, y: 6, w: 80, h: 9 },
+  tabW: 26,
+  tabH: 32,
+  tabSpacing: 1,
+  topBarY: -28,
+  bottomBarY: 132,
+  backgrounds: Object.freeze({
+    items: 'mccs:gui/container/creative_inventory/tab_items',
+    search: 'mccs:gui/container/creative_inventory/tab_item_search',
+    inventory: 'mccs:gui/container/creative_inventory/tab_inventory',
+  }),
+});
+
+const CREATIVE_TAB_DEFS = Object.freeze([
+  { id: 'building_blocks', row: 'top', col: 0, title: 'Building Blocks' },
+  { id: 'colored_blocks', row: 'top', col: 1, title: 'Colored Blocks' },
+  { id: 'natural_blocks', row: 'top', col: 2, title: 'Natural Blocks' },
+  { id: 'functional_blocks', row: 'top', col: 3, title: 'Functional Blocks' },
+  { id: 'redstone_blocks', row: 'top', col: 4, title: 'Redstone Blocks' },
+  { id: 'hotbar', row: 'top', col: 5, title: 'Hotbar', alignedRight: true },
+  { id: 'search', row: 'top', col: 6, title: 'Search Items', alignedRight: true, background: 'search' },
+  { id: 'tools_and_utilities', row: 'bottom', col: 0, title: 'Tools & Utilities' },
+  { id: 'combat', row: 'bottom', col: 1, title: 'Combat' },
+  { id: 'food_and_drinks', row: 'bottom', col: 2, title: 'Food & Drinks' },
+  { id: 'ingredients', row: 'bottom', col: 3, title: 'Ingredients' },
+  { id: 'spawn_eggs', row: 'bottom', col: 4, title: 'Spawn Eggs' },
+  { id: 'op_blocks', row: 'bottom', col: 5, title: 'Operator Utilities', alignedRight: true },
+  { id: 'inventory', row: 'bottom', col: 6, title: 'Inventory', alignedRight: true, background: 'inventory', hideTitle: true },
+]);
+
+export const CREATIVE_TAB_IDS = Object.freeze(CREATIVE_TAB_DEFS.map((t) => t.id));
+export const CREATIVE_TABS = Object.freeze(CREATIVE_TAB_DEFS.map(({ id, title, row }) => ({ id, title, row })));
+const CREATIVE_TAB_COUNT = CREATIVE_TAB_DEFS.length;
+
+function creativeTabSprite(tab, selected) {
+  return `minecraft:container/creative_inventory/tab_${tab.row}_${selected ? 'selected' : 'unselected'}_${tab.col + 1}`;
+}
+
+/** 创造模式物品栏布局；selectedTab 是 0..13，scroll 为 0..1。 */
+export function creativeLayout(guiWidth, guiHeight, { selectedTab = 0, scroll = 0 } = {}) {
+  const x = intDiv2(guiWidth - CREATIVE.imageW);
+  const y = intDiv2(guiHeight - CREATIVE.imageH);
+  const selectedIndex = clamp(Math.floor(Number(selectedTab) || 0), 0, CREATIVE_TAB_COUNT - 1);
+  const scrollOffs = Number.isFinite(Number(scroll)) ? clamp(Number(scroll), 0, 1) : 0;
+
+  const rows = { top: [], bottom: [] };
+  let index = 0;
+  for (const row of ['top', 'bottom']) {
+    const defs = CREATIVE_TAB_DEFS.filter((t) => t.row === row);
+    const rightWidth = defs.filter((t) => t.alignedRight).length * CREATIVE.tabW
+      + Math.max(0, defs.filter((t) => t.alignedRight).length - 1) * CREATIVE.tabSpacing;
+    let leftX = x;
+    let rightX = x + CREATIVE.imageW - rightWidth;
+    const barY = y + (row === 'top' ? CREATIVE.topBarY : CREATIVE.bottomBarY);
+    for (const def of defs) {
+      const selected = index === selectedIndex;
+      const buttonX = def.alignedRight ? rightX : leftX;
+      const tab = {
+        ...def,
+        index,
+        selected,
+        button: { x: buttonX, y: barY, w: CREATIVE.tabW, h: CREATIVE.tabH },
+        sprite: creativeTabSprite(def, selected),
+        background: CREATIVE.backgrounds[def.background || 'items'],
+        showTitle: !def.hideTitle,
+        scrollable: def.id !== 'inventory',
+        hasGrid: def.id !== 'inventory',
+      };
+      rows[row].push(tab);
+      if (def.alignedRight) rightX += CREATIVE.tabW + CREATIVE.tabSpacing;
+      else leftX += CREATIVE.tabW + CREATIVE.tabSpacing;
+      index++;
+    }
+  }
+
+  const gridSlots = [];
+  for (let row = 0; row < CREATIVE.gridRows; row++) {
+    for (let col = 0; col < CREATIVE.gridCols; col++) {
+      gridSlots.push({
+        id: `creative.${row}.${col}`,
+        x: x + CREATIVE.gridOrigin[0] + col * CREATIVE.slotStep,
+        y: y + CREATIVE.gridOrigin[1] + row * CREATIVE.slotStep,
+        w: 16,
+        h: 16,
+      });
+    }
+  }
+  const hotbar = Array.from({ length: 9 }, (_, col) => ({
+    id: `hotbar.${col}`,
+    x: x + CREATIVE.hotbarOrigin[0] + col * CREATIVE.slotStep,
+    y: y + CREATIVE.hotbarOrigin[1],
+    w: 16,
+    h: 16,
+  }));
+
+  const tabs = [...rows.top, ...rows.bottom];
+  const selected = tabs[selectedIndex];
+  const inventorySlots = [];
+  if (selected.id === 'inventory') {
+    // showTab(INVENTORY)：InventoryMenu 槽 5..8 是四个护甲槽，按 2×2 围着头像；
+    // 45 是副手 (35,20)，9..35 是主背包 (9,54)，36..44 是快捷栏 (9,112)。
+    const armorPos = [[54, 6], [54, 33], [81, 6], [81, 33]];
+    ['helmet', 'chestplate', 'leggings', 'boots'].forEach((part, i) => {
+      inventorySlots.push({ id: `armor.${part}`, x: x + armorPos[i][0], y: y + armorPos[i][1], w: 16, h: 16 });
+    });
+    inventorySlots.push({ id: 'offhand', x: x + 35, y: y + 20, w: 16, h: 16 });
+    for (let row = 0; row < 3; row++) {
+      for (let col = 0; col < 9; col++) {
+        inventorySlots.push({ id: `main.${row}.${col}`, x: x + 9 + col * 18, y: y + 54 + row * 18, w: 16, h: 16 });
+      }
+    }
+  }
+  const thumbRange = CREATIVE.scrollbar.trackH - CREATIVE.scrollbar.h;
+  return {
+    screenId: 'creative',
+    x,
+    y,
+    w: CREATIVE.imageW,
+    h: CREATIVE.imageH,
+    texture: selected.background,
+    tabs: { top: rows.top, bottom: rows.bottom, all: tabs },
+    selectedTab: selected,
+    selectedTabIndex: selectedIndex,
+    title: selected.showTitle ? [x + 8, y + 6] : null,
+    searchBox: {
+      x: x + CREATIVE.searchBox.x,
+      y: y + CREATIVE.searchBox.y,
+      w: CREATIVE.searchBox.w,
+      h: CREATIVE.searchBox.h,
+      visible: selected.id === 'search',
+    },
+    scrollbar: {
+      x: x + CREATIVE.scrollbar.x,
+      y: y + CREATIVE.scrollbar.y,
+      w: CREATIVE.scrollbar.w,
+      h: CREATIVE.scrollbar.h,
+      trackH: CREATIVE.scrollbar.trackH,
+      enabled: selected.scrollable,
+      thumbY: y + CREATIVE.scrollbar.y + Math.floor(thumbRange * scrollOffs),
+    },
+    grid: selected.hasGrid ? gridSlots : [],
+    hotbar,
+    all: selected.hasGrid ? [...gridSlots, ...hotbar] : [...inventorySlots, ...hotbar],
+    scroll: scrollOffs,
+  };
+}
