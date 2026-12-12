@@ -69,6 +69,7 @@ const TESTS = [
   { name: 'firstpaint', kind: 'gpu', file: 'scripts/firstpaint.mjs' },
   { name: 'shell-anim', kind: 'gpu', file: 'scripts/shell-anim.mjs' },
   { name: 'transition-gpu', kind: 'gpu', file: 'scripts/transition-gpu.mjs' },
+  { name: 'transition-world', kind: 'gpu', file: 'scripts/transition-world.mjs' },
   { name: 'studio-floor', kind: 'gpu', file: 'scripts/studio-floor.mjs' },
   { name: 'pose-video', kind: 'gpu', file: 'scripts/pose-video.mjs' },
   { name: 'video-track', kind: 'gpu', file: 'scripts/video-track.mjs' },

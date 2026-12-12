@@ -11,6 +11,7 @@ import { paintFaceBase } from './lib/face.js';
 import { encodeCanvas } from './lib/encode.js';
 import { idlePose } from './lib/pose.js';
 import { applyTrack, evaluateTrack, alignToLoops } from './lib/timeline.js';
+import { blendPose, blendFace, transitionWeight } from './lib/transition.js';
 import { ACTION_BY_ID, ACTION_OPTIONS } from './lib/actions.js';
 import { TRACK_TIERS, tierById, isTier } from './lib/trackTiers.js';
 import { trackVideo, loadEngine, mediaPipeInfer, sampleVideo, canSeek, seekOnce, probeDuration } from './lib/videoTrack.js';
@@ -262,12 +263,16 @@ export default function App() {
   const lookYRef = useRef(1.05);
   /* 当前动作轨道；'idle' 表示不编排 */
   const actionRef = useRef('idle');
+  /* 世界页换动作的短过渡：只在播放中生效，暂停时保持原来的硬切，
+   * 否则钉在第 0 帧会一直停在旧姿势。 */
+  const transRef = useRef(null);
 
   /* 渲染循环每帧都要问「现在跑哪条轨道」，所以走 ref 而不是 state */
   const activeTrack = () => (actionRef.current === 'custom' ? customRef.current : ACTION_BY_ID[actionRef.current]) || null;
 
   /* 真正把轨道换上去（不记历史） */
   const setTrack = (next) => {
+    transRef.current = null;
     customRef.current = next;
     setCustom(next);
     actionRef.current = next ? 'custom' : 'idle';
@@ -494,9 +499,13 @@ export default function App() {
 
   /* 换动作 = 回到第 0 帧；导出时长自动对齐到一个完整循环，
    * 不然「挥手 4 s」只录到 2 s 就断在半空 */
-  const pickAction = (id) => {
+  const pickAction = (id, smooth = false) => {
+    /* 播放中才做过渡：暂停时权重不会前进，用户会以为「选了动作没反应」。 */
+    const wasPlaying = clockRef.current.playing;
+    const old = smooth && wasPlaying ? buildPose(clockRef.current.t) : null;
     actionRef.current = id;
     setAction(id);
+    transRef.current = old ? { pose: old.pose, face: old.face, start: 0, duration: 0.3 } : null;
     clockRef.current.t = 0;
     setPlayhead(0);
     const d = id === 'custom' ? customRef.current?.duration : ACTION_BY_ID[id]?.duration;
@@ -1005,6 +1014,7 @@ export default function App() {
   };
 
   const scrub = (v) => {
+    transRef.current = null;
     const c = clockRef.current;
     c.t = v; c.playing = false;
     setPlaying(false);
@@ -1028,6 +1038,14 @@ export default function App() {
     } else {
       pose = idle;
       face = { gaze: g, blinkL: b.L, blinkR: b.R };
+    }
+    /* 换动作的短过渡：从切换瞬间的姿势淡到新动作；和外壳的 transition 同语义，
+     * 只是世界页没有可编辑轨道，旧的一侧用快照。 */
+    const tr = transRef.current;
+    if (tr) {
+      const w = transitionWeight({ start: tr.start, duration: tr.duration }, t);
+      if (w >= 1) transRef.current = null;
+      else { pose = blendPose(tr.pose, pose, w); face = blendFace(tr.face, face, w); }
     }
     /* 弯折调试：直接盖掉四肢的 bend，无头取图用；正常路径走动作/编辑器的 bend 通道 */
     if (bendForceRef.current) {
@@ -1808,6 +1826,7 @@ export default function App() {
     };
     window.__lookY = (v) => { lookYRef.current = v; return v; };
     window.__action = (id) => { pickAction(id || 'idle'); return actionRef.current; };
+    window.__actionSmooth = (id) => { pickAction(id || 'idle', true); return actionRef.current; };
     /* __freeze(秒) 钉住时间；传 null 放开 */
     window.__freeze = (v) => {
       const c = clockRef.current;
@@ -2111,7 +2130,7 @@ export default function App() {
             )}
           </div>
           <label>动作
-            <select value={action} onChange={(e) => pickAction(e.target.value)}>
+            <select data-act="action" value={action} onChange={(e) => pickAction(e.target.value, true)}>
               {ACTION_OPTIONS.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
               {custom && <option value="custom">自定义 · {custom.name}</option>}
             </select>
