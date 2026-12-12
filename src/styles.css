@@ -1001,6 +1001,9 @@ input[type="range"]:hover::-webkit-slider-thumb { background: #e6e6e6; }
 .hud-ov-tooltip-txt { position: absolute; left: 7px; top: 4px; color: #fff; font-size: 7px; line-height: 1.5; text-shadow: 1px 1px #3f3f3f; display: flex; flex-direction: column; white-space: nowrap; }
 .hud-ov-tooltip-txt b { font-size: 8px; font-weight: 500; }
 .hud-ov-tooltip-txt em { font-style: normal; color: #a0a0a0; }
+.hud-ov-bundle { position: absolute; left: 128px; top: 20px; z-index: 6; width: 120px; }
+.hud-ov-bundle-canvas { display: block; width: 120px; height: auto; image-rendering: pixelated; }
+.hud-ov-bundle-state { position: absolute; left: 4px; bottom: 2px; color: var(--tx-3); font-size: 7px; }
 .hud-ov-players { position: absolute; left: 5px; top: 42px; z-index: 4; width: 118px; padding: 2px 3px; background: #0006; }
 .hud-ov-player { display: flex; align-items: flex-start; gap: 3px; min-height: 15px; color: #fff; font-size: 7px; text-shadow: 1px 1px #000; }
 .hud-ov-player-main { display: grid; flex: 1; min-width: 0; gap: 1px; }

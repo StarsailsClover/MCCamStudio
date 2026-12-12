@@ -595,6 +595,13 @@ for (const c of CASES) {
         [...document.querySelectorAll('.hud-ov-toggle')].find((b) => b.textContent.includes(name))?.click();
       }
       await new Promise((r) => setTimeout(r, 250));
+      const bundleBtn = [...document.querySelectorAll('.hud-ov-toggle')].find((b) => b.textContent.includes('收纳袋'));
+      bundleBtn?.click();
+      await new Promise((r) => setTimeout(r, 1600));
+      const bundleCanvas = document.querySelector('.hud-ov-bundle-canvas');
+      const bundle = { w: bundleCanvas?.width || 0, h: bundleCanvas?.height || 0, state: document.querySelector('.hud-ov-bundle-state')?.textContent || '' };
+      bundleBtn?.click();
+      await new Promise((r) => setTimeout(r, 200));
       const h42 = {
         tooltip: !!document.querySelector('.hud-ov-tooltip canvas'),
         players: document.querySelectorAll('.hud-ov-player').length,
@@ -603,9 +610,9 @@ for (const c of CASES) {
         jump: document.querySelector('.hud-ov-jump > img')?.naturalWidth || 0,
         spectator: document.querySelector('.hud-ov-sp-hotbar')?.naturalWidth || 0,
       };
-      return { toggles: toggles.length, demo, boss, toast, fx, toastOff, h42 };
+      return { toggles: toggles.length, demo, boss, toast, fx, toastOff, h42, bundle };
     });
-    if (hudOverlay.toggles !== 8) fails.push(`HUD 叠层开关 ${hudOverlay.toggles}≠8`);
+    if (hudOverlay.toggles !== 9) fails.push(`HUD 叠层开关 ${hudOverlay.toggles}≠9`);
     if (!hudOverlay.demo) fails.push('HUD 叠层预览没挂上');
     if (hudOverlay.boss !== 182) fails.push(`Boss 条宽 ${hudOverlay.boss}≠182`);
     if (hudOverlay.toast !== 160) fails.push(`Toast 宽 ${hudOverlay.toast}≠160`);
@@ -617,6 +624,8 @@ for (const c of CASES) {
     if (hudOverlay.h42.heartW !== 9) fails.push(`HUD 玩家列表心形宽 ${hudOverlay.h42.heartW}≠9`);
     if (hudOverlay.h42.jump !== 182) fails.push(`HUD 跳跃条宽 ${hudOverlay.h42.jump}≠182`);
     if (hudOverlay.h42.spectator !== 182) fails.push(`HUD 旁观者快捷栏 ${hudOverlay.h42.spectator}≠182`);
+    if (hudOverlay.bundle.w !== 120 || hudOverlay.bundle.h !== 117) fails.push(`HUD 收纳袋画布 ${hudOverlay.bundle.w}×${hudOverlay.bundle.h}≠120×117`);
+    if (hudOverlay.bundle.state) fails.push(`HUD 收纳袋状态 ${hudOverlay.bundle.state}`);
 
     /* 创造物品栏：真实 14 tab / 54 槽 / 拖放进快捷栏；拖完关掉弹层 */
     const creative = await page.evaluate(async () => {

@@ -6,9 +6,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AreaHeader } from './AreaTree.jsx';
 import { HUD_ASSETS } from '../hud/catalog.js';
-import { CONTAINER_IDS, containerSize, inventoryLayout, containerLayout } from '../hud/layout.js';
+import { CONTAINER_IDS, containerSize, inventoryLayout, containerLayout, bundleTooltipLayout } from '../hud/layout.js';
 import { loadHudAssets, H4_ASSETS } from '../hud/assets.js';
 import { drawWidgetShowcase } from '../hud/widgets.js';
+import { drawBundleTooltip } from '../hud/draw.js';
+import { itemIcon } from '../world/icons.js';
 import { buildHudCompose, buildHudDefinition } from '../hud/compose.js';
 import { buildHudPack, downloadBytes } from '../hud/pack.js';
 import CreativeInventory from './CreativeInventory.jsx';
@@ -172,6 +174,7 @@ function HudOverlayPreview({ ov, manifest }) {
           <span className="hud-ov-tooltip-txt"><b>钻石剑</b><em>攻击伤害 7</em><em>耐久 1561 / 1561</em></span>
         </div>
       ) : null}
+      {ov.bundle ? <BundleTooltipPreview /> : null}
       {ov.players ? (
         <div className="hud-ov-players">
           {[['Steve', 20, 'character.png', '', 'ping_5'], ['Alex', 15, 'character.png', 'alt', 'ping_4'], ['Herobrine', 7, 'default.png', 'alt2', 'ping_unknown']].map(([name, hp, skin, faceClass, ping]) => (
@@ -367,6 +370,46 @@ function WidgetPreview({ width, focused }) {
   );
 }
 
+const BUNDLE_ITEMS = [
+  'diamond_sword', 'iron_ingot', 'gold_nugget', 'redstone', 'coal', 'apple',
+  'oak_planks', 'stick', 'string', 'gunpowder', 'iron_sword', 'bread',
+];
+
+function BundleTooltipPreview() {
+  const ref = useRef(null);
+  const [state, setState] = useState('loading');
+  useEffect(() => {
+    let alive = true;
+    Promise.all([widgetAssets(), Promise.all(BUNDLE_ITEMS.map((id) => itemIcon(id, 16)))])
+      .then(([assets, icons]) => {
+        if (!alive || !ref.current) return;
+        const items = BUNDLE_ITEMS.flatMap((id, i) => (icons[i]
+          ? [{ id, count: i === 0 ? 1 : (i % 3) + 1, icon: icons[i] }]
+          : []));
+        const W = 120;
+        const probe = bundleTooltipLayout(W, 500, { mouseX: 0, mouseY: 24, items, selectedIndex: 1, progress: 0.67 });
+        const H = probe.h + 24;
+        const cv = ref.current;
+        cv.width = W; cv.height = H;
+        const ctx = cv.getContext('2d');
+        ctx.imageSmoothingEnabled = false;
+        drawBundleTooltip(ctx, {
+          assets, guiWidth: W, guiHeight: H, mouseX: 0, mouseY: 24,
+          items, selectedIndex: 1, progress: 0.67,
+        });
+        setState('ready');
+      })
+      .catch((e) => { if (alive) setState(`error: ${e?.message || e}`); });
+    return () => { alive = false; };
+  }, []);
+  return (
+    <div className="hud-ov-bundle" aria-label="收纳袋工具提示预览">
+      <canvas ref={ref} className="hud-ov-bundle-canvas" />
+      {state !== 'ready' ? <span className="hud-ov-bundle-state">{state === 'loading' ? '加载物品图标…' : state}</span> : null}
+    </div>
+  );
+}
+
 export default function HudStudio({ node, ctx }) {
   const [manifest, setManifest] = useState(null);
   const [cat, setCat] = useState('hud');
@@ -389,7 +432,7 @@ export default function HudStudio({ node, ctx }) {
   const [storageColumns, setStorageColumns] = useState(5);
   const [widgetWidth, setWidgetWidth] = useState(200);
   const [widgetFocused, setWidgetFocused] = useState(true);
-  const [ov, setOv] = useState({ boss: true, effects: true, toast: true, locator: true, tooltip: false, players: false, jump: false, spectator: false });
+  const [ov, setOv] = useState({ boss: true, effects: true, toast: true, locator: true, tooltip: false, players: false, jump: false, spectator: false, bundle: false });
   const [creativeOpen, setCreativeOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [exportMsg, setExportMsg] = useState('');
@@ -772,7 +815,7 @@ export default function HudStudio({ node, ctx }) {
           <section className="hud-sec">
             <h4><Layers size={11} /> 全屏叠层</h4>
             <div className="hud-ovtoggles">
-              {[['boss', 'Boss 条'], ['effects', '状态效果'], ['toast', 'Toast'], ['locator', '定位条'], ['tooltip', '工具提示'], ['players', '玩家列表'], ['jump', '跳跃条'], ['spectator', '旁观者']].map(([k, name]) => (
+              {[['boss', 'Boss 条'], ['effects', '状态效果'], ['toast', 'Toast'], ['locator', '定位条'], ['tooltip', '工具提示'], ['bundle', '收纳袋'], ['players', '玩家列表'], ['jump', '跳跃条'], ['spectator', '旁观者']].map(([k, name]) => (
                 <button key={k} type="button" className={`hud-ov-toggle ${ov[k] ? 'on' : ''}`} onClick={() => setOv((v) => ({ ...v, [k]: !v[k] }))}>{name}</button>
               ))}
             </div>
