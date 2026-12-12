@@ -127,3 +127,13 @@ TNPmeme 参考结论：主脸走 `eraseIris` + `paintFace`/`irisQuads`；`buildE
 - 回归：`eye-rig-test` 35 pass / 0 fail；`test-all --node` 38/39，唯一 `hole-test` 仍是本地缺 `ffmpeg`。
 - 本地近景：`face-zoom.png`（睁眼，真实虹膜 1×2）、`three-blink.png`（闭眼，眼皮在刘海下）、`eye-gazeL/R.png`（左右眼动）。
 
+
+## 13. 2026-12-12 动作过渡 / 拼接重叠 / WebGPU 回归（当前）
+
+- 当前 `v26.1` HEAD：`400bbd9 docs(audit): record action crossfade and overlap stitching`；前一条 `251c357 feat(anim): crossfade action switches and overlap stitch seams`。
+- 面部最终方案仍按第 12 节：真实皮肤虹膜 decal、`Z_IRIS=4.440`、`Z_LID=4.450`、`Z_LASH=4.460`；瞳孔/高光/自绘眼一律不要再加。
+- 换动作：`src/lib/transition.js` 做 `blendPose/blendFace/transitionWeight`；`anim.pickAction` 在播放中保留旧动作做 0.35s 交叉淡化，暂停时硬切；`App.poseRef` 在切回待机时也锁帧计时；过渡结束由 `App.pruneTransition` 清理，不写撤销历史。
+- 拼接：`joinTracks` 已改成重叠语义 —— B 的相位从追加点开始走，接缝末帧取 B 在 gap 秒的姿势，不再「A 定格 0.35s → B 第一帧」。B 在过渡段内的零散帧不落轨，接缝带宽度仍等于面板过渡秒数。
+- 回归：`npm run test:node` 41/41；`transition-test` 23 pass；`stitch-test` 42 pass；`shell-anim` 86 pass；`transition-gpu` 14 pass（`out/reg-t6/transition-mid.png`）。
+- WebGPU：云端无 `navigator.gpu`，真机复验仍需本地 Edge 159 / Intel Iris Xe；本地工作树 `D:\Workspace\01-Active\_mccam-eyecheck` 已快进到 `400bbd9`，但 2026-12-12 本轮切换后本地电脑离线，WebGPU 世界/动作/导出回归尚未在本轮重跑。
+- 已知限制：`retimeSeam` 拉长过渡只平移后续帧，接缝末帧的 B 相位仍是旧 gap 的采样；要彻底修需在接缝上存 B 轨并重采样。BBS 的 Rhino 状态机/脚本过渡未接。
