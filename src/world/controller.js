@@ -52,6 +52,8 @@ export function attachPlayerController({ scene, charRef, camRef, inv, window: wi
     digKey: '',
   };
   let alive = true, last = 0, acc = 0;
+  /* 背包/容器打开时暂停操控：原版这时玩家不动，鼠标也不转视角 */
+  let paused = false;
   /* 区块是流式加载的：在脚下那块地没进 world 之前不跑物理，否则会直接穿进地形 */
   let spawned = false;
   let mouseL = false, mouseR = false;
@@ -95,6 +97,7 @@ export function attachPlayerController({ scene, charRef, camRef, inv, window: wi
       return;
     }
     const tracked = /^(KeyW|KeyA|KeyS|KeyD|Space|ShiftLeft|ShiftRight|ControlLeft|ControlRight)$/.test(k);
+    if (tracked && paused) { e.preventDefault(); return; }
     if (tracked) {
       e.preventDefault();
       if (down) keys.add(k); else keys.delete(k);
@@ -109,20 +112,20 @@ export function attachPlayerController({ scene, charRef, camRef, inv, window: wi
   win.addEventListener('blur', blur);
 
   const onMouseMove = (e) => {
-    if (!alive || document.pointerLockElement !== canvas) return;
+    if (!alive || paused || document.pointerLockElement !== canvas) return;
     const cam = camRef.current;
     cam.az -= e.movementX * SENS;
     cam.el = clamp(cam.el + e.movementY * SENS, -1.45, 1.45);
   };
   const onWheel = (e) => {
-    if (!alive) return;
+    if (!alive || paused) return;
     if (document.pointerLockElement !== canvas) return;
     e.preventDefault();
     inv.scroll(e.deltaY);
     notify();
   };
   const onDown = (e) => {
-    if (!alive) return;
+    if (!alive || paused) return;
     /* 点面板/快捷栏不触发游戏动作；点画面先锁指针，这一下照样算动作（原版也是点一下就挥） */
     if (e.target && e.target.closest && e.target.closest('aside, .panel, .hotbar, input, button, select, textarea')) return;
     if (canvas && document.pointerLockElement !== canvas) canvas.requestPointerLock?.();
@@ -224,10 +227,10 @@ export function attachPlayerController({ scene, charRef, camRef, inv, window: wi
       }
     }
 
-    const f = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0);
-    const s = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
-    const sneak = keys.has('ShiftLeft') || keys.has('ShiftRight');
-    const sprintKey = keys.has('ControlLeft') || keys.has('ControlRight') || state.sprintLatch;
+    const f = paused ? 0 : (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0);
+    const s = paused ? 0 : (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
+    const sneak = !paused && (keys.has('ShiftLeft') || keys.has('ShiftRight'));
+    const sprintKey = !paused && (keys.has('ControlLeft') || keys.has('ControlRight') || state.sprintLatch);
     const sprint = sprintKey && f > 0 && !sneak;
     state.sneaking = sneak;
     state.sprinting = sprint;
@@ -247,10 +250,10 @@ export function attachPlayerController({ scene, charRef, camRef, inv, window: wi
     /* 攻击冷却 / 挥臂 / 右键节奏 */
     if (state.attackTicker < 999) state.attackTicker++;
     if (state.swingT > 0) { state.swing++; state.swingT--; }
-    if (mouseL) {
+    if (!paused && mouseL) {
       if (!doAttack()) doDig(state.breakTicks++ === 0);
     }
-    if (mouseR) {
+    if (!paused && mouseR) {
       if (state.placeTicks % PLACE_DELAY === 0) doUse();
       state.placeTicks++;
     }
@@ -309,6 +312,11 @@ export function attachPlayerController({ scene, charRef, camRef, inv, window: wi
     keys, state, body, inventory: inv, walkPose,
     step,
     tick: step,
+    setPaused(v) {
+      paused = !!v;
+      if (paused) { keys.clear(); mouseL = false; mouseR = false; scene.digCancel?.(); }
+    },
+    get paused() { return paused; },
     /* 无头验证用：直接喂一次输入，绕开键盘 */
     setKey(code, down) { if (down) keys.add(code); else keys.delete(code); },
     select(i) { inv.select(i); notify(); return inv.selected; },

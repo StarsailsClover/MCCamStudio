@@ -30,6 +30,7 @@ import { gazeAt } from './lib/gaze.js';
 import { attachPlayerController } from './world/controller.js';
 import { defaultInventory } from './world/inventory.js';
 import Hotbar from './world/Hotbar.jsx';
+import InventoryScreen from './world/InventoryScreen.jsx';
 import AtlasPicker from './components/AtlasPicker.jsx';
 import { ghostTimes, ONION_PARTS, partsOf, ONION_STEPS_FRAMES, ONION_DEFAULT_FRAMES, onionStepSec } from './lib/onion.js';
 import {
@@ -72,6 +73,8 @@ export default function App() {
   }
   const [hbVersion, setHbVersion] = useState(0);
   const [hbSel, setHbSel] = useState(0);
+  const [invOpen, setInvOpen] = useState(false);
+  const skinPixelsRef = useRef(null);
   const secRef = useRef(6);
   /* 无头取片用 __cam/__char 钉住的机位： reload 不许把它按回默认机位 */
   const pinRef = useRef({ cam: false, char: false });
@@ -1244,6 +1247,7 @@ export default function App() {
       });
       scene.hour = hourRef.current;
       const skin = await loadSkin(playerRef.current);
+      skinPixelsRef.current = skin;
       scene.setSkin(skin);
       const sp = scene.world.findSpawn() || { x: 0, z: 0, y: scene.world.topSolid(0, 0) ?? 64 };
       if (!pinRef.current.char) charRef.current.pos = [sp.x + 0.5, sp.y + 1, sp.z + 0.5];
@@ -1302,6 +1306,7 @@ export default function App() {
          * 但角色应该一打开就站在那儿——否则首屏只有一片天空，看着像坏了。 */
         try {
           const skin0 = await loadSkin(playerRef.current);
+          skinPixelsRef.current = skin0;
           if (!disposed) scene.setSkin(skin0);
         } catch (e) { console.warn('[skin] 首屏皮肤加载失败：', e.message); }
 
@@ -1590,6 +1595,31 @@ export default function App() {
   }, [lib]); // eslint-disable-line
 
   libRef.current = { lib: lib.map((e) => e.id), pick: libPick, names: lib.map((e) => e.name) };
+
+  /* 背包开合：E 打开、E/Esc 关闭；打开时放开指针锁并暂停操控（原版开背包不会边跑边打） */
+  useEffect(() => {
+    if (!playMode) return undefined;
+    const onKey = (e) => {
+      if (e.code === 'KeyE' && !e.repeat) {
+        e.preventDefault();
+        setInvOpen((v) => !v);
+      } else if (e.code === 'Escape') {
+        setInvOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [playMode]);
+
+  useEffect(() => {
+    const pad = padRef.current;
+    if (!playMode || !pad) return;
+    pad.setPaused(invOpen);
+    if (invOpen) {
+      document.exitPointerLock?.();
+      setHbVersion((v) => v + 1);
+    }
+  }, [invOpen, playMode, ready]);
 
   useEffect(() => {
     window.__cam = (az, el, dist) => { pinRef.current.cam = true; camRef.current.az = az; camRef.current.el = el; camRef.current.dist = dist; };
@@ -2476,6 +2506,15 @@ export default function App() {
           <div className="dig-hud" aria-label="挖掘进度">
             <i style={{ width: `${Math.round(digPct * 100)}%` }} />
           </div>
+        )}
+        {playMode && invOpen && (
+          <InventoryScreen
+            inv={invRef.current}
+            skinPixels={skinPixelsRef.current}
+            version={hbVersion}
+            onChange={() => { setHbSel(invRef.current.selected); setHbVersion((v) => v + 1); }}
+            onClose={() => setInvOpen(false)}
+          />
         )}
         {playMode && (
           <>

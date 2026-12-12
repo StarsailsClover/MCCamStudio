@@ -268,3 +268,9 @@ main { display: flex; align-items: center; justify-content: center; padding: 16p
 .hb-count { position: absolute; right: 3px; bottom: 1px; font: 700 12px/1 ui-monospace, monospace; color: #fff; text-shadow: 1px 1px 0 #000; }
 .hb-key { position: absolute; left: 3px; top: 1px; font: 600 9px/1 ui-monospace, monospace; color: rgba(255,255,255,.45); }
 .play-hint { position: absolute; left: 50%; bottom: 84px; transform: translateX(-50%); font-size: 11px; color: rgba(255,255,255,.55); background: rgba(0,0,0,.35); padding: 3px 8px; border-radius: 4px; pointer-events: none; white-space: nowrap; }
+
+/* ── 背包屏（E）：HUDStudio 的 176×166 底图 + 本线的物品栏数据 ───────── */
+.inv-overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.55); z-index: 5; }
+.inv-frame { position: relative; }
+.inv-canvas { display: block; image-rendering: pixelated; border-radius: 4px; box-shadow: 0 18px 60px rgba(0,0,0,.6); cursor: pointer; }
+.inv-tip { margin-top: 8px; text-align: center; font-size: 11px; color: rgba(255,255,255,.6); }

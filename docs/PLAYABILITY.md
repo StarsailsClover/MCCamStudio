@@ -131,7 +131,22 @@ are converted with `Block.getDrops` defaults (grass → dirt, glass → nothing)
 `ItemEntity.PICKUP_DELAY` of 10 ticks; the dropped-item entity itself is drawn by the entity line, so the current port
 skips the visual and keeps the timing.
 
-Still owned by other lines: the `E` inventory screen and container menus (HUDStudio), the item entity renderer
+### Inventory screen (`E`)
+
+`InventoryScreen.jsx` draws HUDStudio's 176×166 player inventory (`inventoryLayout` + `drawInventory`) over the world
+and maps the 36 `Inventory` slots onto the `main.*` / `hotbar.*` slot ids. Stack handling lives in `slotops.js` as pure
+functions — `slotMove` covers pick-up / place / merge / swap and the right-button half-stack rules, `quickMove` is the
+Shift transfer between hotbar and main (merge first, then first empty). The stack in hand follows the cursor and is
+dumped back into the inventory on close, so nothing is destroyed by closing the screen.
+
+Opening the screen pauses the controller (`setPaused`) and releases the pointer lock — the vanilla behaviour is that
+you neither walk nor turn while a container is open. `E` toggles, `Esc` closes.
+
+The 50×72 entity-preview hole is filled with `skinDoll.js`: a flat front-view doll assembled from the player's own
+64×64 skin pixels (legs → body → arms → head, outer layers on top). It is explicitly a stand-in until an offscreen
+3D entity render exists; it never draws a generic Steve.
+
+Still owned by other lines: container menus (chest / furnace / crafting table screens), the item entity renderer
 (EntityStudio/ItemStudio), villager offers (save data + UI).
 
 Two orientation details follow the vanilla model: the body yaw tracks the **camera**, not the movement vector
