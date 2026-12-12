@@ -7,9 +7,9 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AreaHeader } from './AreaTree.jsx';
 import { HUD_ASSETS } from '../hud/catalog.js';
 import { CONTAINER_IDS, containerSize, inventoryLayout, containerLayout, bundleTooltipLayout } from '../hud/layout.js';
-import { loadHudAssets, H4_ASSETS } from '../hud/assets.js';
+import { loadHudAssets, H2_ASSETS, H3_ASSETS, H4_ASSETS } from '../hud/assets.js';
 import { drawWidgetShowcase } from '../hud/widgets.js';
-import { drawBundleTooltip, drawTooltip, drawActivePlayersTooltip } from '../hud/draw.js';
+import { drawHud, drawBundleTooltip, drawTooltip, drawActivePlayersTooltip } from '../hud/draw.js';
 import { itemNameLine, enchantmentLine, effectLine, whenAppliedLine, attributeLine, emptyLine } from '../hud/text.js';
 import { itemIcon } from '../world/icons.js';
 import { buildHudCompose, buildHudDefinition } from '../hud/compose.js';
@@ -79,48 +79,57 @@ function Checker({ children, mode = 'checker' }) {
   return <div className={`hud-canvas hud-bg-${mode}`}>{children}</div>;
 }
 
-function HotbarComposite({ health, food, xp, selectedSlot }) {
-  const hud = './hud/gui/sprites/hud';
-  const heart = (i) => {
-    const left = Math.max(0, Math.min(20, health) - i * 2);
-    return left >= 2 ? 'full' : left === 1 ? 'half' : 'container';
-  };
-  const bite = (i) => {
-    const left = Math.max(0, Math.min(20, food) - i * 2);
-    return left >= 2 ? 'full' : left === 1 ? 'half' : 'empty';
-  };
+let statusAssetsPromise = null;
+function statusAssets() {
+  if (!statusAssetsPromise) {
+    statusAssetsPromise = loadHudAssets().then((a) => a.preload([...H2_ASSETS, ...H3_ASSETS]));
+  }
+  return statusAssetsPromise;
+}
+
+/* 快捷栏 + 状态条直接走 drawHud()：护甲 / 吸收 / 氧气 / 中毒 / 凋零 /
+ * 冻结 / 硬核心形都由 H3 绘制层决定，UI 只把样例 state 传进去。
+ * 裁到 320×240 底部 182×52，避免整张画布在右栏里缩得太小。 */
+function HotbarComposite({ health, absorption, armor, food, air, xp, selectedSlot, effect }) {
+  const ref = useRef(null);
+  const [state, setState] = useState('loading');
+  useEffect(() => {
+    let alive = true;
+    statusAssets().then((assets) => {
+      if (!alive || !ref.current) return;
+      const cv = ref.current;
+      cv.width = 182;
+      cv.height = 52;
+      const ctx = cv.getContext('2d');
+      ctx.clearRect(0, 0, 182, 52);
+      ctx.imageSmoothingEnabled = false;
+      ctx.save();
+      ctx.translate(-69, -188);
+      drawHud(ctx, {
+        assets, guiWidth: 320, guiHeight: 240,
+        health, absorption, armor, food,
+        airSupply: air, maxAir: 300,
+        xpProgress: xp, xpLevel: 7,
+        selectedSlot,
+        poison: effect === 'poison',
+        wither: effect === 'wither',
+        frozen: effect === 'frozen',
+        hardcore: effect === 'hardcore',
+      });
+      ctx.restore();
+      setState('ready');
+    }).catch((e) => {
+      statusAssetsPromise = null;
+      if (alive) setState(`error: ${e?.message || e}`);
+    });
+    return () => { alive = false; };
+  }, [health, absorption, armor, food, air, xp, selectedSlot, effect]);
   return (
     <div className="hud-compose">
-      <div className="hud-hotbar">
-        <img src={`${hud}/hotbar.png`} alt="" draggable={false} />
-        <img
-          className="hud-hotbar-sel"
-          src={`${hud}/hotbar_selection.png`}
-          alt=""
-          draggable={false}
-          style={{ left: px(selectedSlot * 20 - 1) }}
-        />
-      </div>
-      <div className="hud-statusline">
-        <span className="hud-hearts">
-          {Array.from({ length: 10 }).map((_, i) => (
-            <img key={i} src={`${hud}/heart/${heart(i)}.png`} alt="" draggable={false} />
-          ))}
-        </span>
-        <span className="hud-food">
-          {Array.from({ length: 10 }).map((_, i) => (
-            <img key={i} src={`${hud}/food_${bite(i)}.png`} alt="" draggable={false} />
-          ))}
-        </span>
-      </div>
-      <div className="hud-xp">
-        <img src={`${hud}/experience_bar_background.png`} alt="" draggable={false} />
-        <span className="hud-xp-fill" style={{ width: px(Math.round(xp * 182)) }}>
-          <img src={`${hud}/experience_bar_progress.png`} alt="" draggable={false} />
-        </span>
-      </div>
+      <canvas ref={ref} className="hud-status-canvas" width={182} height={52} aria-label="快捷栏与状态条组合预览" />
+      {state !== 'ready' ? <span className="hud-compose-state">{state === 'loading' ? '绘制状态条…' : state}</span> : null}
       <div className="hud-compose-hint">
-        9 格快捷栏 · {Math.round(health / 2)}/10 心 · {Math.round(food / 2)}/10 饥饿 · 经验 {Math.round(xp * 100)}%
+        9 格快捷栏 · {Math.round(health / 2)}/10 心 · 护甲 {armor}/20 · 吸收 {Math.round(absorption / 2)} 心 · 氧气 {air}/300 · 饥饿 {Math.round(food / 2)}/10 · 经验 {Math.round(xp * 100)}%
       </div>
     </div>
   );
@@ -533,9 +542,13 @@ export default function HudStudio({ node, ctx }) {
   const [nineH, setNineH] = useState(40);
   const [copied, setCopied] = useState(false);
   const [health, setHealth] = useState(14);
+  const [absorption, setAbsorption] = useState(0);
+  const [armor, setArmor] = useState(0);
   const [food, setFood] = useState(16);
+  const [air, setAir] = useState(300);
   const [xp, setXp] = useState(0.45);
   const [selectedSlot, setSelectedSlot] = useState(0);
+  const [effect, setEffect] = useState('normal');
   const [lit, setLit] = useState(0.65);
   const [burn, setBurn] = useState(0.45);
   const [storageColumns, setStorageColumns] = useState(5);
@@ -640,6 +653,7 @@ export default function HudStudio({ node, ctx }) {
       creativeOpen: () => creativeOpen,
       containerState: () => ({ lit, burn, storageColumns, progress: !!layout?.progress }),
       widgetState: () => ({ width: widgetWidth, focused: widgetFocused }),
+      statusState: () => ({ health, absorption, armor, food, air, xp, selectedSlot, effect }),
       overlayState: () => ({ ...ov, tooltipKind }),
       setTooltipKind: (kind) => {
         if (!['plain', 'enchanted', 'potion'].includes(kind)) return false;
@@ -652,7 +666,7 @@ export default function HudStudio({ node, ctx }) {
       },
     };
     return () => { delete window.__hudStudio; };
-  }, [all, selected.path, layoutId, creativeOpen, lit, burn, storageColumns, widgetWidth, widgetFocused, ov, tooltipKind]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [all, selected.path, layoutId, creativeOpen, lit, burn, storageColumns, widgetWidth, widgetFocused, health, absorption, armor, food, air, xp, selectedSlot, effect, ov, tooltipKind]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const guiCount = manifest?.count || (manifest?.assets || all).length;
   const effectCount = manifest?.effectCount || (manifest?.effects || []).length;
@@ -911,12 +925,22 @@ export default function HudStudio({ node, ctx }) {
 
           <section className="hud-sec">
             <h4><Layers size={11} /> 快捷栏组合</h4>
-            <HotbarComposite health={health} food={food} xp={xp} selectedSlot={selectedSlot} />
+            <HotbarComposite health={health} absorption={absorption} armor={armor} food={food} air={air} xp={xp} selectedSlot={selectedSlot} effect={effect} />
             <div className="hud-compose-fields">
               <label>心 <input type="range" min={0} max={20} step={1} value={health} onChange={(e) => setHealth(+e.target.value)} /><b className="mono">{health}</b></label>
+              <label>吸收 <input type="range" min={0} max={20} step={1} value={absorption} onChange={(e) => setAbsorption(+e.target.value)} /><b className="mono">{absorption}</b></label>
+              <label>护甲 <input type="range" min={0} max={20} step={1} value={armor} onChange={(e) => setArmor(+e.target.value)} /><b className="mono">{armor}</b></label>
+              <label>氧气 <input type="range" min={0} max={300} step={10} value={air} onChange={(e) => setAir(+e.target.value)} /><b className="mono">{air}</b></label>
               <label>饥饿 <input type="range" min={0} max={20} step={1} value={food} onChange={(e) => setFood(+e.target.value)} /><b className="mono">{food}</b></label>
               <label>经验 <input type="range" min={0} max={1} step={0.01} value={xp} onChange={(e) => setXp(+e.target.value)} /><b className="mono">{Math.round(xp * 100)}%</b></label>
               <label>选中 <input type="range" min={0} max={8} step={1} value={selectedSlot} onChange={(e) => setSelectedSlot(+e.target.value)} /><b className="mono">{selectedSlot + 1}</b></label>
+              <label className="hud-status-effect">心形 <select value={effect} onChange={(e) => setEffect(e.target.value)}>
+                <option value="normal">普通</option>
+                <option value="poison">中毒</option>
+                <option value="wither">凋零</option>
+                <option value="frozen">冻结</option>
+                <option value="hardcore">硬核</option>
+              </select></label>
             </div>
           </section>
 

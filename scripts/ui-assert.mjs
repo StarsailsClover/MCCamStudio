@@ -245,7 +245,15 @@ for (const c of CASES) {
       hudCanvasH: h('.hud-canvas'),
       hudExports: document.querySelectorAll('.hud-export').length,
       hudSliders: document.querySelectorAll('.hud-compose-fields:not(.hud-widget-fields) input[type="range"]').length,
-      hudComposeHearts: document.querySelectorAll('.hud-compose .hud-hearts img').length,
+      hudStatus: (() => {
+        const cv = document.querySelector('.hud-status-canvas');
+        if (!cv) return null;
+        const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+        let px = 0;
+        for (let i = 3; i < d.length; i += 4) if (d[i]) px++;
+        return { w: cv.width, h: cv.height, px };
+      })(),
+      hudStatusEffects: document.querySelectorAll('.hud-status-effect option').length,
       worldBackend: window.__worldNative?.().backend || '',
       worldSections: document.querySelectorAll('.wn-sec').length,
       worldLegacy: !!document.querySelector('.world-legacy'),
@@ -422,8 +430,10 @@ for (const c of CASES) {
     if (res.hudPreviewW !== 364) fails.push(`HUD 预览宽 ${res.hudPreviewW}≠364`);
     if (res.hudCanvasH < 300) fails.push(`HUD 画布高 ${res.hudCanvasH}<300`);
     if (res.hudExports !== 4) fails.push(`HUD 导出按钮 ${res.hudExports}≠4`);
-    if (res.hudSliders !== 4) fails.push(`HUD 组合滑杆 ${res.hudSliders}≠4`);
-    if (res.hudComposeHearts !== 10) fails.push(`HUD 组合心数 ${res.hudComposeHearts}≠10`);
+    if (res.hudSliders !== 7) fails.push(`HUD 组合滑杆 ${res.hudSliders}≠7`);
+    if (!res.hudStatus || res.hudStatus.w !== 182 || res.hudStatus.h !== 52) fails.push(`HUD 状态条画布 ${res.hudStatus?.w}×${res.hudStatus?.h}≠182×52`);
+    else if (res.hudStatus.px < 1200) fails.push(`HUD 状态条有效像素 ${res.hudStatus.px}<1200`);
+    if (res.hudStatusEffects !== 5) fails.push(`HUD 心形变体 ${res.hudStatusEffects}≠5`);
     const hudCrop = await page.evaluate(async () => {
       const ok = window.__hudStudio?.select('mccs:gui/container/inventory');
       await new Promise((r) => setTimeout(r, 350));
