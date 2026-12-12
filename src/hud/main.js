@@ -244,7 +244,6 @@ const OVERLAY_TOOLTIP = {
     'Fire Resistance, Regeneration,',
     'Absorption and Night Vision.',
     '',
-    'Minecraft 26.4 · tooltip/background + frame',
   ],
 };
 
