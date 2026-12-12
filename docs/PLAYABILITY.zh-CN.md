@@ -114,6 +114,22 @@ reach 4.5 / 5.0；`scene.pickFrom(origin, dir, reach)` 暴露出来，`window.__
 默认档转物品（草方块→泥土、玻璃→不掉），过 `ItemEntity.PICKUP_DELAY` 10 tick 进背包；掉落物实体本身由实体线渲染，
 所以这一版只保留时序、不画地面上的小方块。
 
+### 梯子 / 藤 / 脚手架
+
+`world.climbable()` 把 `BlockTags.CLIMBABLE` 归成 `ladder | vine | scaffolding`。脚下方块可攀爬时，
+`travelInAir` 走 `handleOnClimbable`：水平速度压到 ±0.15、下落压到 −0.15/tick，按住 Shift 时下落归零
+（`isSuppressingSlidingDownLadder`），脚手架除外。往梯子里推（`horizontalCollision`）或按跳，会在移动**之后**
+给 0.2 的攀爬冲量——和 `handleRelativeFrictionAndCalculateMovement` 同一位置；`travelInWater` 撞到梯子也给 0.2。
+0.2 是过重力前的值：这一 tick 末尾减 0.08、乘 0.98 后是 0.1176，合起来约 2.3 m/s 的爬梯速度。
+
+活板门当梯子的分支还没做（要判活板门铰链朝向和背面有没有梯子）。
+
+### 视场角
+
+`Camera.tickFov` + `AbstractClientPlayer.getFieldOfViewModifier`：modifier = `(移动速度/0.1 + 1)/2`，
+疾跑（0.13）→ 1.15、潜行（0.03）→ 0.65；每 tick 插值 50%，眼睛在水/岩浆里再乘 0.85714287。
+游玩镜头现在把 `fov * modifier` 传给 `scene.render`。
+
 ### 第三人称镜头碰撞
 
 游玩镜头接上了 `Camera.getMaxZoom`：不是从眼睛打一条射线，而是取近裁剪面左上角向量长度

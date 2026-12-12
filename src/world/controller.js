@@ -69,6 +69,7 @@ export function attachPlayerController({ scene, charRef, camRef, inv, window: wi
     solid: (x, y, z) => !!world()?.occludesAt(Math.floor(x), Math.floor(y), Math.floor(z)),
     friction: (x, y, z) => (world()?.friction ? world().friction(Math.floor(x), Math.floor(y), Math.floor(z)) : 0.6),
     fluidAt: (x, y, z) => (world()?.fluidAt ? world().fluidAt(Math.floor(x), Math.floor(y), Math.floor(z)) : null),
+    climbable: (x, y, z) => (world()?.climbable ? world().climbable(Math.floor(x), Math.floor(y), Math.floor(z)) : null),
   };
 
   const lookRay = () => {

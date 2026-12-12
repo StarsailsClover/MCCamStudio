@@ -131,6 +131,23 @@ are converted with `Block.getDrops` defaults (grass → dirt, glass → nothing)
 `ItemEntity.PICKUP_DELAY` of 10 ticks; the dropped-item entity itself is drawn by the entity line, so the current port
 skips the visual and keeps the timing.
 
+### Ladders, vines and scaffolding
+
+`world.climbable()` maps `BlockTags.CLIMBABLE` to `ladder | vine | scaffolding`. When the feet cell is climbable,
+`travelInAir` runs `handleOnClimbable`: horizontal velocity is clamped to ±0.15, descent to −0.15/tick, and Shift
+zeroes the descent unless the block is scaffolding (`isSuppressingSlidingDownLadder`). Pushing into the ladder
+(`horizontalCollision`) or holding jump sets the 0.2 climb impulse *after* the move, at the same point
+`handleRelativeFrictionAndCalculateMovement` does; `travelInWater` gets the same 0.2 when colliding with a ladder. The
+0.2 is pre-gravity: the tick ends at 0.1176 after `−gravity` and `×0.98`, which is the ~2.3 m/s ladder climb.
+
+The trap-door-as-ladder branch is not ported yet (it needs the trap-door hinge/back-face check).
+
+### Field of view
+
+`Camera.tickFov` + `AbstractClientPlayer.getFieldOfViewModifier`: the modifier is `(movementSpeed/0.1 + 1)/2`, so
+sprinting (0.13) gives 1.15 and sneaking (0.03) gives 0.65; it is smoothed 50 % per tick and multiplied by 0.85714287
+while the eye is in water or lava. The play camera now passes `fov * modifier` into `scene.render`.
+
 ### Third-person camera collision
 
 The play camera now runs `Camera.getMaxZoom`. Instead of one ray from the eye, it builds the near-plane corner length

@@ -308,6 +308,26 @@ export class WorldModel {
     }
   }
 
+  /* BlockTags.CLIMBABLE（data/minecraft/tags/block/climbable.json）：梯子、藤、脚手架、缠怨藤、垂泪藤、洞穴藤。
+   * 原版还有「活板门当梯子」的判定（trapdoorUsableAsLadder），要查梯子是否贴在活板门背面，先不做。 */
+  climbable(wx, wy, wz) {
+    const nm = this.blockNameAtWorld(wx, wy, wz);
+    if (!nm) return null;
+    switch (nm) {
+      case 'minecraft:ladder': return 'ladder';
+      case 'minecraft:vine':
+      case 'minecraft:weeping_vines':
+      case 'minecraft:weeping_vines_plant':
+      case 'minecraft:twisting_vines':
+      case 'minecraft:twisting_vines_plant':
+      case 'minecraft:cave_vines':
+      case 'minecraft:cave_vines_plant':
+        return 'vine';
+      case 'minecraft:scaffolding': return 'scaffolding';
+      default: return null;
+    }
+  }
+
   /* 流体：BlockState.getFluidState 的最小版。
    * 名字只认原版的四个 id；高度按 FlowingFluid.getOwnHeight = LEVEL/9（水源 8/9=0.8889），
    * 有 level 属性时用存档里的流动等级，没属性当水源。 */

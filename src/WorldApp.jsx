@@ -76,6 +76,7 @@ export default function App() {
   const [hbSel, setHbSel] = useState(0);
   const [invOpen, setInvOpen] = useState(false);
   const skinPixelsRef = useRef(null);
+  const fovRef = useRef({ mod: 1, value: 0.9, last: 0 });
   const secRef = useRef(6);
   /* 无头取片用 __cam/__char 钉住的机位： reload 不许把它按回默认机位 */
   const pinRef = useRef({ cam: false, char: false });
@@ -1379,7 +1380,27 @@ export default function App() {
           const eye = [look[0] + back[0] * camDist, look[1] + back[1] * camDist, look[2] + back[2] * camDist];
           try {
             const { pose, face } = buildPose(t);
-            if (sceneRef.current) { sceneRef.current.lastEye = eye; sceneRef.current.lastCamDist = camDist; }
+            /* Camera.tickFov / AbstractClientPlayer.getFieldOfViewModifier：
+             * modifier = (movementSpeed/0.1 + 1)/2 —— 疾跑属性 0.13 → 1.15，潜行 0.03 → 0.65。
+             * 每 tick 往目标插 0.5（这里按真实 dt 折成连续形式），再按介质乘 0.85714287。 */
+            {
+              const fv = fovRef.current;
+              const nowF = performance.now();
+              const dtF = Math.min(0.2, (nowF - (fv.last || nowF)) / 1000);
+              fv.last = nowF;
+              const st = padRef.current?.state;
+              const speedAttr = st?.sneaking ? 0.03 : st?.sprinting ? 0.13 : 0.1;
+              const targetMod = (speedAttr / 0.1 + 1) / 2;
+              const k = 1 - Math.pow(0.5, dtF / 0.05);
+              fv.mod = Math.max(0.1, Math.min(1.5, fv.mod + (targetMod - fv.mod) * k));
+              const med = sceneRef.current?.mediumAt ? sceneRef.current.mediumAt(eye) : null;
+              fv.value = 0.9 * fv.mod * (med === 'water' || med === 'lava' ? 0.85714287 : 1);
+            }
+            if (sceneRef.current) {
+              sceneRef.current.lastEye = eye;
+              sceneRef.current.lastCamDist = camDist;
+              sceneRef.current.lastFov = fovRef.current.value;
+            }
             /* 操控模式下把待机姿态叠上走路/挥臂：腿和手臂跟着速度摆，站定就回待机 */
             const poseRig = playMode && padRef.current?.walkPose ? padRef.current.walkPose(pose) : pose;
             /* 洋葱皮只在暂停时出现：播放中前后帧本来就一闪而过，叠影只会糊成一片 */
@@ -1392,7 +1413,7 @@ export default function App() {
             const ce = Math.cos(el);
             const eyeH = charRef.current.eye ?? 1.62;
             const lookRay = { origin: [pos[0], pos[1] + eyeH, pos[2]], dir: [-Math.sin(az) * ce, -Math.sin(el), -Math.cos(az) * ce] };
-            scene.render({ eye, target: look, charPos: pos, charYaw: yaw, pose: poseRig, face, ghosts, t, look: lookRay });
+            scene.render({ eye, target: look, fov: fovRef.current.value, charPos: pos, charYaw: yaw, pose: poseRig, face, ghosts, t, look: lookRay });
           } catch (err) {
             /* 设备在运行中丢失（驱动崩溃 / SwiftShader 掉线）：换 canvas 退 WebGL2 */
             console.error('[render]', err);

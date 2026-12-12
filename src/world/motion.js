@@ -189,6 +189,10 @@ export class PlayerBody {
     const eye0 = this.pos[1] + (this.sneaking ? PHYS.sneakEye : PHYS.eye);
     const fl = this.sampleFluid(world, box0, eye0);
     this.fluid = fl;
+    /* LivingEntity.onClimbable：脚下这一格是不是 BlockTags.CLIMBABLE */
+    this.climb = world.climbable
+      ? world.climbable(Math.floor(this.pos[0]), Math.floor(this.pos[1]), Math.floor(this.pos[2]))
+      : null;
     /* Entity.updateSwimming：疾跑 + 眼睛泡在可游泳流体里 */
     this.swimming = this.sprinting && (fl.eyeWater || fl.eyeLava);
 
@@ -223,6 +227,15 @@ export class PlayerBody {
     }
     if (this.jumpCooldown > 0) this.jumpCooldown--;
 
+    /* LivingEntity.handleOnClimbable：梯子上水平速度压到 ±0.15，下落最多 -0.15/tick；
+     * 潜行（isSuppressingSlidingDownLadder）时把下落压成 0，脚手架除外（脚手架本来就允许慢降）。 */
+    if (this.climb) {
+      this.vel[0] = Math.max(-0.15, Math.min(0.15, this.vel[0]));
+      this.vel[2] = Math.max(-0.15, Math.min(0.15, this.vel[2]));
+      this.vel[1] = Math.max(this.vel[1], -0.15);
+      if (this.vel[1] < 0 && this.climb !== 'scaffolding' && this.sneaking) this.vel[1] = 0;
+    }
+
     /* Player.maybeBackOffFromEdge：潜行且贴地时，把「走出去脚下就没方块」的那部分位移减半，
      * 一直减到站得住为止——原版站在方块边缘不会掉下去就是这个。 */
     if (this.sneaking && this.onGround && this.vel[1] <= 0) {
@@ -243,6 +256,11 @@ export class PlayerBody {
     }
 
     this.moveAxes(world);
+
+    /* 贴着梯子往里推（horizontalCollision）或者按跳 → 每 tick 0.2 往上爬。
+     * 出自 handleRelativeFrictionAndCalculateMovement 的
+     * (horizontalCollision || jumping) && onClimbable → movement.y = 0.2。 */
+    if (this.climb && (this.horizontalCollision || jump)) this.vel[1] = 0.2;
 
     /* ── 阻力与重力 ── */
     const movementY = this.vel[1] - PHYS.gravity;
@@ -290,6 +308,7 @@ export class PlayerBody {
     const oldY = this.pos[1];
     const isFalling = this.vel[1] <= 0;
     this.moveAxes(world);
+    if (this.horizontalCollision && this.climb) this.vel[1] = 0.2;
 
     if (inWater) {
       const slowDown = this.sprinting ? 0.9 : PHYS.waterDrag;

@@ -144,5 +144,43 @@ function waterRun(input, ticks, pos = [0.5, 64, 0.5]) {
   ok('shallow water jump is damped by water drag', near(b.vel[1], 0.331, 1e-9), b.vel[1].toFixed(3));
 }
 
+
+/* ── 攀爬：ladder / vine / scaffolding（LivingEntity.handleOnClimbable） ─ */
+{
+  /* 地上放一格梯子 (0,64,0)，背后 z=-1 是实心墙；梯子本身不挡路。
+   * 站进梯子格按 W 往墙里推 → horizontalCollision → 每 tick 爬 0.2。 */
+  const ladderWorld = {
+    solid: (x, y, z) => y <= 63 || (z === -1 && y >= 64 && y <= 70),
+    friction: () => 0.6,
+    fluidAt: () => null,
+    climbable: (x, y, z) => (x === 0 && z === 0 && y >= 64 && y <= 70 ? 'ladder' : null),
+  };
+  const b = new PlayerBody({ pos: [0.5, 64, 0.5] });
+  b.onGround = true;
+  for (let i = 0; i < 20; i++) b.tick({ forward: 1 }, ladderWorld);
+  ok('ladder climbs while pushing into it', b.pos[1] > 65, b.pos[1].toFixed(2));
+  ok('ladder caps horizontal speed at 0.15', Math.abs(b.vel[0]) <= 0.16 && Math.abs(b.vel[2]) <= 0.16,
+    `${b.vel[0].toFixed(3)},${b.vel[2].toFixed(3)}`);
+
+  /* 松手：只能以 ≤0.15/tick 往下滑，不会自由落体 */
+  const drop = new PlayerBody({ pos: [0.5, 66, 0.5] });
+  drop.onGround = false;
+  for (let i = 0; i < 10; i++) drop.tick({}, ladderWorld);
+  ok('ladder limits the slide to 0.15/tick', drop.pos[1] > 64.5, drop.pos[1].toFixed(2));
+
+  /* 潜行：isSuppressingSlidingDownLadder → 停在原地 */
+  const hold = new PlayerBody({ pos: [0.5, 66, 0.5] });
+  hold.onGround = false;
+  for (let i = 0; i < 10; i++) hold.tick({ sneak: true }, ladderWorld);
+  ok('sneak holds position on a ladder', near(hold.pos[1], 66, 1e-9), hold.pos[1].toFixed(3));
+
+  /* 跳：梯子上按跳也不是 0.42，而是 0.2 的攀爬冲量 */
+  const hop = new PlayerBody({ pos: [0.5, 66, 0.5] });
+  hop.onGround = false;
+  hop.tick({ jump: true }, ladderWorld);
+  /* 0.2 是「爬」的冲量，同一 tick 还要过 travelInAir 的重力与 0.98：0.2 − 0.08 = 0.12 → 0.1176 */
+  ok('jump on a ladder gives the 0.2 climb impulse, not 0.42', near(hop.vel[1], 0.1176, 1e-9), hop.vel[1].toFixed(4));
+}
+
 console.log(`motion-test: ${pass} pass, ${fail} fail`);
 if (fail) process.exit(1);
