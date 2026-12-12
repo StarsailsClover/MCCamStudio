@@ -473,7 +473,6 @@ struct VOut { @builtin(position) clip: vec4f, @location(0) uv: vec2f, @location(
 /* 破坏裂纹：方块模型上的一层 alpha 贴图（原版 RenderType.destroyStage） */
 const WGSL_BREAK = `
 ${U_STRUCT}
-@group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var tex: texture_2d<f32>;
 @group(0) @binding(2) var samp: sampler;
 
