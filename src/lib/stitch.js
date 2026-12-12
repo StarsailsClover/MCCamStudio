@@ -69,10 +69,21 @@ export function joinTracks(a, b, { blend = 0.35 } = {}) {
   const off = round(base - (first(b)?.t || 0));
   const keys = a.keys.map(clone);
   if (keys.length) {
-    keys[keys.length - 1].ease = 'smooth';
+    const seamKey = keys[keys.length - 1];
+    seamKey.ease = 'smooth';
     /* 接缝标在**这一帧自己身上**，而不是另存一个绝对时间：
      * 帧被移动/增删之后标记跟着走，带子不会飘。 */
-    keys[keys.length - 1].seam = true;
+    seamKey.seam = true;
+    /* 存一份 B 的源关键帧（去掉接缝元数据，避免多层拼接时递归膨胀）。
+     * 拖过渡长度时要用它重新采样「B 在新 gap 时刻的姿势」；
+     * 只平移帧的话，拉长过渡会停在同一张 B 姿势上，相位是错的。 */
+    const strip = (k) => {
+      const o = clone(k);
+      delete o.seam; delete o.seamEnd; delete o.seamB; delete o.seamGap;
+      return o;
+    };
+    seamKey.seamB = { duration: b.duration || 0, loop: false, keys: b.keys.map(strip) };
+    seamKey.seamGap = gap;
   }
   const atEnd = (t) => Math.abs(t - fadeEnd) < 0.005;
   for (const k of b.keys) {
@@ -91,6 +102,8 @@ export function joinTracks(a, b, { blend = 0.35 } = {}) {
     keys.push({ t: fadeEnd, pose: ev.pose || {}, face: ev.face || {}, ease: 'smooth' });
   }
   keys.sort((x, y) => x.t - y.t);
+  const endKey = keys.find((k) => atEnd(k.t));
+  if (endKey) endKey.seamEnd = true;
   const tail = keys.length ? keys[keys.length - 1].t : 0;
   return {
     id: 'custom', builtin: false,
@@ -156,10 +169,17 @@ export function retimeSeam(track, t, gap) {
   const keys = track.keys;
   const i = keys.findIndex((k) => k.seam && Math.abs(k.t - t) < 0.008);
   if (i < 0 || i + 1 >= keys.length) return track;
+  const base = keys[i].t;
   const want = round(Math.max(0.05, Math.min(2, gap)));
-  const d = round(want - (keys[i + 1].t - keys[i].t));
+  const oldEnd = keys[i + 1].t;
+  const d = round(want - (oldEnd - base));
   if (Math.abs(d) < 0.006) return track;
   const moved = keys.map((k, j) => (j > i ? { ...k, t: round(k.t + d) } : k));
+  /* 有 B 的源帧就按新 gap 重采样接缝末帧；否则只能保留旧相位。 */
+  if (keys[i].seamB) {
+    const ev = evaluateTrack(keys[i].seamB, want);
+    moved[i + 1] = { ...moved[i + 1], t: round(base + want), pose: ev.pose || {}, face: ev.face || {} };
+  }
   return {
     ...track,
     keys: moved,
