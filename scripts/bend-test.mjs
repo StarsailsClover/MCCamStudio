@@ -4,6 +4,7 @@
 import { bendVertex, BEND_SLOT, bendAffected } from '../src/lib/bend.js';
 import { BONE_INDEX, BEND_POINT } from '../src/lib/charGeom.js';
 import { buildCharGeometry } from '../src/lib/charGeom.js';
+import { playerYawForCamera } from '../src/world/controller.js';
 
 let pass = 0, fail = 0;
 const ok = (name, cond, extra = '') => {
@@ -71,6 +72,15 @@ console.log('真顶点');
   }
   ok('右臂折点以下逐格有顶点（能弯成弧）', [12, 13, 14, 15, 16].every((y) => rows.has(y)), [...rows].sort((a, b) => a - b).join(','));
   ok('右臂细分行数明显多于盒体 2 行', rows.size >= 8, `rows=${rows.size}`);
+}
+
+console.log('朝向');
+for (const az of [0, 0.35, 0.75, 1.57, -1.2, 2.9]) {
+  const yaw = playerYawForCamera(az);
+  /* 模型空间 0 面向 +z；镜头正前方是 (−sin az, −cos az) */
+  const fx = Math.sin(yaw), fz = Math.cos(yaw);
+  const dot = fx * -Math.sin(az) + fz * -Math.cos(az);
+  ok(`az=${az} 角色正面对齐镜头前向`, Math.abs(dot - 1) < 1e-9, `dot=${dot}`);
 }
 
 console.log(`\n${pass} 通过 / ${fail} 失败`);

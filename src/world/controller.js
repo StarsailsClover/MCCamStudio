@@ -31,6 +31,10 @@ function isTyping(el) {
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
+/* 镜头 az → 角色模型 yaw。模型空间 0 面向 +z，镜头正前方是 (−sin az, −cos az)，
+ * 所以必须加 π：π−az 会把 x 分量翻反，az≠0 时角色朝反方向迈步。 */
+export function playerYawForCamera(az) { return Math.PI + az; }
+
 export function attachPlayerController({ scene, charRef, camRef, inv, window: win = window, canvas = null, onChange = null }) {
   if (!scene || !charRef || !win) throw new Error('attachPlayerController: missing scene/char/window');
   if (!camRef) camRef = { current: { az: 0, el: 0.3, dist: PLAY_DIST } };
@@ -243,7 +247,7 @@ export function attachPlayerController({ scene, charRef, camRef, inv, window: wi
     /* 场景里的 charYaw 是模型空间口径（0 = 朝 +z）；镜头正前方是
      * (−sin az, −cos az)，要让角色背对镜头、朝镜头看的方向走，yaw 必须是
      * π + az。π − az 会把 x 分量翻反，az≠0 时角色朝反方向迈步（前后/左右都反）。 */
-    c.yaw = Math.PI + cam.az;
+    c.yaw = playerYawForCamera(cam.az);
 
     body.tick({
       forward: f, strafe: s, jump: keys.has('Space'), sneak, sprint,
