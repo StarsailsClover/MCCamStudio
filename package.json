@@ -14,6 +14,7 @@
     "test": "node scripts/test-all.mjs",
     "test:node": "node scripts/test-all.mjs --node",
     "test:gpu": "node scripts/test-all.mjs --gpu",
+    "test:webgpu-export": "node scripts/webgpu-export-check.mjs",
     "dev": "vite",
     "build": "vite build",
     "build:legacy": "MCCS_LEGACY=1 vite build",

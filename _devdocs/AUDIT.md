@@ -679,3 +679,14 @@
 - 完整世界 WebGPU 截图 `wgpu-world2.png`：WebGPU 191 fps、地形/花草/光照/角色/云全部正常，控制台无错。`vram 47.2MB`。
 - 仍需：WebGPU 下全量动作/导出回归；面层仍严格使用皮肤原像素（刘海遮挡属于皮肤本身，不改成自绘眼）。
 
+
+## 2026-12-12 第三十三批：WebGPU 动作与导出回归（画布捕获全黑修复）
+
+- 动作回归：本地 WebGPU 下逐个跑 `wave / jump / point / clap / tilt / strut`，`__poseNow()` 的 head/body/arm 通道均有预期变化（挥手走 `rz=-2.42`，点头/环视走 `head.ry`，跳/走有 `rarm/larm.rx` 与 `bend`），浏览器控制台无错误；`wgpu-act-wave-1_4.png`、`wgpu-act-jump-0_8.png` 为抽帧。
+- 导出回归发现真问题：`__encodeShort(0.5,30)` 只产出 1690 B 的 MP4，能解码但全黑。探针确认 WebGPU 画布的 `drawImage / createImageBitmap / VideoFrame` 都取到 0 亮度，而同一画布的 `toDataURL / toBlob` 正常（PNG 288 KB、平均亮度 98.55）。这是 Chromium 的 WebGPU 画布捕获路径差异，不是编码器或 muxer 坏。
+- 修复：`encodeCanvas` 在 `blit` 时先做一次 32×24 探针；直接 `drawImage` 全黑、而 `toDataURL` 有内容时，逐帧走 `toBlob('image/png') → createImageBitmap → 2D canvas`，再进 `VideoFrame`。正常浏览器仍走零拷贝 `drawImage`，不付额外代价。
+- 修复后同一 `__encodeShort(0.5,30)`：198,105 B / 15 帧 / 1.43 s；浏览器解码校验 1280×960、0.5 s、首帧平均亮度 137，不再是空片。
+- 完整成片：`__exportB64()` 在 `wave` 轨上导出 4.0 s、4,447,411 B、14.3 s；抽 0.2/1.5/3.0/4.5 s 四帧平均亮度 123.5/121.1/115.1/117.1，画面为世界 + 挥手角色，无 UI、无黑帧。
+- 新增 `scripts/webgpu-export-check.mjs` 与 `npm run test:webgpu-export`：检查后端确为 webgpu、文件 >50 KB、解码分辨率/时长/亮度，防止“静默导出空片”回归。
+- `npm run test:node` 仍为 38/40；失败项是本机缺 `ffmpeg` 的 `hole-test` 与缺 `unzip` 的 `hud-compose`，非代码失败。
+- 仍需：WebGPU 下洋葱皮/关键帧/面部眨眼与视线组合的逐项截图验收；弯折半径参数化。
