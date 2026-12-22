@@ -1,0 +1,265 @@
+# ModelStudio 锚点：按 Blockbench 官方仓库分阶段补齐建模能力
+
+状态：**B0 ModelDoc 底座完成**。写于 2026-12-22，基线 `26.2.0-alpha.65`。
+
+B0 已落地：
+
+- `src/model/doc.js` —— ModelDoc（`mccs:model@1`）工厂、归一化、box UV 六面表、ZYX 旋转 / rescale / 角点、大纲遍历；
+- `src/model/bbmodel.js` —— `parseBBModel` / `toBBModel`（`.bbmodel` 5.0 读写，兼容 4.x 内联组）；
+- `src/model/javaModel.js` —— `toJavaBlockModel` / `fromJavaBlockModel`（Java 方块/物品模型 JSON，26.4 默认）；
+- `scripts/model-doc-test.mjs` —— 纯 node 回归，已挂进 `npm run test:node`（`model-doc` 组）与 `npm run model:test`。
+
+ModelStudio 是把 MCCamStudio 从「看模型 / 摆方块」推进到「做模型」的建模线：自定义方块与物品模型、
+实体骨架与关键帧动画、`.bbmodel` 互通、按 MCSE 26.4.1 的出口打包。本文件记录 Blockbench 官方仓库的
+能力基线、已核实的数据口径，以及后面的批次划分。附件《MCCamStudio 改造方案·MCSE 美术台》里的 P0–P3
+仍然有效，这里的 B 系列是它的落地顺序（B1 = P0，B2 = P1，B3 = P2，B4 = P3 的进阶部分）。
+
+## 1. 为什么以 Blockbench 官方仓库为基准
+
+MCCamStudio 不打算模仿 Blockbench 的界面，但必须对齐它的**数据口径**：
+
+- Blockbench 是 Java 方块模型的事实标准编辑器，`.bbmodel` 是唯一能双向带走的工程格式；
+- 它的 `java_block` 编解码逐行对应 Mojang 的模型加载逻辑，26.3+ 的 `shade_direction_override`、
+  `light_emission`、1.21.11+ 的多轴旋转都是先在 Blockbench 里落的口径；
+- 实体板（B3）要和现有 `src/entity/*`（原版骨骼、片段、原版动画）合流，骨骼 + 关键帧的字段名直接沿用
+  Blockbench 的 `animators / keyframes / data_points`，以后导入导出不用再翻译一次。
+
+调研对象：`https://github.com/JannisX11/blockbench`，tag `v5.2.4`，commit `a9603c8f144de07ef2fad03102fe0ef648ff014e`（2026-11-30）。
+
+## 2. Blockbench v5.2.4 能力地图（已核实）
+
+### 2.1 模式、工具、格式
+
+| 层 | 5.2.4 实况 | 出处 |
+|---|---|---|
+| 模式 | `edit` / `paint` / `pose` / `display` / `animate` | `js/modes.ts` |
+| 工具 | `move` / `resize` / `rotate` / `pivot` / `vertex_snap` / `stretch`（另有 paint 模式的画笔、橡皮、填充、取色、选色、贴图移动/旋转） | `js/interface/main_tools.ts`、`js/texturing/painter.js` |
+| 格式 | `java_block`、`modded_entity`、`bedrock`、`optifine`、`free`、`image`、`skin`、`collada`、`fbx`、`gltf`、`obj`、`stl` | `js/io/format.ts`、`js/formats/*` |
+| java_block 格式特性 | `optional_box_uv`、`uv_rotation`、`java_face_properties`、`cullfaces`、`display_mode`、`texture_mcmeta`、`texture_folder`、`pbr`、`animated_textures`、`parent_model_id`、`vertex_color_ambient_occlusion`、`rotate_cubes`、`cube_size_limiter`（坐标 [-16, 32]） | `js/formats/java/java_block.ts` 952 行起 |
+| 建模动作 | 镜像建模（`modeling/mirror_modeling.ts`）、缩放（`modeling/scale.ts`）、UV 面板（`uv/uv.js`）、顶点吸附 | `js/modeling/*` |
+| 大纲节点类型 | `cube`、`group`、`mesh`、`locator`、`null_object`、`billboard`、`armature_bone`、`bounding_box`、`spline_mesh`、`texture_mesh` | `js/outliner/types/*` |
+
+我们需要的部分：`java_block` 的立方体 + 组 + 贴图 + 动画 + display；实体的骨架（= 组树）与关键帧。
+`mesh`、`armature_bone`（IK/蒙皮）、`locator`/`billboard`、Molang、皮肤、glTF/OBJ 导出、插件系统不在范围内（见第 6 节）。
+
+### 2.2 `.bbmodel` 5.0 的字段
+
+`js/formats/bbmodel.js`：`FORMATV = '5.0'`。顶层：
+
+```jsonc
+{
+  "meta": { "format_version": "5.0", "model_format": "java_block", "box_uv": false },
+  "resolution": { "width": 16, "height": 16 },
+  "elements": [ /* Cube */ ],
+  "groups": [ /* Group 属性，不含 children */ ],
+  "outliner": [ /* 立方体是 uuid 字符串；组是 { uuid, isOpen, children } */ ],
+  "textures": [ { /* name,id,width,height,uv_width,uv_height,uuid,path,source,... */ } ],
+  "animations": [ /* 只有存在动画时才写 */ ],
+  "display": { /* 只有存在 display 设置时才写 */ }
+}
+```
+
+- **5.0 与 4.x 的组**：5.0 把组属性挪到 `groups[]`，`outliner` 里只剩 `{uuid,isOpen,children}`；
+  4.x 的组属性（`name/origin/rotation/shade/mirror_uv/...`）内联在 `outliner` 的组对象里。两种都要能读。
+- **面的 `texture`**：`textures` 数组的**下标**或 `null`。
+- **贴图 `source`**：内嵌资源是 `data:image/png;base64,...`；只存路径时是 `path` / `relative_path`。
+- **Cube.getSaveCopy**（`cube.js` 344 行）：`from/to/autouv/color` 总是写；`visibility/export/shade/mirror_uv/inflate/stretch/rotation/uv_offset` 只在非默认时写；
+  `origin` 总是写；`type:'cube'`、`uuid` 总是写。
+- **Face.getSaveCopy**（`face.ts` 66 行）：`uv` 总是写；`texture` 是下标或 `null`；`rotation/tint/cullface/enabled` 只在非默认时写。
+
+### 2.3 Cube 默认值与几何
+
+`js/outliner/types/cube.js`：
+
+- 默认值：`shade:true`、`mirror_uv:false`、`uv_offset:[0,0]`、`inflate:0`、`stretch:[1,1,1]`、`rescale:false`、`visibility:true`、`export:true`、`autouv:0`；面默认 `rotation:0`、`tint:-1`、`cullface:''`、`enabled:true`。
+- **inflate / stretch**（`adjustFromAndToForInflateAndStretch`）：以盒子中心为锚，`half + inflate` 再乘 `stretch`；
+  Java 导出时 `inflate` 直接烘焙进 `from/to`，`stretch` 不导出（Bedrock 专属）。
+- **box UV**（`updateUV` 1290 行）：尺寸取 `Math.floor(to - from + 1e-7)`（`w,h,d`），六面矩形：
+
+  | 面 | from | size |
+  |---|---|---|
+  | east | `[0, d]` | `[d, h]` |
+  | west | `[d + w, d]` | `[d, h]` |
+  | up | `[d + w, d]` | `[-w, -d]` |
+  | down | `[d + 2w, 0]` | `[-w, d]` |
+  | south | `[2d + w, d]` | `[w, h]` |
+  | north | `[d, d]` | `[w, h]` |
+
+  加 `uv_offset`；`mirror_uv` 先对每面 `from[0] += size[0]; size[0] *= -1`，再把 east / west 的 from、size 对调。
+- **旋转**：`Format.euler_order` 默认 `'ZYX'` → `R = Rz · Ry · Rx`（先把点绕 X 转，再 Y，最后 Z；three.js `Euler(x,y,z,'ZYX')` 已验证等价）。
+- **rescale**（`getRescalingFactor` 1138 行）：`f(angle) = 1 / cos(min(|angle|, 90 - |angle|))`；
+  网格缩放 `[f(y)·f(z), f(x)·f(z), f(x)·f(y)]`，再绕 `origin` 旋转。
+- **坐标上限**：`cube_size_limiter.coordinate_limits = [-16, 32]`（测试时算上 inflate）。
+
+### 2.4 `java_block` 编译规则（26.4 口径）
+
+`js/formats/java/java_block.ts` 215–430 行（compile）：
+
+- `from/to` 先扣/加 `inflate`；
+- `shade:false` 只在 **< 26.3** 写；**≥ 26.3** 改用 `shade_direction_override`（`Format.java_cube_shade_direction_override = compare(version, '>=', '26.3')`）；
+- `light_emission` 非 0 才写；
+- **旋转**：`Format.rotation_limit = !compare(version, '>=', '1.21.11')`。≥ 1.21.11 时，多轴（>1 个非零）或 `|angle| > 45` 写 `rotation: {x,y,z,origin}`；
+  否则写 `{angle, axis, origin}`（`axis` 取第一个非零轴）。`rescale` 写 `rotation.rescale: true`；
+- **面**：`texture === null` 的面整面省略；`uv` 按 `n * 16 / resolution` 换算；`rotation`、`cullface`、`tintindex`（`tint ≥ 0`）非默认才写；
+  `enabled === false` 的面只留 texture 等字段、不写 `uv`；
+- **没有面的立方体整个不导出**；一个带贴图的面都没有时写 `color`（编辑器标记色）；
+- 根字段：`format_version`、`credit`、`parent`、`ambientocclusion:false`、`texture_size`（非 16×16）、
+  `textures`（只列用到的 + `particle`）、`elements`、`display`、`gui_light:'front'`。
+- 解析（parse）是同一套规则的逆运算；缺 `#id` 的贴图会建空贴图占位；缺 `uv` 的面按 auto-UV 处理（不是「禁用」）。
+
+### 2.5 动画
+
+`js/animations/animation.js`、`keyframe.js`、`timeline_animators.js`：
+
+- 动画对象：`{ uuid, name, loop, override, length, snapping, selected, animators: { [boneUuid]: { name, keyframes } } }`；
+  `loop ∈ { once, loop, hold, hold_on_last_frame }`（我们默认 `once`）。
+- 骨骼通道：`rotation` / `position` / `scale`（`transform: true`，最多 2 个 data point；scale 可 `uniform`）。
+- 关键帧：`{ uuid, channel, time, color(-1), uniform, interpolation, data_points:[{x,y,z}], bezier_*（仅 bezier） }`；
+  `interpolation ∈ { linear, catmullrom, bezier, step }`；时间单位秒。
+- `position` / `rotation` 的 `data_points[0]` 是数值，`data_points[1]` 可以是表达式（Molang，Bedrock 用；我们透传不解释）。
+
+## 3. ModelDoc（`mccs:model@1`）
+
+`src/model/doc.js`。纯数据，无 React / DOM / WebGL，可直接在 node 里跑。
+
+```jsonc
+{
+  "format": "mccs:model@1",
+  "version": 1,
+  "name": "brass_lantern",
+  "model_format": "java_block",          // 与 bbmodel meta.model_format 同义
+  "resolution": { "width": 16, "height": 16 },
+  "box_uv": false,                        // 新建的立方体默认是否 box UV（对应 Project.box_uv）
+  "parent": "", "credit": "", "ambientocclusion": true,
+  "java_block_version": "26.4",
+  "display": {},
+  "textures": [ { "uuid", "id": "0", "name": "base.png", "source": null, "width": 16, "height": 16,
+                  "uv_width": 16, "uv_height": 16, "path": "block/base", "particle": false } ],
+  "elements": [ /* cube */ ],
+  "outliner": [ "cube-uuid", { "type": "group", "uuid", "name", "origin", "rotation", "shade", "mirror_uv",
+                               "reset", "visibility", "export", "locked", "autouv", "isOpen", "children": [ ... ] } ],
+  "animations": [ /* 同 2.5 */ ]
+}
+```
+
+立方体（`normalizeCube` 后的完整字段）：
+
+```jsonc
+{
+  "uuid", "type": "cube", "name": "cube",
+  "box_uv": false, "from": [0,0,0], "to": [1,1,1], "origin": [0,0,0], "rotation": [0,0,0],
+  "rescale": false, "inflate": 0, "stretch": [1,1,1], "mirror_uv": false, "uv_offset": [0,0],
+  "shade": true, "light_emission": 0, "shade_direction_override": "",
+  "visibility": true, "export": true, "locked": false, "autouv": 0, "color": 0,
+  "faces": { "north": { "uv": [0,0,0,0], "texture": "<texture-uuid|null>", "rotation": 0, "tint": -1,
+                         "cullface": null, "enabled": true }, /* east south west up down */ }
+}
+```
+
+和 bbmodel 5.0 的两点表示差异（都是为了少一份会不同步的数据）：
+
+1. **组只存一棵树**：组属性内联在 `outliner` 的组对象里，不单独存 `groups[]`；`bbmodel.js` 写文件时拆出去、读文件时合回来。
+2. **面的 `texture` 存纹理 uuid**，不存下标；下标换算留在 `bbmodel.js` / `javaModel.js`。
+
+另外 `.bbmodel` 不保存工程名（Blockbench 用文件名），`parseBBModel` 读出的 `name` 固定为 `'model'`，调用方自行覆盖。
+
+已提供的纯函数：`createModel / createCube / createGroup / createFace / createTexture / createAnimation`、
+`normalizeModel / normalizeCube / normalizeGroup / normalizeFace / normalizeAnimation / normalizeKeyframe`、
+`boxUV(el)`、`applyBoxUV(el)`、`rotateVec3(v, rot)`、`rescalingFactor(angle)`、`elementPoint(el, p)`、
+`cubeCorners(el)`、`cubeBounds(el)`、`cubeBox(el)`、`outlinerCubes(doc)`、`outlinerGroups(doc)`。
+
+编解码测试口径（`scripts/model-doc-test.mjs`）：
+
+- box UV：`[0,0,0]→[2,3,4]`（w=2,h=3,d=4）六面矩形、`uv_offset:[1,2]`、`mirror_uv`、小数尺寸向下取整；
+- 旋转：基向量结果 + ZYX 顺序证据 + 45° rescale 后角点落在 `(2,1,0)`；
+- `toBBModel → parseBBModel` 逐字段相等且幂等；4.x 内联组、缺 uuid 的大纲、越界贴图下标、孤儿立方体；
+- `toJavaBlockModel`：inflate 烘焙、UV ×16/resolution、多轴/单轴/旧格式旋转、`shade` vs `shade_direction_override`、
+  只列用到的贴图、`enabled:false` 不写 uv、空立方体不导出、`#missing` / 缺 `#id` 占位贴图、`parent`/`display`/`particle` 透传；
+- `fromJavaBlockModel(toJavaBlockModel(doc))` 再导出与第一次逐字段相等。
+
+## 4. 分阶段路线
+
+| 批次 | 内容 | 对应附件 | 状态 |
+|---|---|---|---|
+| B0 | ModelDoc 底座 + `.bbmodel` 5.0/4.x 编解码 + `java_block` 26.4 编解码 + node 回归 | P1 第 1–2 条的前半 | **完成**（`alpha.65`） |
+| B1 | 结构工作区：NBT 写入器、`structDoc`、编辑操作、视口拾取编辑、导出 `.nbt`（DataVersion 5141） | P0 | 待做 |
+| B2 | 模型工作区：ModelDoc 渲染 + 立方体建模工具 + 逐面/box UV 编辑 + 贴图管理 + 资源包导出 + `.bbmodel` 导入导出 | P1 | 待做 |
+| B3 | 实体骨骼与动画：`presetToDoc`、通用骨架网格、Outliner 树 / pivot 编辑、display 模式、时间线关键帧、MCSE Java 模型类与动画表导出 | P2 | 待做 |
+| B4 | 进阶：多档分辨率、tintindex 预览、镜像建模、贴图动画（mcmeta）、完整资源包（`pack.mcmeta`）、深链 `?model=` | P3 | 待做 |
+| B5 | 收口：文档双语、性能（大模型网格缓存）、与 ItemStudio/CubeStudio/EntityStudio 的入口合并 | P3 | 待做 |
+
+### B1 · 结构工作区（P0，下一批）
+
+与 ModelStudio 并行、互不依赖，先把「最划算」的做完：
+
+- `src/world/nbt.js` 补 `writeNBT(root)`（大端、TAG_End 收尾）；结构外层 gzip 走 `CompressionStream('gzip')`（node 侧用 `zlib`）。
+- `src/struct/structDoc.js`：`{ size, palette:[{name, props, nbt?}], blocks:Uint16Array, dataVersion }`；
+  `parseStructure → serializeStructure` 往返保留方块实体 NBT 与 air palette。
+- 纯函数编辑：`setBlock / setBox / fillBox / eraseBox / replaceBlock / rotateY / mirror / resize / pruneAir`。
+- 视口拾取（射线命中格 → 线框高亮）、左键放 / 右键删 / Shift 框选；右栏调色板复用 `blocks.min.json` 与 ItemStudio 分类图标；撤销/重做；导出 `.nbt`。
+- 验收：`scripts/struct-edit-test.mjs` 6 个原版样本 + 1 个箱子样本往返一致；`ui:assert` / `struct:sheet` 基线不破；导出件能被 MCSE 结构方块加载。
+
+### B2 · 模型工作区（P1）
+
+- **渲染**：扩 `src/item/render.js` 支持 ModelDoc（逐面 UV / box UV / face rotation 90/180/270 / `enabled:false` / inflate / rescale / 多轴旋转 / 组变换）。
+  先做正交投影 + 逐面着色（与现有物品渲染同一套），不做 PBR。
+- **编辑**：`ItemStudio` 新增「模型」模式（或独立 ModelStudio 工作区，等 UI 线排期）：新建空模型、放置/删除立方体、
+  移动/缩放/旋转（数字字段 + 拖拽）、pivot 编辑、box UV 开关、逐面 UV 矩形编辑器与 UV 旋转、`mirror_uv`、`inflate`、`cullface`。
+- **贴图**：新建 16×16 / 32×32 画布（复用现有像素画笔）、上传 PNG、从 jar 取原版贴图；`source` 存 data URL。
+- **导出**：
+  - Java 方块模型 `assets/<ns>/models/block/<name>.json`、物品模型 `models/item/<name>.json`（`parent` 或自带 elements）；
+  - `blockstates/<name>.json`（`variants`，`y` 旋转）与 26.4 的 `items/<name>.json`（`{"model":{"type":"minecraft:model","model":"..."}}`）；
+  - 贴图 `textures/block|item/<name>.png`；zip 沿用 `src/item/pack.js` 的 CRC 结构；
+  - `.bbmodel` 导入 / 导出（贴图 base64 内嵌）；「MCSE 导出」预设：命名空间 `sails` + `patches/client.patch` 的 `resource-copy` 行片段。
+- **验收**：`item:sheet` 能对自定义模型出图；`model-doc-test` 维持绿；导出的 zip 在 MCSE 资源包里物品栏 / 手持 / 掉落三处一致。
+
+### B3 · 实体骨骼与动画（P2）
+
+- `presetToDoc()`：现有 `src/entity/*` 的人形 / 四足 / 飞行等盒模型转成 ModelDoc（组树 = 骨骼，`origin` = pivot），
+  逐字段对齐原版（`HumanoidModel` 等）后与当前渲染做 RMSE 比对（`entity:shot` 口径）。
+- 通用骨架网格 `src/entity/modelMesh.js`：按 outliner 树构建，复用 `src/entity/boxUV.js` 的展开公式；`EntityView` 改为消费 ModelDoc。
+- 骨骼编辑：Outliner 树（增删组 / 立方体、拖拽改父子、重命名）、pivot 拖动、`rotation` 数字字段；
+  每个组 / 立方体的 `visibility / export / mirror_uv / locked`。
+- 动画编辑：时间线关键帧（`rotation / position / scale`），插值 `linear / catmullrom / step / bezier`，`loop` 四态；
+  与现有 `src/lib/curve.js`（贝塞尔手柄）对接而不是另写一套。预览直接走 `doc.animations` 采样。
+- 导出：`.bbmodel`（工程存档）；MCSE 出口 = `assets/sails/textures/entity/<mob>.png` + Java 模型类源码 + 动画关键帧常量 / JSON 表
+  （26.4.1 实体模型只有 Java 类，没有模型 JSON；不做 `.jem`）。
+- **验收**：`scripts/entity-model-test.mjs`：`presetToDoc → 网格` 与原画面 RMSE ≤ 阈值；新骨骼绕 pivot 转 90° 顶点断言；
+  `.bbmodel` 往返；两骨骼四足测试模型导出后在 MCSE 里替换某生物外观成功。
+
+### B4 · 进阶（P3 + Blockbench 进阶能力）
+
+- 多档贴图分辨率（16 / 32 / 64，`uv_width/uv_height` 已预留）；`tintindex` 在预览里按层染色（与 26.4 `ItemTint` 对齐）。
+- 镜像建模（`modeling/mirror_modeling.ts` 的语义：对选中立方体跨 pivot 镜像并交换 east/west、翻面 UV）。
+- 贴图动画：`texture.mcmeta` 帧表读取与预览、导出（HUD 线已有 mcmeta 解析可以借用）。
+- 完整资源包：`pack.mcmeta`、`atlases` 不需要改（26.4.1 的 `blocks.json` directory source 已覆盖 `block/`、`item/` 前缀）。
+- 深链与样本：`?model=`、模型样本库（门、灯、栅栏柱、盔甲架式多层盒）。
+
+### B5 · 收口
+
+- 文档：`docs/MODELDOC.zh-CN.md`（schema + 编解码规则）、`docs/STRUCT-EDIT.zh-CN.md`、`docs/ENTITY-MODEL.zh-CN.md`（中英各一份）。
+- 性能：立方体变换矩阵缓存、网格按 model 版本号失效重建；>= 200 立方体的模型不卡输入。
+- 入口：ItemStudio「模型」模式、CubeStudio、EntityStudio 共用同一个 ModelDoc 与同一套渲染 / 导出代码。
+
+## 5. 与现有模块的边界
+
+- **ItemStudio**：管原版物品 / 方块资产（图标、贴图、模型 JSON 只读消费）；ModelStudio 管「新做的模型」，由 ItemStudio 的「模型」模式进入。
+- **CubeStudio**：方块定义与方块搭建（原版方块组合体）；ModelDoc 的方块模型（`elements`）给它们提供自定义形状，不反向依赖。
+- **EntityStudio**：原版实体骨骼 / 动画复刻；B3 把它从硬编码预设迁到 ModelDoc，两边最终共用 `modelMesh.js`。
+- **MCSE 对接**：资源包走 `assets/sails/...`，实体走 Java 类，结构走 `.nbt`（DataVersion 5141）；MCCamStudio 只产出文件与 `resource-copy` 行，不直接改 `client.patch`。
+
+## 6. 明确不做
+
+- Blockbench 的 `mesh` / 蒙皮骨架 / IK / locator / billboard / 粒子编辑器；
+- Molang 表达式求值与动画控制器（只透传字符串）；
+- `bedrock` / `optifine` / `collada` / `fbx` / `gltf` / `obj` / `stl` 的导入导出；
+- 皮肤（`.skin`）与 PBR 贴图通道；
+- 插件系统与 Blockbench 的界面布局复刻（外壳归 UI 线）。
+
+## 7. 验收命令
+
+```bash
+npm run model:test     # node scripts/model-doc-test.mjs
+npm run test:node      # 42 组，含 model-doc
+npm run build
+```

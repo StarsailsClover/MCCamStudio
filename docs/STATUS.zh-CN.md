@@ -31,6 +31,7 @@
 | 世界 BVH（原生） | 完成 | 右栏“导入 BVH”走 `parseBVH` + `retarget`，真实上传 `wave.bvh` 后 20 帧 / 15fps 进 `WorldTrack`；`ui:assert` 检查轨道打开与帧数，`world-bvh.png` 对照 |
 | 世界 60fps 输出（原生） | 完成 | “输出”区 30 / 60fps 分段、当前帧 PNG、MP4；`world-output.png` 对照 |
 | HUDStudio（H1–H4.7） | 完成 | 572 GUI PNG + 41 效果图标；快捷栏/物品栏/28 容器/创造模式/控件/页签/滚动条/Boss/效果/Toast/定位条/工具提示/收纳袋/活跃玩家/附魔与药水文本样式/玩家列表含心形闪烁/旁观者/跳跃条；`hud:test` 坐标、样式与字节回归 |
+| ModelStudio B0（ModelDoc） | 完成 | `src/model/{doc,bbmodel,javaModel}.js`：`mccs:model@1` 文档、`bbmodel` 5.0/4.x、`java_block` 26.4 往返逐字段一致（box UV、ZYX 旋转、rescale、inflate、26.3+ shade_direction_override、1.21.11+ 多轴旋转）；`model-doc` 进 `test:node`；路线见 `docs/MODELSTUDIO.zh-CN.md` |
 
 ## 二、自查出来的问题
 
@@ -388,3 +389,11 @@ UI 线已把这份清单接成第八工作区「界面」：`src/ui/HudStudio.js
   当前做法：历史不动，从这次起用英文 conventional commit。
 - 工作流文档要求 SSH 签名提交，但云端没有签名密钥（`~/.ssh` 只有 `known_hosts`）。
   要么配一把，要么明确记一条例外。
+
+## 十二、ModelStudio B0（ModelDoc 底座，已落盘）
+
+Blockbench v5.2.4 官方仓库调研与分阶段路线写在 `docs/MODELSTUDIO.zh-CN.md`。B0 落盘 `src/model/doc.js`
+（`mccs:model@1` 文档工厂 / 归一化、box UV、ZYX 旋转、rescale、角点）、`src/model/bbmodel.js`
+（`.bbmodel` 5.0 读写 + 4.x 内联组）、`src/model/javaModel.js`（`java_block` 26.4 默认，含 26.3+
+`shade_direction_override` 与 1.21.11+ 多轴旋转）；`scripts/model-doc-test.mjs` 进 `npm run test:node`（`model-doc`）。
+下一批按 B1（结构工作区，对应附件 P0）→ B2（模型工作区，P1）→ B3（实体骨骼与动画，P2）推进。

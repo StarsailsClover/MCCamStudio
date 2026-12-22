@@ -66,6 +66,7 @@ const TESTS = [
   { name: 'biome-tint', kind: 'node', file: 'scripts/biome-tint-test.mjs' },
   { name: 'sky-env', kind: 'node', file: 'scripts/sky-env-test.mjs' },
   { name: 'sky-mesh', kind: 'node', file: 'scripts/sky-mesh-test.mjs' },
+  { name: 'model-doc', kind: 'node', file: 'scripts/model-doc-test.mjs' },
   { name: 'firstpaint', kind: 'gpu', file: 'scripts/firstpaint.mjs' },
   { name: 'shell-anim', kind: 'gpu', file: 'scripts/shell-anim.mjs' },
   { name: 'transition-gpu', kind: 'gpu', file: 'scripts/transition-gpu.mjs' },
