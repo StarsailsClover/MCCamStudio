@@ -106,22 +106,35 @@ export class StructRenderer {
     this.count = data.length / 10;
   }
 
-  setLines(data) {
+  lineLayer(layer, data) {
     const gl = this.gl;
-    if (!data || !data.length) { this.lineCount = 0; return; }
-    if (!this.lvao) {
-      this.lvao = gl.createVertexArray();
-      this.lvbo = gl.createBuffer();
-      gl.bindVertexArray(this.lvao);
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.lvbo);
+    if (!data || !data.length) { layer.count = 0; return; }
+    if (!layer.vao) {
+      layer.vao = gl.createVertexArray();
+      layer.vbo = gl.createBuffer();
+      gl.bindVertexArray(layer.vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, layer.vbo);
       const l = gl.getAttribLocation(this.progL, 'aPos');
       gl.enableVertexAttribArray(l);
       gl.vertexAttribPointer(l, 3, gl.FLOAT, false, 12, 0);
       gl.bindVertexArray(null);
     }
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.lvbo);
+    gl.bindBuffer(gl.ARRAY_BUFFER, layer.vbo);
     gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
-    this.lineCount = data.length / 3;
+    layer.count = data.length / 3;
+  }
+
+  setLines(data) {
+    if (!this.lines) this.lines = {};
+    this.lineLayer(this.lines, data);
+    this.lineCount = this.lines.count || 0;
+  }
+
+  /* 第二层线框：编辑态的悬停格 / 选区（与包围盒分开画，各自上色） */
+  setMark(data) {
+    if (!this.marks) this.marks = {};
+    this.lineLayer(this.marks, data);
+    this.markCount = this.marks.count || 0;
   }
 
   view(o) {
@@ -168,14 +181,36 @@ export class StructRenderer {
       gl.drawArrays(gl.LINES, 0, this.lineCount);
       gl.bindVertexArray(null);
     }
+    if (this.marks && this.marks.count) {
+      gl.useProgram(this.progL);
+      gl.uniformMatrix4fv(this.u(this.progL, 'uVP'), false, vp);
+      gl.uniform4fv(this.u(this.progL, 'uCol'), o.mark || [1.0, 0.84, 0.36, 0.95]);
+      gl.bindVertexArray(this.marks.vao);
+      gl.drawArrays(gl.LINES, 0, this.marks.count);
+      gl.bindVertexArray(null);
+    }
   }
 }
 
 /* 包围盒线框 */
-export function boxLines([sx, sy, sz]) {
-  const p = [[0, 0, 0], [sx, 0, 0], [sx, 0, sz], [0, 0, sz], [0, sy, 0], [sx, sy, 0], [sx, sy, sz], [0, sy, sz]];
+function wire(lo, hi) {
+  const p = [
+    [lo[0], lo[1], lo[2]], [hi[0], lo[1], lo[2]], [hi[0], lo[1], hi[2]], [lo[0], lo[1], hi[2]],
+    [lo[0], hi[1], lo[2]], [hi[0], hi[1], lo[2]], [hi[0], hi[1], hi[2]], [lo[0], hi[1], hi[2]],
+  ];
   const e = [[0, 1], [1, 2], [2, 3], [3, 0], [4, 5], [5, 6], [6, 7], [7, 4], [0, 4], [1, 5], [2, 6], [3, 7]];
   const out = [];
   for (const [a, b] of e) out.push(...p[a], ...p[b]);
   return new Float32Array(out);
+}
+
+export function boxLines([sx, sy, sz]) {
+  return wire([0, 0, 0], [sx, sy, sz]);
+}
+
+/* 选区 / 悬停格线框：两角是格坐标（含端点），pad 外扩一点避免和方块面 z-fight */
+export function boxLinesAt(a, b, pad = 0.004) {
+  const lo = [Math.min(a[0], b[0]) - pad, Math.min(a[1], b[1]) - pad, Math.min(a[2], b[2]) - pad];
+  const hi = [Math.max(a[0], b[0]) + 1 + pad, Math.max(a[1], b[1]) + 1 + pad, Math.max(a[2], b[2]) + 1 + pad];
+  return wire(lo, hi);
 }

@@ -613,6 +613,60 @@ input[type="range"]:hover::-webkit-slider-thumb { background: #e6e6e6; }
 .struct-fit:hover { color: #fff; background: #2b2f34cc; }
 .struct-warn { color: #e0b25f; font-size: 10px; border-bottom: 1px dotted #e0b25f80; cursor: help; }
 
+/* 结构编辑（B1）：左上工具条 + 右侧编辑面板 + 底部提示 */
+.struct-tools {
+  position: absolute; left: 8px; top: 8px; z-index: 2;
+  display: flex; align-items: center; gap: 3px;
+}
+.struct-tools .struct-fit { position: static; flex: none; }
+.struct-tools .area-icon {
+  width: 22px; height: 22px; background: #1f2226cc; border: 1px solid #ffffff1f; border-radius: 2px; color: var(--tx-2);
+}
+.struct-tools .area-icon:hover:not(:disabled) { color: #fff; background: #2b2f34cc; }
+.struct-tools .area-icon:disabled { opacity: .35; cursor: default; }
+.struct-tools .area-icon.on { background: var(--sel); border-color: #6d97d8; color: #fff; }
+.struct-sep { width: 1px; height: 14px; background: #ffffff26; margin: 0 2px; }
+.struct-hint {
+  position: absolute; left: 10px; bottom: 8px; pointer-events: none; z-index: 1;
+  font-size: 9.5px; color: #7d8894; background: #232323cc; padding: 1px 6px; border-radius: 2px;
+  white-space: nowrap; max-width: calc(100% - 240px); overflow: hidden; text-overflow: ellipsis;
+}
+.struct-edit {
+  position: absolute; right: 8px; top: 8px; bottom: 30px; width: 204px; z-index: 2;
+  display: flex; flex-direction: column; gap: 4px; padding: 7px;
+  background: #1a1c20eb; border: 1px solid #ffffff1a; border-radius: 3px;
+  backdrop-filter: blur(6px);
+}
+.struct-edhd {
+  display: flex; justify-content: space-between; align-items: baseline;
+  padding-top: 2px; font-size: 9.5px; letter-spacing: .08em; color: #8b95a1;
+}
+.struct-edhd span { letter-spacing: 0; opacity: .7; }
+.struct-picked {
+  padding: 3px 5px; font-size: 10.5px; color: #e6edf5;
+  background: #ffffff0d; border: 1px solid #ffffff14; border-radius: 2px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.struct-edit .struct-find { margin: 0; flex: none; }
+.struct-blks {
+  flex: 1 1 auto; min-height: 64px; overflow-y: auto;
+  display: flex; flex-direction: column; gap: 1px; padding-right: 2px;
+}
+.struct-blk {
+  flex: none; text-align: left; padding: 2px 5px; font-size: 10.5px; line-height: 15px;
+  color: var(--tx-2); background: transparent; border: 1px solid transparent; border-radius: 2px;
+  cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.struct-blk:hover { background: #ffffff0d; color: #fff; }
+.struct-blk.on { background: var(--sel); border-color: #6d97d8; color: #fff; }
+.struct-more { font-size: 9.5px; color: #6d7883; padding: 2px 4px; line-height: 14px; }
+.struct-size { display: flex; align-items: center; gap: 3px; }
+.struct-size .nf { flex: 0 0 40px; width: 40px; }
+.struct-size .btn { margin-left: auto; padding: 0 7px; }
+.struct-selrow { font-size: 10px; color: #cbd5e1; padding: 0 2px; }
+.struct-selbtns { display: flex; gap: 4px; }
+.struct-selbtns .btn { flex: 1 1 0; justify-content: center; padding: 0 4px; }
+
 /* ---------- 相机路径小地图 ---------- */
 .vp-path {
   position: absolute; left: 10px; bottom: 34px; z-index: 2;

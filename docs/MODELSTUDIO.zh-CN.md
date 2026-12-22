@@ -182,13 +182,13 @@ MCCamStudio 不打算模仿 Blockbench 的界面，但必须对齐它的**数据
 | 批次 | 内容 | 对应附件 | 状态 |
 |---|---|---|---|
 | B0 | ModelDoc 底座 + `.bbmodel` 5.0/4.x 编解码 + `java_block` 26.4 编解码 + node 回归 | P1 第 1–2 条的前半 | **完成**（`alpha.65`） |
-| B1 | 结构工作区：NBT 写入器、`structDoc`、编辑操作、视口拾取编辑、导出 `.nbt`（DataVersion 5141） | P0 | 待做 |
+| B1 | 结构工作区：NBT 写入器、`structDoc`、编辑操作、视口拾取编辑、导出 `.nbt`（DataVersion 5141） | P0 | **完成**（`alpha.66`） |
 | B2 | 模型工作区：ModelDoc 渲染 + 立方体建模工具 + 逐面/box UV 编辑 + 贴图管理 + 资源包导出 + `.bbmodel` 导入导出 | P1 | 待做 |
 | B3 | 实体骨骼与动画：`presetToDoc`、通用骨架网格、Outliner 树 / pivot 编辑、display 模式、时间线关键帧、MCSE Java 模型类与动画表导出 | P2 | 待做 |
 | B4 | 进阶：多档分辨率、tintindex 预览、镜像建模、贴图动画（mcmeta）、完整资源包（`pack.mcmeta`）、深链 `?model=` | P3 | 待做 |
 | B5 | 收口：文档双语、性能（大模型网格缓存）、与 ItemStudio/CubeStudio/EntityStudio 的入口合并 | P3 | 待做 |
 
-### B1 · 结构工作区（P0，下一批）
+### B1 · 结构工作区（P0，已完成，`alpha.66`）
 
 与 ModelStudio 并行、互不依赖，先把「最划算」的做完：
 
@@ -198,6 +198,11 @@ MCCamStudio 不打算模仿 Blockbench 的界面，但必须对齐它的**数据
 - 纯函数编辑：`setBlock / setBox / fillBox / eraseBox / replaceBlock / rotateY / mirror / resize / pruneAir`。
 - 视口拾取（射线命中格 → 线框高亮）、左键放 / 右键删 / Shift 框选；右栏调色板复用 `blocks.min.json` 与 ItemStudio 分类图标；撤销/重做；导出 `.nbt`。
 - 验收：`scripts/struct-edit-test.mjs` 6 个原版样本 + 1 个箱子样本往返一致；`ui:assert` / `struct:sheet` 基线不破；导出件能被 MCSE 结构方块加载。
+
+### B1 落盘说明
+
+- 落盘与本节原计划的对应、文档 schema、编辑语义、限制写在 `docs/STRUCT-EDIT.zh-CN.md`；回归 `scripts/struct-edit-test.mjs`（进 `test:node`）与浏览器端 `scripts/struct-edit-ui-check.mjs`（`npm run struct:edit-ui`，先 `npm run build`）。
+- 调色板 B1 先用方块名列表 + 搜索（1303 项），逐方块小图标与 ItemStudio 同款的 3D 图标烘焙放到 B5 收口。
 
 ### B2 · 模型工作区（P1）
 

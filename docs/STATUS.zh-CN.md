@@ -32,6 +32,7 @@
 | 世界 60fps 输出（原生） | 完成 | “输出”区 30 / 60fps 分段、当前帧 PNG、MP4；`world-output.png` 对照 |
 | HUDStudio（H1–H4.7） | 完成 | 572 GUI PNG + 41 效果图标；快捷栏/物品栏/28 容器/创造模式/控件/页签/滚动条/Boss/效果/Toast/定位条/工具提示/收纳袋/活跃玩家/附魔与药水文本样式/玩家列表含心形闪烁/旁观者/跳跃条；`hud:test` 坐标、样式与字节回归 |
 | ModelStudio B0（ModelDoc） | 完成 | `src/model/{doc,bbmodel,javaModel}.js`：`mccs:model@1` 文档、`bbmodel` 5.0/4.x、`java_block` 26.4 往返逐字段一致（box UV、ZYX 旋转、rescale、inflate、26.3+ shade_direction_override、1.21.11+ 多轴旋转）；`model-doc` 进 `test:node`；路线见 `docs/MODELSTUDIO.zh-CN.md` |
+| ModelStudio B1（结构工作区可编辑） | 完成 | `writeNBT`/typed NBT、`structDoc`（六样本 + 箱子方块实体往返、rotateY/mirror/resize/pruneAir）、`pick.js` 体素 DDA 拾取、Struct 工作区编辑面板（调色板/尺寸/选区/撤销重做/旋转/镜像/导出 .nbt）；`struct-edit` 进 `test:node`，`struct:edit-ui` 浏览器回归；见 `docs/STRUCT-EDIT.zh-CN.md` |
 
 ## 二、自查出来的问题
 
@@ -396,4 +397,12 @@ Blockbench v5.2.4 官方仓库调研与分阶段路线写在 `docs/MODELSTUDIO.z
 （`mccs:model@1` 文档工厂 / 归一化、box UV、ZYX 旋转、rescale、角点）、`src/model/bbmodel.js`
 （`.bbmodel` 5.0 读写 + 4.x 内联组）、`src/model/javaModel.js`（`java_block` 26.4 默认，含 26.3+
 `shade_direction_override` 与 1.21.11+ 多轴旋转）；`scripts/model-doc-test.mjs` 进 `npm run test:node`（`model-doc`）。
-下一批按 B1（结构工作区，对应附件 P0）→ B2（模型工作区，P1）→ B3（实体骨骼与动画，P2）推进。
+B1（结构工作区，附件 P0）已落盘（`alpha.66`，见 `docs/STRUCT-EDIT.zh-CN.md` 与下节）；下一批按 B2（模型工作区，P1）→ B3（实体骨骼与动画，P2）→ B4/B5 推进。
+
+## 十三、ModelStudio B1（结构工作区可编辑，已落盘）
+
+- `src/world/nbt.js`：`parseTAG / untag / writeNBT / asTag / tag.*`（带类型节点，LONG 用 BigInt，LIST 带元素类型）；`parseNBT` 仍返回旧纯 JS 形状。
+- `src/struct/structDoc.js`：`mccs:struct@1` 文档（`blockEntities:Map<cellIndex, typed>`、`entities:[]`、`dataVersion`）；`parseStructureDoc → serializeStructure`（DataVersion 默认 5141）与 `gzipStructure`；编辑 `setBlock/setBox/fillBox/eraseBox/replaceBlock/rotateY/mirror/resize/pruneAir`，旋转 / 镜像同步调色板 props（facing / axis / rotation / 四向布尔键 / 铁轨 shape / 楼梯 shape 与门 hinge 手性）；`nbtStruct.js` 委托。
+- `src/struct/pick.js`：`rayFromView`（与渲染同一份 VP 求逆）+ `pickVoxel`（网格 DDA，返回命中格、法线、放置格）。
+- `src/struct/render.js`：第二层线框 `setMark` + `boxLinesAt`；`src/ui/Struct.jsx`：左上工具条（撤销 / 重做 / 旋转 / 镜像 X·Z / 导出 .nbt / 面板开关）、右侧编辑面板（1303 方块搜索列表、尺寸、选区填充·擦除·取消）、新增 `window.__struct.doc()/marks()/project()` 与 `edit.*` 调试钩子；`.struct-rail` 版式与 `window.__struct` 旧方法保持兼容。
+- 回归：`scripts/struct-edit-test.mjs`（193 断言，进 `test:node`）；`scripts/struct-edit-ui-check.mjs`（puppeteer 真鼠标放 / 删 / 吸管 / 框选 / 旋转 / 撤销 / 导出，`npm run struct:edit-ui`）。
