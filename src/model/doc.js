@@ -217,6 +217,10 @@ export function normalizeAnimation(raw) {
   };
 }
 
+export function createKeyframe(init = {}) {
+  return normalizeKeyframe({ type: 'keyframe', ...init });
+}
+
 export function normalizeKeyframe(raw) {
   const k = raw && typeof raw === 'object' ? raw : {};
   const channel = ANIMATION_CHANNELS.includes(k.channel) ? k.channel : 'rotation';

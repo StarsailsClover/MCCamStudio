@@ -1,6 +1,6 @@
 # ModelStudio 锚点：按 Blockbench 官方仓库分阶段补齐建模能力
 
-状态：**B2 模型工作区完成**（`26.2.0-alpha.67`）。写于 2026-12-22，基线 `26.2.0-alpha.65`。
+状态：**B3 实体骨骼与动画完成**（`26.2.0-alpha.68`）。写于 2026-12-22，基线 `26.2.0-alpha.65`。
 
 B0 已落地：
 
@@ -11,6 +11,10 @@ B0 已落地：
 
 B2 已落地（`alpha.67`）：`src/model/{transform,mesh,pick,render,edit,exportPack}.js` + `src/ui/ModelStudio.jsx`（第九工作区「模型」）；
 `model-render`（148 断言）与 `model-edit`（124 断言）进 `test:node`，`npm run model:ui` 做浏览器端回归并出图 `out/model-studio.png`。
+
+B3 已落地（`alpha.68`）：`src/entity/{presetToDoc,modelMesh,docAnim,docEdit,exportMcse}.js`，`EntityView` 本体改为消费 ModelDoc，
+Entity 工作区新增骨架树/枢轴拖拽/关键帧时间线；`entity-model`（705 断言）进 `test:node`，`npm run entity:model-ui` 浏览器回归并出图 `out/entity-model.png`；
+细节见 `docs/ENTITY-MODEL.zh-CN.md`。
 
 ModelStudio 是把 MCCamStudio 从「看模型 / 摆方块」推进到「做模型」的建模线：自定义方块与物品模型、
 实体骨架与关键帧动画、`.bbmodel` 互通、按 MCSE 26.4.1 的出口打包。本文件记录 Blockbench 官方仓库的
@@ -187,7 +191,7 @@ MCCamStudio 不打算模仿 Blockbench 的界面，但必须对齐它的**数据
 | B0 | ModelDoc 底座 + `.bbmodel` 5.0/4.x 编解码 + `java_block` 26.4 编解码 + node 回归 | P1 第 1–2 条的前半 | **完成**（`alpha.65`） |
 | B1 | 结构工作区：NBT 写入器、`structDoc`、编辑操作、视口拾取编辑、导出 `.nbt`（DataVersion 5141） | P0 | **完成**（`alpha.66`） |
 | B2 | 模型工作区：ModelDoc 渲染 + 立方体建模工具 + 逐面/box UV 编辑 + 贴图管理 + 资源包导出 + `.bbmodel` 导入导出 | P1 | **完成**（`alpha.67`） |
-| B3 | 实体骨骼与动画：`presetToDoc`、通用骨架网格、Outliner 树 / pivot 编辑、display 模式、时间线关键帧、MCSE Java 模型类与动画表导出 | P2 | 待做 |
+| B3 | 实体骨骼与动画：`presetToDoc`、通用骨架网格、Outliner 树 / pivot 编辑、时间线关键帧、MCSE Java 模型类与动画表导出（display 模式留 B4） | P2 | **完成**（`alpha.68`） |
 | B4 | 进阶：多档分辨率、tintindex 预览、镜像建模、贴图动画（mcmeta）、完整资源包（`pack.mcmeta`）、深链 `?model=` | P3 | 待做 |
 | B5 | 收口：文档双语、性能（大模型网格缓存）、与 ItemStudio/CubeStudio/EntityStudio 的入口合并 | P3 | 待做 |
 
@@ -248,6 +252,43 @@ MCCamStudio 不打算模仿 Blockbench 的界面，但必须对齐它的**数据
 - **验收**：`scripts/entity-model-test.mjs`：`presetToDoc → 网格` 与原画面 RMSE ≤ 阈值；新骨骼绕 pivot 转 90° 顶点断言；
   `.bbmodel` 往返；两骨骼四足测试模型导出后在 MCSE 里替换某生物外观成功。
 
+### B3 落盘说明（`alpha.68`）
+
+- **`src/entity/presetToDoc.js`** —— `presetToDoc(kind, { baby, parts, clips, clipNames })`：把 `rigFor()` 的部件表转成 ModelDoc
+  （`model_format:'modded_entity'`，64×64 单贴图）。组 = 骨骼（`origin` = PartPose 枢轴、`rotation` = 静态 PartPose 旋转）；
+  组里的立方体是模型空间绝对坐标（盒局部 + 枢轴 + 宝宝村民 `prePivot`），`preRot` 存在立方体自己的 `origin/rotation`；
+  面 UV 按 `entity/boxUV.js` 展开表逐面写入（texel），`mirror_uv` 走 mirror。`inflate/grow` 已烘进 `from/to`，UV 仍用原始 `uv` 尺寸。
+  僵尸/尸壳/溺尸的双臂前举 -90° 按原版 `animateZombieArms` 放在片段初值里（`mapPose` 同款）；苦力怕片段按
+  `mapPose('creeper')` 的对角相位映射到 `leg_fl/fr/bl/br` 并复刻无臂通道的兜底；每实体默认带自己的片段表。
+- **`src/entity/modelMesh.js`** —— `buildEntityMesh(doc, pose)`：遍历 outliner（组 = 骨骼链），输出与旧 `buildRig` 同形的面数组
+  `{part, dir, corners, uv, uvs}`；`cubeBox` 处理 inflate/stretch，立方体绕自己 `origin` 做 `rotation`；骨骼变换
+  `applyBone`（绕枢轴缩放 → 绕枢轴静态 rotation → 绕枢轴动画 rotation → 父空间 position，静态/动画分开两次旋转以复刻旧
+  `buildRig` 的 stat→rot 顺序，四足 body 90° + 走路 z 摆动能逐顶点对上）；`visibility:false` 的骨骼整棵子树跳过。
+  辅助 `meshBounds` / `boneBounds`。
+- **`src/entity/docAnim.js`** —— `sampleDocPose(doc, anim, time, {channels})`：rotation/position/scale 三通道，插值
+  `linear / step / catmullrom（非均匀 Hermite）/ bezier（Blockbench 手柄：bezier_left/right_time/value，缺省 ±0.1s 缓入缓出）`，
+  loop 四态（`loop` 回卷；`once/hold/hold_on_last_frame` 停在末帧）；`animationTime`、`boneTrack`、`findAnimation`。
+- **`src/entity/docEdit.js`** —— 不可变编辑：`renameBone`（同步迁移所有动画 `animators` 键与 `name`）、`patchBone`、`patchEntityCube`、
+  `addBone` / `addCubeToGroup`（默认 boxUV + 绑第一张贴图）/ `removeNode`（连带子树立方体与动画）/ `reparentNode`（防环）、
+  `setKeyframe` / `patchKeyframe` / `removeKeyframe` / `clearBoneChannel`、`addAnimation` / `removeAnimation` / `patchAnimation`、`listBones` / `getNodeInfo`。
+- **`src/entity/EntityView.js`** —— 本体网格改走 `sampleDocPose + buildEntityMesh`；盔甲/外层衣物/马铠/披风仍是独立的 legacy 层
+  （只读旧 pose）；新增 `setDoc / setEditMode / setPlaying / projectModelPoint / screenDeltaToModel`（pivot 手柄与拖拽换算）。
+- **`src/ui/Entity.jsx`** —— 顶栏「编辑」chip：右栏骨架树（组/立方体行、HTML5 拖放改父子、拖「根」回根、可见性灯泡、重命名、增删骨骼/子骨/方块、
+  枢轴与旋转数字字段、立方体 from/to/origin/rotation、可见/导出/锁定/镜像 UV 开关、撤销重做）；画布金色枢轴手柄拖动（相机平面）；
+  底部时间线（暂停/播放、动画下拉、loop 四态、时长、三通道轨道与关键帧菱形、点击拨时间、+ 当前时间加帧、关键帧插值/XYZ/删除、新建动画）；
+  `.bbmodel` 与 MCSE 导出（导出前把 public 实体贴图读成 data URL 塞进 `textures[0].source`）。
+- **`src/entity/exportMcse.js`** —— `exportEntityJavaClass`（`ModelPart`/`PartDefinition`/`PartPose.offset[AndRotation]`/`CubeListBuilder.texOffs.addBox`，
+  UV 盒尺寸从 north/up 面矩形反推、几何差量作为 `inflate`，mirror 用最后参数，自带 rotation 的立方体包成 `_r` 子骨骼）、
+  `exportAnimationTable`（`sails:entity_animation@1` JSON：逐骨骼逐通道关键帧 + 插值 + bezier 手柄 + loop）、
+  `buildEntityMcsePack`（`pack.mcmeta` + `assets/<ns>/textures/entity/<name>.png` + `assets/<ns>/entity/<name>_animations.json` +
+  `java/<pkg>/<Class>.java` + `patch-lines.txt`（仅 assets 的 resource-copy 行）+ `README.txt`，zipStore）。
+- **回归**：`scripts/entity-model-test.mjs`（705 断言：预设结构、15 种实体 × 全部内置片段 × 9 个时间点与旧 `buildRig` 逐顶点/UV = 0、
+  软件光栅化 RMSE = 0、绕 pivot 90°、隐藏/位置/缩放通道、mirror 带互换、四类插值/loop、docEdit 全家桶、bbmodel 往返、MCSE Java/JSON/zip）；
+  `scripts/entity-model-ui-check.mjs`（puppeteer 真鼠标：编辑开关、树行、字段、pivot 拖拽、撤销重做、增删、拖放改父子、时间线加帧/改插值/改值/删帧、
+  循环/新建动画、导出 zip CRC 与 screenshot）。
+- **限制**：display 模式与实体 `.bbmodel` 的 Blockbench 预览坐标换算留 B4/B5（doc 内是 Java y 向下实体空间）；盔甲/外层衣物仍挂在 legacy 骨架上，
+  编辑骨骼后它们不跟随；pivot 拖拽只在相机平面（X/Y/Z 精确值用数字字段）；时间线不显示缩放/位移曲线编辑器。
+
 ### B4 · 进阶（P3 + Blockbench 进阶能力）
 
 - 多档贴图分辨率（16 / 32 / 64，`uv_width/uv_height` 已预留）；`tintindex` 在预览里按层染色（与 26.4 `ItemTint` 对齐）。
@@ -283,7 +324,9 @@ MCCamStudio 不打算模仿 Blockbench 的界面，但必须对齐它的**数据
 npm run model:test        # node scripts/model-doc-test.mjs
 npm run model:render-test # node scripts/model-render-test.mjs（148 断言）
 npm run model:edit-test   # node scripts/model-edit-test.mjs（124 断言）
-npm run test:node         # 45 组，含 model-doc / model-render / model-edit
+npm run entity:model-test # node scripts/entity-model-test.mjs（705 断言）
+npm run test:node         # 46 组，含 model-doc / model-render / model-edit / entity-model
 npm run build
 npm run model:ui          # puppeteer 真鼠标回归 + out/model-studio.png（需先 build）
+npm run entity:model-ui   # puppeteer 真鼠标回归 + out/entity-model.png（需先 build）
 ```

@@ -6,13 +6,84 @@
  */
 import React, { useEffect, useRef, useState } from 'react';
 import { AreaHeader } from './AreaTree.jsx';
-import { IconButton } from './widgets.jsx';
-import { Bone, Image as ImageIcon, PersonStanding, Play, Pause, RotateCw, Palette, Shapes, Layers } from './icons.jsx';
+import { IconButton, NumberField } from './widgets.jsx';
+import { Bone, Image as ImageIcon, PersonStanding, Play, Pause, RotateCw, Palette, Shapes, Layers, Square, Plus, Trash2, Undo2, Redo2, Download, Eye, EyeOff, Lock, GripVertical } from './icons.jsx';
 import { EntityView, ENTITY_MOBS, ENTITY_TEXTURES, ARMOR_MATS, ARMOR_MOBS, HORSE_ARMOR_MATS, AI_MOBS } from '../entity/EntityView.js';
 import { BACK_ITEMS, CAPE_STYLES, isPlayer } from '../entity/back.js';
 import { CLIPS } from '../entity/clips.js';
 import { TRIM_HEX, TRIM_PATTERNS } from '../shared/trim.js';
 import { VILLAGER_TYPES, VILLAGER_PROFESSIONS, VILLAGER_LEVELS, VILLAGER_DEFAULT } from '../entity/villager.js';
+import * as DE from '../entity/docEdit.js';
+import { sampleDocPose, boneTrack, findAnimation } from '../entity/docAnim.js';
+import { buildEntityMesh } from '../entity/modelMesh.js';
+import { exportBBModelText } from '../model/exportPack.js';
+import { buildEntityMcsePack } from '../entity/exportMcse.js';
+import { normalizeModel, outlinerGroups } from '../model/doc.js';
+
+const CH_NAMES = { rotation: '旋转', position: '位移', scale: '缩放' };
+const CH_NEUTRAL = { rotation: [0, 0, 0], position: [0, 0, 0], scale: [1, 1, 1] };
+const LOOP_NAMES = { loop: '循环', once: '一次', hold: '保持末帧', hold_on_last_frame: '末帧停顿' };
+const INTERP_NAMES = { linear: '线性', catmullrom: 'Catmull-Rom', bezier: '贝塞尔', step: '阶梯' };
+const r3 = (v) => Math.round(v * 1000) / 1000;
+const bytesToB64 = (bytes) => {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+};
+const b64ToBytes = (b64) => {
+  const bin = atob(b64); const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+};
+function downloadBlob(name, blob) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = name; a.style.display = 'none';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+/* 骨架树：组=骨骼、字符串=立方体；HTML5 拖放改父子（拖到组上成为子节点；拖到根条回根） */
+function BoneTree({ doc, selNode, onSelect, onDrop, onPatch, depth = 0, list }) {
+  const rows = [];
+  const items = list || doc.outliner || [];
+  for (const item of items) {
+    if (typeof item === 'string') {
+      const c = (doc.elements || []).find((e) => e.uuid === item);
+      if (!c) continue;
+      rows.push(
+        <div key={c.uuid} className={`etl-node etl-cube ${selNode === c.uuid ? 'on' : ''}`} style={{ paddingLeft: 4 + depth * 11 }}
+          draggable onClick={(e) => { e.stopPropagation(); onSelect(c.uuid); }}
+          onDragStart={(e) => { e.stopPropagation(); e.dataTransfer.setData('text/plain', c.uuid); e.dataTransfer.effectAllowed = 'move'; }}
+        >
+          <GripVertical size={10} className="etl-grip" />
+          <Square size={10} className="etl-ico" />
+          <span className="etl-nname">{c.name}</span>
+          <button type="button" className={`etl-mini ${c.visibility === false ? 'off' : ''}`} title="可见性"
+            onClick={(e) => { e.stopPropagation(); onPatch(c.uuid, { visibility: c.visibility === false }); }}>{c.visibility === false ? <EyeOff size={10} /> : <Eye size={10} />}</button>
+        </div>,
+      );
+    } else if (item && Array.isArray(item.children)) {
+      rows.push(
+        <div key={item.uuid} className={`etl-node etl-group ${selNode === item.uuid ? 'on' : ''}`} style={{ paddingLeft: 4 + depth * 11 }}
+          draggable onClick={(e) => { e.stopPropagation(); onSelect(item.uuid); }}
+          onDragStart={(e) => { e.stopPropagation(); e.dataTransfer.setData('text/plain', item.uuid); e.dataTransfer.effectAllowed = 'move'; }}
+          onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; }}
+          onDrop={(e) => { e.preventDefault(); e.stopPropagation(); onDrop(e.dataTransfer.getData('text/plain'), item.uuid); }}
+        >
+          <GripVertical size={10} className="etl-grip" />
+          <Bone size={10} className="etl-ico" />
+          <span className="etl-nname">{item.name}</span>
+          {item.locked ? <Lock size={10} className="etl-lock" /> : null}
+          <button type="button" className={`etl-mini ${item.visibility === false ? 'off' : ''}`} title="可见性"
+            onClick={(e) => { e.stopPropagation(); onPatch(item.uuid, { visibility: item.visibility === false }); }}>{item.visibility === false ? <EyeOff size={10} /> : <Eye size={10} />}</button>
+        </div>,
+      );
+      rows.push(<BoneTree key={`${item.uuid}-children`} doc={doc} selNode={selNode} onSelect={onSelect} onDrop={onDrop} onPatch={onPatch} depth={depth + 1} list={item.children} />);
+    }
+  }
+  return rows;
+}
 
 const fmt = (n, d = 0) => Number(n).toFixed(d);
 const CLIP_NAMES = { idle: '待机', walk: '行走', run: '奔跑', wave: '挥手', shoot: '射击', ignite: '点燃', look: '张望', horse_walk: '马行走' };
@@ -62,6 +133,85 @@ export default function Entity({ node, ctx }) {
   const [horseArmor, setHorseArmor] = useState(init.current.horseArmor);
   const [horseDye, setHorseDye] = useState(init.current.horseDye);
 
+  /* ── B3：骨骼 / 动画编辑状态（doc 本体在 EntityView 里，React 用 docTick 驱动快照）── */
+  const [editOn, setEditOn] = useState(false);
+  const [playing, setPlaying] = useState(true);
+  const [docTick, setDocTick] = useState(0);
+  const [selNode, setSelNode] = useState(null);
+  const [selKf, setSelKf] = useState(null);
+  const [hist, setHist] = useState({ undo: 0, redo: 0 });
+  const [editMsg, setEditMsg] = useState('');
+  const [nameDraft, setNameDraft] = useState('');
+  const docRef = useRef(null);
+  const selRef = useRef(null); selRef.current = selNode;
+  const selKfRef = useRef(null); selKfRef.current = selKf;
+  const editOnRef = useRef(false); editOnRef.current = editOn;
+  const clipRef = useRef(clip); clipRef.current = clip;
+  const playingRef = useRef(true); playingRef.current = playing;
+  const undoRef = useRef([]);
+  const redoRef = useRef([]);
+  const apiRef = useRef({});
+  const doc = docRef.current;
+
+  const syncHist = () => setHist({ undo: undoRef.current.length, redo: redoRef.current.length });
+
+  const commitDoc = (next, { push = true } = {}) => {
+    const prev = docRef.current;
+    if (!next || next === prev) return;
+    const view = viewRef.current;
+    if (push && prev) {
+      undoRef.current.push(prev);
+      if (undoRef.current.length > 80) undoRef.current.shift();
+      redoRef.current = [];
+      syncHist();
+    }
+    docRef.current = next;
+    view?.setDoc(next);
+    setDocTick((t) => t + 1);
+  };
+
+  const undo = () => {
+    if (!undoRef.current.length) return;
+    const prev = undoRef.current.pop();
+    if (docRef.current) redoRef.current.push(docRef.current);
+    docRef.current = prev;
+    viewRef.current?.setDoc(prev);
+    syncHist(); setSelKf(null); setDocTick((t) => t + 1);
+    setEditMsg('已撤销');
+  };
+  const redo = () => {
+    if (!redoRef.current.length) return;
+    const next = redoRef.current.pop();
+    if (docRef.current) undoRef.current.push(docRef.current);
+    docRef.current = next;
+    viewRef.current?.setDoc(next);
+    syncHist(); setSelKf(null); setDocTick((t) => t + 1);
+    setEditMsg('已重做');
+  };
+
+  const syncViewDoc = () => {
+    const v = viewRef.current;
+    if (!v) return;
+    docRef.current = v.doc;
+    undoRef.current = []; redoRef.current = [];
+    syncHist();
+    setSelKf(null);
+    setDocTick((t) => t + 1);
+  };
+
+  const setPlay = (on) => {
+    setPlaying(!!on);
+    viewRef.current?.setPlaying(!!on);
+  };
+
+  const toggleEdit = () => {
+    const next = !editOn;
+    setEditOn(next);
+    if (next && ai) { setAi(false); viewRef.current?.setAi(false); }
+    viewRef.current?.setEditMode(next, next ? selRef.current : null);
+    if (!next) setSelKf(null);
+  };
+
   useEffect(() => {
     const cv = canvasRef.current;
     if (!cv) return undefined;
@@ -74,8 +224,11 @@ export default function Entity({ node, ctx }) {
       if (init.current.gear.mat) v.setGear(init.current.gear);
       if (init.current.back.item) v.setBack(init.current.back);
       if (init.current.horseArmor) v.setHorseArmor(init.current.horseArmor, init.current.horseDye);
+      docRef.current = v.doc;
+      setDocTick((t) => t + 1);
       /* 调试钩子：断言与截图脚本只读这里 */
       window.__entity = () => ({ ...v.stats(), view: v });
+      window.__entityEdit = new Proxy({}, { get: (_, k) => (...a) => apiRef.current[k]?.(...a) });
       window.__entitySet = (o = {}) => {
         if (o.mob) { setMob(o.mob); v.setMob(o.mob); }
         if (o.clip) { setClip(o.clip); v.setClip(o.clip); }
@@ -100,21 +253,38 @@ export default function Entity({ node, ctx }) {
       viewRef.current = null;
       delete window.__entity;
       delete window.__entitySet;
+      delete window.__entityEdit;
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  /* 选中节点同步到 EntityView（停止/恢复相机左键 + pivot 高亮） */
+  useEffect(() => {
+    viewRef.current?.setEditMode(editOn, selNode);
+    setNameDraft('');
+  }, [editOn, selNode]);
+
   const chooseMob = (id) => {
     setMob(id);
-    if (id !== 'horse' && clip === 'horse_walk') { setClip('idle'); viewRef.current?.setClip('idle'); }
-    viewRef.current?.setMob(id);
-    if (!AI_MOBS.has(id)) { setAi(false); viewRef.current?.setAi(false); }
-    if (id === 'horse') viewRef.current?.setHorseArmor(horseArmor, horseDye);
+    const v = viewRef.current;
+    v?.setMob(id);
+    /* 新骨架的动画表和旧 clip 不一定重合（例如马的 idle/horse_walk）→ 回落到可用片段 */
+    const avail = v?.doc?.animations?.map((a) => a.name) || [];
+    let nextClip = clip;
+    if (avail.length && !avail.includes(nextClip)) nextClip = avail.includes('idle') ? 'idle' : avail[0];
+    if (nextClip !== clip) { setClip(nextClip); v?.setClip(nextClip); }
+    v?.setEditMode(editOn, null);
+    if (!AI_MOBS.has(id)) { setAi(false); v?.setAi(false); }
+    if (id === 'horse') v?.setHorseArmor(horseArmor, horseDye);
+    setSelNode(null); setSelKf(null);
     setTime(0);
+    syncViewDoc();
   };
   const chooseClip = (name) => {
     setClip(name);
     viewRef.current?.setClip(name);
+    setSelKf(null);
     setTime(0);
+    viewRef.current?.setTime(0);
   };
   const scrub = (t) => {
     setTime(t);
@@ -129,8 +299,10 @@ export default function Entity({ node, ctx }) {
 
   const applyVillager = (patch) => {
     const next = { ...villager, ...patch };
+    const babyChanged = patch.baby !== undefined && !!patch.baby !== !!villager.baby;
     setVillager(next);
     viewRef.current?.setVillager(next);
+    if (babyChanged) { setSelNode(null); setSelKf(null); syncViewDoc(); }
   };
 
   const applyGear = (patch) => {
@@ -147,14 +319,233 @@ export default function Entity({ node, ctx }) {
     setHorseArmor(mat);
     viewRef.current?.setHorseArmor(mat, dye);
   };
+
+  /* ── B3 编辑动作 ── */
+  const dnow = docRef.current;
+  const selInfo = dnow && selNode ? DE.getNodeInfo(dnow, selNode) : null;
+  const groupSel = selInfo?.kind === 'group' ? DE.findGroup(dnow, selNode) : null;
+  const cubeSel = selInfo?.kind === 'cube' ? (dnow.elements || []).find((e) => e.uuid === selNode) : null;
+  const activeGroup = groupSel || (selInfo?.kind === 'cube' && selInfo.parentGroup ? DE.findGroup(dnow, selInfo.parentGroup) : null);
+  const activeBone = activeGroup?.name || null;
+  const animNow = dnow ? (findAnimation(dnow, clip) || dnow.animations?.[0] || null) : null;
+  const animNameShown = animNow?.name || clip;
+
+  const handleSelect = (uuid) => { setSelNode(uuid); setSelKf(null); };
+  const handleDrop = (src, target) => {
+    if (!src) return;
+    const d = docRef.current;
+    const next = DE.reparentNode(d, src, target);
+    if (next !== d) { commitDoc(next); setEditMsg('已改父子关系'); }
+  };
+  const handlePatchNode = (uuid, patch) => {
+    const d = docRef.current;
+    const isGroup = outlinerGroups(d).some((g) => g.uuid === uuid);
+    commitDoc(isGroup ? DE.patchBone(d, uuid, patch) : DE.patchEntityCube(d, uuid, patch));
+  };
+  const doAddBone = (parentUuid = null) => {
+    const r = DE.addBone(docRef.current, { name: 'bone', parentUuid });
+    commitDoc(r.doc);
+    setSelNode(r.uuid); setSelKf(null);
+    setEditMsg(`新增骨骼 ${r.name}`);
+  };
+  const doAddCube = () => {
+    if (!activeGroup) return;
+    const r = DE.addCubeToGroup(docRef.current, activeGroup.uuid);
+    if (r.uuid) { commitDoc(r.doc); setSelNode(r.uuid); setSelKf(null); setEditMsg(`新增立方体 ${r.name}`); }
+  };
+  const doDeleteSel = () => {
+    if (!selNode) return;
+    const next = DE.removeNode(docRef.current, selNode);
+    if (next !== docRef.current) { commitDoc(next); setSelNode(null); setSelKf(null); setEditMsg('已删除节点'); }
+  };
+  const patchSelected = (patch) => {
+    if (!selInfo) return;
+    const d = docRef.current;
+    commitDoc(selInfo.kind === 'group' ? DE.patchBone(d, selNode, patch) : DE.patchEntityCube(d, selNode, patch));
+  };
+  const renameSelected = (name) => {
+    const nm = String(name || '').trim();
+    if (!nm || !selInfo) return;
+    const d = docRef.current;
+    if (selInfo.kind === 'group') {
+      if (nm === groupSel?.name) return;
+      commitDoc(DE.renameBone(d, selNode, nm));
+      setEditMsg(`骨骼改名 ${nm}（动画键同步）`);
+    } else {
+      commitDoc(DE.patchEntityCube(d, selNode, { name: nm }));
+    }
+  };
+  const addKey = (ch) => {
+    const d = docRef.current;
+    if (!d || !animNow || !activeBone) return;
+    const v = viewRef.current;
+    const rawT = v?.state.time ?? time;
+    const snap = animNow.snapping || 24;
+    let t = Math.round(rawT * snap) / snap;
+    t = Math.max(0, Math.min(animNow.length, Math.round(t * 10000) / 10000));
+    const sampled = sampleDocPose(d, animNow.uuid, t, { channels: [ch] });
+    const val = sampled?.[activeBone]?.[ch] || CH_NEUTRAL[ch];
+    const next = DE.setKeyframe(d, animNow.uuid, activeBone, ch, t, val, 'linear');
+    commitDoc(next);
+    setSelKf({ channel: ch, time: t });
+    setPlay(false);
+    scrub(t);
+    setEditMsg(`${CH_NAMES[ch]}关键帧 @ ${fmt(t, 2)}s`);
+  };
+  const selectKeyframe = (ch, k) => {
+    setSelKf({ channel: ch, time: k.time });
+    setPlay(false);
+    scrub(k.time);
+  };
+  const patchSelKeyframe = (patch) => {
+    const d = docRef.current;
+    if (!d || !animNow || !activeBone || !selKf) return;
+    commitDoc(DE.patchKeyframe(d, animNow.uuid, activeBone, selKf.channel, selKf.time, patch));
+  };
+  const deleteSelKeyframe = () => {
+    const d = docRef.current;
+    if (!d || !animNow || !activeBone || !selKf) return;
+    commitDoc(DE.removeKeyframe(d, animNow.uuid, activeBone, selKf.channel, selKf.time));
+    setSelKf(null); setEditMsg('已删除关键帧');
+  };
+  const patchAnimNow = (patch) => {
+    const d = docRef.current;
+    if (!d || !animNow) return;
+    commitDoc(DE.patchAnimation(d, animNow.uuid, patch));
+  };
+  const addNewAnimation = () => {
+    const r = DE.addAnimation(docRef.current, { name: 'anim', length: 1.2, loop: 'loop' });
+    commitDoc(r.doc);
+    setClip(r.name); viewRef.current?.setClip(r.name); setTime(0); viewRef.current?.setTime(0);
+    setSelectedKfNull();
+    setEditMsg(`新增动画 ${r.name}`);
+  };
+  function setSelectedKfNull() { setSelKf(null); }
+
+  const startPivotDrag = (e) => {
+    if (e.button !== 0 || !groupSel) return;
+    e.preventDefault(); e.stopPropagation();
+    const v = viewRef.current;
+    if (!v) return;
+    const uuid = groupSel.uuid;
+    const base = docRef.current;
+    let working = base;
+    let origin = groupSel.origin.slice();
+    let last = { x: e.clientX, y: e.clientY };
+    let moved = false;
+    const move = (ev) => {
+      const d = v.screenDeltaToModel(ev.clientX - last.x, ev.clientY - last.y);
+      last = { x: ev.clientX, y: ev.clientY };
+      if (Math.hypot(d[0], d[1], d[2]) < 1e-9) return;
+      moved = true;
+      origin = [r3(origin[0] + d[0]), r3(origin[1] + d[1]), r3(origin[2] + d[2])];
+      working = DE.patchBone(working, uuid, { origin });
+      commitDoc(working, { push: false });
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      if (moved) {
+        undoRef.current.push(base);
+        if (undoRef.current.length > 80) undoRef.current.shift();
+        redoRef.current = [];
+        syncHist();
+        setEditMsg(`移动枢轴 → ${origin.join(', ')}`);
+      }
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+
+  const textureUrl = () => viewRef.current?._mobTexture(mob) || ENTITY_TEXTURES[mob] || '/skins/character.png';
+  const docWithTexture = async () => {
+    const d = docRef.current;
+    try {
+      const res = await fetch(textureUrl());
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const blob = await res.blob();
+      const dataUrl = await new Promise((resolve, reject) => {
+        const fr = new FileReader();
+        fr.onload = () => resolve(fr.result);
+        fr.onerror = () => reject(fr.error);
+        fr.readAsDataURL(blob);
+      });
+      return normalizeModel({ ...d, textures: d.textures.map((t, i) => (i === 0 ? { ...t, source: dataUrl, name: `${mob}.png` } : t)) });
+    } catch {
+      return normalizeModel(d);
+    }
+  };
+  const exportBb = async () => {
+    const d2 = await docWithTexture();
+    const text = exportBBModelText(d2);
+    downloadBlob(`${d2.name}.bbmodel`, new Blob([text], { type: 'application/json' }));
+    setEditMsg('已导出 .bbmodel（贴图 base64 内嵌）');
+    return text;
+  };
+  const exportMcse = async () => {
+    const d2 = await docWithTexture();
+    const pack = buildEntityMcsePack(d2, { name: d2.name });
+    downloadBlob(`${pack.name}_mcse.zip`, new Blob([pack.zip], { type: 'application/zip' }));
+    setEditMsg(`已导出 MCSE：${pack.files.length} 文件${pack.warnings.length ? ` · ${pack.warnings.length} 告警` : ''}`);
+    return { files: pack.files, warnings: pack.warnings, patchLines: pack.patchLines, name: pack.name, namespace: pack.namespace, className: pack.className, b64: bytesToB64(pack.zip) };
+  };
+
+  /* 调试钩子：实现放在 ref 里，供 window.__entityEdit Proxy 调用 */
+  apiRef.current = {
+    doc: () => docRef.current,
+    state: () => ({
+      editOn: editOnRef.current, selNode: selRef.current, selKf: selKfRef.current, clip: clipRef.current,
+      time: viewRef.current?.state.time ?? 0, playing: playingRef.current, undo: undoRef.current.length, redo: redoRef.current.length,
+      mob: viewRef.current?.state.mob, faces: viewRef.current?.faces,
+    }),
+    toggleEdit, setEdit: (on) => { if (!!on !== editOnRef.current) toggleEdit(); },
+    select: handleSelect, drop: handleDrop, patchNode: handlePatchNode,
+    addBone: doAddBone, addCube: doAddCube, remove: (uuid) => { const next = DE.removeNode(docRef.current, uuid); if (next !== docRef.current) { commitDoc(next); if (selRef.current === uuid) setSelNode(null); } },
+    patchBone: (uuid, patch) => commitDoc(DE.patchBone(docRef.current, uuid, patch)),
+    patchCube: (uuid, patch) => commitDoc(DE.patchEntityCube(docRef.current, uuid, patch)),
+    reparent: (a, b) => commitDoc(DE.reparentNode(docRef.current, a, b)),
+    rename: (uuid, name) => { const d = docRef.current; const isG = outlinerGroups(d).some((g) => g.uuid === uuid); commitDoc(isG ? DE.renameBone(d, uuid, name) : DE.patchEntityCube(d, uuid, { name })); },
+    undo, redo, setClip: chooseClip, setTime: (t) => { setPlay(false); scrub(t); }, setPlaying: setPlay,
+    addKey, selectKeyframe, patchKeyframe: patchSelKeyframe, removeKeyframe: deleteSelKeyframe,
+    patchAnimation: patchAnimNow, addAnimation: addNewAnimation,
+    setKf: (bone, ch, t, val, interp = 'linear') => { const d = docRef.current; if (!animNow) return; commitDoc(DE.setKeyframe(d, animNow.uuid, bone, ch, t, val, interp)); },
+    sample: (t) => sampleDocPose(docRef.current, animNow?.uuid, t),
+    mesh: () => buildEntityMesh(docRef.current, sampleDocPose(docRef.current, animNow?.uuid, viewRef.current?.state.time || 0)).length,
+    projectPivot: (uuid) => { const g = DE.findGroup(docRef.current, uuid); return g && viewRef.current ? viewRef.current.projectModelPoint(g.origin) : null; },
+    exportBb, exportMcse, docWithTexture,
+    selGroup: () => { const d = docRef.current; const info = selRef.current ? DE.getNodeInfo(d, selRef.current) : null; return info?.kind === 'group' ? DE.findGroup(d, selRef.current) : null; },
+  };
+
   const canArmor = ARMOR_MOBS.has(mob);
   const canBack = isPlayer(mob);
   const canHorseArmor = mob === 'horse';
   const armorLabel = canHorseArmor ? (horseArmor ? ` · ${HORSE_ARMOR_NAMES[horseArmor] || horseArmor}马铠` : '') : gear.mat ? ` · ${ARMOR_NAMES[gear.mat] || gear.mat}${gear.trim ? `/${TRIM_NAMES[gear.pattern] || gear.pattern}/${gear.trim}` : ''}` : '';
 
   const clipKeys = Object.keys(CLIPS).filter((k) => (mob === 'horse' ? k === 'idle' || k === 'horse_walk' : k !== 'horse_walk'));
+  const clipChoices = editOn && dnow?.animations?.length ? dnow.animations.map((a) => a.name) : clipKeys;
   const angles = Object.entries(stats?.angles || {});
   const warn = stats && stats.texOk === false ? '贴图缺失 · 回退角色皮肤' : '';
+  const tracks = animNow && activeBone ? ['rotation', 'position', 'scale'].map((ch) => ({ ch, list: boneTrack(animNow, activeBone, ch) })) : [];
+  const selKfObj = selKf && animNow && activeBone
+    ? boneTrack(animNow, activeBone, selKf.channel).find((k) => Math.abs(k.time - selKf.time) < 1e-4) : null;
+  const kfVal = selKfObj?.data_points?.[0]
+    ? [selKfObj.data_points[0].x || 0, selKfObj.data_points[0].y || 0, selKfObj.data_points[0].z || 0]
+    : (CH_NEUTRAL[selKf?.channel || 'rotation'] || [0, 0, 0]);
+  const piv = editOn && groupSel && viewRef.current ? viewRef.current.projectModelPoint(groupSel.origin) : null;
+  const numRow = (label, vals, onChange, opts = {}) => (
+    <div className="etl-xyzrow">
+      <span className="etl-lbl">{label}</span>
+      <div className="etl-xyz">
+        {[0, 1, 2].map((i) => (
+          <NumberField key={i} value={vals?.[i] ?? 0} step={opts.step ?? 0.5} digits={opts.digits ?? 2}
+            onChange={(v) => { const n = (vals || [0, 0, 0]).slice(); n[i] = r3(v); onChange(n); }} />
+        ))}
+      </div>
+    </div>
+  );
+  const flagBox = (key, label, checked) => (
+    <label className="etl-flag"><input type="checkbox" checked={!!checked} onChange={(e) => patchSelected({ [key]: e.target.checked })} />{label}</label>
+  );
 
   return (
     <div className="entity-panel">
@@ -176,23 +567,145 @@ export default function Entity({ node, ctx }) {
           {ENTITY_MOBS.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
         </select>
         <select className="sel" value={clip} onChange={(e) => chooseClip(e.target.value)} title="动画片段">
-          {clipKeys.map((k) => <option key={k} value={k}>{CLIP_NAMES[k] || k}</option>)}
+          {(clipChoices.includes(clip) ? clipChoices : [clip, ...clipChoices]).map((k) => <option key={k} value={k}>{CLIP_NAMES[k] || k}</option>)}
         </select>
         <button type="button" className={`ch-chip ${ai ? 'on' : ''}`} onClick={toggleAi} disabled={!AI_MOBS.has(mob)} title={AI_MOBS.has(mob) ? 'AI 演示：行为机推片段' : '该实体没有行为机'}>
           <RotateCw size={12} strokeWidth={1.8} /> AI
+        </button>
+        <button type="button" className={`ch-chip ${editOn ? 'on' : ''}`} onClick={toggleEdit} title="骨骼 / 关键帧编辑（ModelDoc）">
+          <Bone size={12} strokeWidth={1.8} /> 编辑
         </button>
       </AreaHeader>
 
       <div className="area-body">
         <div className="entity-stage">
-          <canvas ref={canvasRef} />
+          <canvas ref={canvasRef} onContextMenu={(e) => e.preventDefault()} />
           <div className="entity-ovl">
             <span className="mono">{ENTITY_MOBS.find((m) => m.id === mob)?.name} · {CLIP_NAMES[clip] || clip}</span>
             <span className="mono dim">{ai ? `AI · ${STATE_NAMES[stats?.aiState] || stats?.aiState || '演示'}${stats?.aiDist != null ? ` · ${fmt(stats.aiDist, 1)} 格` : ''}` : '手动'}{armorLabel}{canBack && back.item ? ` · ${back.item === 'cape' ? '披风' : '鞘翅'}` : ''}</span>
           </div>
+          {editOn && piv && piv.visible ? (
+            <div className="entity-pivot" style={{ left: piv.x, top: piv.y }} title="拖动移动骨骼枢轴（相机平面）" onPointerDown={startPivotDrag}><i /></div>
+          ) : null}
+          {editOn && dnow ? (
+            <div className="entity-tl">
+              <div className="etl-hd">
+                <button type="button" className="etl-btn" title={playing ? '暂停' : '播放'} onClick={() => setPlay(!playing)}>
+                  {playing ? <Pause size={12} /> : <Play size={12} />}
+                </button>
+                <select className="sel etl-sel" value={animNameShown} title="动画" onChange={(e) => chooseClip(e.target.value)}>
+                  {dnow.animations.map((a) => <option key={a.uuid} value={a.name}>{a.name}</option>)}
+                </select>
+                <select className="sel etl-sel etl-loop" value={animNow?.loop || 'loop'} title="循环模式" onChange={(e) => patchAnimNow({ loop: e.target.value })} disabled={!animNow}>
+                  {Object.keys(LOOP_NAMES).map((k) => <option key={k} value={k}>{LOOP_NAMES[k]}</option>)}
+                </select>
+                <span className="etl-lbl">时长</span>
+                <NumberField value={animNow?.length || 1} min={0.05} max={30} step={0.05} digits={2} onChange={(v) => patchAnimNow({ length: v })} />
+                <span className="mono etl-time">{fmt(time, 2)}s</span>
+                <button type="button" className="etl-btn" title="新建动画" onClick={addNewAnimation}><Plus size={12} /></button>
+              </div>
+              <div className="etl-body">
+                {tracks.length ? tracks.map(({ ch, list }) => (
+                  <div className="etl-ch" key={ch}>
+                    <span className="etl-ch-name">{CH_NAMES[ch]}</span>
+                    <div className="etl-lane" data-ch={ch} title="点击空白处把时间拨到这里"
+                      onClick={(e) => {
+                        const r = e.currentTarget.getBoundingClientRect();
+                        const t = Math.max(0, Math.min(animNow.length, ((e.clientX - r.left) / r.width) * animNow.length));
+                        setPlay(false); scrub(Math.round(t * 100) / 100);
+                      }}
+                    >
+                      {list.map((k) => (
+                        <button type="button" key={`${ch}-${k.time}`}
+                          className={`etl-kf ${selKf && selKf.channel === ch && Math.abs(selKf.time - k.time) < 1e-4 ? 'on' : ''}`}
+                          style={{ left: `${Math.min(100, Math.max(0, (k.time / (animNow.length || 1)) * 100))}%` }}
+                          title={`${fmt(k.time, 2)}s · ${INTERP_NAMES[k.interpolation] || k.interpolation}`}
+                          onClick={(e) => { e.stopPropagation(); selectKeyframe(ch, k); }}
+                        />
+                      ))}
+                    </div>
+                    <button type="button" className="etl-add" title={`在 ${fmt(time, 2)}s 添加${CH_NAMES[ch]}关键帧`} disabled={!activeBone} onClick={() => addKey(ch)}><Plus size={11} /></button>
+                  </div>
+                )) : <div className="etl-empty">在右栏「骨架编辑」选中骨骼后可编辑关键帧（拖入关键帧点）</div>}
+              </div>
+              {selKfObj ? (
+                <div className="etl-kfedit">
+                  <select className="sel etl-sel" value={selKfObj.interpolation} title="插值" onChange={(e) => patchSelKeyframe({ interpolation: e.target.value })}>
+                    {Object.keys(INTERP_NAMES).map((k) => <option key={k} value={k}>{INTERP_NAMES[k]}</option>)}
+                  </select>
+                  <span className="etl-kflbl">X</span>
+                  <NumberField value={kfVal[0]} digits={2} step={selKf.channel === 'rotation' ? 0.5 : 0.05} onChange={(v) => patchSelKeyframe({ value: [v, kfVal[1], kfVal[2]] })} />
+                  <span className="etl-kflbl">Y</span>
+                  <NumberField value={kfVal[1]} digits={2} step={selKf.channel === 'rotation' ? 0.5 : 0.05} onChange={(v) => patchSelKeyframe({ value: [kfVal[0], v, kfVal[2]] })} />
+                  <span className="etl-kflbl">Z</span>
+                  <NumberField value={kfVal[2]} digits={2} step={selKf.channel === 'rotation' ? 0.5 : 0.05} onChange={(v) => patchSelKeyframe({ value: [kfVal[0], kfVal[1], v] })} />
+                  <button type="button" className="etl-del" title="删除关键帧" onClick={deleteSelKeyframe}><Trash2 size={11} /></button>
+                </div>
+              ) : <div className="etl-foot">点 ◆ 选中关键帧 · 点 + 在当前时间加帧 · 点轨道空白处拨时间</div>}
+            </div>
+          ) : null}
           {status ? <div className="entity-empty">{status}</div> : null}
         </div>
         <aside className="entity-rail">
+          {editOn && dnow ? (
+            <section className="entity-sec entity-editsec">
+              <h4><Bone size={12} /> 骨架编辑 <span className="etl-hdstat mono">{dnow.outliner.length} 骨 · {dnow.elements.length} 盒</span></h4>
+              <div className="etl-toolbar">
+                <button type="button" className="etl-btn" title="撤销" disabled={!hist.undo} onClick={undo}><Undo2 size={11} /></button>
+                <button type="button" className="etl-btn" title="重做" disabled={!hist.redo} onClick={redo}><Redo2 size={11} /></button>
+                <button type="button" className="btn etl-act" title="新增根骨骼" onClick={() => doAddBone(null)}><Plus size={10} />骨骼</button>
+                <button type="button" className="btn etl-act" title="在选中骨骼下加子骨骼" disabled={selInfo?.kind !== 'group'} onClick={() => doAddBone(selNode)}><Plus size={10} />子骨</button>
+                <button type="button" className="btn etl-act" title="在选中骨骼下加立方体" disabled={!activeGroup} onClick={doAddCube}><Plus size={10} />方块</button>
+                <button type="button" className="btn etl-act etl-danger" title="删除选中节点" disabled={!selNode} onClick={doDeleteSel}><Trash2 size={10} /></button>
+              </div>
+              <div className="etl-root" title="把节点拖到这里移出父骨骼（回到根）"
+                onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; }}
+                onDrop={(e) => { e.preventDefault(); handleDrop(e.dataTransfer.getData('text/plain'), null); }}
+              >根 <span className="mono">拖节点改父子 · 拖到这里回根</span></div>
+              <div className="etl-tree">
+                <BoneTree doc={dnow} selNode={selNode} onSelect={handleSelect} onDrop={handleDrop} onPatch={handlePatchNode} />
+              </div>
+              {selInfo ? (
+                <div className="etl-props">
+                  <label className="etl-fld">
+                    <span className="etl-lbl">名字</span>
+                    <input key={`${selNode}-name`} className="etl-inp" defaultValue={selInfo.kind === 'group' ? groupSel?.name : cubeSel?.name} spellCheck={false}
+                      onBlur={(e) => renameSelected(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+                  </label>
+                  {selInfo.kind === 'group' ? (
+                    <>
+                      {numRow('枢轴', groupSel?.origin || [0, 0, 0], (v) => patchSelected({ origin: v }), { step: 0.5, digits: 2 })}
+                      {numRow('旋转', groupSel?.rotation || [0, 0, 0], (v) => patchSelected({ rotation: v }), { step: 0.5, digits: 1 })}
+                      <div className="etl-flags">
+                        {flagBox('visibility', '可见', groupSel?.visibility !== false)}
+                        {flagBox('export', '导出', groupSel?.export !== false)}
+                        {flagBox('locked', '锁定', groupSel?.locked)}
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      {numRow('起点', cubeSel?.from || [0, 0, 0], (v) => patchSelected({ from: v }), { step: 0.25, digits: 2 })}
+                      {numRow('终点', cubeSel?.to || [1, 1, 1], (v) => patchSelected({ to: v }), { step: 0.25, digits: 2 })}
+                      {numRow('枢轴', cubeSel?.origin || [0, 0, 0], (v) => patchSelected({ origin: v }), { step: 0.25, digits: 2 })}
+                      {numRow('旋转', cubeSel?.rotation || [0, 0, 0], (v) => patchSelected({ rotation: v }), { step: 0.5, digits: 1 })}
+                      <div className="etl-flags">
+                        {flagBox('visibility', '可见', cubeSel?.visibility !== false)}
+                        {flagBox('export', '导出', cubeSel?.export !== false)}
+                        {flagBox('locked', '锁定', cubeSel?.locked)}
+                        {flagBox('mirror_uv', '镜像 UV', cubeSel?.mirror_uv)}
+                      </div>
+                    </>
+                  )}
+                </div>
+              ) : <div className="entity-hint">点选骨骼或立方体；拖动行可改父子，拖到组上成为子节点。</div>}
+              <div className="etl-actions">
+                <button type="button" className="btn etl-act" title="导出 .bbmodel 工程存档（贴图内嵌 base64）" onClick={() => { exportBb().catch(() => setEditMsg('导出 .bbmodel 失败')); }}><Download size={10} />.bbmodel</button>
+                <button type="button" className="btn etl-act" title="MCSE：Java 实体模型类 + 动画 JSON 表 + 贴图 + resource-copy 行" onClick={() => { exportMcse().catch(() => setEditMsg('导出 MCSE 失败')); }}><Download size={10} />MCSE</button>
+              </div>
+              <div className="entity-hint">{editMsg || '金色枢轴点可拖动（相机平面）；右键拖动旋转视角，滚轮缩放。'}</div>
+            </section>
+          ) : null}
           <section className="entity-sec">
             <h4><PersonStanding size={12} /> 模型</h4>
             {ENTITY_MOBS.map((m) => (

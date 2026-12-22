@@ -34,6 +34,7 @@
 | ModelStudio B0（ModelDoc） | 完成 | `src/model/{doc,bbmodel,javaModel}.js`：`mccs:model@1` 文档、`bbmodel` 5.0/4.x、`java_block` 26.4 往返逐字段一致（box UV、ZYX 旋转、rescale、inflate、26.3+ shade_direction_override、1.21.11+ 多轴旋转）；`model-doc` 进 `test:node`；路线见 `docs/MODELSTUDIO.zh-CN.md` |
 | ModelStudio B1（结构工作区可编辑） | 完成 | `writeNBT`/typed NBT、`structDoc`（六样本 + 箱子方块实体往返、rotateY/mirror/resize/pruneAir）、`pick.js` 体素 DDA 拾取、Struct 工作区编辑面板（调色板/尺寸/选区/撤销重做/旋转/镜像/导出 .nbt）；`struct-edit` 进 `test:node`，`struct:edit-ui` 浏览器回归；见 `docs/STRUCT-EDIT.zh-CN.md` |
 | ModelStudio B2（模型工作区） | 完成 | `model/{transform,mesh,pick,render,edit,exportPack}.js` + `ui/ModelStudio.jsx`（第九工作区「模型」）：WebGL2 渲染/点选/拖拽、逐面与 Box UV 编辑、原版贴图图集裁剪、像素画笔、`.bbmodel` 往返、资源包与 MCSE 导出（`patch-lines.txt`）；`model-render` + `model-edit` 进 `test:node`，`model:ui` 浏览器回归；`ui:audit`/`ui:assert` 已登记「模型」；见 `docs/MODELSTUDIO.zh-CN.md` |
+| ModelStudio B3（实体骨骼与动画） | 完成 | `entity/{presetToDoc,modelMesh,docAnim,docEdit,exportMcse}.js`；EntityView 本体改消费 ModelDoc（与旧 buildRig 逐顶点/UV 相等、光栅 RMSE=0）；Entity 工作区骨架树/拖放父子/pivot 拖拽/关键帧时间线；`.bbmodel` + MCSE（Java 实体模型类 + 动画 JSON 表 + PNG + patch-lines）；`entity-model`（705 断言）进 `test:node`，`entity:model-ui` 浏览器回归；见 `docs/ENTITY-MODEL.zh-CN.md` |
 
 ## 二、自查出来的问题
 
@@ -398,7 +399,7 @@ Blockbench v5.2.4 官方仓库调研与分阶段路线写在 `docs/MODELSTUDIO.z
 （`mccs:model@1` 文档工厂 / 归一化、box UV、ZYX 旋转、rescale、角点）、`src/model/bbmodel.js`
 （`.bbmodel` 5.0 读写 + 4.x 内联组）、`src/model/javaModel.js`（`java_block` 26.4 默认，含 26.3+
 `shade_direction_override` 与 1.21.11+ 多轴旋转）；`scripts/model-doc-test.mjs` 进 `npm run test:node`（`model-doc`）。
-B1（结构工作区，附件 P0）已落盘（`alpha.66`，见 `docs/STRUCT-EDIT.zh-CN.md` 与下节）；B2（模型工作区，P1）已落盘（`alpha.67`，见文末「十四」与 `docs/MODELSTUDIO.zh-CN.md` 的 B2 落盘说明）；下一批按 B3（实体骨骼与动画，P2）→ B4/B5 推进。
+B1（结构工作区，附件 P0）已落盘（`alpha.66`，见 `docs/STRUCT-EDIT.zh-CN.md` 与下节）；B2（模型工作区，P1）已落盘（`alpha.67`，见文末「十四」与 `docs/MODELSTUDIO.zh-CN.md` 的 B2 落盘说明）；B3（实体骨骼与动画，P2）已落盘（`alpha.68`，见「十五」与 `docs/ENTITY-MODEL.zh-CN.md`）；下一批按 B4 → B5 推进。
 
 ## 十三、ModelStudio B1（结构工作区可编辑，已落盘）
 
@@ -418,3 +419,14 @@ B1（结构工作区，附件 P0）已落盘（`alpha.66`，见 `docs/STRUCT-EDI
 - `src/model/exportPack.js`：zipStore 资源包（`pack.mcmeta`、`models/block|item`、`blockstates`、26.4 `items/<id>.json`、`textures/block|item`、`README.txt`）与 MCSE 预设（`sails` 命名空间 + `patch-lines.txt` 的 `resource-copy` 行）；`toBBModel` 根上加 `name`，`parseBBModel` 读回（缺省 `'model'`）。
 - `src/ui/ModelStudio.jsx`：第九工作区「模型」。WebGL2 视口（点选 / 旋转 / 平移 / 滚轮缩放 / 移动工具拖 XZ、Shift 改 Y）、左轨立方体与贴图列表、右栏属性与逐面 UV、原版贴图选择器（图集裁剪）、像素画笔（16 色 + 取色器）、`.bbmodel` / Java JSON 导入、`.bbmodel` / 资源包 / MCSE 导出、撤销重做；`wheel` 用原生非 passive 监听（React `onWheel` 里 `preventDefault` 会报错）。
 - 回归：`scripts/model-render-test.mjs`（148 断言）、`scripts/model-edit-test.mjs`（124 断言）进 `npm run test:node`（45/45 通过）；`scripts/model-ui-check.mjs`（`npm run model:ui`）真鼠标点选 / 拖拽 / 撤销 / Box UV / 画笔取色 / 原版贴图 / zip CRC / `.bbmodel` 往返 / 截图全过；`ui:audit` 已加「模型」到工作区列表（全部合规），`ui:assert` 增加「模型」用例（16 区域全过）。
+
+## 十五、ModelStudio B3（实体骨骼与动画，已落盘）
+
+- `src/entity/presetToDoc.js`：`presetToDoc(kind,{baby,parts,clips,clipNames})` → `mccs:model@1`（`modded_entity`，64×64 单贴图）。组=骨骼（origin=pivot、rotation=静态 PartPose 旋转），立方体=模型空间绝对坐标（prePivot 烘入、preRot 存立方体自身），六面 UV 按实体 boxUV 表写入；僵尸类手臂 -90° 进动画初值（同 mapPose），苦力怕通道映射 + 无臂兜底；共 12 个实体变体 + 猪/牛/鸡/羊预设。
+- `src/entity/modelMesh.js`：`buildEntityMesh(doc,pose)` 输出与旧 `buildRig` 同形的面数组；`applyBone` 绕枢轴缩放→静态旋转→动画旋转→父空间平移（stat/anim 分开两次旋转，四足 body 90°+走路 z 摆也逐顶点一致）；`meshBounds`/`boneBounds`。
+- `src/entity/docAnim.js`：rotation/position/scale 三通道采样，linear/step/catmullrom/bezier（Blockbench 手柄，缺省 ±0.1s 缓入缓出），loop 四态；`animationTime`/`boneTrack`。
+- `src/entity/docEdit.js`：不可变编辑；`renameBone` 迁移全部动画 animator 键；`addBone`/`addCubeToGroup`/`removeNode`（连带子树立方体与动画）/`reparentNode`（防环）；关键帧/动画增删改。
+- `src/entity/EntityView.js`：本体网格改走 `sampleDocPose + buildEntityMesh`；新增 `setDoc/setEditMode/setPlaying/projectModelPoint/screenDeltaToModel`；外层/盔甲/马铠/披风仍走 legacy 层。
+- `src/ui/Entity.jsx`：顶栏「编辑」；右栏骨架树（组/盒、拖放改父子、拖「根」回根、可见性、重命名、增删、pivot/rotation/from/to 数字字段、可见/导出/锁定/镜像 UV）；画布金色 pivot 手柄拖动（相机平面）；底部时间线（播放/暂停、动画下拉、loop、时长、三通道关键帧菱形、点击拨时间、+ 加帧、插值/XYZ/删除、新建动画）；导出 `.bbmodel` 与 MCSE；`window.__entityEdit` 调试钩子。
+- `src/entity/exportMcse.js`：`exportEntityJavaClass`（ModelPart/PartDefinition/PartPose/CubeListBuilder，UV 盒尺寸反推 + inflate/mirror + `_r` 子骨骼）、`exportAnimationTable`（`sails:entity_animation@1`）、`buildEntityMcsePack`（pack.mcmeta + 贴图 PNG + 动画 JSON + Java 源码 + patch-lines + README，zipStore）。
+- 回归：`scripts/entity-model-test.mjs` 705 断言进 `test:node`（46/46 通过）；`scripts/entity-model-ui-check.mjs`（`npm run entity:model-ui`）真鼠标回归通过并出图 `out/entity-model.png`；`ui:audit` 全部合规；`ui:assert` 全部通过。

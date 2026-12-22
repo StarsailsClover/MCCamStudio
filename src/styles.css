@@ -1201,3 +1201,97 @@ input[type="range"]:hover::-webkit-slider-thumb { background: #e6e6e6; }
 .mp-sw { height: 13px; padding: 0; border: 1px solid #00000080; border-radius: 2px; cursor: pointer; }
 .mp-sw.on { outline: 1px solid #fff; outline-offset: 1px; }
 .mp-hint { font-size: 9.5px; color: #6d7883; }
+
+/* ── EntityStudio B3：骨骼树 / 时间线关键帧 / 枢轴手柄 ── */
+.entity-tl {
+  position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 3;
+  background: #14171cf2; border: 1px solid #ffffff1f; border-radius: 3px;
+  padding: 5px 7px 6px; display: flex; flex-direction: column; gap: 4px; box-shadow: 0 6px 18px #0008;
+}
+.etl-hd { display: flex; align-items: center; gap: 4px; }
+.etl-sel { height: 20px; width: 84px; font-size: 10px; }
+.etl-loop { width: 82px; }
+.entity-tl .nf { width: 52px; height: 20px; font-size: 10px; flex: none; }
+.etl-lbl { color: var(--tx-3); font-size: 9.5px; white-space: nowrap; }
+.etl-time { margin-left: auto; color: #9fb0c4; font-size: 9.5px; min-width: 42px; text-align: right; }
+.etl-btn {
+  flex: none; width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center;
+  padding: 0; background: #23272e; border: 1px solid #ffffff1f; border-radius: 2px; color: var(--tx-2); cursor: pointer;
+}
+.etl-btn:hover:not(:disabled) { color: #fff; background: #30353e; }
+.etl-btn:disabled, .etl-del:disabled { opacity: .35; cursor: default; }
+.etl-body { display: flex; flex-direction: column; gap: 3px; }
+.etl-ch { display: flex; align-items: center; gap: 5px; }
+.etl-ch-name { width: 26px; flex: none; color: var(--tx-3); font-size: 9.5px; text-align: right; }
+.etl-lane { position: relative; flex: 1 1 auto; height: 14px; background: #0e1013; border: 1px solid #ffffff14; border-radius: 2px; cursor: crosshair; }
+.etl-lane::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: #ffffff10; }
+.etl-kf {
+  position: absolute; top: 50%; width: 8px; height: 8px; margin: -4px 0 0 -4px; padding: 0;
+  background: #8fb7ff; border: 1px solid #0c0f13; border-radius: 2px; transform: rotate(45deg); cursor: pointer;
+}
+.etl-kf.on { background: #ffd166; box-shadow: 0 0 0 1px #ffffff88; }
+.etl-add {
+  flex: none; width: 18px; height: 16px; display: inline-flex; align-items: center; justify-content: center;
+  padding: 0; background: #23272e; border: 1px solid #ffffff1f; border-radius: 2px; color: var(--tx-2); cursor: pointer;
+}
+.etl-add:hover:not(:disabled) { color: #fff; background: #30353e; }
+.etl-add:disabled { opacity: .35; cursor: default; }
+.etl-kfedit { display: flex; align-items: center; gap: 3px; border-top: 1px solid #ffffff12; padding-top: 4px; }
+.etl-kfedit .etl-sel { width: 78px; flex: none; }
+.etl-kfedit .nf { width: 40px; height: 19px; font-size: 9.5px; }
+.etl-kflbl { color: var(--tx-3); font-size: 9px; }
+.etl-del {
+  flex: none; width: 20px; height: 19px; display: inline-flex; align-items: center; justify-content: center;
+  padding: 0; background: transparent; border: 1px solid #ffffff1f; border-radius: 2px; color: #e08b8b; cursor: pointer;
+}
+.etl-foot { color: var(--tx-3); font-size: 9px; line-height: 1.4; }
+.etl-empty { color: var(--tx-3); font-size: 9.5px; padding: 2px 0; }
+.entity-pivot {
+  position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; z-index: 4;
+  border: 1px solid #ffd166; border-radius: 50%; background: #ffd16633; cursor: move; touch-action: none;
+  box-shadow: 0 0 0 3px #0006;
+}
+.entity-pivot i { position: absolute; inset: 4px; border-radius: 50%; background: #ffd166; }
+.entity-editsec { background: #1c2026; }
+.etl-hdstat { margin-left: auto; font-weight: 400; font-size: 9px; color: #6d7883; }
+.etl-toolbar, .etl-actions { display: flex; gap: 3px; flex-wrap: wrap; margin-bottom: 4px; }
+.etl-actions { margin-top: 6px; }
+.etl-act { flex: 1 1 auto; justify-content: center; padding: 0 4px; height: 20px; font-size: 9.5px; gap: 2px; }
+.etl-danger { color: #e08b8b; }
+.etl-root {
+  font-size: 9.5px; color: var(--tx-3); padding: 2px 5px; margin-bottom: 2px;
+  border: 1px dashed #ffffff1f; border-radius: 2px; display: flex; justify-content: space-between; align-items: center;
+}
+.etl-root .mono { font-size: 8.5px; }
+.etl-tree { max-height: 150px; overflow: auto; border: 1px solid #ffffff12; border-radius: 2px; background: #111418; padding: 2px 0; }
+.etl-node {
+  display: flex; align-items: center; gap: 3px; height: 19px; padding-right: 3px;
+  color: var(--tx-2); font-size: 10px; cursor: pointer; user-select: none; border-radius: 2px;
+}
+.etl-node:hover { background: #ffffff0d; }
+.etl-node.on { background: var(--sel); color: #fff; }
+.etl-grip { color: #55606c; flex: none; }
+.etl-ico { color: #9aa7b5; flex: none; }
+.etl-cube .etl-ico { color: #d6b36a; }
+.etl-nname { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.etl-lock { color: #d8a657; flex: none; }
+.etl-mini {
+  flex: none; width: 17px; height: 16px; display: inline-flex; align-items: center; justify-content: center;
+  padding: 0; background: transparent; border: 0; border-radius: 2px; color: #8a96a3; cursor: pointer;
+}
+.etl-mini:hover { background: #ffffff14; color: #fff; }
+.etl-mini.off { color: #5a6470; }
+.etl-props { margin-top: 5px; display: flex; flex-direction: column; gap: 3px; }
+.etl-fld { display: flex; align-items: center; gap: 4px; }
+.etl-props .etl-lbl { flex: none; width: 28px; }
+.etl-inp {
+  flex: 1; min-width: 0; height: 20px; padding: 0 5px; background: #101214; border: 1px solid var(--line);
+  border-radius: 2px; color: var(--tx-1); font: inherit; font-size: 10px; outline: none;
+}
+.etl-inp:focus { border-color: var(--sel); }
+.etl-xyzrow { display: flex; align-items: center; gap: 4px; }
+.etl-xyz { flex: 1; display: flex; gap: 2px; min-width: 0; }
+.etl-xyz .nf { flex: 1 1 0; width: auto; min-width: 0; height: 20px; font-size: 9.5px; }
+.etl-flags { display: flex; gap: 7px; flex-wrap: wrap; margin-top: 2px; }
+.etl-flag { display: inline-flex; align-items: center; gap: 2px; color: var(--tx-2); font-size: 9.5px; cursor: pointer; }
+.etl-flag input { width: 11px; height: 11px; margin: 0; accent-color: var(--sel); }

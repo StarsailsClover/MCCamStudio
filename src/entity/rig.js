@@ -5,7 +5,7 @@
 //    GitHub@StarsailsClover
 import { boxUV, faceUV, DIRS } from './boxUV.js';
 
-const FACES = {
+export const FACES = {
   up: (x, y, z, w, h, d) => [[x, y, z], [x, y, z + d], [x + w, y, z + d], [x + w, y, z]],
   down: (x, y, z, w, h, d) => [[x, y + h, z + d], [x, y + h, z], [x + w, y + h, z], [x + w, y + h, z + d]],
   north: (x, y, z, w, h, d) => [[x + w, y, z], [x + w, y + h, z], [x, y + h, z], [x, y, z]],

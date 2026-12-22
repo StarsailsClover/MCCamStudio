@@ -14,6 +14,9 @@ import { MOBS, simulate } from './ai.js';
 import { TRIM_HEX, TRIM_PATTERNS, trimHex } from '../shared/trim.js';
 import { backRig, backTexture, isPlayer } from './back.js';
 import { HORSE_ARMOR_PARTS } from './animalParts.js';
+import { presetToDoc } from './presetToDoc.js';
+import { buildEntityMesh, boneBounds } from './modelMesh.js';
+import { sampleDocPose } from './docAnim.js';
 
 const VS = `#version 300 es
 in vec3 aPos; in vec2 aUV; uniform mat4 uMVP; out vec2 vUV;
@@ -106,6 +109,10 @@ export class EntityView {
     this.horseArmorTex = new Map();
     this._horseArmorSerial = 0;
     this.villager = { ...VILLAGER_DEFAULT };
+    /* B3：本体改为消费 ModelDoc（presetToDoc → modelMesh）；外层/盔甲/背部仍是独立的 legacy 层 */
+    this.doc = presetToDoc(mob, { baby: false });
+    this.edit = { enabled: false, selected: null };
+    this.playing = true;
     this.armorMain = new Map();
     this.armorLegs = new Map();
     this.overlayMain = new Map();
@@ -151,7 +158,12 @@ export class EntityView {
   _bindCamera() {
     const cv = this.canvas;
     let drag = null;
-    this._down = (e) => { drag = { x: e.clientX, y: e.clientY }; cv.setPointerCapture?.(e.pointerId); };
+    this._down = (e) => {
+      /* 编辑模式左键不动相机：留给 UI 层做选择/拖拽（右键仍可旋转视角） */
+      if (this.edit.enabled && e.button === 0) return;
+      drag = { x: e.clientX, y: e.clientY, button: e.button };
+      cv.setPointerCapture?.(e.pointerId);
+    };
     this._up = () => { drag = null; };
     this._move = (e) => {
       if (!drag) return;
@@ -395,9 +407,62 @@ export class EntityView {
     return this.state.mob === 'villager' && !!this.villager.baby;
   }
 
+  _setDoc(doc) {
+    this.doc = doc;
+    this._draw();
+  }
+
+  /* 外部编辑（Entity 工作区）：更新当前编辑的 ModelDoc 并立刻重绘 */
+  setDoc(doc) {
+    if (!doc) return;
+    this.doc = doc;
+    this._draw();
+  }
+
+  setEditMode(enabled, selected = null) {
+    this.edit = { enabled: !!enabled, selected: selected || this.edit?.selected || null };
+  }
+
+  setPlaying(on) {
+    this.playing = !!on;
+  }
+
+  /* 模型空间点（1/16 格，y 向下）→ 画布 CSS 像素 */
+  projectModelPoint(p) {
+    const [mx, my, mz] = p;
+    const TY = RIG_ROOT.translate[1];
+    const wx = mx / 16, wy = TY - my / 16, wz = mz / 16;
+    const M = this._mvp();
+    const cx = M[0] * wx + M[4] * wy + M[8] * wz + M[12];
+    const cy = M[1] * wx + M[5] * wy + M[9] * wz + M[13];
+    const cw = M[3] * wx + M[7] * wy + M[11] * wz + M[15] || 1;
+    const nx = cx / cw, ny = cy / cw;
+    const r = this.canvas.getBoundingClientRect();
+    return { x: (nx * 0.5 + 0.5) * r.width, y: (0.5 - ny * 0.5) * r.height, visible: cw > 0 };
+  }
+
+  /* 屏幕像素位移 → 模型空间位移（沿相机平面；UI 拖 pivot 用） */
+  screenDeltaToModel(dx, dy) {
+    const cv = this.canvas;
+    const r = cv.getBoundingClientRect();
+    const [tx, ty, tz] = this.cam.target;
+    const cp = Math.cos(this.cam.pitch), sp = Math.sin(this.cam.pitch);
+    const eye = [tx + this.cam.dist * cp * Math.sin(this.cam.yaw), ty + this.cam.dist * sp, tz + this.cam.dist * cp * Math.cos(this.cam.yaw)];
+    const z = norm([eye[0] - tx, eye[1] - ty, eye[2] - tz]);
+    const x = norm(cross([0, 1, 0], z));
+    const y = cross(z, x);
+    const wpp = (2 * Math.tan(0.36) * this.cam.dist) / Math.max(1, r.height);
+    const wx = (dx * x[0] - dy * y[0]) * wpp;
+    const wy = (dx * x[1] - dy * y[1]) * wpp;
+    const wz = (dx * x[2] - dy * y[2]) * wpp;
+    return [wx * 16, -wy * 16, wz * 16];
+  }
+
   setMob(id) {
     const wasHorse = this.state.mob === 'horse';
     this.state.mob = id;
+    this.doc = presetToDoc(id, { baby: false });
+    this.edit = { enabled: this.edit?.enabled || false, selected: null };
     this.state.time = 0;
     this.state.tex = this._mobTexture(id);
     this._loadTexture(this.state.tex);
@@ -421,21 +486,30 @@ export class EntityView {
     const wasBaby = !!this.villager.baby;
     this.villager = { ...this.villager, ...patch };
     if (this.state.mob === 'villager') {
-      if (!!this.villager.baby !== wasBaby) this._loadTexture(this._mobTexture('villager'));
+      if (!!this.villager.baby !== wasBaby) {
+        this._loadTexture(this._mobTexture('villager'));
+        this.doc = presetToDoc('villager', { baby: !!this.villager.baby });
+      }
       this._loadOverlays('villager');
     }
     return this.villager;
   }
 
   setClip(name) {
-    if (!CLIPS[name]) return;
+    const docAnim = this.doc?.animations?.find((a) => a.name === name);
+    if (!CLIPS[name] && !docAnim) return;
     this.state.clip = name;
-    this.clipDef = CLIPS[name];
+    this.clipDef = CLIPS[name] || { length: docAnim.length, parts: {} };
     this.state.time = 0;
   }
 
   setTime(t) {
-    this.state.time = Math.max(0, Math.min(this.clipDef.length, t));
+    this.state.time = Math.max(0, Math.min(this._clipLength(), t));
+  }
+
+  _clipLength() {
+    const a = this.doc?.animations?.find((x) => x.name === this.state.clip);
+    return a ? a.length : (this.clipDef?.length || 1);
   }
 
   setAi(on) {
@@ -461,7 +535,9 @@ export class EntityView {
       ? HORSE_ARMOR_PARTS.reduce((n, p) => n + (p.boxes?.length || 1), 0) * 6 : 0;
     return {
       mob: this.state.mob, clip: this.state.clip, time: +this.state.time.toFixed(2),
-      length: this.clipDef.length, faces: this.faces + armorFaces + horseArmorFaces, baseFaces: this.faces, armorFaces,
+      length: +this._clipLength().toFixed(3), faces: this.faces + armorFaces + horseArmorFaces, baseFaces: this.faces, armorFaces,
+      docName: this.doc?.name || '', docBones: (this.doc?.outliner || []).length, docCubes: (this.doc?.elements || []).length,
+      docAnimations: (this.doc?.animations || []).map((a) => a.name),
       texOk: !!this.texOk, texW: this.texW, texH: this.texH,
       ai: this.state.ai, aiState: this.aiState || '', aiDist: this.aiDist ?? null,
       angles: this._angles || {},
@@ -534,7 +610,9 @@ export class EntityView {
   }
 
   _upload(pose) {
-    const rig = buildRig(rigFor(this.state.mob, { baby: this._isBaby() }), mapPose(this.state.mob, pose));
+    /* B3：本体网格来自 ModelDoc 动画采样（与旧 buildRig 逐顶点等价，见 entity-model-test） */
+    const docPose = this.doc ? sampleDocPose(this.doc, this.state.clip, this.state.time) : {};
+    const rig = this.doc ? buildEntityMesh(this.doc, docPose) : buildRig(rigFor(this.state.mob, { baby: this._isBaby() }), mapPose(this.state.mob, pose));
     this._bindVbo(this._packFaces(rig, this.texW, this.texH));
     this.faces = rig.length;
     return rig.length * 6;
@@ -646,10 +724,12 @@ export class EntityView {
       this.state.clip = CLIPS[r.clip] ? r.clip : 'idle';
       this.clipDef = CLIPS[this.state.clip];
       this.state.time = r.time % this.clipDef.length;
-    } else if (this.state.time >= this.clipDef.length) {
+    } else if (!this.playing) {
+      this.state.time = Math.min(this._clipLength(), Math.max(0, this.state.time));
+    } else if (this.state.time >= this._clipLength()) {
       this.state.time = 0;
     } else {
-      this.state.time = Math.min(this.clipDef.length, this.state.time + dt);
+      this.state.time = Math.min(this._clipLength(), this.state.time + dt);
     }
     this._draw();
     this.raf = requestAnimationFrame(this._loop);
