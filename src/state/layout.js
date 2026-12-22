@@ -87,6 +87,10 @@ export function workspaceTree(name) {
   if (name === '结构') {
     return area('struct');
   }
+  /* 模型：整块给 ModelStudio（ModelDoc 建模台，B2） */
+  if (name === '模型') {
+    return area('model');
+  }
   /* 物品：整块给 ItemStudio，设置都在它自己的侧栏里；要属性自己拆一个出来 */
   if (name === '物品') {
     return area('item');

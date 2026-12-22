@@ -118,6 +118,11 @@ const CASES = [
     need: ['.struct-stage canvas', '.struct-item', '.struct-gen'],
   },
   {
+    ws: '模型',
+    ready: 'window.__modelHost && window.__modelHost.ready()',
+    need: ['.model-stage canvas', '.model-rail', '.model-edit', '.model-cube', '.model-tex'],
+  },
+  {
     ws: '实体',
     ready: 'window.__entity && document.querySelector(".entity-stage canvas")',
     need: ['.entity-panel', '.entity-stage canvas', '.entity-rail', '.entity-scrub input'],

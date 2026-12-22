@@ -1,6 +1,6 @@
 # ModelStudio 锚点：按 Blockbench 官方仓库分阶段补齐建模能力
 
-状态：**B0 ModelDoc 底座完成**。写于 2026-12-22，基线 `26.2.0-alpha.65`。
+状态：**B2 模型工作区完成**（`26.2.0-alpha.67`）。写于 2026-12-22，基线 `26.2.0-alpha.65`。
 
 B0 已落地：
 
@@ -8,6 +8,9 @@ B0 已落地：
 - `src/model/bbmodel.js` —— `parseBBModel` / `toBBModel`（`.bbmodel` 5.0 读写，兼容 4.x 内联组）；
 - `src/model/javaModel.js` —— `toJavaBlockModel` / `fromJavaBlockModel`（Java 方块/物品模型 JSON，26.4 默认）；
 - `scripts/model-doc-test.mjs` —— 纯 node 回归，已挂进 `npm run test:node`（`model-doc` 组）与 `npm run model:test`。
+
+B2 已落地（`alpha.67`）：`src/model/{transform,mesh,pick,render,edit,exportPack}.js` + `src/ui/ModelStudio.jsx`（第九工作区「模型」）；
+`model-render`（148 断言）与 `model-edit`（124 断言）进 `test:node`，`npm run model:ui` 做浏览器端回归并出图 `out/model-studio.png`。
 
 ModelStudio 是把 MCCamStudio 从「看模型 / 摆方块」推进到「做模型」的建模线：自定义方块与物品模型、
 实体骨架与关键帧动画、`.bbmodel` 互通、按 MCSE 26.4.1 的出口打包。本文件记录 Blockbench 官方仓库的
@@ -161,7 +164,7 @@ MCCamStudio 不打算模仿 Blockbench 的界面，但必须对齐它的**数据
 1. **组只存一棵树**：组属性内联在 `outliner` 的组对象里，不单独存 `groups[]`；`bbmodel.js` 写文件时拆出去、读文件时合回来。
 2. **面的 `texture` 存纹理 uuid**，不存下标；下标换算留在 `bbmodel.js` / `javaModel.js`。
 
-另外 `.bbmodel` 不保存工程名（Blockbench 用文件名），`parseBBModel` 读出的 `name` 固定为 `'model'`，调用方自行覆盖。
+另外标准 Blockbench `.bbmodel` 不保存工程名（用文件名）；MCCamStudio 在根上额外写 `name` 保留工程名，读取时 `json.name` 缺失回落 `'model'`，对方忽略这个扩展字段即可。
 
 已提供的纯函数：`createModel / createCube / createGroup / createFace / createTexture / createAnimation`、
 `normalizeModel / normalizeCube / normalizeGroup / normalizeFace / normalizeAnimation / normalizeKeyframe`、
@@ -183,7 +186,7 @@ MCCamStudio 不打算模仿 Blockbench 的界面，但必须对齐它的**数据
 |---|---|---|---|
 | B0 | ModelDoc 底座 + `.bbmodel` 5.0/4.x 编解码 + `java_block` 26.4 编解码 + node 回归 | P1 第 1–2 条的前半 | **完成**（`alpha.65`） |
 | B1 | 结构工作区：NBT 写入器、`structDoc`、编辑操作、视口拾取编辑、导出 `.nbt`（DataVersion 5141） | P0 | **完成**（`alpha.66`） |
-| B2 | 模型工作区：ModelDoc 渲染 + 立方体建模工具 + 逐面/box UV 编辑 + 贴图管理 + 资源包导出 + `.bbmodel` 导入导出 | P1 | 待做 |
+| B2 | 模型工作区：ModelDoc 渲染 + 立方体建模工具 + 逐面/box UV 编辑 + 贴图管理 + 资源包导出 + `.bbmodel` 导入导出 | P1 | **完成**（`alpha.67`） |
 | B3 | 实体骨骼与动画：`presetToDoc`、通用骨架网格、Outliner 树 / pivot 编辑、display 模式、时间线关键帧、MCSE Java 模型类与动画表导出 | P2 | 待做 |
 | B4 | 进阶：多档分辨率、tintindex 预览、镜像建模、贴图动画（mcmeta）、完整资源包（`pack.mcmeta`）、深链 `?model=` | P3 | 待做 |
 | B5 | 收口：文档双语、性能（大模型网格缓存）、与 ItemStudio/CubeStudio/EntityStudio 的入口合并 | P3 | 待做 |
@@ -218,6 +221,19 @@ MCCamStudio 不打算模仿 Blockbench 的界面，但必须对齐它的**数据
   - `.bbmodel` 导入 / 导出（贴图 base64 内嵌）；「MCSE 导出」预设：命名空间 `sails` + `patches/client.patch` 的 `resource-copy` 行片段。
 - **验收**：`item:sheet` 能对自定义模型出图；`model-doc-test` 维持绿；导出的 zip 在 MCSE 资源包里物品栏 / 手持 / 掉落三处一致。
 
+### B2 落盘说明（`alpha.67`）
+
+- **纯函数层**（全部 node 可测，不依赖 DOM）：
+  - `src/model/transform.js` —— 平移/缩放/旋转矩阵、`elementMatrix` / `groupMatrix`、`modelMatrices`（与 `doc.js` 的 `elementPoint` 等价，Ry90 `(x,y,z)→(z,y,-x)`）。
+  - `src/model/mesh.js` —— `buildModelMesh(doc)`：按贴图 uuid 分层输出 `Float32Array(pos3+uv2+shade1)` 与 `quads`；六面顶点顺序、三角索引、UV 四角、面旋转 `[a2,a0,a3,a1]`、box UV 1/64 texel 防渗边、`mirror_uv` 东西对调，全部按 Blockbench v5.2.4 `js/outliner/types/cube.js` / `js/util/three_custom.js` 抄口径；未绑贴图面进棋盘格层，`enabled:false` / `visibility:false` 跳过。
+  - `src/model/pick.js` —— `rayBox`（局部空间 slab）+ `rayCubes`，命中返回最近立方体、面、命中点、法线与局部坐标（含组 / 立方体旋转）。
+  - `src/model/render.js` —— 相机纯函数（透视/正交、球坐标、`cameraRay`、`projectPoint`）+ `ModelRenderer`（WebGL2：贴图网格 + 线框两套 program，NEAREST 采样，棋盘格兜底贴图）。
+  - `src/model/edit.js` —— 不可变编辑：`insertCube / removeCube / duplicateCube / patchCube / patchFace / setCubeBoxUV / setModelBoxUV / addTexture / patchTexture / removeTexture / bindFaceTexture / bindCubeTexture / rotateFaceUVRect`；`bindFaceTexture` 遇零矩形自动铺满整张 `tex.uv_width×tex.uv_height`。
+  - `src/model/exportPack.js` —— `exportModelJson` / `exportItemDefinition` / `exportBlockstate`（`none` / `facing4`）/ `buildModelPack`（zipStore，含 `pack.mcmeta`、`models/block|item`、`blockstates`、26.4 `items/<id>.json`、`textures/block|item`、`README.txt`）；`mcse:true` 时命名空间 `sails` 并追加 `patch-lines.txt`（每行 `resource-copy\tresources/assets/<ns>/...\tassets/<ns>/...`）；`exportBBModelText` 给 `.bbmodel` 存档（贴图 base64 内嵌、根带 `name`）。
+- **UI**：`src/ui/ModelStudio.jsx`（第九工作区「模型」，`TopBar` / `layout.js` / `AreaTree` / `App` / `styles.css` 接入）。左轨立方体与贴图列表 + 新建/复制/删除；中间 WebGL2 画布（左键点选、拖空白旋转、中键/右键/Alt 旋转、Shift+中键平移、滚轮缩放；移动工具左键拖 XZ、Shift 改 Y）；右栏工程名/分辨率/全局 Box UV、立方体 from/to/origin/rotation/inflate/mirror_uv/Box UV/shade、六面切换、面贴图/启用/旋转/UV 矩形旋转/UV 四字段/铺满/六面同贴图/cullface；原版贴图选择器（`loadAssets('world')` 图集裁剪）；像素画笔（16 色 + 取色器，一笔一次撤销）；`.bbmodel` / Java JSON 导入，`.bbmodel` / 资源包 / MCSE 导出。
+- **回归**：`scripts/model-render-test.mjs`（148 断言）、`scripts/model-edit-test.mjs`（124 断言）进 `npm run test:node`；`scripts/model-ui-check.mjs`（`npm run model:ui`，puppeteer 真鼠标 + WebGL2 像素校验 + 画笔取色 + 原版贴图 + zip CRC）通过并出图 `out/model-studio.png`。`ui:audit` 与 `ui:assert` 已登记「模型」工作区。
+- **限制（留给 B4/B5）**：拖拽移动只做 XZ 平面 + Shift 的 Y 平移（旋转/缩放手柄未做）；贴图只有单层 `source`（不做 mcmeta 动画帧）；原版贴图选择器按图集裁剪到立方体整图（不含 tintindex 染色预览）；组树 UI、镜像建模与顶点吸附未做；资源包导出只带用到的贴图，不做着色/发光通道。
+
 ### B3 · 实体骨骼与动画（P2）
 
 - `presetToDoc()`：现有 `src/entity/*` 的人形 / 四足 / 飞行等盒模型转成 ModelDoc（组树 = 骨骼，`origin` = pivot），
@@ -248,7 +264,7 @@ MCCamStudio 不打算模仿 Blockbench 的界面，但必须对齐它的**数据
 
 ## 5. 与现有模块的边界
 
-- **ItemStudio**：管原版物品 / 方块资产（图标、贴图、模型 JSON 只读消费）；ModelStudio 管「新做的模型」，由 ItemStudio 的「模型」模式进入。
+- **ItemStudio**：管原版物品 / 方块资产（图标、贴图、模型 JSON 只读消费）；ModelStudio 管「新做的模型」，B2 起是独立的第九工作区「模型」，B5 再收口与 ItemStudio / CubeStudio / EntityStudio 的入口合并。
 - **CubeStudio**：方块定义与方块搭建（原版方块组合体）；ModelDoc 的方块模型（`elements`）给它们提供自定义形状，不反向依赖。
 - **EntityStudio**：原版实体骨骼 / 动画复刻；B3 把它从硬编码预设迁到 ModelDoc，两边最终共用 `modelMesh.js`。
 - **MCSE 对接**：资源包走 `assets/sails/...`，实体走 Java 类，结构走 `.nbt`（DataVersion 5141）；MCCamStudio 只产出文件与 `resource-copy` 行，不直接改 `client.patch`。
@@ -264,7 +280,10 @@ MCCamStudio 不打算模仿 Blockbench 的界面，但必须对齐它的**数据
 ## 7. 验收命令
 
 ```bash
-npm run model:test     # node scripts/model-doc-test.mjs
-npm run test:node      # 42 组，含 model-doc
+npm run model:test        # node scripts/model-doc-test.mjs
+npm run model:render-test # node scripts/model-render-test.mjs（148 断言）
+npm run model:edit-test   # node scripts/model-edit-test.mjs（124 断言）
+npm run test:node         # 45 组，含 model-doc / model-render / model-edit
 npm run build
+npm run model:ui          # puppeteer 真鼠标回归 + out/model-studio.png（需先 build）
 ```

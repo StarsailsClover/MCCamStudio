@@ -67,6 +67,8 @@ const TESTS = [
   { name: 'sky-env', kind: 'node', file: 'scripts/sky-env-test.mjs' },
   { name: 'sky-mesh', kind: 'node', file: 'scripts/sky-mesh-test.mjs' },
   { name: 'model-doc', kind: 'node', file: 'scripts/model-doc-test.mjs' },
+  { name: 'model-render', kind: 'node', file: 'scripts/model-render-test.mjs' },
+  { name: 'model-edit', kind: 'node', file: 'scripts/model-edit-test.mjs' },
   { name: 'struct-edit', kind: 'node', file: 'scripts/struct-edit-test.mjs' },
   { name: 'firstpaint', kind: 'gpu', file: 'scripts/firstpaint.mjs' },
   { name: 'shell-anim', kind: 'gpu', file: 'scripts/shell-anim.mjs' },

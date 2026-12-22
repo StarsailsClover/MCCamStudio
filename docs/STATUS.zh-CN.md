@@ -33,6 +33,7 @@
 | HUDStudio（H1–H4.7） | 完成 | 572 GUI PNG + 41 效果图标；快捷栏/物品栏/28 容器/创造模式/控件/页签/滚动条/Boss/效果/Toast/定位条/工具提示/收纳袋/活跃玩家/附魔与药水文本样式/玩家列表含心形闪烁/旁观者/跳跃条；`hud:test` 坐标、样式与字节回归 |
 | ModelStudio B0（ModelDoc） | 完成 | `src/model/{doc,bbmodel,javaModel}.js`：`mccs:model@1` 文档、`bbmodel` 5.0/4.x、`java_block` 26.4 往返逐字段一致（box UV、ZYX 旋转、rescale、inflate、26.3+ shade_direction_override、1.21.11+ 多轴旋转）；`model-doc` 进 `test:node`；路线见 `docs/MODELSTUDIO.zh-CN.md` |
 | ModelStudio B1（结构工作区可编辑） | 完成 | `writeNBT`/typed NBT、`structDoc`（六样本 + 箱子方块实体往返、rotateY/mirror/resize/pruneAir）、`pick.js` 体素 DDA 拾取、Struct 工作区编辑面板（调色板/尺寸/选区/撤销重做/旋转/镜像/导出 .nbt）；`struct-edit` 进 `test:node`，`struct:edit-ui` 浏览器回归；见 `docs/STRUCT-EDIT.zh-CN.md` |
+| ModelStudio B2（模型工作区） | 完成 | `model/{transform,mesh,pick,render,edit,exportPack}.js` + `ui/ModelStudio.jsx`（第九工作区「模型」）：WebGL2 渲染/点选/拖拽、逐面与 Box UV 编辑、原版贴图图集裁剪、像素画笔、`.bbmodel` 往返、资源包与 MCSE 导出（`patch-lines.txt`）；`model-render` + `model-edit` 进 `test:node`，`model:ui` 浏览器回归；`ui:audit`/`ui:assert` 已登记「模型」；见 `docs/MODELSTUDIO.zh-CN.md` |
 
 ## 二、自查出来的问题
 
@@ -397,7 +398,7 @@ Blockbench v5.2.4 官方仓库调研与分阶段路线写在 `docs/MODELSTUDIO.z
 （`mccs:model@1` 文档工厂 / 归一化、box UV、ZYX 旋转、rescale、角点）、`src/model/bbmodel.js`
 （`.bbmodel` 5.0 读写 + 4.x 内联组）、`src/model/javaModel.js`（`java_block` 26.4 默认，含 26.3+
 `shade_direction_override` 与 1.21.11+ 多轴旋转）；`scripts/model-doc-test.mjs` 进 `npm run test:node`（`model-doc`）。
-B1（结构工作区，附件 P0）已落盘（`alpha.66`，见 `docs/STRUCT-EDIT.zh-CN.md` 与下节）；下一批按 B2（模型工作区，P1）→ B3（实体骨骼与动画，P2）→ B4/B5 推进。
+B1（结构工作区，附件 P0）已落盘（`alpha.66`，见 `docs/STRUCT-EDIT.zh-CN.md` 与下节）；B2（模型工作区，P1）已落盘（`alpha.67`，见文末「十四」与 `docs/MODELSTUDIO.zh-CN.md` 的 B2 落盘说明）；下一批按 B3（实体骨骼与动画，P2）→ B4/B5 推进。
 
 ## 十三、ModelStudio B1（结构工作区可编辑，已落盘）
 
@@ -406,3 +407,14 @@ B1（结构工作区，附件 P0）已落盘（`alpha.66`，见 `docs/STRUCT-EDI
 - `src/struct/pick.js`：`rayFromView`（与渲染同一份 VP 求逆）+ `pickVoxel`（网格 DDA，返回命中格、法线、放置格）。
 - `src/struct/render.js`：第二层线框 `setMark` + `boxLinesAt`；`src/ui/Struct.jsx`：左上工具条（撤销 / 重做 / 旋转 / 镜像 X·Z / 导出 .nbt / 面板开关）、右侧编辑面板（1303 方块搜索列表、尺寸、选区填充·擦除·取消）、新增 `window.__struct.doc()/marks()/project()` 与 `edit.*` 调试钩子；`.struct-rail` 版式与 `window.__struct` 旧方法保持兼容。
 - 回归：`scripts/struct-edit-test.mjs`（193 断言，进 `test:node`）；`scripts/struct-edit-ui-check.mjs`（puppeteer 真鼠标放 / 删 / 吸管 / 框选 / 旋转 / 撤销 / 导出，`npm run struct:edit-ui`）。
+
+## 十四、ModelStudio B2（模型工作区，已落盘）
+
+- `src/model/transform.js`：`mat4Translate/Scale/RotateZYX/Pivot`、`elementMatrix/groupMatrix`、`modelMatrices`（节点全链矩阵，供 mesh 与 pick 共用；Ry90 与 `doc.js` 的 `elementPoint` 等价）。
+- `src/model/mesh.js`：`buildModelMesh(doc,{includeHidden})` → `{layers:[{key,data:Float32Array(pos3+uv2+shade1)}], quads, bounds, cubes}`；六面四顶点顺序 / 三角索引 / UV 四角 / 面旋转 / box UV texel 防渗边 / `mirror_uv` 全部按 Blockbench v5.2.4 `cube.js` 与 `three_custom.js`；导出 `FACE_SHADE / FACE_NORMALS / rotateCornerUVs / resolveFaceUV / cubeOutline / modelBounds`。
+- `src/model/pick.js`：`rayBox` + `rayCubes(doc,{o,d})` → 最近命中 `{uuid, t, face, point, normal, local}`（组与立方体旋转都走 `modelMatrices` 的逆矩阵）。
+- `src/model/render.js`：`modelCamera / cameraRay / projectPoint` 纯函数 + `ModelRenderer(canvas)` WebGL2（贴图网格 + 线框两套 program，NEAREST，`UNPACK_FLIP_Y=false`，棋盘格兜底，贴图按 key+source 缓存）。
+- `src/model/edit.js`：不可变操作（`insertCube/removeCube/duplicateCube/patchCube/patchFace/setCubeBoxUV/setModelBoxUV/addTexture/patchTexture/removeTexture/bindFaceTexture/bindCubeTexture/rotateFaceUVRect/modelStats`）；新立方体零 UV，绑贴图时自动铺满 `tex.uv_width×uv_height`。
+- `src/model/exportPack.js`：zipStore 资源包（`pack.mcmeta`、`models/block|item`、`blockstates`、26.4 `items/<id>.json`、`textures/block|item`、`README.txt`）与 MCSE 预设（`sails` 命名空间 + `patch-lines.txt` 的 `resource-copy` 行）；`toBBModel` 根上加 `name`，`parseBBModel` 读回（缺省 `'model'`）。
+- `src/ui/ModelStudio.jsx`：第九工作区「模型」。WebGL2 视口（点选 / 旋转 / 平移 / 滚轮缩放 / 移动工具拖 XZ、Shift 改 Y）、左轨立方体与贴图列表、右栏属性与逐面 UV、原版贴图选择器（图集裁剪）、像素画笔（16 色 + 取色器）、`.bbmodel` / Java JSON 导入、`.bbmodel` / 资源包 / MCSE 导出、撤销重做；`wheel` 用原生非 passive 监听（React `onWheel` 里 `preventDefault` 会报错）。
+- 回归：`scripts/model-render-test.mjs`（148 断言）、`scripts/model-edit-test.mjs`（124 断言）进 `npm run test:node`（45/45 通过）；`scripts/model-ui-check.mjs`（`npm run model:ui`）真鼠标点选 / 拖拽 / 撤销 / Box UV / 画笔取色 / 原版贴图 / zip CRC / `.bbmodel` 往返 / 截图全过；`ui:audit` 已加「模型」到工作区列表（全部合规），`ui:assert` 增加「模型」用例（16 区域全过）。

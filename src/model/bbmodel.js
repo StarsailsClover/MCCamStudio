@@ -254,6 +254,7 @@ export function toBBModel(doc, options = {}) {
       model_format: model.model_format,
       box_uv: model.box_uv,
     },
+    name: model.name,
     resolution: { width: model.resolution.width, height: model.resolution.height },
     elements: model.elements.map((el) => bbCube(el, model, options)),
     groups,
