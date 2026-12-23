@@ -1,6 +1,6 @@
 # ModelStudio 锚点：按 Blockbench 官方仓库分阶段补齐建模能力
 
-状态：**B5-2 三轴手柄 / 框选 / 枢轴吸附完成**（`26.2.0-alpha.71`）。写于 2026-12-23，基线 `26.2.0-alpha.65`；Blockbench 源码差异对照见 `docs/BLOCKBENCH-PARITY.zh-CN.md`。
+状态：**B5-3 大纲交互补齐（行内改名 / 右键菜单 / 多选拖放）完成**（`26.2.0-alpha.72`）。写于 2026-12-23，基线 `26.2.0-alpha.65`；Blockbench 源码差异对照见 `docs/BLOCKBENCH-PARITY.zh-CN.md`。
 
 B0 已落地：
 
@@ -343,7 +343,18 @@ MCCamStudio 不打算模仿 Blockbench 的界面，但必须对齐它的**数据
   - 枢轴吸附：拖动金色枢轴点时，若指针投影距任一可见立方体角点 <=10px 自动吸附到该角点（`snapPointNear`），按住 Alt 关闭吸附；`moveSelectionPivot` 仍只移动 origin。
   - 提示与调试：工具栏 tooltip/底部 hint 更新；`window.__modelHost` 新增 `gizmoScreen()`（枢轴屏幕坐标 + 各轴方向/长度/轴向量/每像素世界单位）。
 - **回归**：`scripts/model-b5-test.mjs` 扩到 135 断言（screenSelect 投影/框选/隐藏/角点吸附/组旋转平移后的角点）；新增 `scripts/model-b5-2-ui-check.mjs`（`npm run model:b5-2-ui`）：真鼠标拖 X/Y/Z 手柄验证移动、旋转、缩放与撤销，枢轴角点吸附与 Alt 自由，Ctrl+拖框选实时框/2 立方体选中/不污染撤销栈/空白清空，组选中缩放隐藏手柄，截图 `out/model-b5-2.png`；旧 `model:ui`、`model:b4-ui`、`model:b5-ui` 全过；`test:node` 48/48 组通过。
-- **限制**：手柄是直线箭头而非 Blockbench 的环形旋转弧/平面中心手柄；轴拖屏幕投影近似（强透视下面元位移与指针有轻微偏差）；框选只支持 Ctrl/Cmd 空白拖拽，无套索、无框选内加法；无多行拖拽/行内双击改名/右键菜单（仍属 B5-3 大纲交互）；无完整对象 gizmo 的中心自由平面手柄。
+- **限制**：手柄是直线箭头而非 Blockbench 的环形旋转弧/平面中心手柄；轴拖屏幕投影近似（强透视下面元位移与指针有轻微偏差）；框选只支持 Ctrl/Cmd 空白拖拽，无套索、无框选内加法；多行拖拽/行内双击改名/右键菜单已在 B5-3 补齐；无完整对象 gizmo 的中心自由平面手柄。
+
+### B5-3 落盘说明（`alpha.72`）
+
+- **纯逻辑**（`src/model/hierarchy.js`）：新增 `moveNodes(doc, uuids, parentUuid, index)`（批量移入组/根，按顺序追加，非法/成环由 `moveNode` 跳过）与 `moveNodesRelative(doc, uuids, targetUuid, position)`（批量 inside / before / after；after 以上一个成功落位节点为锚点，保持原顺序）。
+- **UI（`src/ui/ModelStudio.jsx` + `src/styles.css`）**：
+  - 行内改名：组名 / 立方体名双击进入 `InlineRename`（自动聚焦全选；Enter 或失焦提交，Esc 取消且不冒泡清空选择）；空值/未变化不提交；锁定节点（含继承锁）拒绝进入；改名走 `patchGroupUndo` / `patchNodeUndo` 入撤销栈并 flash 提示。
+  - 右键菜单：组行、立方体行、大纲空白区（根级）分别打开固定定位 `.model-ctxmenu`（带 `.model-ctxbackdrop` 点击外部关闭；捕获阶段 Esc 关闭并阻止全局 Esc 清空选择）。菜单项：组 = 重命名 / 新建子组 / 复制 / 克隆 / 折叠·展开 / 删除组；立方体 = 重命名 / 复制 / 克隆 / 删除；根级 = 新建立方体 / 新建组 / 粘贴（`pasteSelection({parentUuid:null})` 强制根级）；删除为红色 danger，禁用项置灰。菜单打开时位置按视口 clamp。
+  - 多选整体拖放：拖动多选中的任一立方体行时，`dragRowStart` 按 outliner 顺序收集全部未锁选中立方体写入 `dragListRef`，拖动中读列表；放入组、相对 before/after、拖到根级分别用 `moveNodes` / `moveNodesRelative` 一次提交（单个撤销快照），保持选中顺序；禁止拖到自身/自身后代/锁定目标（`draggable` 改用有效 `row.locked`），多选拖放后选择保持不变。
+  - 调试/回归：保留 `model:b5-ui` / `model:b5-2-ui` 旧行为；新增 `model:b5-3-ui`。
+- **回归**：`scripts/model-b5-test.mjs` 扩到 139 断言（moveNodes / moveNodesRelative 批量顺序与移回根级）；新增 `scripts/model-b5-3-ui-check.mjs`（`npm run model:b5-3-ui`）：双击立方体改名 Enter/撤销、Esc 取消、右键立方体重命名、Esc 关菜单保持选择、右键组新建子组/撤销、复制组→根级菜单粘贴→撤销、组双击改名、真实 Ctrl 多选后整体拖入组保持顺序+一次撤销、整体相对排序 after 保持顺序+一次撤销、截图 `out/model-b5-3.png`；旧 `model:ui` / `model:b4-ui` / `model:b5-ui` / `model:b5-2-ui` 全过；`test:node` 48/48 组通过。
+- **限制**：多选只针对立方体（当前选择模型一次只选一个组）；拖拽悬停折叠组不会自动展开、无多行拖拽预览缩略；右键菜单不含镜像/复制为其他格式等次要项，无二级子菜单；贴图行仍是双击进入像素画笔，不支持行内改名；无跨窗口文件拖放。
 
 ### B5 · 收口
 
@@ -374,12 +385,13 @@ npm run model:render-test # node scripts/model-render-test.mjs（148 断言）
 npm run model:edit-test   # node scripts/model-edit-test.mjs（124 断言）
 npm run entity:model-test # node scripts/entity-model-test.mjs（705 断言）
 npm run model:b4-test     # 310 断言
-npm run model:b5-test     # 135 断言（组树/多选变换/缓存/屏幕框选/枢轴吸附）
+npm run model:b5-test     # 139 断言（组树/多选变换/缓存/屏幕框选/枢轴吸附/批量排序）
 npm run test:node         # 48 组，含 model-doc / model-render / model-edit / model-b4 / model-b5 / entity-model
 npm run build
 npm run model:ui          # puppeteer 真鼠标回归 + out/model-studio.png（需先 build）
 npm run model:b4-ui       # B4 浏览器回归 + out/model-b4*.png（需先 build）
 npm run model:b5-ui       # B5 浏览器回归 + out/model-b5.png（需先 build）
 npm run model:b5-2-ui     # B5-2 三轴手柄/框选/吸附回归 + out/model-b5-2.png（需先 build）
+npm run model:b5-3-ui     # B5-3 大纲改名/右键菜单/多选拖放回归 + out/model-b5-3.png（需先 build）
 npm run entity:model-ui   # puppeteer 真鼠标回归 + out/entity-model.png（需先 build）
 ```

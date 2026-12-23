@@ -327,6 +327,32 @@ export function moveNodeRelative(doc, uuid, targetUuid, position = 'after') {
   return { ...base, outliner: ins.list };
 }
 
+/* 批量移动到组/根：按顺序追加（保持顺序），非法/防成环节点由 moveNode 自行跳过 */
+export function moveNodes(doc, uuids, parentUuid = null, index = null) {
+  let next = doc;
+  for (const u of uuids || []) {
+    if (!u) continue;
+    next = moveNode(next, u, parentUuid, index);
+  }
+  return next;
+}
+
+/* 批量相对排序：inside / before / after；after 用上一个成功落位的节点做锚点以保持原顺序 */
+export function moveNodesRelative(doc, uuids, targetUuid, position = 'after') {
+  let next = doc;
+  let anchor = targetUuid;
+  for (const u of uuids || []) {
+    if (!u || u === targetUuid) continue;
+    const before = next;
+    if (position === 'inside') next = moveNodeRelative(next, u, targetUuid, 'inside');
+    else if (position === 'after') {
+      next = moveNodeRelative(next, u, anchor, 'after');
+      if (next !== before) anchor = u;
+    } else next = moveNodeRelative(next, u, targetUuid, 'before');
+  }
+  return next;
+}
+
 /* ── 删除 ── */
 export function removeNode(doc, uuid) {
   if (!findParentInfo(doc, uuid)) return doc;

@@ -14,7 +14,7 @@ import { createModel, createCube, normalizeModel, FACE_NAMES } from '../src/mode
 import { emptyModelDoc, insertCube, addTexture, bindCubeTexture, patchCube } from '../src/model/edit.js';
 import {
   outlinerRows, nodeFlags, findParentInfo, findGroup, listGroups, addGroup, patchGroup, patchNode,
-  groupCubes, moveNode, moveNodeRelative, removeNode, removeNodes, copyNodes, pasteNodes, duplicateNodes,
+  groupCubes, moveNode, moveNodeRelative, moveNodes, moveNodesRelative, removeNode, removeNodes, copyNodes, pasteNodes, duplicateNodes,
 } from '../src/model/hierarchy.js';
 import {
   translateCubes, rotateCubes, scaleCubes, moveCubesOrigin, rotateGroup, translateGroupOrigin,
@@ -221,6 +221,22 @@ function baseDoc() {
   /* 锁定组本身不可改 */
   eq(translateGroupOrigin(locked, g, [2, 0, 0]), locked, '锁定组 origin 不可移');
   eq(moveCubesOrigin(locked, [A], [1, 1, 1]), locked, '锁定子立方体 origin 不可移');
+  /* B5-3：批量移动保持顺序 */
+  {
+    const { doc, A, B, C } = baseDoc();
+    const g = addGroup(doc, { name: 'bulk' });
+    const moved = moveNodes(g.doc, [A, B], g.uuid, null);
+    const grp = listGroups(moved).find((x) => x.uuid === g.uuid);
+    eq(grp.children, [A, B], 'moveNodes 移入组保持 [A,B] 顺序');
+    const relBefore = moveNodesRelative(moved, [A, B], C, 'before');
+    eq(outlinerRows(relBefore).filter((r) => r.depth === 0).slice(0, 3).map((r) => r.name), ['A', 'B', 'C'], 'moveNodesRelative before 保持 [A,B] 在 C 前');
+    const relAfter = moveNodesRelative(moved, [A, B], C, 'after');
+    const rootNames = outlinerRows(relAfter).filter((r) => r.depth === 0).map((r) => r.name);
+    ok(rootNames.indexOf('C') + 1 === rootNames.indexOf('A') && rootNames.indexOf('A') + 1 === rootNames.indexOf('B'), `moveNodesRelative after 保持 C→A→B 顺序（${rootNames.join(',')}）`);
+    const backRoot = moveNodes(moved, [A, B], null, null);
+    const roots2 = outlinerRows(backRoot).filter((r) => r.depth === 0).map((r) => r.name);
+    ok(roots2.includes('A') && roots2.includes('B') && !listGroups(backRoot).find((x) => x.uuid === g.uuid).children.includes(A), 'moveNodes 移回根级');
+  }
   /* mirror locked cube */
   const lockCube = patchNode(d, A, { locked: true });
   const mr = mirrorModelCube(lockCube, A, { center: 8, mirrorUV: true });

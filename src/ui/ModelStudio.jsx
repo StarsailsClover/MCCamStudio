@@ -31,7 +31,7 @@ import {
 } from '../model/mesh.js';
 import {
   outlinerRows, findParentInfo, findGroup, addGroup, patchGroup, patchNode, groupCubes,
-  moveNode, moveNodeRelative, removeNode, removeNodes, copyNodes, pasteNodes, duplicateNodes,
+  moveNode, moveNodeRelative, moveNodes, moveNodesRelative, removeNode, removeNodes, copyNodes, pasteNodes, duplicateNodes,
 } from '../model/hierarchy.js';
 import {
   selectionPivotWorld, translateSelection, rotateSelection, scaleSelection, moveSelectionPivot,
@@ -231,6 +231,40 @@ function hitPlaneY(ray, y0) {
   return [ray.o[0] + ray.d[0] * t, y0, ray.o[2] + ray.d[2] * t];
 }
 
+/* B5-3：大纲行内重命名输入框（自动聚焦全选；Enter 提交 / Esc 取消 / 失焦提交） */
+function InlineRename({ initial, onCommit, onCancel }) {
+  const ref = useRef(null);
+  const doneRef = useRef(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (el) { el.focus(); el.select(); }
+  }, []);
+  const finish = (commit, raw) => {
+    if (doneRef.current) return;
+    doneRef.current = true;
+    const v = String(raw ?? '').trim();
+    if (commit && v && v !== initial) onCommit(v);
+    else onCancel();
+  };
+  return (
+    <input
+      ref={ref}
+      className="mt-rename"
+      defaultValue={initial}
+      maxLength={48}
+      spellCheck={false}
+      onClick={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => e.stopPropagation()}
+      onBlur={(e) => finish(true, e.target.value)}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter') { e.preventDefault(); finish(true, e.currentTarget.value); }
+        else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+      }}
+    />
+  );
+}
+
 export default function ModelStudio({ node, ctx }) {
   const canvasRef = useRef(null);
   const wheelRef = useRef(null);
@@ -248,6 +282,7 @@ export default function ModelStudio({ node, ctx }) {
   const gizmoGeomRef = useRef(null);
   const marqueeRef = useRef(null);
   const dragNodeRef = useRef(null);
+  const dragListRef = useRef([]);
   const clipRef = useRef(SESSION.clip || null);
   const keyActionsRef = useRef({});
   const undoRef = useRef([]);
@@ -300,6 +335,8 @@ export default function ModelStudio({ node, ctx }) {
   const [axis, setAxisState] = useState(SESSION.axis || 'y');
   axisRef.current = axis;
   const [dragOver, setDragOver] = useState(null);
+  const [renameTarget, setRenameTarget] = useState(null);
+  const [ctxMenu, setCtxMenu] = useState(null);
   const [hasClip, setHasClip] = useState(!!SESSION.clip);
   const [ortho, setOrtho] = useState(!!SESSION.cam?.ortho);
   const [hist, setHist] = useState({ undo: 0, redo: 0 });
@@ -1246,18 +1283,96 @@ export default function ModelStudio({ node, ctx }) {
     applyDoc(patchGroup(docRef.current, uuid, { isOpen: g.isOpen === false }), { snapshot: false });
   };
 
-  /* HTML5 拖放：组行中间 44% 成为子节点，上下边缘/立方体行按 before/after 排序 */
+  /* ── B5-3：大纲行内改名 / 右键菜单 ── */
+  const closeContextMenu = () => setCtxMenu(null);
+  const openContextMenu = (e, kind, uuid = null) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const winW = typeof window !== 'undefined' ? window.innerWidth : 1440;
+    const winH = typeof window !== 'undefined' ? window.innerHeight : 900;
+    setCtxMenu({
+      x: Math.max(4, Math.min(e.clientX, winW - 176)),
+      y: Math.max(4, Math.min(e.clientY, winH - 260)),
+      kind, uuid,
+    });
+  };
+  const beginRename = (kind, row) => {
+    if (!row) return;
+    if (row.locked) { flash(kind === 'group' ? '组已锁定，先解锁' : '节点已锁定，先解锁'); return; }
+    setCtxMenu(null);
+    setRenameTarget({ kind, uuid: row.uuid });
+  };
+  const commitRename = (kind, uuid, value) => {
+    setRenameTarget(null);
+    const v = String(value || '').trim();
+    if (!v) return;
+    if (nodeIsLocked(docRef.current, uuid)) { flash('节点已锁定，先解锁'); return; }
+    if (kind === 'group') {
+      const g = findGroup(docRef.current, uuid);
+      if (!g || g.name === v) return;
+      patchGroupUndo(uuid, { name: v });
+      flash(`已重命名组为 ${v}`);
+    } else {
+      const c = findCube(docRef.current, uuid);
+      if (!c || c.name === v) return;
+      patchNodeUndo(uuid, { name: v });
+      flash(`已重命名立方体为 ${v}`);
+    }
+  };
+  const contextCopyNode = (kind, uuid) => {
+    setCtxMenu(null);
+    if (kind === 'group') { setSelGroup(uuid); copySelection({ groupUuid: uuid }); }
+    else { setSel(uuid); copySelection(); }
+  };
+  const contextDuplicateNode = (kind, uuid) => {
+    setCtxMenu(null);
+    if (kind === 'group') { setSelGroup(uuid); duplicateSelection(); }
+    else { setSel(uuid); duplicateSelection(); }
+  };
+  const contextDeleteNode = (kind, uuid) => {
+    setCtxMenu(null);
+    if (kind === 'group') deleteGroup(uuid);
+    else deleteCube(uuid);
+  };
+
+  /* HTML5 拖放：组行中间 44% 成为子节点，上下边缘/立方体行按 before/after 排序；
+   * B5-3：拖动多选中的任一立方体行会整批移动（一次快照撤销），顺序保持不变。 */
+  const dragListFromEvent = (e) => {
+    if (dragListRef.current.length) return dragListRef.current.slice();
+    let raw = dragNodeRef.current;
+    if (!raw) { try { raw = e.dataTransfer?.getData('text/plain'); } catch { raw = ''; } }
+    if (!raw) return [];
+    return String(raw).split(',').map((x) => x.trim()).filter(Boolean);
+  };
   const dragRowStart = (e, uuid) => {
-    dragNodeRef.current = uuid;
+    const d = docRef.current;
+    let list = [uuid];
+    const selected = selListRef.current || [];
+    if (selected.length > 1 && selected.includes(uuid)) {
+      const ordered = outlinerRows(d).filter((r) => r.type === 'cube' && selected.includes(r.uuid)).map((r) => r.uuid);
+      if (ordered.length) list = ordered;
+    }
+    list = list.filter((u) => !nodeIsLocked(d, u));
+    if (!list.length) {
+      dragNodeRef.current = null;
+      dragListRef.current = [];
+      try { e.preventDefault(); } catch { /* noop */ }
+      flash('节点已锁定，先解锁');
+      return;
+    }
+    dragNodeRef.current = list[0];
+    dragListRef.current = list;
     try {
-      e.dataTransfer.setData('text/plain', uuid);
+      e.dataTransfer.setData('text/plain', list.join(','));
       e.dataTransfer.effectAllowed = 'move';
     } catch { /* 某些环境 dataTransfer 只读 */ }
   };
-  const dragRowEnd = () => { dragNodeRef.current = null; setDragOver(null); };
+  const dragRowEnd = () => { dragNodeRef.current = null; dragListRef.current = []; setDragOver(null); };
   const dragRowOver = (e, row) => {
-    const src = dragNodeRef.current || (() => { try { return e.dataTransfer?.getData('text/plain'); } catch { return ''; } })();
-    if (!src || src === row.uuid) return;
+    const list = dragListFromEvent(e);
+    if (!list.length || list.includes(row.uuid)) return;
+    if (nodeIsLocked(docRef.current, row.uuid)) return;
+    if (list.some((u) => findGroup(docRef.current, u) && nodeInsideGroup(docRef.current, row.uuid, u))) return;
     e.preventDefault();
     e.stopPropagation();
     try { e.dataTransfer.dropEffect = 'move'; } catch { /* noop */ }
@@ -1269,21 +1384,41 @@ export default function ModelStudio({ node, ctx }) {
   const dragRowDrop = (e, row) => {
     e.preventDefault();
     e.stopPropagation();
-    let uuid = dragNodeRef.current;
-    if (!uuid) { try { uuid = e.dataTransfer?.getData('text/plain'); } catch { uuid = ''; } }
+    const list = dragListFromEvent(e);
     dragNodeRef.current = null;
+    dragListRef.current = [];
     setDragOver(null);
-    if (!uuid || uuid === row.uuid) return;
+    if (!list.length || list.includes(row.uuid)) return;
+    if (list.some((u) => findGroup(docRef.current, u) && nodeInsideGroup(docRef.current, row.uuid, u))) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const rel = (e.clientY - rect.top) / Math.max(1, rect.height);
-    const lockedTarget = row.type === 'group' && nodeIsLocked(docRef.current, row.uuid);
+    const lockedTarget = nodeIsLocked(docRef.current, row.uuid);
+    if (lockedTarget) { flash('目标节点已锁定'); return; }
+    const unlocked = list.filter((u) => !nodeIsLocked(docRef.current, u));
+    if (!unlocked.length) { flash('节点已锁定，先解锁'); return; }
     if (row.type === 'group' && rel >= 0.28 && rel <= 0.72) {
-      if (lockedTarget) { flash('目标组已锁定'); return; }
-      if (moveNodeAction(uuid, row.uuid, null)) flash(`已移动到组 ${row.name}`);
+      const next = moveNodes(docRef.current, unlocked, row.uuid, null);
+      if (next !== docRef.current) {
+        applyDoc(next, { snapshot: true });
+        flash(unlocked.length > 1 ? `已移动 ${unlocked.length} 个节点到组 ${row.name}` : `已移动到组 ${row.name}`);
+      }
     } else {
       const pos = rel < 0.5 ? 'before' : 'after';
-      if (moveNodeRelativeAction(uuid, row.uuid, pos)) flash('已调整大纲顺序');
+      const next = moveNodesRelative(docRef.current, unlocked, row.uuid, pos);
+      if (next !== docRef.current) {
+        applyDoc(next, { snapshot: true });
+        flash(unlocked.length > 1 ? `已调整 ${unlocked.length} 个节点顺序` : '已调整大纲顺序');
+      }
     }
+  };
+  const moveToRootAction = (list) => {
+    const unlocked = (list || []).filter((u) => !nodeIsLocked(docRef.current, u));
+    if (!unlocked.length) return false;
+    const next = moveNodes(docRef.current, unlocked, null, null);
+    if (next === docRef.current) return false;
+    applyDoc(next, { snapshot: true });
+    flash(unlocked.length > 1 ? `已移动 ${unlocked.length} 个节点到根级` : '已移动到根级');
+    return true;
   };
 
   const patchSelCube = (patch, coalesce) => {
@@ -1661,6 +1796,16 @@ export default function ModelStudio({ node, ctx }) {
     return () => window.removeEventListener('keydown', kd);
   }, []);
 
+  /* 右键菜单打开时 Esc 优先关闭菜单（不触发清空选择） */
+  useEffect(() => {
+    if (!ctxMenu) return undefined;
+    const onKey = (e) => {
+      if (e.key === 'Escape') { e.stopImmediatePropagation(); setCtxMenu(null); }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [ctxMenu]);
+
   /* ── B4：深链 `?model=door|/x.bbmodel|https://…` / `?sample=lamp` 首次挂载加载一次 ── */
   useEffect(() => {
     if (deepLinkHandled || typeof window === 'undefined') return;
@@ -1841,27 +1986,41 @@ export default function ModelStudio({ node, ctx }) {
             <button className="model-add" title="新建立方体" onClick={addCube}><Plus size={12} /></button>
             <button className="model-add model-addgroup" title="新建组（选中组时为子组）" onClick={() => addGroupAction()}><FolderTree size={12} /></button>
           </div>
-          <div className="model-tree">
+          <div className="model-tree" onContextMenu={(e) => {
+            if (e.target.closest('.model-group,.model-cube')) return;
+            openContextMenu(e, 'root', null);
+          }}>
             {treeRows.map((row) => row.type === 'group' ? (
               <div
                 key={row.uuid}
                 className={`model-group ${selGroup === row.uuid ? 'on' : ''} ${row.hidden ? 'is-hidden' : ''} ${row.locked ? 'is-locked' : ''} ${dragOver === `${row.uuid}:inside` ? 'dragover-inside' : dragOver && dragOver.startsWith(`${row.uuid}:`) ? 'dragover-edge' : ''}`}
                 style={{ marginLeft: row.depth * 12 }}
-                draggable={!row.group.locked}
+                draggable={!row.locked}
                 onDragStart={(e) => dragRowStart(e, row.uuid)}
                 onDragEnd={dragRowEnd}
                 onDragOver={(e) => dragRowOver(e, row)}
                 onDrop={(e) => dragRowDrop(e, row)}
+                onContextMenu={(e) => openContextMenu(e, 'group', row.uuid)}
               >
                 <button className="mg-caret" title={row.isOpen ? '折叠组' : '展开组'}
                   onClick={(e) => { e.stopPropagation(); toggleGroupOpen(row.uuid); }}>
                   {row.isOpen ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
                 </button>
-                <button className="mg-pick" title={`${row.name} · ${row.group.children.length} 个子节点（拖到行中间成为子组）`}
-                  onClick={() => setSelGroup(row.uuid)}>
-                  <FolderTree size={11} className="mg-ico" />
-                  <span className="mg-name">{row.name}</span>
-                </button>
+                {renameTarget?.kind === 'group' && renameTarget.uuid === row.uuid ? (
+                  <span className="mg-pick mg-renaming" title="行内重命名组（Enter 提交 / Esc 取消）">
+                    <FolderTree size={11} className="mg-ico" />
+                    <InlineRename initial={row.name}
+                      onCommit={(v) => commitRename('group', row.uuid, v)}
+                      onCancel={() => setRenameTarget(null)} />
+                  </span>
+                ) : (
+                  <button className="mg-pick" title={`${row.name} · ${row.group.children.length} 个子节点（双击改名 / 右键菜单 / 拖到行中间成为子组）`}
+                    onClick={() => setSelGroup(row.uuid)}
+                    onDoubleClick={(e) => { e.stopPropagation(); beginRename('group', row); }}>
+                    <FolderTree size={11} className="mg-ico" />
+                    <span className="mg-name">{row.name}</span>
+                  </button>
+                )}
                 <button className={`mc-ico mg-eye ${row.hidden ? 'off' : ''}`}
                   title={row.hidden ? '显示组（visibility=true）' : '隐藏组（visibility=false）'}
                   onClick={(e) => { e.stopPropagation(); setGroupFlag(row.uuid, 'visibility', row.group.visibility === false); }}>
@@ -1883,22 +2042,32 @@ export default function ModelStudio({ node, ctx }) {
                 key={row.uuid}
                 className={`model-cube ${selList.includes(row.uuid) ? 'on' : ''} ${sel === row.uuid ? 'primary' : ''} ${row.hidden ? 'is-hidden' : ''} ${row.locked ? 'is-locked' : ''} ${dragOver === `${row.uuid}:before` ? 'dragover-before' : dragOver === `${row.uuid}:after` ? 'dragover-after' : ''}`}
                 style={{ marginLeft: row.depth * 12 }}
-                draggable={!row.cube.locked}
+                draggable={!row.locked}
                 onDragStart={(e) => dragRowStart(e, row.uuid)}
                 onDragEnd={dragRowEnd}
                 onDragOver={(e) => dragRowOver(e, row)}
                 onDrop={(e) => dragRowDrop(e, row)}
+                onContextMenu={(e) => openContextMenu(e, 'cube', row.uuid)}
               >
-                <button className="mc-pick"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    if (e.shiftKey || e.ctrlKey || e.metaKey) toggleCubeSelection(row.uuid, true);
-                    else setSel(row.uuid);
-                  }}
-                  title={`${row.name} · ${row.cube.from.join(',')} → ${row.cube.to.join(',')}（Shift/Ctrl 多选）`}>
-                  <span className="mc-name">{row.name}</span>
-                  <i className="mono">{Math.abs(row.cube.to[0] - row.cube.from[0])}×{Math.abs(row.cube.to[1] - row.cube.from[1])}×{Math.abs(row.cube.to[2] - row.cube.from[2])}</i>
-                </button>
+                {renameTarget?.kind === 'cube' && renameTarget.uuid === row.uuid ? (
+                  <span className="mc-pick mc-renaming" title="行内重命名立方体（Enter 提交 / Esc 取消）">
+                    <InlineRename initial={row.name}
+                      onCommit={(v) => commitRename('cube', row.uuid, v)}
+                      onCancel={() => setRenameTarget(null)} />
+                  </span>
+                ) : (
+                  <button className="mc-pick"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (e.shiftKey || e.ctrlKey || e.metaKey) toggleCubeSelection(row.uuid, true);
+                      else setSel(row.uuid);
+                    }}
+                    onDoubleClick={(e) => { e.stopPropagation(); beginRename('cube', row); }}
+                    title={`${row.name} · ${row.cube.from.join(',')} → ${row.cube.to.join(',')}（双击改名 / 右键菜单 / Shift/Ctrl 多选）`}>
+                    <span className="mc-name">{row.name}</span>
+                    <i className="mono">{Math.abs(row.cube.to[0] - row.cube.from[0])}×{Math.abs(row.cube.to[1] - row.cube.from[1])}×{Math.abs(row.cube.to[2] - row.cube.from[2])}</i>
+                  </button>
+                )}
                 <button className={`mc-ico ${row.cube.visibility === false ? 'off' : ''}`}
                   title={row.cube.visibility === false ? '显示立方体' : '隐藏立方体'}
                   onClick={(e) => { e.stopPropagation(); patchNodeUndo(row.uuid, { visibility: row.cube.visibility === false }); }}>
@@ -1918,16 +2087,15 @@ export default function ModelStudio({ node, ctx }) {
             ) : null}
             <div className={`model-rootdrop ${dragOver === 'root' ? 'over' : ''}`}
               onDragOver={(e) => {
-                if (!dragNodeRef.current) return;
+                if (!dragListFromEvent(e).length) return;
                 e.preventDefault(); e.stopPropagation();
                 setDragOver('root');
               }}
               onDrop={(e) => {
                 e.preventDefault(); e.stopPropagation();
-                let uuid = dragNodeRef.current;
-                if (!uuid) { try { uuid = e.dataTransfer?.getData('text/plain'); } catch { uuid = ''; } }
-                dragNodeRef.current = null; setDragOver(null);
-                if (uuid && moveNodeAction(uuid, null, null)) flash('已移动到根级');
+                const list = dragListFromEvent(e);
+                dragNodeRef.current = null; dragListRef.current = []; setDragOver(null);
+                if (list.length) moveToRootAction(list);
               }}>
               拖到此处移到根级
             </div>
@@ -2367,6 +2535,50 @@ export default function ModelStudio({ node, ctx }) {
           </div>
         </div>
       </div>
+      {ctxMenu ? (
+        <>
+          <div className="model-ctxbackdrop" onPointerDown={closeContextMenu}
+            onContextMenu={(e) => { e.preventDefault(); closeContextMenu(); }} />
+          <div className="model-ctxmenu" style={{ left: ctxMenu.x, top: ctxMenu.y }}
+            onPointerDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}>
+            {(() => {
+              const kind = ctxMenu.kind, uuid = ctxMenu.uuid;
+              const row = uuid ? allRows.find((r) => r.uuid === uuid) : null;
+              const items = [];
+              if (kind === 'root') {
+                items.push({ label: '新建立方体', run: addCube });
+                items.push({ label: '新建组', run: () => addGroupAction(null) });
+                items.push({ divider: true });
+                items.push({ label: '粘贴', disabled: !hasClip, title: '粘贴剪贴板 (Ctrl+V)', run: () => pasteSelection({ parentUuid: null }) });
+              } else if (kind === 'group' && row) {
+                items.push({ label: '重命名', title: '行内重命名', run: () => beginRename('group', row) });
+                items.push({ label: '新建子组', run: () => addGroupAction(row.uuid) });
+                items.push({ divider: true });
+                items.push({ label: '复制', title: 'Ctrl+C', run: () => contextCopyNode('group', uuid) });
+                items.push({ label: '克隆', title: 'Ctrl+D', run: () => contextDuplicateNode('group', uuid) });
+                items.push({ label: row.isOpen ? '折叠' : '展开', run: () => toggleGroupOpen(uuid) });
+                items.push({ divider: true });
+                items.push({ label: '删除组', danger: true, title: 'Delete', run: () => contextDeleteNode('group', uuid) });
+              } else if (kind === 'cube' && row) {
+                items.push({ label: '重命名', title: '行内重命名', run: () => beginRename('cube', row) });
+                items.push({ divider: true });
+                items.push({ label: '复制', title: 'Ctrl+C', run: () => contextCopyNode('cube', uuid) });
+                items.push({ label: '克隆', title: 'Ctrl+D', run: () => contextDuplicateNode('cube', uuid) });
+                items.push({ label: '删除', danger: true, title: 'Delete', run: () => contextDeleteNode('cube', uuid) });
+              }
+              return items.map((it, i) => it.divider
+                ? <div key={`d${i}`} className="model-ctxsep" />
+                : (
+                  <button key={it.label} className={`model-ctxitem ${it.danger ? 'danger' : ''}`}
+                    disabled={!!it.disabled} title={it.title || ''}
+                    onClick={() => { setCtxMenu(null); it.run(); }}>
+                    {it.label}
+                  </button>
+                ));
+            })()}
+          </div>
+        </>
+      ) : null}
     </>
   );
 }

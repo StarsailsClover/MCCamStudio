@@ -399,7 +399,7 @@ Blockbench v5.2.4 官方仓库调研与分阶段路线写在 `docs/MODELSTUDIO.z
 （`mccs:model@1` 文档工厂 / 归一化、box UV、ZYX 旋转、rescale、角点）、`src/model/bbmodel.js`
 （`.bbmodel` 5.0 读写 + 4.x 内联组）、`src/model/javaModel.js`（`java_block` 26.4 默认，含 26.3+
 `shade_direction_override` 与 1.21.11+ 多轴旋转）；`scripts/model-doc-test.mjs` 进 `npm run test:node`（`model-doc`）。
-B1（结构工作区，附件 P0）已落盘（`alpha.66`，见 `docs/STRUCT-EDIT.zh-CN.md` 与下节）；B2（模型工作区，P1）已落盘（`alpha.67`，见文末「十四」与 `docs/MODELSTUDIO.zh-CN.md` 的 B2 落盘说明）；B3（实体骨骼与动画，P2）已落盘（`alpha.68`，见「十五」与 `docs/ENTITY-MODEL.zh-CN.md`）；B4（进阶）也已落盘（`alpha.69`，见「十六」）；B5-1 组树与变换也已落盘（`alpha.70`，见「十七」）；B5-2 三轴手柄/框选/枢轴吸附已落盘（`alpha.71`，见「十八」），后续按 Blockbench 差异补齐推进。
+B1（结构工作区，附件 P0）已落盘（`alpha.66`，见 `docs/STRUCT-EDIT.zh-CN.md` 与下节）；B2（模型工作区，P1）已落盘（`alpha.67`，见文末「十四」与 `docs/MODELSTUDIO.zh-CN.md` 的 B2 落盘说明）；B3（实体骨骼与动画，P2）已落盘（`alpha.68`，见「十五」与 `docs/ENTITY-MODEL.zh-CN.md`）；B4（进阶）也已落盘（`alpha.69`，见「十六」）；B5-1 组树与变换也已落盘（`alpha.70`，见「十七」）；B5-2 三轴手柄/框选/枢轴吸附已落盘（`alpha.71`，见「十八」）；B5-3 大纲交互补齐已落盘（`alpha.72`，见「十九」），后续按 Blockbench 差异补齐推进。
 
 ## 十三、ModelStudio B1（结构工作区可编辑，已落盘）
 
@@ -451,4 +451,11 @@ B1（结构工作区，附件 P0）已落盘（`alpha.66`，见 `docs/STRUCT-EDI
 - UI（`src/ui/ModelStudio.jsx` + `src/styles.css`）：三轴 SVG 手柄 `.model-gizmo`（X 红 / Y 绿 / Z 蓝直线箭头 + 透明加粗 hit 线），移动/旋转/缩放工具在选中对象时显示、选择工具隐藏、组选中缩放隐藏（组无 scale）；轴拖拽支持移动沿轴（Shift 1 单位吸附）、旋转沿轴（0.5°/px，Shift 15°）、缩放沿轴（1+px/120，Shift 0.1，最小 0.05），pointerup 一次入撤销；选择工具 Ctrl/Cmd+拖空白显示 `.model-marquee` 实时框，松手按屏幕包围盒相交选中（不污染撤销栈，旧左键拖空白旋转保留）；枢轴金点拖动在 10px 内自动吸附可见立方体角点、Alt 关闭吸附；`__modelHost.gizmoScreen()` 暴露手柄几何。
 - 回归：`model-b5-test` 扩到 135 断言；新增 `scripts/model-b5-2-ui-check.mjs`（`npm run model:b5-2-ui`）真鼠标手柄拖拽/框选/吸附/组缩放隐藏/截图 `out/model-b5-2.png` 全过；旧 `model:ui`、`model:b4-ui`、`model:b5-ui` 全过；`test:node` 48/48 通过。
 - 限制：箭头手柄非环形弧/平面中心手柄；轴拖为屏幕投影近似；框选需 Ctrl/Cmd 空白拖拽、无套索；大纲多行拖拽/行内双击改名/右键菜单留给 B5-3。
+
+## 十九、ModelStudio B5-3（大纲交互补齐：行内改名 / 右键菜单 / 多选拖放，已落盘 `alpha.72`）
+
+- 纯逻辑 `src/model/hierarchy.js` 新增 `moveNodes` / `moveNodesRelative`（批量移入组/根与相对排序，保持顺序，非法防环跳过）。
+- UI（`src/ui/ModelStudio.jsx` + `src/styles.css`）：大纲组/立方体名双击进入 `InlineRename`（自动聚焦全选，Enter/失焦提交、Esc 取消不冒泡、锁定守卫、可撤销）；组/立方体/根级右键菜单 `.model-ctxmenu` + 背景遮罩（重命名/新建子组/复制/克隆/折叠/删除；根级新建/粘贴；Esc 捕获关闭不清选择；菜单坐标 clamp）；多选立方体整体拖放（拖动多选任一立方体行按 outliner 顺序整批移动，进入组 / 相对 before-after / 根级一次快照撤销，禁止自身后代与锁定目标，`draggable` 用有效 locked）。
+- 回归：`model-b5-test` 139 断言；新增 `scripts/model-b5-3-ui-check.mjs`（`npm run model:b5-3-ui`）真鼠标双击/右键/多选拖放/撤销/截图 `out/model-b5-3.png` 全过；旧 `model:ui`、`model:b4-ui`、`model:b5-ui`、`model:b5-2-ui` 全过；`test:node` 48/48 通过。
+- 限制：多选只支持立方体；拖拽悬停折叠组不自动展开、无多行拖拽缩略；右键无二级子菜单；贴图行不支持行内改名。
 
