@@ -1336,6 +1336,13 @@ input[type="range"]:hover::-webkit-slider-thumb { background: #e6e6e6; }
 .model-gizmo .gizmo-z .gizmo-line { stroke: #5b86ef; }
 .model-gizmo .gizmo-z .gizmo-head, .model-gizmo .gizmo-z .gizmo-label { fill: #789cff; }
 .model-gizmo .gizmo-axis:hover .gizmo-line { stroke-width: 3; }
+.model-gizmo .gizmo-neg { display: none; }
+.model-gizmo .gizmo-ering-line {
+  fill: none; stroke: #d7deea; stroke-width: 1.8; stroke-linecap: round; pointer-events: none;
+  filter: drop-shadow(0 0 2px #000a);
+}
+.model-gizmo .gizmo-ering-hit { fill: none; stroke: transparent; stroke-width: 16; pointer-events: stroke; cursor: grab; }
+.model-gizmo .gizmo-ering:hover .gizmo-ering-line { stroke-width: 2.6; stroke: #fff; }
 /* B5-4：旋转半圆弧 / 缩放平面手柄 / 中心手柄 */
 .model-gizmo .gizmo-ring-line {
   fill: none; stroke-width: 2; stroke-linecap: round; pointer-events: none;

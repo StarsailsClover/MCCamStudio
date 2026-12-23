@@ -1,6 +1,6 @@
 # ModelStudio 锚点：按 Blockbench 官方仓库分阶段补齐建模能力
 
-状态：**B5-7 大纲多组选择（变换 / 复制 / 克隆 / 删除）完成**（`26.2.0-alpha.76`）。写于 2026-12-23，基线 `26.2.0-alpha.65`；Blockbench 源码差异对照见 `docs/BLOCKBENCH-PARITY.zh-CN.md`。
+状态：**B5-8 旋转外圈 E / 缩放 ± 双向轴柄完成**（`26.2.0-alpha.77`）。写于 2026-12-23，基线 `26.2.0-alpha.65`；Blockbench 源码差异对照见 `docs/BLOCKBENCH-PARITY.zh-CN.md`。
 
 B0 已落地：
 
@@ -394,6 +394,17 @@ MCCamStudio 不打算模仿 Blockbench 的界面，但必须对齐它的**数据
 - **回归**：`scripts/model-b5-test.mjs` 扩到 196 断言（`selectionGroupUuids` 兼容、多组 pivot/平移/旋转/枢轴移动/缩放拒绝、失效 uuid 跳过、锁定组跳过）；新增 `scripts/model-b5-7-ui-check.mjs`（`npm run model:b5-7-ui`）：真鼠标 Ctrl/Shift 多选与取消、主选高亮、右侧多组面板、点立方体清空、多组 X 轴手柄平移与一次撤销、多组 Y 旋转弧与一次撤销、多组复制粘贴/克隆/删除与撤销；截图 `out/model-b5-7.png`；旧 `model:ui` / `model:b4-ui` / `model:b5-ui` / `model:b5-2-ui` / `model:b5-3-ui` / `model:b5-4-ui` / `model:b5-5-ui` / `model:b5-6-ui` 全过；`test:node` 48/48 组通过。
 - **限制**：组多选只通过大纲 Shift/Ctrl 点击（框选/套索仍只选立方体）；不支持组+立方体混合选择；仅选嵌套父组与子组时两者都会各自变换（未做祖先去重）；组无 scale；多选组粘贴进入主选组而非根级。
 
+### B5-8 落盘说明（`alpha.77`）
+
+- **纯逻辑**（`src/model/gizmoMath.js`）：新增 `cameraRingBasis(eye, target)`（right=屏幕右、up=屏幕上、normal=right×up=eye−target，与现有 pan 基一致）、`ringPointsBasis(pivot, basis, radius, {segments})` 通用整圆环点、`ringAngleFromRayBasis(ray, pivot, basis, normal)` 通用环角度；`ringAngleFromRay` 内部复用该通用函数。
+- **任意世界轴旋转**（`src/model/transformEdit.js`）：新增 `rotateCubesAroundAxis(doc, uuids, worldAxis, deltaDeg)`、`rotateGroupAroundAxis(doc, groupUuid, worldAxis, deltaDeg)`、`rotateSelectionAroundAxis(doc, sel, worldAxis, deltaDeg)` —— 世界轴经父链矩阵逆转置换算到父空间单位轴，用 Rodrigues 3×3 左乘 `Rz·Ry·Rx`，按 ZYX 规则（含 ±90° gimbal 兜底）分解回欧拉角；锁定节点跳过、多组 reduce、组无 scale 不变。
+- **UI（`src/ui/ModelStudio.jsx` + `src/styles.css`）**：
+  - 旋转工具新增 E 外圈 `.gizmo-ering`：64 段（65 点）相机朝向平面整圆、半径 `1.24×baseLen`、浅灰描边 + 16px 透明 hit；`gizmo-ering` 类与 X/Y/Z `.gizmo-ring` 分开，旧测试/截图兼容；存储 `gizmoScreen().rings.e`（pivot/basis/normal/points）；拖外圈走 `ringAngleFromRayBasis` 通用采样，按相机法向调用 `rotateSelectionAroundAxis`（Shift 15° 吸附、一次撤销），不改左上 X/Y/Z 轴按钮；组/多选同样生效。
+  - 缩放工具为 X/Y/Z 每个轴增加负向手柄 `.gizmo-neg`（负向线/命中线/箭头/`−X` 标签），仅 `scale` 工具显示、`move`/`rotate` 隐藏；`onGizmoDown(e, ax, sign)` 负向时 `screenDir` 取反，向外拖拽因子增大（24px≈×1.2），仍走原 `scaleSelection` 与一次撤销；正负向共用 `gizmoScreen().axes[a].neg {end, dir}`。
+  - tooltip / hint 同步：旋转提「外圈 E 绕相机视线自由旋转」，缩放提「± 双向」。
+- **回归**：`scripts/model-b5-test.mjs` 扩到 212 断言（cameraRingBasis 正交/单位/对齐 eye−target、ringPointsBasis 整圆、通用环角度、绕世界 Z 90°、预旋转 [30,20,10]+Z15° 矩阵精确合成、组绕轴/锁定跳过、父组旋转下子组世界轴左乘 Rx90 等价）；新增 `scripts/model-b5-8-ui-check.mjs`（`npm run model:b5-8-ui`）：真鼠标命中并拖 E 外圈自由旋转（至少两轴欧拉角变化、不切轴按钮、撤销）、缩放 -X 轴柄向外拖 ×1.2 不改 Y/Z 与撤销、移动/旋转隐藏负向轴柄、截图 `out/model-b5-8-rotate.png` / `out/model-b5-8-scale.png`；旧 `model:ui` / `model:b4-ui` / `model:b5-ui` / `model:b5-2-ui` / `model:b5-3-ui` / `model:b5-4-ui` / `model:b5-5-ui` / `model:b5-6-ui` / `model:b5-7-ui` 全过；`test:node` 48/48 组通过。
+- **限制**：E 外圈与世界轴旋转只绕各节点自身 origin（与现有旋转工具一致，不是整体选择围绕共同世界枢轴公转）；gimbal lock 时把 z 归零写入 x/y；缩放负向轴柄只在缩放工具显示；轴拖仍是屏幕投影近似。
+
 ### B5 · 收口
 
 - 文档：`docs/MODELDOC.zh-CN.md`（schema + 编解码规则）、`docs/STRUCT-EDIT.zh-CN.md`、`docs/ENTITY-MODEL.zh-CN.md`（中英各一份）。
@@ -423,7 +434,7 @@ npm run model:render-test # node scripts/model-render-test.mjs（148 断言）
 npm run model:edit-test   # node scripts/model-edit-test.mjs（124 断言）
 npm run entity:model-test # node scripts/entity-model-test.mjs（705 断言）
 npm run model:b4-test     # 310 断言
-npm run model:b5-test     # 196 断言（组树/多选变换/缓存/屏幕框选/枢轴吸附/批量排序/旋转弧与平面缩放数学/套索与集合合并/多组变换）
+npm run model:b5-test     # 212 断言（组树/多选变换/缓存/屏幕框选/枢轴吸附/批量排序/旋转弧与平面缩放数学/套索与集合合并/多组变换/世界轴旋转）
 npm run test:node         # 48 组，含 model-doc / model-render / model-edit / model-b4 / model-b5 / entity-model
 npm run build
 npm run model:ui          # puppeteer 真鼠标回归 + out/model-studio.png（需先 build）
@@ -435,5 +446,6 @@ npm run model:b5-4-ui     # B5-4 旋转弧/缩放平面/中心手柄回归 + out
 npm run model:b5-5-ui     # B5-5 套索/框选增删回归 + out/model-b5-5-*.png（需先 build）
 npm run model:b5-6-ui     # B5-6 拖拽悬停折叠组自动展开回归 + out/model-b5-6.png（需先 build）
 npm run model:b5-7-ui     # B5-7 多组选择/变换/剪贴板删除回归 + out/model-b5-7.png（需先 build）
+npm run model:b5-8-ui     # B5-8 旋转外圈 E / 缩放 ± 双向轴柄回归 + out/model-b5-8-*.png（需先 build）
 npm run entity:model-ui   # puppeteer 真鼠标回归 + out/entity-model.png（需先 build）
 ```

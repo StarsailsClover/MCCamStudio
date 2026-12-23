@@ -18,10 +18,11 @@ import {
 } from '../src/model/hierarchy.js';
 import {
   translateCubes, rotateCubes, scaleCubes, moveCubesOrigin, rotateGroup, translateGroupOrigin,
-  selectionPivotWorld, selectionGroupUuids, translateSelection, rotateSelection, scaleSelection, scaleSelectionAxes, moveSelectionPivot,
+  selectionPivotWorld, selectionGroupUuids, translateSelection, rotateSelection, rotateSelectionAroundAxis, rotateGroupAroundAxis, scaleSelection, scaleSelectionAxes, moveSelectionPivot,
 } from '../src/model/transformEdit.js';
 import { buildModelMesh, buildModelMeshCached, meshBuildStats, cubesOutline, modelBounds } from '../src/model/mesh.js';
-import { modelMatrices as modelMatricesForTest } from '../src/model/transform.js';
+import { modelMatrices as modelMatricesForTest, mat4RotateZYX, parentMatrixOf, groupMatrix } from '../src/model/transform.js';
+import { mat4 } from '../src/item/render.js';
 import { rayCubes } from '../src/model/pick.js';
 import { toJavaBlockModel } from '../src/model/javaModel.js';
 import { toBBModel, parseBBModel } from '../src/model/bbmodel.js';
@@ -31,8 +32,8 @@ import {
   pointInPolygon, rectPolygonOverlap, lassoSelectCubes, combineSelection,
 } from '../src/model/screenSelect.js';
 import {
-  RING_BASIS, SCALE_PLANES, ringPointsWorld, projectRing, intersectRayPlane, ringAngleFromRay, wrapAngle,
-  centerScaleFactor, scaleFactorsForPlane,
+  RING_BASIS, SCALE_PLANES, ringPointsWorld, projectRing, intersectRayPlane, ringAngleFromRay, ringAngleFromRayBasis,
+  cameraRingBasis, ringPointsBasis, wrapAngle, centerScaleFactor, scaleFactorsForPlane,
 } from '../src/model/gizmoMath.js';
 
 let n = 0;
@@ -536,6 +537,58 @@ function baseDoc() {
   ok(findGroup(movedLocked, g2).origin[0] === g2o[0], '多组平移跳过锁定组');
   const rotLocked = rotateSelection(locked, sel, 'x', 15);
   ok(findGroup(rotLocked, g1).rotation[0] === g1r[0] + 15 && findGroup(rotLocked, g2).rotation[0] === g2r[0], '多组旋转跳过锁定组');
+}
+
+/* ── B5-8：旋转外圈 E / 任意世界轴旋转 ── */
+{
+  const cb = cameraRingBasis([0, 0, 10], [0, 0, 0]);
+  ok(cb.right.every((v, i) => Math.abs(v - [1, 0, 0][i]) < 1e-6) && cb.up.every((v, i) => Math.abs(v - [0, 1, 0][i]) < 1e-6), 'cameraRingBasis：正视相机 right=+X / up=+Y');
+  ok(cb.normal.every((v, i) => Math.abs(v - [0, 0, 1][i]) < 1e-6), 'cameraRingBasis：normal 指向相机（eye-target）');
+  const cb2 = cameraRingBasis([3, 4, 5], [0, 0, 0]);
+  const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  ok(Math.abs(dot3(cb2.right, cb2.up)) < 1e-6 && Math.abs(dot3(cb2.right, cb2.normal)) < 1e-6 && Math.abs(dot3(cb2.up, cb2.normal)) < 1e-6, 'cameraRingBasis：right/up/normal 两两正交');
+  ok(Math.abs(Math.hypot(...cb2.right) - 1) < 1e-6 && Math.abs(Math.hypot(...cb2.up) - 1) < 1e-6 && Math.abs(Math.hypot(...cb2.normal) - 1) < 1e-6, 'cameraRingBasis：三轴单位化');
+  ok(dot3(cb2.normal, [3, 4, 5]) > 0.999 && dot3(cb2.right, [3, 4, 5]) < 1e-6, 'cameraRingBasis：斜视角 normal 对齐 eye-target、right 在视平面');
+  const rp = ringPointsBasis([0, 0, 0], [[1, 0, 0], [0, 1, 0]], 2, { segments: 32 });
+  eq(rp.length, 33, 'ringPointsBasis 32 段整圆给 33 点');
+  ok(rp.every((p) => Math.abs(Math.hypot(p[0], p[1], p[2]) - 2) < 1e-6 && Math.abs(p[2]) < 1e-6), 'ringPointsBasis 半径 2 且在 XY 平面');
+  ok(Math.hypot(rp[0][0] - 2, rp[0][1]) < 1e-6 && Math.hypot(rp[32][0] - 2, rp[32][1]) < 1e-6, 'ringPointsBasis 整圆首尾闭合');
+  const ea0 = ringAngleFromRayBasis({ o: [2, 0, 5], d: [0, 0, -1] }, [0, 0, 0], [[1, 0, 0], [0, 1, 0]], [0, 0, 1]);
+  const ea90 = ringAngleFromRayBasis({ o: [0, 2, 5], d: [0, 0, -1] }, [0, 0, 0], [[1, 0, 0], [0, 1, 0]], [0, 0, 1]);
+  ok(Math.abs(ea0) < 1e-6 && Math.abs(ea90 - Math.PI / 2) < 1e-6, 'ringAngleFromRayBasis 通用基给出 0 / 90°');
+
+  const { doc, A, B } = baseDoc();
+  const r90 = rotateSelectionAroundAxis(doc, { cubeUuids: [A] }, [0, 0, 1], 90);
+  const ra = r90.elements.find((e) => e.uuid === A).rotation;
+  ok(Math.abs(ra[0]) < 1e-5 && Math.abs(ra[1]) < 1e-5 && Math.abs(ra[2] - 90) < 1e-5, '绕 Z 任意轴旋转 90° → 欧拉 [0,0,90]');
+  const pre = patchCube(doc, A, { rotation: [30, 20, 10] });
+  const preBefore = pre.elements.find((e) => e.uuid === A).rotation.slice();
+  const rotE = rotateSelectionAroundAxis(pre, { cubeUuids: [A] }, [0, 0, 1], 15);
+  const newRot = rotE.elements.find((e) => e.uuid === A).rotation;
+  const mExpected = mat4.mul(mat4RotateZYX([0, 0, 15]), mat4RotateZYX(preBefore));
+  const mActual = mat4RotateZYX(newRot);
+  ok(mExpected.every((v, i) => Math.abs(v - mActual[i]) < 1e-4), '世界轴旋转后欧拉矩阵 = Rdelta·Rold（[30,20,10] + Z15 精确合成）');
+  eq(rotateSelectionAroundAxis(doc, { cubeUuids: [B] }, [0, 0, 1], 0), doc, '0° 任意轴旋转返回原 doc');
+
+  const g = groupCubes(doc, [A]);
+  const gr = rotateGroupAroundAxis(g.doc, g.uuid, [1, 0, 0], 30);
+  const grRot = listGroups(gr).find((x) => x.uuid === g.uuid).rotation;
+  ok(Math.abs(grRot[0] - 30) < 1e-5 && Math.abs(grRot[1]) < 1e-5 && Math.abs(grRot[2]) < 1e-5, 'rotateGroupAroundAxis 绕 X 旋转 30° 写入组 rotation');
+  const lockedG = patchGroup(g.doc, g.uuid, { locked: true });
+  eq(rotateGroupAroundAxis(lockedG, g.uuid, [1, 0, 0], 30), lockedG, '锁定组任意轴旋转被跳过');
+  const lockedC = patchNode(doc, A, { locked: true });
+  eq(rotateSelectionAroundAxis(lockedC, { cubeUuids: [A] }, [0, 0, 1], 30), lockedC, '锁定立方体任意轴旋转被跳过');
+
+  /* 父组旋转 90° 时，子组绕世界 X 旋转应等价于世界空间左乘 Rx90 */
+  const p1 = patchGroup(g.doc, g.uuid, { rotation: [0, 90, 0] });
+  const childRes = addGroup(p1, { name: 'child', origin: [0, 0, 0], rotation: [0, 0, 0] }, { parentUuid: g.uuid });
+  const child = childRes.uuid;
+  const cd = childRes.doc;
+  const beforeW = mat4.mul(parentMatrixOf(cd, child), groupMatrix(findGroup(cd, child)));
+  const cd2 = rotateGroupAroundAxis(cd, child, [1, 0, 0], 90);
+  const afterW = mat4.mul(parentMatrixOf(cd2, child), groupMatrix(findGroup(cd2, child)));
+  const expectedW = mat4.mul(mat4RotateZYX([90, 0, 0]), beforeW);
+  ok(expectedW.every((v, i) => Math.abs(v - afterW[i]) < 1e-4), '父组已旋转时子组绕世界 X 自由旋转：父链×新矩阵 = Rx90×旧世界矩阵');
 }
 
 console.log(`model-b5-test: ${n} assertions OK`);

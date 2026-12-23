@@ -12,7 +12,7 @@
 
 import { normalizeCube, normalizeGroup } from './doc.js';
 import { mat4 } from '../item/render.js';
-import { parentMatrixOf, transformDir, invertMatrix, worldPivot } from './transform.js';
+import { mat4RotateZYX, parentMatrixOf, transformDir, invertMatrix, worldPivot } from './transform.js';
 import { outlinerRows, findGroup, patchGroup } from './hierarchy.js';
 
 const r6 = (v) => Math.round(v * 1e6) / 1e6;
@@ -189,4 +189,80 @@ export function moveSelectionPivot(doc, sel, worldDelta) {
   const groups = selectionGroupUuids(sel);
   if (groups.length) return groups.reduce((d, g) => translateGroupOrigin(d, g, worldDelta), doc);
   return moveCubesOrigin(doc, sel.cubeUuids || [], worldDelta);
+}
+
+/* ── B5-8：绕任意世界轴旋转（E 外圈自由旋转 / 精确欧拉合成） ── */
+const D2R = Math.PI / 180;
+function mat3FromEulerZYX(rotation) {
+  const m = mat4RotateZYX(rotation);
+  return [[m[0], m[4], m[8]], [m[1], m[5], m[9]], [m[2], m[6], m[10]]];
+}
+function mat3Mul(a, b) {
+  const out = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) {
+    out[i][j] = a[i][0] * b[0][j] + a[i][1] * b[1][j] + a[i][2] * b[2][j];
+  }
+  return out;
+}
+function mat3AxisAngle(axis, deg) {
+  const l = Math.hypot(axis[0], axis[1], axis[2]) || 1;
+  const ux = axis[0] / l, uy = axis[1] / l, uz = axis[2] / l;
+  const th = deg * D2R, c = Math.cos(th), s = Math.sin(th), t = 1 - c;
+  return [
+    [c + ux * ux * t, ux * uy * t - uz * s, ux * uz * t + uy * s],
+    [uy * ux * t + uz * s, c + uy * uy * t, uy * uz * t - ux * s],
+    [uz * ux * t - uy * s, uz * uy * t + ux * s, c + uz * uz * t],
+  ];
+}
+function eulerZYXFromMat3(r) {
+  const sy = Math.max(-1, Math.min(1, -r[2][0]));
+  let x, y, z;
+  if (Math.abs(sy) < 0.999999) {
+    y = Math.asin(sy);
+    x = Math.atan2(r[2][1], r[2][2]);
+    z = Math.atan2(r[1][0], r[0][0]);
+  } else {
+    y = sy > 0 ? Math.PI / 2 : -Math.PI / 2;
+    z = 0;
+    x = Math.atan2(-r[1][2], r[1][1]);
+  }
+  return [x / D2R, y / D2R, z / D2R].map((v) => {
+    const q = r6(v);
+    return Math.abs(q) < 1e-6 ? 0 : q;
+  });
+}
+function axisInParentSpace(doc, uuid, worldAxis) {
+  const pm = parentMatrixOf(doc, uuid);
+  const inv = invertMatrix(pm);
+  const a = inv ? transformDir(inv, worldAxis) : worldAxis.slice();
+  const l = Math.hypot(a[0], a[1], a[2]);
+  return l > 1e-9 ? [a[0] / l, a[1] / l, a[2] / l] : [0, 0, 1];
+}
+export function rotateCubesAroundAxis(doc, uuids, worldAxis, deltaDeg) {
+  if (!worldAxis || !Number.isFinite(deltaDeg) || Math.abs(deltaDeg) < 1e-9) return doc;
+  const ids = new Set(uuids || []);
+  if (!ids.size) return doc;
+  const locked = lockedSet(doc);
+  let changed = false;
+  const elements = (doc.elements || []).map((el) => {
+    if (!ids.has(el.uuid) || locked.has(el.uuid)) return el;
+    const axis = axisInParentSpace(doc, el.uuid, worldAxis);
+    const nxt = eulerZYXFromMat3(mat3Mul(mat3AxisAngle(axis, deltaDeg), mat3FromEulerZYX(el.rotation)));
+    changed = true;
+    return normalizeCube({ ...el, rotation: nxt });
+  });
+  return changed ? { ...doc, elements } : doc;
+}
+export function rotateGroupAroundAxis(doc, groupUuid, worldAxis, deltaDeg) {
+  const g = findGroup(doc, groupUuid);
+  if (!g || !worldAxis || !Number.isFinite(deltaDeg) || Math.abs(deltaDeg) < 1e-9) return doc;
+  if (lockedSet(doc).has(groupUuid)) return doc;
+  const axis = axisInParentSpace(doc, groupUuid, worldAxis);
+  const nxt = eulerZYXFromMat3(mat3Mul(mat3AxisAngle(axis, deltaDeg), mat3FromEulerZYX(g.rotation)));
+  return patchGroup(doc, groupUuid, { rotation: nxt });
+}
+export function rotateSelectionAroundAxis(doc, sel, worldAxis, deltaDeg) {
+  const groups = selectionGroupUuids(sel);
+  if (groups.length) return groups.reduce((d, g) => rotateGroupAroundAxis(d, g, worldAxis, deltaDeg), doc);
+  return rotateCubesAroundAxis(doc, sel.cubeUuids || [], worldAxis, deltaDeg);
 }

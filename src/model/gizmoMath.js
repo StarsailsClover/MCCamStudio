@@ -76,16 +76,55 @@ export function intersectRayPlane(ray, point, normal) {
   return add(ray.o, mul(ray.d, t));
 }
 
-/* 射线在旋转平面上的交点对应的环角度（弧度，右手系，绕 +axis） */
-export function ringAngleFromRay(ray, pivot, axis) {
-  const basis = RING_BASIS[axis];
-  const normal = GIZMO_AXES[axis];
+/* 通用基环点：basis=[e1,e2]（不要求右手，但 e1×e2 为法向时角度为右手正） */
+export function ringPointsBasis(pivot, basis, radius, opts = {}) {
+  if (!pivot || !basis || !basis[0] || !basis[1] || !(radius > 0)) return [];
+  const [e1, e2] = basis;
+  const segments = Math.max(2, Math.floor(opts.segments ?? 64));
+  const start = Number.isFinite(opts.start) ? opts.start : 0;
+  const span = opts.full === false ? Math.PI : Math.PI * 2;
+  const out = [];
+  for (let i = 0; i <= segments; i++) {
+    const t = start + (span * i) / segments;
+    out.push(add(pivot, add(mul(e1, Math.cos(t) * radius), mul(e2, Math.sin(t) * radius))));
+  }
+  return out;
+}
+
+/* 相机朝向平面基：right=屏幕右，up=屏幕上，normal=right×up=相机朝向（eye-target） */
+export function cameraRingBasis(eye, target) {
+  const f = sub(target, eye);
+  const fl = Math.hypot(f[0], f[1], f[2]) || 1;
+  const fw = [f[0] / fl, f[1] / fl, f[2] / fl];
+  let right = [fw[1] * 0 - fw[2] * 1, fw[2] * 0 - fw[0] * 0, fw[0] * 1 - fw[1] * 0];
+  let rl = Math.hypot(right[0], right[1], right[2]);
+  if (rl < 1e-5) right = [1, 0, 0];
+  else right = [right[0] / rl, right[1] / rl, right[2] / rl];
+  const up = [
+    right[1] * fw[2] - right[2] * fw[1],
+    right[2] * fw[0] - right[0] * fw[2],
+    right[0] * fw[1] - right[1] * fw[0],
+  ];
+  const normal = [right[1] * up[2] - right[2] * up[1], right[2] * up[0] - right[0] * up[2], right[0] * up[1] - right[1] * up[0]];
+  return { right, up, normal, basis: [right, up] };
+}
+
+/* 通用环角度：basis e1/e2 与 normal */
+export function ringAngleFromRayBasis(ray, pivot, basis, normal) {
   if (!basis || !normal) return null;
   const hit = intersectRayPlane(ray, pivot, normal);
   if (!hit) return null;
   const [e1, e2] = basis;
   const v = sub(hit, pivot);
   return Math.atan2(dot(v, e2), dot(v, e1));
+}
+
+/* 射线在旋转平面上的交点对应的环角度（弧度，右手系，绕 +axis） */
+export function ringAngleFromRay(ray, pivot, axis) {
+  const basis = RING_BASIS[axis];
+  const normal = GIZMO_AXES[axis];
+  if (!basis || !normal) return null;
+  return ringAngleFromRayBasis(ray, pivot, basis, normal);
 }
 
 /* 把角度差归一到 (-π, π]（弧度） */

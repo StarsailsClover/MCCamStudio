@@ -34,11 +34,11 @@ import {
   moveNode, moveNodeRelative, moveNodes, moveNodesRelative, removeNode, removeNodes, copyNodes, pasteNodes, duplicateNodes,
 } from '../model/hierarchy.js';
 import {
-  selectionPivotWorld, translateSelection, rotateSelection, scaleSelection, scaleSelectionAxes, moveSelectionPivot,
+  selectionPivotWorld, translateSelection, rotateSelection, rotateSelectionAroundAxis, scaleSelection, scaleSelectionAxes, moveSelectionPivot,
 } from '../model/transformEdit.js';
 import {
-  GIZMO_AXES, RING_BASIS, SCALE_PLANES, projectRing, intersectRayPlane, ringAngleFromRay, wrapAngle,
-  centerScaleFactor, scaleFactorsForPlane,
+  GIZMO_AXES, RING_BASIS, SCALE_PLANES, projectRing, intersectRayPlane, ringAngleFromRay, ringAngleFromRayBasis,
+  cameraRingBasis, ringPointsBasis, wrapAngle, centerScaleFactor, scaleFactorsForPlane,
 } from '../model/gizmoMath.js';
 import { rayCubes } from '../model/pick.js';
 import { ModelRenderer, modelCamera, cameraRay, projectPoint } from '../model/render.js';
@@ -633,28 +633,51 @@ export default function ModelStudio({ node, ctx }) {
       if (!Number.isFinite(len) || len < 0.5) continue;
       const ux = dx / len, uy = dy / len;
       const ex = ep[0], ey = ep[1];
+      const negG = g?.querySelector('.gizmo-neg');
+      if (negG) negG.style.display = toolNow === 'scale' ? 'inline' : 'none';
+      const exN = px - ux * len, eyN = py - uy * len;
       if (g) {
-        for (const el of [g.querySelector('.gizmo-line'), g.querySelector('.gizmo-hit')]) {
+        for (const el of [g.querySelector(':scope > .gizmo-line'), g.querySelector(':scope > .gizmo-hit')]) {
           if (!el) continue;
           el.setAttribute('x1', px.toFixed(1)); el.setAttribute('y1', py.toFixed(1));
           el.setAttribute('x2', ex.toFixed(1)); el.setAttribute('y2', ey.toFixed(1));
         }
-        const head = g.querySelector('.gizmo-head');
+        const head = g.querySelector(':scope > .gizmo-head');
         if (head) {
           const bx = ex - ux * 9, by = ey - uy * 9;
           const nx = -uy, ny = ux;
           head.setAttribute('points',
             `${ex.toFixed(1)},${ey.toFixed(1)} ${(bx + nx * 4.5).toFixed(1)},${(by + ny * 4.5).toFixed(1)} ${(bx - nx * 4.5).toFixed(1)},${(by - ny * 4.5).toFixed(1)}`);
         }
-        const label = g.querySelector('.gizmo-label');
+        const label = g.querySelector(':scope > .gizmo-label');
         if (label) {
           label.setAttribute('x', (ex + ux * 11).toFixed(1));
           label.setAttribute('y', (ey + uy * 11 + 3).toFixed(1));
+        }
+        if (negG) {
+          for (const el of [negG.querySelector('.gizmo-line'), negG.querySelector('.gizmo-hit')]) {
+            if (!el) continue;
+            el.setAttribute('x1', px.toFixed(1)); el.setAttribute('y1', py.toFixed(1));
+            el.setAttribute('x2', exN.toFixed(1)); el.setAttribute('y2', eyN.toFixed(1));
+          }
+          const nh = negG.querySelector('.gizmo-head');
+          if (nh) {
+            const bx = exN + ux * 9, by = eyN + uy * 9;
+            const nx = -uy, ny = ux;
+            nh.setAttribute('points',
+              `${exN.toFixed(1)},${eyN.toFixed(1)} ${(bx + nx * 4.5).toFixed(1)},${(by + ny * 4.5).toFixed(1)} ${(bx - nx * 4.5).toFixed(1)},${(by - ny * 4.5).toFixed(1)}`);
+          }
+          const nl = negG.querySelector('.gizmo-label');
+          if (nl) {
+            nl.setAttribute('x', (exN - ux * 13).toFixed(1));
+            nl.setAttribute('y', (eyN - uy * 13 + 3).toFixed(1));
+          }
         }
       }
       geom.axes[ax] = {
         axis: ax, axisVec: vec, pivot: pivot.slice(), dir: [ux, uy], len,
         worldLen, worldPerPx: worldLen / Math.max(1, len), end: [ex, ey],
+        neg: { end: [exN, eyN], dir: [-ux, -uy] },
       };
     }
 
@@ -676,6 +699,33 @@ export default function ModelStudio({ node, ctx }) {
         axis: ax, axisVec: GIZMO_AXES[ax], pivot: pivot.slice(), basis: RING_BASIS[ax],
         radius: ringRadius, points: pr.points, mid: pr.points[Math.floor(pr.points.length / 2)],
       };
+    }
+
+    /* 旋转外圈 E：相机朝向平面整圆（Blockbench TransformGizmoRotate E 外圈自由旋转） */
+    const eGroup = svg.querySelector('[data-ring="e"]');
+    if (eGroup) eGroup.style.display = rotating ? '' : 'none';
+    if (rotating) {
+      const cb = cameraRingBasis(info.eye, info.target);
+      const er = baseLen * 1.24;
+      const ew = ringPointsBasis(pivot, cb.basis, er, { segments: 64 });
+      const epts = [];
+      let efront = true;
+      for (const p of ew) {
+        const q = projectPoint(info, p, rect.width, rect.height);
+        if (!Number.isFinite(q[0]) || !Number.isFinite(q[1]) || !(q[2] > 0)) { efront = false; break; }
+        epts.push([q[0], q[1]]);
+      }
+      if (efront && epts.length >= 2) {
+        const epStr = epts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+        const eline = eGroup?.querySelector('.gizmo-ering-line');
+        const ehit = eGroup?.querySelector('.gizmo-ering-hit');
+        if (eline) eline.setAttribute('points', epStr);
+        if (ehit) ehit.setAttribute('points', epStr);
+        geom.rings.e = {
+          axis: 'e', axisVec: cb.normal, pivot: pivot.slice(), basis: cb.basis,
+          radius: er, points: epts, mid: epts[Math.floor(epts.length / 2)],
+        };
+      } else if (eGroup) eGroup.style.display = 'none';
     }
 
     /* 缩放平面手柄 XY / XZ / YZ（缩放工具显示） */
@@ -1012,7 +1062,7 @@ export default function ModelStudio({ node, ctx }) {
   };
 
   /* 线性三轴：移动 / 缩放沿点击的轴 */
-  const onGizmoDown = (e, ax) => {
+  const onGizmoDown = (e, ax, sign = 1) => {
     if (e.button !== 0 || displaySlotRef.current) return;
     e.preventDefault();
     e.stopPropagation();
@@ -1022,8 +1072,9 @@ export default function ModelStudio({ node, ctx }) {
     if (!spec.groupUuids.length && !spec.cubeUuids.length) return;
     setAxis(ax);
     captureGizmoPointer(e);
+    const dir = sign < 0 ? [-g.dir[0], -g.dir[1]] : g.dir;
     dragRef.current = {
-      mode: toolRef.current, viaAxis: true, axis: ax, axisVec: g.axisVec, screenDir: g.dir,
+      mode: toolRef.current, viaAxis: true, sign, axis: ax, axisVec: g.axisVec, screenDir: dir,
       worldPerPx: g.worldPerPx, startDoc: docRef.current, startSel: spec,
       x: e.clientX, y: e.clientY, moved: false,
     };
@@ -1040,12 +1091,13 @@ export default function ModelStudio({ node, ctx }) {
     if (!spec.groupUuids.length && !spec.cubeUuids.length) return;
     const pr = pointerRayFor(e);
     if (!pr) return;
-    const angle = ringAngleFromRay(pr.ray, g.pivot, ax);
+    const angle = ringAngleFromRayBasis(pr.ray, g.pivot, g.basis, g.axisVec);
     if (angle === null) return;
-    setAxis(ax);
+    if (ax !== 'e') setAxis(ax);
     captureGizmoPointer(e);
     dragRef.current = {
       mode: 'rotate', viaRing: true, axis: ax, axisVec: g.axisVec, pivot: g.pivot,
+      basis: g.basis, normal: g.axisVec,
       startDoc: docRef.current, startSel: spec, startAngle: angle, prevAngle: angle, totalAngle: 0,
       x: e.clientX, y: e.clientY, moved: false,
     };
@@ -1135,7 +1187,7 @@ export default function ModelStudio({ node, ctx }) {
       if (!d.moved && Math.hypot(mdx, mdy) < 2) return;
       const pr = pointerRayFor(e);
       if (!pr) return;
-      const ang = ringAngleFromRay(pr.ray, d.pivot, d.axis);
+      const ang = ringAngleFromRayBasis(pr.ray, d.pivot, d.basis, d.normal);
       if (ang === null) return;
       d.totalAngle += wrapAngle(ang - d.prevAngle);
       d.prevAngle = ang;
@@ -1143,7 +1195,9 @@ export default function ModelStudio({ node, ctx }) {
       let deg = d.totalAngle * 180 / Math.PI;
       if (e.shiftKey) deg = Math.round(deg / 15) * 15;
       if (!Number.isFinite(deg) || Math.abs(deg) < 1e-5) return;
-      const next = rotateSelection(d.startDoc, d.startSel, d.axis, round3(deg));
+      const next = d.axis === 'e'
+        ? rotateSelectionAroundAxis(d.startDoc, d.startSel, d.normal, round3(deg))
+        : rotateSelection(d.startDoc, d.startSel, d.axis, round3(deg));
       coalesceRef.current = { key: '', t: 0 };
       applyDoc(next, { snapshot: false });
       return;
@@ -2625,6 +2679,13 @@ export default function ModelStudio({ node, ctx }) {
                 <line className="gizmo-hit" onPointerDown={(e) => onGizmoDown(e, a)} />
                 <polygon className="gizmo-head" onPointerDown={(e) => onGizmoDown(e, a)} />
                 <text className="gizmo-label" onPointerDown={(e) => onGizmoDown(e, a)}>{a.toUpperCase()}</text>
+                <g className="gizmo-neg">
+                  <title>{`拖动 -${a.toUpperCase()} 轴：缩放（向外放大 / 向内缩小）`}</title>
+                  <line className="gizmo-line" />
+                  <line className="gizmo-hit" onPointerDown={(e) => onGizmoDown(e, a, -1)} />
+                  <polygon className="gizmo-head" onPointerDown={(e) => onGizmoDown(e, a, -1)} />
+                  <text className="gizmo-label" onPointerDown={(e) => onGizmoDown(e, a, -1)}>−{a.toUpperCase()}</text>
+                </g>
               </g>
             ))}
             {['x', 'y', 'z'].map((a) => (
@@ -2634,6 +2695,11 @@ export default function ModelStudio({ node, ctx }) {
                 <polyline className="gizmo-ring-hit" fill="none" onPointerDown={(e) => onRingDown(e, a)} />
               </g>
             ))}
+            <g data-ring="e" className="gizmo-ering">
+              <title>拖动外圈：绕相机视线自由旋转（E 环）</title>
+              <polyline className="gizmo-ering-line" fill="none" />
+              <polyline className="gizmo-ering-hit" fill="none" onPointerDown={(e) => onRingDown(e, 'e')} />
+            </g>
             {Object.keys(SCALE_PLANES).map((key) => (
               <g key={`plane-${key}`} data-plane={key} className={`gizmo-plane gizmo-plane-${key}`}>
                 <title>{`拖动 ${key.toUpperCase()} 平面手柄：缩放 ${SCALE_PLANES[key].axes.map((a) => a.toUpperCase()).join('/')} 两轴`}</title>
@@ -2661,8 +2727,8 @@ export default function ModelStudio({ node, ctx }) {
             <IconButton icon={MousePointer2} title="选择工具：点击选中 / Shift·Ctrl 多选 / Ctrl+拖空白框选或套索（+Shift 加选 / +Alt 减选） / 拖空白旋转视角" size={13} on={tool === 'select'} onClick={() => setTool('select')} />
             <IconButton icon={Lasso} title="套索选择：选择工具下 Ctrl/Cmd+拖空白自由圈选（Shift 加选 / Alt 减选；再点切回矩形框选）" size={13} on={tool === 'select' && marqueeMode === 'lasso'} onClick={() => { setTool('select'); setMarqueeMode(marqueeMode === 'lasso' ? 'box' : 'lasso'); }} />
             <IconButton icon={Move3d} title="移动工具：拖 X/Y/Z 轴沿轴移动 · 拖中心方框在相机平面移动 · 或拖画布平移 XZ（Shift 上下）" size={13} on={tool === 'move'} onClick={() => setTool('move')} />
-            <IconButton icon={Rotate3d} title="旋转工具：拖 X/Y/Z 半圆环绕轴旋转，或画布左右拖（Shift 15° 吸附）" size={13} on={tool === 'rotate'} onClick={() => setTool('rotate')} />
-            <IconButton icon={Scaling} title="缩放工具：拖 X/Y/Z 轴或 XY/XZ/YZ 平面手柄缩放双轴 · 拖中心方框三轴等比（Shift 0.1 吸附）" size={13} on={tool === 'scale'} onClick={() => setTool('scale')} />
+            <IconButton icon={Rotate3d} title="旋转工具：拖 X/Y/Z 半圆环绕轴旋转 · 拖外圈 E 绕相机视线自由旋转，或画布左右拖（Shift 15° 吸附）" size={13} on={tool === 'rotate'} onClick={() => setTool('rotate')} />
+            <IconButton icon={Scaling} title="缩放工具：拖 X/Y/Z 轴（± 双向）或 XY/XZ/YZ 平面手柄缩放双轴 · 拖中心方框三轴等比（Shift 0.1 吸附）" size={13} on={tool === 'scale'} onClick={() => setTool('scale')} />
             <IconButton icon={Crosshair} title="枢轴工具：拖金点移动 origin；靠近立方体角点自动吸附，Alt 拖动关闭吸附" size={13} on={tool === 'pivot'} onClick={() => setTool('pivot')} />
             {tool !== 'select' && tool !== 'move' ? (
               <span className="model-axisgroup" title="旋转 / 缩放轴">
@@ -2684,7 +2750,7 @@ export default function ModelStudio({ node, ctx }) {
           </div>
           <div className="struct-hint model-hint">{displaySlot
             ? '展示模式（只读）：左键/右键拖拽旋转 · Shift+拖拽平移 · 滚轮缩放 · 右栏调 display 变换'
-            : '左键点选 · Shift/Ctrl 多选 · Ctrl+拖空白框选/套索（+Shift 加选 · +Alt 减选） · 拖空白旋转 · 中/右键旋转 · Shift+拖拽平移 · 滚轮缩放 · M/R/S 手柄：移动轴/中心平面 · 旋转半圆环 · 缩放轴/平面/中心等比 · 金点改 origin（角点吸附） · Ctrl+G 编组 · Ctrl+C/V 复制粘贴'}</div>
+            : '左键点选 · Shift/Ctrl 多选 · Ctrl+拖空白框选/套索（+Shift 加选 · +Alt 减选） · 拖空白旋转 · 中/右键旋转 · Shift+拖拽平移 · 滚轮缩放 · M/R/S 手柄：移动轴/中心平面 · 旋转半圆环/外圈自由转 · 缩放 ± 轴/平面/中心等比 · 金点改 origin（角点吸附） · Ctrl+G 编组 · Ctrl+C/V 复制粘贴'}</div>
 
           {/* 原版贴图选择器 */}
           {vanillaOpen ? (
