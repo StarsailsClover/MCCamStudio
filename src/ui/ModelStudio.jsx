@@ -52,8 +52,13 @@ import { listSamples, sampleModel } from '../model/samples.js';
 import { hasModelQuery, loadModelFromQuery } from '../model/deepLink.js';
 import { mirrorModelCube } from '../model/mirror.js';
 import {
-  DISPLAY_SLOTS, DISPLAY_SLOT_LABELS, getDisplaySlot, patchDisplay,
+  DISPLAY_SLOTS, DISPLAY_SLOT_LABELS, getDisplaySlot, patchDisplay, resetDisplayChannel,
 } from '../model/display.js';
+import { DISPLAY_PRESETS, getDisplayPreset, applyDisplayPreset } from '../model/displayPresets.js';
+import {
+  getDisplayScene, defaultDisplayRef, displaySceneRefs, displayCameraFromScene,
+  isDisplayCameraLocked, buildDisplayReference, fitMeshToFrame, DISPLAY_REF_LABELS, optimalFirstpersonFov,
+} from '../model/displayScene.js';
 import {
   textureFrameInfo, frameSourceRect, parseTextureMcmeta, isAnimatedTexture,
 } from '../model/texAnim.js';
@@ -72,6 +77,7 @@ const DRAG_HOVER_EXPAND_MS = 500;
 const SESSION = {
   doc: null, sel: null, selList: null, selGroup: null, selGroups: null, face: 'north', cam: { ...DEFAULT_CAM }, marqueeTarget: 'cube',
   tool: 'select', axis: 'y', activeTex: null, displaySlot: '', mirrorUV: true, clip: null, marqueeMode: 'box',
+  displayRefs: {}, editCam: null,
 };
 let deepLinkHandled = false;
 
@@ -91,6 +97,36 @@ function ensureTextureImage(tex) {
     img.src = tex.source;
   }
   return entry;
+}
+
+/* 展示模式参考物贴图（玩家/盔甲架）：全局缓存，加载完成通知已挂载 ModelStudio 重建 */
+const REF_IMG_CACHE = new Map();
+function ensureRefImage(key, path) {
+  if (!key || !path || typeof Image === 'undefined') return null;
+  let entry = REF_IMG_CACHE.get(key);
+  if (!entry) {
+    const img = new Image();
+    entry = { img, ready: false, error: false };
+    REF_IMG_CACHE.set(key, entry);
+    img.onload = () => { entry.ready = true; TEX_LISTENERS.forEach((fn) => fn()); };
+    img.onerror = () => { entry.error = true; entry.ready = true; TEX_LISTENERS.forEach((fn) => fn()); };
+    img.src = path;
+  }
+  return entry;
+}
+function refImageMap(ref) {
+  if (!ref || !ref.imageKey || !ref.texturePath) return null;
+  const entry = REF_IMG_CACHE.get(ref.imageKey);
+  if (!entry || !entry.ready || entry.error) return null;
+  return new Map([[ref.imageKey, entry.img]]);
+}
+function displayPreviewMesh(d, slot) {
+  const sc = SESSION.displayRefs || {};
+  const refId = (sc[slot] && displaySceneRefs(slot).includes(sc[slot])) ? sc[slot] : defaultDisplayRef(slot);
+  const scene = getDisplayScene(slot, refId);
+  let mesh = buildModelMeshCached(d, scene?.area ? { displaySlot: slot, displayArea: scene.area } : { displaySlot: slot });
+  if (slot === 'gui' && getDisplaySlot(d, slot).fit_to_frame) mesh = fitMeshToFrame(mesh);
+  return { mesh, scene, refId };
 }
 /* 当前时间点的贴图映射：静态贴图给 HTMLImageElement；帧动画贴图画到临时 canvas
  * （每帧新建 canvas 以触发 renderer 的 source 身份比较重新 upload；interpolate 时下一帧按 blend 叠上去）。 */
@@ -311,6 +347,8 @@ export default function ModelStudio({ node, ctx }) {
   const mcmetaInputRef = useRef(null);
   const assetsRef = useRef(null);
   const displaySlotRef = useRef(SESSION.displaySlot || '');
+  const displayRefRef = useRef('');
+  const guiCropRef = useRef(null);
   const activeTexRef = useRef(SESSION.activeTex || null);
   const animTimeRef = useRef(0);
   const animOffsetRef = useRef(0);
@@ -375,6 +413,18 @@ export default function ModelStudio({ node, ctx }) {
   activeTexRef.current = activeTex;
   const [displaySlot, setDisplaySlotState] = useState(SESSION.displaySlot || '');
   displaySlotRef.current = displaySlot;
+  const initialDisplayRef = (() => {
+    const sl = SESSION.displaySlot || '';
+    if (!sl) return '';
+    if (!SESSION.displayRefs) SESSION.displayRefs = {};
+    const ref = SESSION.displayRefs[sl] && displaySceneRefs(sl).includes(SESSION.displayRefs[sl])
+      ? SESSION.displayRefs[sl] : defaultDisplayRef(sl);
+    SESSION.displayRefs[sl] = ref;
+    return ref;
+  })();
+  const [displayRef, setDisplayRefState] = useState(initialDisplayRef);
+  displayRefRef.current = displayRef;
+  const [presetSel, setPresetSel] = useState('item');
   const [mirrorUV, setMirrorUVState] = useState(!!SESSION.mirrorUV);
   const [animPaused, setAnimPausedState] = useState(false);
   animPausedRef.current = animPaused;
@@ -549,9 +599,46 @@ export default function ModelStudio({ node, ctx }) {
   }, []);
   const setDisplaySlot = useCallback((slot) => {
     const s = slot || '';
+    const prev = displaySlotRef.current || '';
+    if (!SESSION.displayRefs) SESSION.displayRefs = {};
+    if (s) {
+      /* 首次进入展示模式时记住编辑相机；切槽位时保持最初编辑相机不变 */
+      if (!prev && !SESSION.editCam) SESSION.editCam = { ...camRef.current, target: (camRef.current.target || [8, 8, 8]).slice() };
+      const ref = SESSION.displayRefs[s] && displaySceneRefs(s).includes(SESSION.displayRefs[s])
+        ? SESSION.displayRefs[s] : defaultDisplayRef(s);
+      SESSION.displayRefs[s] = ref;
+      displayRefRef.current = ref;
+      setDisplayRefState(ref);
+      /* 对齐 Blockbench load* 的逐槽相机（GUI/第一人称锁定；切槽覆盖旧场景相机） */
+      const scam = displayCameraFromScene(s);
+      if (scam) {
+        if (scam.firstpersonFov && canvasRef.current) {
+          const rc = canvasRef.current.getBoundingClientRect();
+          if (rc.width > 1 && rc.height > 1) scam.fov = optimalFirstpersonFov(rc.width / rc.height);
+        }
+        camRef.current = { ...camRef.current, ...scam, target: scam.target.slice() };
+        SESSION.cam = { ...camRef.current, target: camRef.current.target.slice() };
+      }
+    } else if (prev) {
+      if (SESSION.editCam) {
+        camRef.current = { ...SESSION.editCam, target: (SESSION.editCam.target || [8, 8, 8]).slice() };
+        SESSION.cam = { ...camRef.current, target: camRef.current.target.slice() };
+      }
+      SESSION.editCam = null;
+      displayRefRef.current = '';
+      setDisplayRefState('');
+    }
     SESSION.displaySlot = s;
     displaySlotRef.current = s;
     setDisplaySlotState(s);
+  }, []);
+  const setDisplayRef = useCallback((id) => {
+    const slot = displaySlotRef.current;
+    if (!slot || !displaySceneRefs(slot).includes(id)) return;
+    if (!SESSION.displayRefs) SESSION.displayRefs = {};
+    SESSION.displayRefs[slot] = id;
+    displayRefRef.current = id;
+    setDisplayRefState(id);
   }, []);
   const setMirrorUV = useCallback((v) => {
     SESSION.mirrorUV = !!v;
@@ -806,7 +893,39 @@ export default function ModelStudio({ node, ctx }) {
     const w = Math.max(1, Math.round(c.clientWidth * dpr));
     const h = Math.max(1, Math.round(c.clientHeight * dpr));
     if (c.clientWidth === 0 || c.clientHeight === 0) return;
-    r.draw({ width: w, height: h, cam: camRef.current });
+    const slot = displaySlotRef.current;
+    let scene = null;
+    if (slot) {
+      const refId = displayRefRef.current || defaultDisplayRef(slot);
+      scene = getDisplayScene(slot, refId);
+    }
+    /* 第一人称：Blockbench getOptimalFocalLength(aspect) 随画布宽高比换算垂直 FOV（默认焦距 45） */
+    if (slot && slot.startsWith('firstperson')) {
+      const fov = optimalFirstpersonFov(c.clientWidth / Math.max(1, c.clientHeight));
+      if (Math.abs((camRef.current.fov ?? 0) - fov) > 1e-4) {
+        camRef.current = { ...camRef.current, fov };
+        SESSION.cam = { ...camRef.current, target: camRef.current.target?.slice?.() || camRef.current.target };
+      }
+    }
+    const info = r.draw({ width: w, height: h, cam: camRef.current, clip: scene?.clip || null });
+    /* GUI 16×16 裁切框 overlay：按实际投影定位（正交固定，窗口缩放也跟着走） */
+    const cropEl = guiCropRef.current;
+    if (cropEl) {
+      if (scene && scene.clip) {
+        const [x0, y0, x1, y1] = scene.clip;
+        const p0 = projectPoint(info, [x0, y0, 0], c.clientWidth, c.clientHeight);
+        const p1 = projectPoint(info, [x1, y1, 0], c.clientWidth, c.clientHeight);
+        const left = Math.min(p0[0], p1[0]);
+        const top = Math.min(p0[1], p1[1]);
+        cropEl.style.display = 'block';
+        cropEl.style.left = `${left.toFixed(1)}px`;
+        cropEl.style.top = `${top.toFixed(1)}px`;
+        cropEl.style.width = `${Math.abs(p1[0] - p0[0]).toFixed(1)}px`;
+        cropEl.style.height = `${Math.abs(p1[1] - p0[1]).toFixed(1)}px`;
+      } else {
+        cropEl.style.display = 'none';
+      }
+    }
     updatePivotHandle();
     updateGizmoHandle();
   }, [updatePivotHandle, updateGizmoHandle]);
@@ -818,8 +937,18 @@ export default function ModelStudio({ node, ctx }) {
     const slot = displaySlotRef.current;
     const list = selListRef.current;
     const group = selGroupRef.current;
-    const mesh = buildModelMeshCached(d, slot ? { displaySlot: slot } : {});
+    const mesh = slot
+      ? displayPreviewMesh(d, slot).mesh
+      : buildModelMeshCached(d, {});
     r.setMesh(mesh, imageMapFor(d, animTimeRef.current));
+    if (slot) {
+      const preview = displayPreviewMesh(d, slot);
+      const ref = preview.scene ? buildDisplayReference(preview.scene.refId, slot) : null;
+      if (ref?.texturePath) ensureRefImage(ref.imageKey, ref.texturePath);
+      r.setReference(ref?.mesh || null, refImageMap(ref));
+    } else {
+      r.setReference(null, null);
+    }
     /* display 模式只读预览：不画选中线框（Blockbench 展示模式同样无编辑手柄） */
     let outlineIds = [];
     if (!slot) {
@@ -855,7 +984,7 @@ export default function ModelStudio({ node, ctx }) {
   /* doc / 选中 / 贴图加载 / 展示槽位 → 重建网格与线框 */
   useEffect(() => {
     rebuild();
-  }, [doc, sel, selList, selGroup, selGroups, texTick, displaySlot, rebuild]);
+  }, [doc, sel, selList, selGroup, selGroups, texTick, displaySlot, displayRef, rebuild]);
 
   /* 工具 / 轴切换 → 刷新枢轴与三轴手柄显示 */
   useEffect(() => {
@@ -916,6 +1045,8 @@ export default function ModelStudio({ node, ctx }) {
   const activeTexture = activeTex ? findTexture(doc, activeTex) : null;
   const activeTexInfo = activeTexture ? textureFrameInfo(activeTexture, doc.resolution) : null;
   const dispSlot = displaySlot ? getDisplaySlot(doc, displaySlot) : null;
+  const dispScene = displaySlot ? getDisplayScene(displaySlot, displayRef) : null;
+  const guiOverlay = dispScene?.overlay || null;
 
   /* ── 相机 ── */
   const focusOn = useCallback((target, radius, keepAngle = true) => {
@@ -935,17 +1066,21 @@ export default function ModelStudio({ node, ctx }) {
 
   const focusAll = useCallback(() => {
     const slot = displaySlotRef.current;
-    const b = modelBounds(docRef.current, slot ? { displaySlot: slot } : {});
+    if (slot) {
+      /* 展示模式：回到 Blockbench 该槽位场景相机（GUI/第一人称仍锁定） */
+      const scam = displayCameraFromScene(slot);
+      if (scam) {
+        camRef.current = { ...camRef.current, ...scam, target: scam.target.slice() };
+        SESSION.cam = { ...camRef.current, target: camRef.current.target.slice() };
+        drawFrame();
+      }
+      return;
+    }
+    const b = modelBounds(docRef.current, {});
     const c = [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2];
     const rad = Math.max(4, Math.hypot(b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]) / 2);
     focusOn(c, rad);
-  }, [focusOn]);
-
-  /* 切到展示槽位时按展示后的包围盒重新取景（等本周期的 rebuild 生效后再算） */
-  useEffect(() => {
-    if (!displaySlot) return;
-    focusAll();
-  }, [displaySlot, focusAll]);
+  }, [focusOn, drawFrame]);
 
   /* ── 视口指针 ── */
   const ptrInfo = (e) => {
@@ -1294,18 +1429,21 @@ export default function ModelStudio({ node, ctx }) {
     try { c.setPointerCapture(e.pointerId); } catch { /* 无指针捕获也能用 */ }
     const { ray } = ptrInfo(e);
     const inDisplay = !!displaySlotRef.current;
+    const dispLocked = inDisplay && isDisplayCameraLocked(displaySlotRef.current);
     const hit = inDisplay ? null : rayCubes(docRef.current, ray);
     const camStart = { ...camRef.current };
 
     const altMarquee = e.button === 0 && e.altKey && (e.ctrlKey || e.metaKey)
       && toolRef.current === 'select' && !inDisplay && !hit;
     if (e.button === 1 || e.button === 2 || (e.button === 0 && e.altKey && !altMarquee)) {
+      if (dispLocked) return;
       dragRef.current = { mode: e.shiftKey ? 'pan' : 'orbit', x: e.clientX, y: e.clientY, camStart, moved: false, clickHit: undefined };
       return;
     }
     if (e.button !== 0) return;
-    /* 展示模式：左键只做轨道旋转，不拾取、不移动 */
+    /* 展示模式：左键只做轨道旋转，不拾取、不移动；GUI 正交 / 第一人称相机按 Blockbench 锁定 */
     if (inDisplay) {
+      if (dispLocked) return;
       dragRef.current = { mode: e.shiftKey ? 'pan' : 'orbit', x: e.clientX, y: e.clientY, camStart, moved: false, clickHit: undefined };
       return;
     }
@@ -1546,6 +1684,7 @@ export default function ModelStudio({ node, ctx }) {
 
   const onWheel = (e) => {
     e.preventDefault();
+    if (displaySlotRef.current && isDisplayCameraLocked(displaySlotRef.current)) return;
     const f = Math.exp(e.deltaY * 0.0012);
     const cam = camRef.current;
     if (cam.ortho) camRef.current = { ...cam, span: clamp(cam.span * f, 3, 300) };
@@ -1976,9 +2115,32 @@ export default function ModelStudio({ node, ctx }) {
   const resetDisplaySlot = (slot) => {
     applyDisplayPatch(slot, {
       rotation: [0, 0, 0], translation: [0, 0, 0], scale: [1, 1, 1],
-      mirror: [false, false, false], rotation_pivot: [0, 0, 0], scale_pivot: [0, 0, 0],
+      mirror: [false, false, false], rotation_pivot: [0, 0, 0], scale_pivot: [0, 0, 0], fit_to_frame: false,
     });
     flash(`已重置展示槽位 ${slot}`);
+  };
+  const resetDisplayChannelAction = (channel) => {
+    const slot = displaySlotRef.current;
+    if (!slot) return;
+    const display = resetDisplayChannel(docRef.current.display || {}, slot, channel);
+    applyDoc(patchDoc(docRef.current, { display }), { snapshot: true });
+    flash(`已重置 ${DISPLAY_SLOT_LABELS[slot] || slot} · ${channel}`);
+  };
+  const applyDisplayPresetAction = (id, all = false) => {
+    const slot = displaySlotRef.current;
+    if (!slot) return { ok: false, error: 'no_slot', applied: 0, slots: [] };
+    const preset = getDisplayPreset(id);
+    const r = applyDisplayPreset(docRef.current.display || {}, id, { slotId: slot, all: !!all });
+    if (r.error) {
+      const why = r.error === 'no_slot'
+        ? `预设「${preset?.label || id}」没有定义 ${DISPLAY_SLOT_LABELS[slot] || slot} 槽位`
+        : `未知展示预设：${id}`;
+      flash(why, 2800);
+      return { ok: false, error: r.error, applied: r.applied, slots: r.slots };
+    }
+    applyDoc(patchDoc(docRef.current, { display: r.display }), { snapshot: true });
+    flash(`已应用预设「${preset?.label || id}」· ${r.applied} 个槽位`);
+    return { ok: true, error: null, applied: r.applied, slots: r.slots };
   };
 
   /* ── 贴图动作 ── */
@@ -2312,7 +2474,13 @@ export default function ModelStudio({ node, ctx }) {
       setSel(res.doc.elements[0]?.uuid || null);
       setActiveTex(res.doc.textures[0]?.uuid || null);
       setPainter(null);
+      if (SESSION.displaySlot && SESSION.editCam) {
+        camRef.current = { ...SESSION.editCam, target: (SESSION.editCam.target || [8, 8, 8]).slice() };
+        SESSION.cam = { ...camRef.current, target: camRef.current.target.slice() };
+      }
+      SESSION.editCam = null;
       setDisplaySlotState(''); displaySlotRef.current = ''; SESSION.displaySlot = '';
+      displayRefRef.current = ''; setDisplayRefState('');
       flash(`深链加载：${res.source.label}`);
     }).catch((e) => flash('深链加载失败：' + e.message, 4500));
   }, [flash, setSel, setActiveTex, syncHist]);
@@ -2388,7 +2556,16 @@ export default function ModelStudio({ node, ctx }) {
       mesh: () => { try { return buildModelMesh(docRef.current).quads; } catch { return []; } },
       meshInfo: () => {
         const slot = displaySlotRef.current;
-        const m = buildModelMesh(docRef.current, slot ? { displaySlot: slot } : {});
+        if (slot) {
+          const pv = displayPreviewMesh(docRef.current, slot);
+          const m = pv.mesh;
+          return {
+            quads: m.quads, layers: m.layers.map((l) => ({ key: l.key, tint: l.tint, texKey: l.texKey })), bounds: m.bounds,
+            displaySlot: m.displaySlot, scene: pv.scene ? { refId: pv.scene.refId, area: pv.scene.area, clip: pv.scene.clip, locked: pv.scene.locked } : null,
+            fitted: !!m.fitted,
+          };
+        }
+        const m = buildModelMesh(docRef.current, {});
         return { quads: m.quads, layers: m.layers.map((l) => ({ key: l.key, tint: l.tint, texKey: l.texKey })), bounds: m.bounds, displaySlot: m.displaySlot };
       },
       canvasUrl: () => canvasRef.current?.toDataURL('image/png') || '',
@@ -2397,6 +2574,53 @@ export default function ModelStudio({ node, ctx }) {
       setDisplaySlot,
       display: () => (displaySlotRef.current ? getDisplaySlot(docRef.current, displaySlotRef.current) : null),
       setDisplay: (slot, patch) => { const display = patchDisplay(docRef.current.display || {}, slot, patch); const next = patchDoc(docRef.current, { display }); applyDoc(next, { snapshot: true }); return next.display; },
+      /* B6 调试入口 */
+      displayRef: () => displayRefRef.current || '',
+      setDisplayRef,
+      displayScene: () => {
+        const slot = displaySlotRef.current;
+        if (!slot) return null;
+        const refId = displayRefRef.current || defaultDisplayRef(slot);
+        const sc = getDisplayScene(slot, refId);
+        return sc ? JSON.parse(JSON.stringify({
+          slotId: sc.slotId, refId: sc.refId, refs: sc.refs, defaultRef: sc.defaultRef, locked: sc.locked,
+          camera: sc.camera, area: sc.area, clip: sc.clip, overlay: sc.overlay, has3dRef: sc.has3dRef,
+        })) : null;
+      },
+      applyPreset: (id, opts = {}) => applyDisplayPresetAction(id, !!opts.all),
+      resetDisplayChannel: (slot, channel) => {
+        const display = resetDisplayChannel(docRef.current.display || {}, slot || displaySlotRef.current, channel);
+        const next = patchDoc(docRef.current, { display }); applyDoc(next, { snapshot: true }); return next.display;
+      },
+      setDisplayFit: (v) => {
+        const slot = displaySlotRef.current; if (!slot) return null;
+        const display = patchDisplay(docRef.current.display || {}, slot, { fit_to_frame: !!v });
+        const next = patchDoc(docRef.current, { display }); applyDoc(next, { snapshot: true }); return next.display;
+      },
+      overlayRect: () => {
+        const el = guiCropRef.current, c = canvasRef.current;
+        if (!el || !c || el.style.display === 'none') return null;
+        const er = el.getBoundingClientRect(), cr = c.getBoundingClientRect();
+        return { left: er.left - cr.left, top: er.top - cr.top, width: er.width, height: er.height, slot: displaySlotRef.current || '' };
+      },
+      refLayers: () => (rendRef.current?.refLayers || []).map((l) => ({ key: l.key, count: l.count, hasTex: !!l.tex, tint: l.tint })),
+      refReady: () => {
+        const slot = displaySlotRef.current;
+        if (!slot) return true;
+        const refId = displayRefRef.current || defaultDisplayRef(slot);
+        const ref = buildDisplayReference(refId, slot);
+        if (!ref?.texturePath) return true;
+        const e = REF_IMG_CACHE.get(ref.imageKey);
+        return !!(e && e.ready && !e.error);
+      },
+      refImageLoaded: () => {
+        const slot = displaySlotRef.current;
+        if (!slot) return false;
+        const refId = displayRefRef.current || defaultDisplayRef(slot);
+        const ref = buildDisplayReference(refId, slot);
+        if (!ref?.texturePath) return true;
+        return !!refImageMap(ref);
+      },
       mirror: (opts) => { const r = mirrorSel(opts || {}); return r ? { changed: !!r.changed, uuid: r.uuid, created: !!r.created, updated: !!r.updated, removed: r.removed || null, centered: !!r.centered } : null; },
       samples: () => listSamples(),
       loadSample: (id) => loadSampleModel(id),
@@ -2689,8 +2913,32 @@ export default function ModelStudio({ node, ctx }) {
             onPointerUp={onPointerUp}
             onPointerCancel={onPointerUp}
             onContextMenu={(e) => e.preventDefault()}
-            style={{ cursor: displaySlot || (tool === 'move' && (sel || selGroup)) ? 'grab' : tool === 'select' ? 'default' : 'crosshair' }}
+            style={{ cursor: displaySlot ? (dispScene?.locked ? 'default' : 'grab') : (tool === 'move' && (sel || selGroup)) ? 'grab' : tool === 'select' ? 'default' : 'crosshair' }}
           />
+          <div ref={guiCropRef} className="model-guicrop" style={{ display: 'none' }}>
+            <span>GUI 16×16 · ±3.2001</span>
+          </div>
+          {displaySlot && guiOverlay === 'inventory_nine' ? (
+            <div className="model-guiref model-guiref-nine" title="参考：物品栏九格（GUI 槽位；Blockbench inventory_nine 2D 参考）">
+              {Array.from({ length: 9 }).map((_, i) => (
+                <span key={i} className={`slot${i === 0 ? ' on' : ''}`} style={{ backgroundImage: 'url(/hud/gui/sprites/widget/slot_frame.png)' }} />
+              ))}
+            </div>
+          ) : null}
+          {displaySlot && guiOverlay === 'inventory_full' ? (
+            <div className="model-guiref model-guiref-full" title="参考：完整物品栏（GUI 槽位；Blockbench inventory_full 2D 参考）">
+              <img src="/hud/gui/container/inventory.png" alt="inventory reference" />
+            </div>
+          ) : null}
+          {displaySlot && guiOverlay === 'hud' ? (
+            <>
+              <div className="model-guiref model-guiref-hud" title="参考：HUD 快捷栏（GUI 槽位）" style={{ backgroundImage: 'url(/hud/gui/sprites/hud/hotbar.png)' }} />
+              <div className="model-guiref-cross" title="参考：HUD 准星" style={{ backgroundImage: 'url(/hud/gui/sprites/hud/crosshair.png)' }} />
+            </>
+          ) : null}
+          {displaySlot && guiOverlay === 'crosshair' ? (
+            <div className="model-guiref-cross" title="第一人称准星参考" style={{ backgroundImage: 'url(/hud/gui/sprites/hud/crosshair.png)' }} />
+          ) : null}
           <div
             ref={pivotRef}
             className={`model-pivot tool-${tool}`}
@@ -2874,6 +3122,24 @@ export default function ModelStudio({ node, ctx }) {
             </div>
             {displaySlot && dispSlot ? (
               <>
+                <div className="model-lbl">原版预设 <i>Blockbench v5.2.4 · 单槽 / 全部槽 extend</i></div>
+                <div className="model-inline">
+                  <select className="sel model-presetsel" style={{ flex: 1, minWidth: 0 }} value={presetSel}
+                    title="Blockbench display_presets（item / block / handheld / rod / armor_stand）"
+                    onChange={(e) => setPresetSel(e.target.value)}>
+                    {DISPLAY_PRESETS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+                  </select>
+                  <button className="btn ghost model-presetapply" title="把预设应用到当前展示槽位（缺槽时不动文档）" onClick={() => applyDisplayPresetAction(presetSel, false)}>当前槽</button>
+                  <button className="btn ghost model-presetall" title="把预设应用到它覆盖的全部槽位（缺省槽位不动）" onClick={() => applyDisplayPresetAction(presetSel, true)}>全部槽</button>
+                </div>
+                <div className="model-inline">
+                  <span className="model-lbl" style={{ margin: 0 }}>场景参考</span>
+                  <select className="sel model-refsel" style={{ flex: 1, minWidth: 0 }} value={displayRef}
+                    title="Blockbench display_references：切换逐槽参考物 / 场景位置（不改模型 display 数据）"
+                    onChange={(e) => setDisplayRef(e.target.value)}>
+                    {displaySceneRefs(displaySlot).map((r) => <option key={r} value={r}>{DISPLAY_REF_LABELS[r] || r} · {r}</option>)}
+                  </select>
+                </div>
                 <div className="model-lbl">rotation <i>Euler XYZ（度；左手槽预览自动取反 Y/Z）</i></div>
                 <div className="model-xyz">
                   {[0, 1, 2].map((i) => <NumberField key={i} value={dispSlot.rotation[i]} step={1} digits={1} style={{ width: 50 }}
@@ -2902,6 +3168,27 @@ export default function ModelStudio({ node, ctx }) {
                     <RefreshCw size={10} /> 重置
                   </button>
                 </div>
+                <div className="model-lbl">rotation_pivot <i>×16；绕枢轴旋转</i>
+                  <button className="model-mini-reset model-pivotreset" data-channel="rotation_pivot" title="重置 rotation_pivot"
+                    onClick={() => resetDisplayChannelAction('rotation_pivot')}>↺</button>
+                </div>
+                <div className="model-xyz">
+                  {[0, 1, 2].map((i) => <NumberField key={i} value={dispSlot.rotation_pivot[i]} step={0.1} digits={2} style={{ width: 50 }}
+                    onChange={(v) => setDisplayField(displaySlot, 'rotation_pivot', i, v)} onEnd={breakCoalesce} />)}
+                </div>
+                <div className="model-lbl">scale_pivot <i>×16；绕枢轴缩放偏移</i>
+                  <button className="model-mini-reset model-pivotreset" data-channel="scale_pivot" title="重置 scale_pivot"
+                    onClick={() => resetDisplayChannelAction('scale_pivot')}>↺</button>
+                </div>
+                <div className="model-xyz">
+                  {[0, 1, 2].map((i) => <NumberField key={i} value={dispSlot.scale_pivot[i]} step={0.1} digits={2} style={{ width: 50 }}
+                    onChange={(v) => setDisplayField(displaySlot, 'scale_pivot', i, v)} onEnd={breakCoalesce} />)}
+                </div>
+                {displaySlot === 'gui' ? (
+                  <div className="model-inline">
+                    <Toggle value={!!dispSlot.fit_to_frame} onChange={(v) => applyDisplayPatch(displaySlot, { fit_to_frame: !!v })} label="fit_to_frame（仅 GUI 预览；Java 不导出）" />
+                  </div>
+                ) : null}
               </>
             ) : null}
 

@@ -1489,3 +1489,43 @@ input[type="range"]:hover::-webkit-slider-thumb { background: #e6e6e6; }
 .etl-flags { display: flex; gap: 7px; flex-wrap: wrap; margin-top: 2px; }
 .etl-flag { display: inline-flex; align-items: center; gap: 2px; color: var(--tx-2); font-size: 9.5px; cursor: pointer; }
 .etl-flag input { width: 11px; height: 11px; margin: 0; accent-color: var(--sel); }
+
+/* ── B6：展示模式 GUI 裁切框 / 场景参考 overlay / 预设与枢轴控件 ── */
+.model-guicrop {
+  position: absolute; z-index: 1; box-sizing: border-box; pointer-events: none;
+  border: 1px dashed #8fc47acc; box-shadow: 0 0 0 1px #0b0d10aa, inset 0 0 24px #8fc47a12;
+}
+.model-guicrop span {
+  position: absolute; left: 3px; top: 2px; padding: 0 4px; border-radius: 2px;
+  background: #12151ad9; color: #b9e0a5; font-size: 9px; line-height: 13px; white-space: nowrap;
+}
+.model-guiref { position: absolute; z-index: 2; pointer-events: none; user-select: none; }
+.model-guiref-nine {
+  left: 50%; bottom: 10px; transform: translateX(-50%);
+  display: flex; gap: 0; padding: 2px; border-radius: 2px;
+  background: #0b0d10b8; border: 1px solid #ffffff1c;
+}
+.model-guiref-nine .slot {
+  width: 34px; height: 34px; background-size: 100% 100%; background-repeat: no-repeat;
+  image-rendering: pixelated; opacity: .92;
+}
+.model-guiref-nine .slot.on { outline: 1px solid #ffffffcc; outline-offset: -2px; border-radius: 2px; }
+.model-guiref-full { right: 12px; bottom: 12px; opacity: .9; filter: drop-shadow(0 2px 8px #0008); }
+.model-guiref-full img { display: block; width: 236px; height: auto; image-rendering: pixelated; }
+.model-guiref-hud {
+  left: 50%; bottom: 10px; transform: translateX(-50%);
+  width: 273px; height: 33px; background-size: 100% 100%; background-repeat: no-repeat;
+  image-rendering: pixelated; opacity: .92;
+}
+.model-guiref-cross {
+  position: absolute; left: 50%; top: 50%; z-index: 3; width: 30px; height: 30px;
+  transform: translate(-50%, -50%); background-size: 100% 100%; background-repeat: no-repeat;
+  image-rendering: pixelated; opacity: .9; pointer-events: none;
+}
+.model-mini-reset {
+  margin-left: auto; padding: 0 4px; height: 15px; line-height: 13px; font-size: 10px;
+  background: #1c1e22; border: 1px solid #ffffff1a; border-radius: 2px; color: #8b95a1; cursor: pointer;
+}
+.model-mini-reset:hover { color: #fff; border-color: #6d97d8; }
+.model-presetsel, .model-refsel { height: 22px; font-size: 10px; }
+.model-presetapply, .model-presetall { padding: 0 6px; font-size: 10px; flex: none; }

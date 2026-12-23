@@ -13,7 +13,7 @@
 | 建模工具 | 移动 / 缩放 / 旋转 / pivot / 顶点吸附 / stretch 手柄 | 数字字段 + 视口 XZ 拖动（Shift 改 Y）；无旋转手柄、无顶点吸附 | 差距大 |
 | 镜像建模 | 开关式**实时**镜像编辑（移动/缩放/旋转/镜像组） | 选中立方体点「镜像 X」显式按钮 | 部分对齐，交互不同 |
 | Outliner / 组 | 组 / 嵌套组 / 组变换 / 镜像组 / 锁定 / 导出开关 | 文档与网格支持组；ModelStudio 左轨只列扁平立方体，无组树 | 数据支持，UI 缺口 |
-| Display 展示 | 10 槽位、原版预设、各槽位场景参考物（僵尸、盔甲架、展示框、书架…）、GUI 正交视图与 `fit_to_frame`、枢轴字段 | 10 槽位数值编辑 + 预览变换 + 导出；无场景参考物、无预设、无 GUI 正交裁切 | 数据/导出对齐，预览场景缺 |
+| Display 展示 | 10 槽位、原版预设、各槽位场景参考物（僵尸、盔甲架、展示框、书架…）、GUI 正交视图与 `fit_to_frame`、枢轴字段 | B6（`alpha.80`）：五套原版预设 + 当前/全部槽应用、十槽场景相机与 display_area、GUI 正交 + ±3.2001 裁切 + 16×16 框 + fit_to_frame、rotation_pivot/scale_pivot UI、玩家/盔甲架/监视器/地面块/展示框/花盆/货架参考 + 物品栏/HUD overlay、第一人称焦距自适应 | **预览场景基本对齐**；参考物变体（zombie/fox/armor_stand_small）与 GUI front 光照/2D 参考精确位置仍缺 |
 | tintindex | 面属性 `tint`；3D 预览不按 tint 染色 | 面属性 `tint` + 8 色预设分层染色预览 | **数据对齐 + 预览扩展** |
 | 贴图绘制 | 铅笔/笔刷/橡皮/油漆桶/渐变/模糊/抖动/选区/移动/旋转/取色 | 单像素铅笔（16 色 + 吸管）、上传 PNG、原版方块图集取图 | 差距大 |
 | 贴图帧动画（mcmeta） | 读写 `frametime / interpolate / frames / width / height`，flipbook 预览 + 帧时间条 | 读写、自动识别竖条帧、循环/倒放/往返/自定义、播放/暂停、`index:time` 时间加权、插值混合预览、导出 `.png.mcmeta` | **字段对齐，预览语义有差异（见 §3.3）** |
@@ -138,7 +138,7 @@
 按「对自定义方块/物品产出收益」排序，而不是照抄 Blockbench 全部功能：
 
 1. **ModelStudio 组树与变换手柄**（P1，B5-1 `alpha.70` / B5-2 `alpha.71` / B5-3 `alpha.72` / B5-4 `alpha.73` / B5-5 `alpha.74` / B5-6 `alpha.75` / B5-7 `alpha.76` / B5-8 `alpha.77` / B5-9 `alpha.78` / B5-10 `alpha.79`）：组树/拖放/显隐/锁定/导出、多选变换、旋转/缩放/枢轴拖拽、复制粘贴/克隆、三轴直线箭头手柄、Ctrl+拖框选、枢轴角点吸附、行内双击改名、右键菜单、多选整体拖放、旋转半圆弧、缩放平面手柄与中心等比/移动中心平面、自由套索与框选 add/subtract、拖拽悬停折叠组 500ms 自动展开、大纲多组选择与多组变换/剪贴板/删除、旋转外圈 E 自由旋转、缩放 ± 双向轴柄、框选/套索按组选择、组+立方体混合选择（变换/剪贴板/删除/面板）均已具备；剩余：轴拖投影近似、混合选择下组无 scale（对齐 Blockbench 组伪变换模型）。
-2. **Display 预设与场景参考**（P1）：每个槽位加载原版预设值（可直接抄 `display_mode.js:844-1007` 数值）、GUI 正交裁切、`fit_to_frame`、`rotation_pivot/scale_pivot` 字段；方便逐槽核对游戏内手持/物品栏姿态。
+2. **Display 预设与场景参考**（P1，B6 `alpha.80` **完成**）：五套原版预设（按 `display_mode.js:125-281` 精确数值）、当前/全部槽应用、十槽 Blockbench 场景相机/display_area（`display_mode.js:1040-1160`、`display_references.ts`）、GUI 正交 + ±3.2001 裁切 + fit_to_frame、rotation_pivot/scale_pivot UI 与通道重置、玩家/盔甲架/监视器/地面块/展示框/花盆/货架参考 + GUI 物品栏/HUD overlay、焦距 45 / 第一人称最优焦距；剩余变体参考（zombie/fox/armor_stand_small）与货架克隆槽。
 3. **UV 面板与贴图工具**（P1）：UV 面板拖拽/缩放框选、橡皮/油漆桶/取色任意色，再把帧时间条加上；否则复杂贴图仍要回 Blockbench。
 4. **块状态变体与多模型引用**（P2）：多 variants/weighted、parent 模型链、item overrides；当前 blockstate 只有 none/facing4。
 5. **动画补齐**（P2）：时间线框选/复制粘贴/曲线视图，声音/粒子/指令关键帧，动画控制器字段透传（不解释 Molang）。
@@ -160,3 +160,4 @@
 - **B5-8（`alpha.77`）**：`node scripts/model-b5-test.mjs` 212 断言全过；`node scripts/test-all.mjs --node` 48/48 组通过；`node scripts/model-b5-8-ui-check.mjs`（`model:b5-8-ui`）真鼠标验证 E 外圈 65 点外圈可见/命中/自由旋转至少两轴变化/不切轴按钮/撤销、-X 负向轴柄命中与 ×1.2 缩放/撤销、移动/旋转隐藏 `.gizmo-neg`，截图 `out/model-b5-8-rotate.png` / `out/model-b5-8-scale.png`；旧 9 个 ModelStudio 浏览器回归全过。
 - **B5-9（`alpha.78`）**：`node scripts/model-b5-test.mjs` 221 断言全过；`node scripts/test-all.mjs --node` 48/48 组通过；`node scripts/model-b5-9-ui-check.mjs`（`model:b5-9-ui`）真鼠标验证按组按钮切换、按组框选替换（inner 内 base → 顶层 g1）/加选 g2/减选 g2、按组套索替换/加选、切回按立方体恢复 cube 选择、不修改文档，截图 `out/model-b5-9.png`；旧 10 个 ModelStudio 浏览器回归全过。
 - **B5-10（`alpha.79`）**：`node scripts/model-b5-test.mjs` 237 断言全过；`node scripts/test-all.mjs --node` 48/48 组通过；`node scripts/model-b5-10-ui-check.mjs`（`model:b5-10-ui`）真鼠标验证 Ctrl 点立方体/组混合与互保、Ctrl+Shift 框选加混合、混合 X 轴平移与 Y 弧旋转并避免组内 base 双重变换、一次撤销、混合复制粘贴/克隆/删除与撤销、含组缩放隐藏，截图 `out/model-b5-10.png`；旧 11 个 ModelStudio 浏览器回归全过。
+- **B6（`alpha.80`）**：`node scripts/model-b6-test.mjs` 479 断言全过；`node scripts/test-all.mjs --node` 49/49 组通过；`node scripts/model-b6-ui-check.mjs`（`model:b6-ui`）真实 DOM 下拉/按钮/输入框/鼠标拖拽/滚轮 + 画布像素验证：五套预设当前槽与全部槽（含 block/head 默认槽不写出、缺槽提示）、GUI 正交 span=8/±3.2001 裁切框居中/画布越界像素=0、GUI 与第一人称相机锁定、物品栏九格/完整/HUD overlay、rotation_pivot/scale_pivot 输入与 ↺、fit_to_frame 开关与 bbmodel 不导出、玩家/盔甲架参考贴图加载、十槽相机/area/参考物、Home 回正与退出恢复编辑相机，截图 `out/model-b6-gui.png` / `out/model-b6-gui-fit.png` / `out/model-b6-third-player.png` / `out/model-b6-third.png` / `out/model-b6-first.png`；旧 12 个 ModelStudio 浏览器回归全过。

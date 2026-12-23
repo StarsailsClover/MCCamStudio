@@ -504,3 +504,9 @@ B1（结构工作区，附件 P0）已落盘（`alpha.66`，见 `docs/STRUCT-EDI
 - UI `ModelStudio.jsx`：`applySelection` 允许组与立方体共存；Ctrl/Shift 切换互相保留另一类；`currentSelSpec` 同时带 `groupUuids`+`cubeUuids`，轮廓线框并集；框选/套索 add/subtract 保留另一类选择、replace 清空；右侧「多选 N 组 + M 立方体」面板；混合复制/克隆/删除与一次撤销；含组选择缩放手柄隐藏。
 - 回归：新增 `scripts/model-b5-10-ui-check.mjs`（`npm run model:b5-10-ui`）真鼠标验证混合选择创建/双向切换、Ctrl+Shift 框选混合、混合平移/旋转不双重变换与撤销、混合复制/克隆/删除与撤销、缩放隐藏，截图 `out/model-b5-10.png`；旧 11 个 ModelStudio 浏览器回归全过；`test:node` 48/48 通过。
 
+## 二十七、ModelStudio B6（Display 预设与场景参考，已落盘 `alpha.80`）
+
+- 纯逻辑：`displayPresets.js` 五套 Blockbench v5.2.4 原版预设（item/block/handheld/rod/armor_stand，当前槽/全部槽应用、缺槽拒绝、枢轴重置、保留 mirror/fit）；`display.js` 补 `fit_to_frame`（内部保留、Java/bbmodel 导出按 Blockbench 口径不写）、`resetDisplayChannel`、`on_shelf` 顶对齐、`displayAreaPoint`、负 scale→mirror；`displayScene.js` 十槽 Blockbench 相机/display_area/焦距 45 与第一人称最优焦距 FOV、GUI 正交 span=8 与 ±3.2001 裁切、fitMeshToFrame、玩家/盔甲架/监视器/地面块/展示框/花盆/货架参考物与玩家第三槽抬臂 22.5°；`mesh.js` 支持可选 `displayArea`（不破坏旧 0..16 预览与缓存）；`render.js` 增加参考图层与世界坐标 GUI clip。
+- UI `ModelStudio.jsx` + `styles.css`：展示区预设下拉 + 当前槽/全部槽、场景参考下拉、rotation_pivot/scale_pivot 输入与 ↺ 通道重置、GUI fit_to_frame 开关；切槽自动套用场景相机并恢复编辑相机，GUI/第一人称相机锁定拖拽与滚轮；`.model-guicrop` 16×16 裁切框、物品栏九格/完整物品栏/HUD/准星 overlay；`__modelHost` 新增 displayScene/applyPreset/overlayRect/refLayers 等调试入口。
+- 回归：新增 `scripts/model-b6-test.mjs` 479 断言；`scripts/model-b6-ui-check.mjs`（`npm run model:b6-ui`）真下拉/按钮/鼠标/输入框/画布像素验证预设、GUI 裁切（越界像素=0）、相机锁定、fit_to_frame 导出、参考贴图加载、十槽场景参考与编辑相机恢复，截图 `out/model-b6-{gui,gui-fit,third-player,third,first}.png`；`test:node` 49/49 组通过；旧 12 个 ModelStudio 浏览器回归全过。
+- 限制：fit_to_frame 仅预览（无 Bedrock 导出）；参考物未含 zombie/fox/armor_stand_small；GUI 2D 参考为 DOM 简化；货架两侧克隆槽与 front_gui_light 未做。

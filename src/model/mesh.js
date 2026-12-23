@@ -13,7 +13,7 @@
 import { FACE_NAMES, boxUV, cubeBox } from './doc.js';
 import { modelMatrices, transformPoint } from './transform.js';
 import { TINT_PRESETS, tintColor } from './tint.js';
-import { displayTransform } from './display.js';
+import { displayTransform, displayAreaPoint } from './display.js';
 
 /* 原版面朝向亮度（Minecraft BlockModel 的 shade 系数） */
 export const FACE_SHADE = Object.freeze({ up: 1.0, down: 0.5, north: 0.8, south: 0.8, east: 0.6, west: 0.6 });
@@ -81,9 +81,12 @@ export function buildModelMesh(doc, options = {}) {
   const rh = Math.max(1, doc.resolution?.height || 16);
   const entries = modelMatrices(doc);
   const palette = options.tintPalette === false ? null : (options.tintPalette || TINT_PRESETS);
-  const dslot = options.displaySlot && doc.display?.[options.displaySlot]
-    ? displayTransform(options.displaySlot, doc.display[options.displaySlot], options.displayCenter || [8, 8, 8])
+  const center = options.displayCenter || [8, 8, 8];
+  /* 展示场景预览：即便该槽没有显式 doc.display 数据，也按默认(identity)槽变换后再套 displayArea */
+  const dslot = options.displaySlot && (doc.display?.[options.displaySlot] || options.displayArea)
+    ? displayTransform(options.displaySlot, doc.display?.[options.displaySlot] || {}, center)
     : null;
+  const darea = dslot && options.displayArea ? options.displayArea : null;
   const layers = new Map();
   const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
   let quads = 0;
@@ -118,7 +121,10 @@ export function buildModelMesh(doc, options = {}) {
       ];
       const cuv = rotateCornerUVs(base, f.rotation);
       let world = local.map((p) => transformPoint(matrix, p));
-      if (dslot) world = world.map((p) => dslot.apply(p));
+      if (dslot) world = world.map((p) => {
+        const q = dslot.apply(p);
+        return darea ? displayAreaPoint(q, darea, center) : q;
+      });
       const flat = cube.shade === false || (group && group.shade === false);
       const shade = flat ? 1 : FACE_SHADE[dir];
       const arr = layer(key, texKey, tint);
@@ -142,9 +148,12 @@ export function buildModelMesh(doc, options = {}) {
 export function cubeOutline(doc, uuid, options = {}) {
   const hit = modelMatrices(doc).find((e) => e.cube.uuid === uuid);
   if (!hit) return null;
-  const dslot = options.displaySlot && doc.display?.[options.displaySlot]
-    ? displayTransform(options.displaySlot, doc.display[options.displaySlot], options.displayCenter || [8, 8, 8])
+  const center = options.displayCenter || [8, 8, 8];
+  /* 展示场景预览：即便该槽没有显式 doc.display 数据，也按默认(identity)槽变换后再套 displayArea */
+  const dslot = options.displaySlot && (doc.display?.[options.displaySlot] || options.displayArea)
+    ? displayTransform(options.displaySlot, doc.display?.[options.displaySlot] || {}, center)
     : null;
+  const darea = dslot && options.displayArea ? options.displayArea : null;
   const { from, to } = cubeBox(hit.cube);
   const [x, y, z] = from, [X, Y, Z] = to;
   const pts = [
@@ -155,7 +164,10 @@ export function cubeOutline(doc, uuid, options = {}) {
   const out = new Float32Array(pts.length * 3);
   pts.forEach((p, i) => {
     let w = transformPoint(hit.matrix, p);
-    if (dslot) w = dslot.apply(w);
+    if (dslot) {
+      w = dslot.apply(w);
+      if (darea) w = displayAreaPoint(w, darea, center);
+    }
     out.set(w, i * 3);
   });
   return out;
@@ -184,7 +196,9 @@ export function meshBuildStats() { return { builds: MESH_BUILDS }; }
 export function buildModelMeshCached(doc, options = {}) {
   if (options.noCache || Array.isArray(options.tintPalette)) return buildModelMesh(doc, options);
   const center = (options.displayCenter || [8, 8, 8]).join(',');
-  const key = `${options.includeHidden ? 1 : 0}|${options.hideUnbound ? 1 : 0}|${options.tintPalette === false ? 'off' : 'def'}|${options.displaySlot || ''}|${center}`;
+  const area = options.displayArea;
+  const areaKey = area ? `${(area.pos || []).join(',')};${(area.rot || []).join(',')};${(area.scale || []).join(',')}` : '';
+  const key = `${options.includeHidden ? 1 : 0}|${options.hideUnbound ? 1 : 0}|${options.tintPalette === false ? 'off' : 'def'}|${options.displaySlot || ''}|${center}|${areaKey}`;
   let map = MESH_CACHE.get(doc);
   if (!map) { map = new Map(); MESH_CACHE.set(doc, map); }
   if (map.has(key)) return map.get(key);

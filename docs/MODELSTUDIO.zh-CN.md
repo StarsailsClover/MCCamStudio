@@ -1,6 +1,6 @@
 # ModelStudio 锚点：按 Blockbench 官方仓库分阶段补齐建模能力
 
-状态：**B5-10 组 + 立方体混合选择完成**（`26.2.0-alpha.79`）。写于 2026-12-23，基线 `26.2.0-alpha.65`；Blockbench 源码差异对照见 `docs/BLOCKBENCH-PARITY.zh-CN.md`。
+状态：**B6 Display 预设与场景参考完成**（`26.2.0-alpha.80`）。写于 2026-12-23，基线 `26.2.0-alpha.65`；Blockbench 源码差异对照见 `docs/BLOCKBENCH-PARITY.zh-CN.md`。
 
 B0 已落地：
 
@@ -19,6 +19,12 @@ Entity 工作区新增骨架树/枢轴拖拽/关键帧时间线；`entity-model`
 B4 已落地（`alpha.69`）：`src/model/{png,tint,texAnim,display,mirror,samples,deepLink}.js` + ModelStudio 贴图动画/展示/镜像/tint 控件；
 `model-b4`（310 断言）进 `test:node`，`npm run model:b4-ui` 浏览器回归并出 `out/model-b4*.png`；
 功能面与行为面的 Blockbench v5.2.4 差异对照见 `docs/BLOCKBENCH-PARITY.zh-CN.md`。
+
+B6 已落地（`alpha.80`）：`src/model/{displayPresets,displayScene}.js` + `display.js`/`mesh.js`/`render.js`/`ModelStudio.jsx` 展示场景升级：
+五套原版 display 预设（item/block/handheld/rod/armor_stand）、当前槽/全部槽应用、`rotation_pivot`/`scale_pivot` UI 与通道重置、
+GUI 正交相机 + ±3.2001 裁切 + 16×16 裁切框 + `fit_to_frame` + 物品栏九格/完整物品栏/HUD 参考 overlay、
+十槽 Blockbench 场景相机与 display_area、玩家/盔甲架/监视器/地面块/展示框/花盆/货架参考物、第一人称焦距自适应；
+`model-b6`（479 断言）进 `test:node`，`npm run model:b6-ui` 浏览器回归并出 `out/model-b6-{gui,third-player,third,first}.png`。
 
 ModelStudio 是把 MCCamStudio 从「看模型 / 摆方块」推进到「做模型」的建模线：自定义方块与物品模型、
 实体骨架与关键帧动画、`.bbmodel` 互通、按 MCSE 26.4.1 的出口打包。本文件记录 Blockbench 官方仓库的
@@ -197,7 +203,8 @@ MCCamStudio 不打算模仿 Blockbench 的界面，但必须对齐它的**数据
 | B2 | 模型工作区：ModelDoc 渲染 + 立方体建模工具 + 逐面/box UV 编辑 + 贴图管理 + 资源包导出 + `.bbmodel` 导入导出 | P1 | **完成**（`alpha.67`） |
 | B3 | 实体骨骼与动画：`presetToDoc`、通用骨架网格、Outliner 树 / pivot 编辑、时间线关键帧、MCSE Java 模型类与动画表导出（display 模式留 B4） | P2 | **完成**（`alpha.68`） |
 | B4 | 进阶：多档分辨率、tintindex 预览、镜像建模、display 展示槽、贴图动画（mcmeta）、样本库、深链 `?model=` | P3 | **完成**（`alpha.69`） |
-| B5 | 收口：文档双语、性能（大模型网格缓存）、与 ItemStudio/CubeStudio/EntityStudio 的入口合并 | P3 | 待做 |
+| B5 | 收口：文档双语、性能（大模型网格缓存）、与 ItemStudio/CubeStudio/EntityStudio 的入口合并 | P3 | 进行中（B5-1…B5-10 完成，`alpha.70–79`） |
+| B6 | Display 预设与场景参考：五套原版预设、GUI 正交裁切与 fit_to_frame、pivot 字段、十槽相机/参考物 | P1 | **完成**（`alpha.80`） |
 
 ### B1 · 结构工作区（P0，已完成，`alpha.66`）
 
@@ -425,6 +432,18 @@ MCCamStudio 不打算模仿 Blockbench 的界面，但必须对齐它的**数据
 - **回归**：`scripts/model-b5-test.mjs` 扩到 237 断言（`topSelection` 去重、混合平移/旋转/缩放/枢轴移动/世界轴旋转、组内立方体本地坐标/旋转不变、嵌套父子组仅顶层组、混合缩放只作用于组外立方体）；新增 `scripts/model-b5-10-ui-check.mjs`（`npm run model:b5-10-ui`）：真鼠标验证 Ctrl 点立方体保留组、Ctrl 点组保留立方体、混合面板、Ctrl+Shift 框选加立方体保留组、混合 X 轴平移 / Y 弧旋转与一次撤销（组内 base 不双重变换）、混合复制粘贴/克隆/删除与撤销、含组选择缩放隐藏手柄；截图 `out/model-b5-10.png`；旧 `model:ui` / `model:b4-ui` / `model:b5-ui` / `model:b5-2-ui` / `model:b5-3-ui` / `model:b5-4-ui` / `model:b5-5-ui` / `model:b5-6-ui` / `model:b5-7-ui` / `model:b5-8-ui` / `model:b5-9-ui` 全过；`test:node` 48/48 组通过。
 - **限制**：混合选择仍不显示任何组的 scale（只对组外立方体应用缩放 API，UI 直接隐藏缩放工具）；混合粘贴仍优先进入主选组；框选/套索按组目标只产组、按立方体目标只产立方体（通过 Ctrl 点击或 add 保留混合）。
 
+
+### B6 落盘说明（`alpha.80`）
+
+- **纯逻辑**：
+  - `src/model/display.js`：`fit_to_frame` 归一化/内部 `patchDisplay` 保留/`exportDisplaySlot` 默认不写（`includeFitToFrame` 可选，对齐 Blockbench `DisplaySlot.export` 不写、Bedrock 才写）；`resetDisplayChannel`；`on_shelf` 默认忽略 `translation.y`（`shelfAlignBottom` 可选）；`displayAreaPoint` 实现 `T(pos)·R(rot)·S(scale)` 场景变换；`patchDisplay` 负 scale 自动转 mirror+abs。
+  - `src/model/displayPresets.js`：逐项抄 Blockbench v5.2.4 `display_mode.js:125-281` 的 `item / block / handheld / rod / armor_stand` 五套预设；`applyDisplayPreset(display,id,{slotId,all})` 对齐 `applyPreset`：未覆盖槽返回 `no_slot` 不动文档、`all` 只应用覆盖槽、缺省枢轴重置为 0、其余字段 extend 合并并保留 mirror/fit。
+  - `src/model/displayScene.js`：10 槽 Blockbench 场景相机（第三/第一/头/GUI/地面/固定/嵌入/货架）、`displayAreaFor`（player/armor_stand/monitor/block/frame/frame_invisible/flower_pot/shelf 左中右）、GUI 正交 [0,0,32]→[0,0,0] span=8 与 ±3.2001 裁切、`fitMeshToFrame` 等比居中装入 GUI 方框、焦距 45 换算普通槽 FOV 与第一人称 `getOptimalFocalLength(aspect)` 自适应 FOV；参考物网格：玩家/盔甲架复用 entity preset 与 `player_steve.png`/`armorstand.png`（第三人称参考玩家右/左臂绕 X 抬 22.5°），monitor/block/frame/flower_pot/shelf 用实心盒，GUI 物品栏九格/完整物品栏/HUD 走 DOM overlay。
+  - `src/model/mesh.js` / `render.js`：`buildModelMesh`/`cubeOutline` 支持可选 `displayArea`（缺省保持旧 0..16 预览行为；无显式 display 数据时也按默认槽变换后套 area），缓存 key 区分 area；`ModelRenderer` 增加参考图层 `setReference`（先画参考物再画主模型）、FS `vWorld`/`uClip`/`uClipOn` 实现 GUI 裁切、缺贴图参考白色剪影 + tint。
+- **UI（`src/ui/ModelStudio.jsx` + `src/styles.css`）**：展示区新增预设下拉 + 当前槽/全部槽按钮、场景参考下拉、`rotation_pivot`/`scale_pivot` 三轴输入与 ↺ 通道重置、GUI `fit_to_frame` 开关；切槽自动套用 Blockbench 场景相机并缓存/恢复进入前编辑相机，GUI 与第一人称相机锁定拖拽/滚轮（Home 恢复该槽场景相机）；画布新增 `.model-guicrop` 16×16 裁切框与物品栏/HUD/准星参考 overlay；`__modelHost` 新增 `displayRef/setDisplayRef/displayScene/applyPreset/resetDisplayChannel/setDisplayFit/overlayRect/refLayers/refReady/refImageLoaded`，`meshInfo()` 在展示槽返回场景 area/clip/fitted。
+- **回归**：`scripts/model-b6-test.mjs` 479 断言（预设五套数值/单槽/all/缺槽/枢轴重置/不可变、fit 导出口径、通道重置、on_shelf、displayAreaPoint、10 槽相机/FOV/GUI 裁剪、参考物几何与玩家抬臂、场景网格/fit_to_frame/缓存 key）；新增 `scripts/model-b6-ui-check.mjs`（`npm run model:b6-ui`）：真实 DOM 下拉/按钮/鼠标拖拽/滚轮/输入框 + 画布像素，覆盖五套预设当前槽/全部槽/缺槽提示、GUI 正交与裁切框居中/像素全部在裁切框内、GUI 与第一人称相机锁定、参考 overlay 切换、枢轴真实输入与 ↺、fit_to_frame 真实开关与导出不写、玩家/盔甲架参考贴图加载、头盔/第一人称/地面/展示框/花盆/货架相机与 area、Home 回正、退回编辑恢复相机；截图 `out/model-b6-gui.png`、`out/model-b6-gui-fit.png`、`out/model-b6-third-player.png`、`out/model-b6-third.png`、`out/model-b6-first.png`；旧 12 个 ModelStudio 浏览器回归全过；`test:node` 49/49 组通过。
+- **限制**：`fit_to_frame` 仅预览生效，Java/bbmodel 导出按 Blockbench 口径不写（无 Bedrock 导出）；参考物未覆盖 zombie/baby_zombie/armor_stand_small/fox 等变体；GUI 参考 `inventory_nine/full/hud` 为 DOM 简化对齐而非 Blockbench 2D ReferenceImage 精确像素位置；货架两侧克隆槽与 GUI 前置光照（front_gui_light）未做；玩家参考手臂姿态只实现第三槽 22.5°，未含僵尸/皮肤切换。
+
 ### B5 · 收口
 
 - 文档：`docs/MODELDOC.zh-CN.md`（schema + 编解码规则）、`docs/STRUCT-EDIT.zh-CN.md`、`docs/ENTITY-MODEL.zh-CN.md`（中英各一份）。
@@ -455,7 +474,7 @@ npm run model:edit-test   # node scripts/model-edit-test.mjs（124 断言）
 npm run entity:model-test # node scripts/entity-model-test.mjs（705 断言）
 npm run model:b4-test     # 310 断言
 npm run model:b5-test     # 237 断言（组树/多选变换/缓存/屏幕框选/枢轴吸附/批量排序/旋转弧与平面缩放数学/套索与集合合并/多组变换/世界轴旋转/按组映射/混合选择）
-npm run test:node         # 48 组，含 model-doc / model-render / model-edit / model-b4 / model-b5 / entity-model
+npm run test:node         # 49 组，含 model-doc / model-render / model-edit / model-b4 / model-b5 / model-b6 / entity-model
 npm run build
 npm run model:ui          # puppeteer 真鼠标回归 + out/model-studio.png（需先 build）
 npm run model:b4-ui       # B4 浏览器回归 + out/model-b4*.png（需先 build）
@@ -469,5 +488,7 @@ npm run model:b5-7-ui     # B5-7 多组选择/变换/剪贴板删除回归 + out
 npm run model:b5-8-ui     # B5-8 旋转外圈 E / 缩放 ± 双向轴柄回归 + out/model-b5-8-*.png（需先 build）
 npm run model:b5-9-ui     # B5-9 框选/套索按组选择回归 + out/model-b5-9.png（需先 build）
 npm run model:b5-10-ui    # B5-10 组+立方体混合选择回归 + out/model-b5-10.png（需先 build）
+npm run model:b6-test     # B6 Display 预设/场景纯逻辑 479 断言
+npm run model:b6-ui       # B6 Display 预设+场景参考回归 + out/model-b6-*.png（需先 build）
 npm run entity:model-ui   # puppeteer 真鼠标回归 + out/entity-model.png（需先 build）
 ```

@@ -61,16 +61,19 @@ export function projectPoint(info, p, w, h) {
 const VS_MESH = `#version 300 es
 in vec3 aPos; in vec2 aUv; in float aShade;
 uniform mat4 uVP;
-out vec2 vUv; out float vShade;
-void main(){ vUv = aUv; vShade = aShade; gl_Position = uVP * vec4(aPos, 1.0); }`;
+out vec2 vUv; out float vShade; out vec3 vWorld;
+void main(){ vUv = aUv; vShade = aShade; vWorld = aPos; gl_Position = uVP * vec4(aPos, 1.0); }`;
 
 const FS_MESH = `#version 300 es
 precision highp float;
-in vec2 vUv; in float vShade;
+in vec2 vUv; in float vShade; in vec3 vWorld;
 uniform sampler2D uTex;
 uniform vec3 uTint;
+uniform vec4 uClip;
+uniform float uClipOn;
 out vec4 o;
 void main(){
+  if (uClipOn > 0.5 && (vWorld.x < uClip.x || vWorld.y < uClip.y || vWorld.x > uClip.z || vWorld.y > uClip.w)) discard;
   vec4 c = texture(uTex, vUv);
   if (c.a < 0.02) discard;
   o = vec4(c.rgb * vShade * uTint, c.a);
@@ -102,6 +105,15 @@ function link(gl, vsSrc, fsSrc) {
   return p;
 }
 
+function whiteCanvas() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 1;
+  const g = c.getContext('2d');
+  g.fillStyle = '#ffffff';
+  g.fillRect(0, 0, 1, 1);
+  return c;
+}
+
 function checkerCanvas() {
   const c = document.createElement('canvas');
   c.width = c.height = 8;
@@ -125,14 +137,20 @@ export class ModelRenderer {
       vp: gl.getUniformLocation(this.progMesh, 'uVP'),
       tex: gl.getUniformLocation(this.progMesh, 'uTex'),
       tint: gl.getUniformLocation(this.progMesh, 'uTint'),
+      clip: gl.getUniformLocation(this.progMesh, 'uClip'),
+      clipOn: gl.getUniformLocation(this.progMesh, 'uClipOn'),
     };
     this.uLine = {
       vp: gl.getUniformLocation(this.progLine, 'uVP'),
       color: gl.getUniformLocation(this.progLine, 'uColor'),
     };
     this.checker = checkerCanvas();
+    this.white = whiteCanvas();
     this.texCache = new Map();     // key → { tex, source }
-    this.layers = [];              // { key, vao, vbo, count, tex }
+    this.refTexCache = new Map();
+    this.layers = [];              // { key, vao, vbo, count, tex, tint }
+    this.refLayers = [];
+    this.refMesh = null;
     this.lineVao = gl.createVertexArray();
     this.lineVbo = gl.createBuffer();
     this.lineCount = 0;
@@ -147,10 +165,28 @@ export class ModelRenderer {
     this.layers = [];
     this.mesh = mesh;
     if (!mesh) return;
+    this.layers = this._buildLayers(mesh, imageMap, this.texCache, '', this.checker);
+  }
+
+  /* 展示模式参考物：单独一组层，画在主模型之前；缺贴图的实体参考用白色剪影 + tint */
+  setReference(mesh, imageMap) {
+    const gl = this.gl;
+    for (const l of this.refLayers) { gl.deleteVertexArray(l.vao); gl.deleteBuffer(l.vbo); }
+    this.refLayers = [];
+    this.refMesh = mesh || null;
+    if (!mesh) return;
+    this.refLayers = this._buildLayers(mesh, imageMap, this.refTexCache, 'ref:', this.white);
+  }
+
+  _buildLayers(mesh, imageMap, cache, prefix, fallback) {
+    const gl = this.gl;
+    const out = [];
     for (const layer of mesh.layers) {
       if (!layer.data || !layer.data.length) continue;
-      const src = (imageMap && (imageMap.get(layer.key) || (layer.texKey && imageMap.get(layer.texKey)))) || this.checker;
-      const tex = this._texture(layer.key, src);
+      const isSolid = !!layer.solid || !layer.texKey;
+      const src = isSolid ? fallback : ((imageMap && (imageMap.get(layer.key) || (layer.texKey && imageMap.get(layer.texKey)))) || fallback);
+      const key = prefix + layer.key;
+      const tex = this._textureIn(cache, key, src);
       const tint = Array.isArray(layer.tint) && layer.tint.length === 3 ? layer.tint.map((v) => Math.max(0, Math.min(1, Number(v) || 0))) : [1, 1, 1];
       const vao = gl.createVertexArray();
       const vbo = gl.createBuffer();
@@ -165,13 +201,14 @@ export class ModelRenderer {
       gl.enableVertexAttribArray(aUv); gl.vertexAttribPointer(aUv, 2, gl.FLOAT, false, stride, 12);
       gl.enableVertexAttribArray(aShade); gl.vertexAttribPointer(aShade, 1, gl.FLOAT, false, stride, 20);
       gl.bindVertexArray(null);
-      this.layers.push({ key: layer.key, vao, vbo, count: layer.data.length / VERTEX_STRIDE, tex, tint });
+      out.push({ key: layer.key, vao, vbo, count: layer.data.length / VERTEX_STRIDE, tex, tint });
     }
+    return out;
   }
 
-  _texture(key, source) {
+  _textureIn(cache, key, source) {
     const gl = this.gl;
-    const hit = this.texCache.get(key);
+    const hit = cache.get(key);
     if (hit && hit.source === source) return hit.tex;
     let tex = hit ? hit.tex : gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, tex);
@@ -182,9 +219,11 @@ export class ModelRenderer {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    this.texCache.set(key, { tex, source });
+    cache.set(key, { tex, source });
     return tex;
   }
+
+  _texture(key, source) { return this._textureIn(this.texCache, key, source); }
 
   /* 选中线框：Float32Array（每 3 个 float 一个顶点，线段两两成对） */
   setLines(data) {
@@ -203,8 +242,8 @@ export class ModelRenderer {
     gl.bindVertexArray(null);
   }
 
-  /* width/height 为画布像素尺寸；cam 同 modelCamera 的 cam */
-  draw({ width, height, cam, lineColor = [1, 0.82, 0.35, 0.95], bg = null }) {
+  /* width/height 为画布像素尺寸；cam 同 modelCamera 的 cam；clip=[minX,minY,maxX,maxY] 世界裁剪（GUI 16×16） */
+  draw({ width, height, cam, lineColor = [1, 0.82, 0.35, 0.95], bg = null, clip = null }) {
     const gl = this.gl;
     if (this.canvas.width !== width) this.canvas.width = width;
     if (this.canvas.height !== height) this.canvas.height = height;
@@ -219,12 +258,25 @@ export class ModelRenderer {
     gl.uniformMatrix4fv(this.uMesh.vp, false, info.vp);
     gl.uniform1i(this.uMesh.tex, 0);
     gl.activeTexture(gl.TEXTURE0);
+    gl.uniform1f(this.uMesh.clipOn, 0);
+    /* 参考物先画（深度测试保留，主模型仍按深度遮挡/被遮挡） */
+    for (const l of this.refLayers) {
+      gl.uniform3fv(this.uMesh.tint, l.tint);
+      gl.bindTexture(gl.TEXTURE_2D, l.tex);
+      gl.bindVertexArray(l.vao);
+      gl.drawArrays(gl.TRIANGLES, 0, l.count);
+    }
+    if (clip && clip.length === 4) {
+      gl.uniform1f(this.uMesh.clipOn, 1);
+      gl.uniform4f(this.uMesh.clip, clip[0], clip[1], clip[2], clip[3]);
+    }
     for (const l of this.layers) {
       gl.uniform3fv(this.uMesh.tint, l.tint);
       gl.bindTexture(gl.TEXTURE_2D, l.tex);
       gl.bindVertexArray(l.vao);
       gl.drawArrays(gl.TRIANGLES, 0, l.count);
     }
+    gl.uniform1f(this.uMesh.clipOn, 0);
     if (this.lineCount) {
       gl.useProgram(this.progLine);
       gl.uniformMatrix4fv(this.uLine.vp, false, info.vp);
