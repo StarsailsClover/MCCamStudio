@@ -1,6 +1,6 @@
 {
   "name": "mccamstudio",
-  "version": "26.2.0-alpha.73",
+  "version": "26.2.0-alpha.74",
   "private": true,
   "type": "module",
   "description": "MCCamStudio — a browser Minecraft world / animation studio. Reads a real Anvil save, renders it with WebGPU (WebGL2 fallback) and exports H.264 in the page.",
@@ -96,6 +96,7 @@
     "model:b5-2-ui": "node scripts/model-b5-2-ui-check.mjs",
     "model:b5-3-ui": "node scripts/model-b5-3-ui-check.mjs",
     "model:b5-4-ui": "node scripts/model-b5-4-ui-check.mjs",
+    "model:b5-5-ui": "node scripts/model-b5-5-ui-check.mjs",
     "model:ui": "node scripts/model-ui-check.mjs",
     "struct:edit-test": "node scripts/struct-edit-test.mjs",
     "struct:edit-ui": "node scripts/struct-edit-ui-check.mjs",

@@ -13,7 +13,7 @@ import { IconButton, NumberField, Toggle } from './widgets.jsx';
 import {
   Download, Upload, Focus, Undo2, Redo2, Plus, Trash2, Copy, Pencil, Image as ImageIcon, Search, Ruler,
   MousePointer2, Move3d, Rotate3d, Scaling, Crosshair, RotateCw, X, RefreshCw, FlipHorizontal2, Monitor, Film, Play, Pause,
-  FolderTree, ChevronRight, ChevronDown, Lock, Eye, EyeOff, Layers,
+  FolderTree, ChevronRight, ChevronDown, Lock, Eye, EyeOff, Layers, Lasso,
 } from './icons.jsx';
 import { loadAssets } from '../assets/blocks.js';
 import {
@@ -42,7 +42,9 @@ import {
 } from '../model/gizmoMath.js';
 import { rayCubes } from '../model/pick.js';
 import { ModelRenderer, modelCamera, cameraRay, projectPoint } from '../model/render.js';
-import { marqueeSelectCubes, snapPointNear } from '../model/screenSelect.js';
+import {
+  marqueeSelectCubes, lassoSelectCubes, combineSelection, snapPointNear,
+} from '../model/screenSelect.js';
 import { buildModelPack, exportBBModelText, dataUrlToBytes, isPngBytes } from '../model/exportPack.js';
 import { safeName } from '../item/pack.js';
 import { listSamples, sampleModel } from '../model/samples.js';
@@ -67,7 +69,7 @@ const MAX_UNDO = 60;
 /* 跨挂载的工作会话 */
 const SESSION = {
   doc: null, sel: null, selList: null, selGroup: null, face: 'north', cam: { ...DEFAULT_CAM },
-  tool: 'select', axis: 'y', activeTex: null, displaySlot: '', mirrorUV: true, clip: null,
+  tool: 'select', axis: 'y', activeTex: null, displaySlot: '', mirrorUV: true, clip: null, marqueeMode: 'box',
 };
 let deepLinkHandled = false;
 
@@ -284,6 +286,9 @@ export default function ModelStudio({ node, ctx }) {
   const gizmoRef = useRef(null);
   const gizmoGeomRef = useRef(null);
   const marqueeRef = useRef(null);
+  const lassoRef = useRef(null);
+  const lassoPathRef = useRef(null);
+  const marqueeModeRef = useRef(SESSION.marqueeMode || 'box');
   const dragNodeRef = useRef(null);
   const dragListRef = useRef([]);
   const clipRef = useRef(SESSION.clip || null);
@@ -335,6 +340,8 @@ export default function ModelStudio({ node, ctx }) {
   faceRef.current = face;
   const [tool, setToolState] = useState(SESSION.tool || 'select');
   toolRef.current = tool;
+  const [marqueeMode, setMarqueeModeState] = useState(SESSION.marqueeMode || 'box');
+  marqueeModeRef.current = marqueeMode;
   const [axis, setAxisState] = useState(SESSION.axis || 'y');
   axisRef.current = axis;
   const [dragOver, setDragOver] = useState(null);
@@ -463,6 +470,12 @@ export default function ModelStudio({ node, ctx }) {
     SESSION.tool = t;
     toolRef.current = t;
     setToolState(t);
+  }, []);
+  const setMarqueeMode = useCallback((m) => {
+    const v = m === 'lasso' ? 'lasso' : 'box';
+    SESSION.marqueeMode = v;
+    marqueeModeRef.current = v;
+    setMarqueeModeState(v);
   }, []);
   const setAxis = useCallback((a) => {
     const ax = ['x', 'y', 'z'].includes(a) ? a : 'y';
@@ -1133,7 +1146,10 @@ export default function ModelStudio({ node, ctx }) {
 
   const hideMarquee = () => {
     const el = marqueeRef.current;
-    if (el) { el.style.display = 'none'; el.style.width = '0px'; el.style.height = '0px'; }
+    if (el) { el.style.display = 'none'; el.style.width = '0px'; el.style.height = '0px'; delete el.dataset.selmode; }
+    const svg = lassoRef.current, poly = lassoPathRef.current;
+    if (poly) { poly.setAttribute('points', ''); delete poly.dataset.selmode; }
+    if (svg) svg.style.display = 'none';
   };
 
   const onPointerDown = (e) => {
@@ -1146,7 +1162,9 @@ export default function ModelStudio({ node, ctx }) {
     const hit = inDisplay ? null : rayCubes(docRef.current, ray);
     const camStart = { ...camRef.current };
 
-    if (e.button === 1 || e.button === 2 || (e.button === 0 && e.altKey)) {
+    const altMarquee = e.button === 0 && e.altKey && (e.ctrlKey || e.metaKey)
+      && toolRef.current === 'select' && !inDisplay && !hit;
+    if (e.button === 1 || e.button === 2 || (e.button === 0 && e.altKey && !altMarquee)) {
       dragRef.current = { mode: e.shiftKey ? 'pan' : 'orbit', x: e.clientX, y: e.clientY, camStart, moved: false, clickHit: undefined };
       return;
     }
@@ -1202,10 +1220,15 @@ export default function ModelStudio({ node, ctx }) {
       dragRef.current = { mode: 'orbit', x: e.clientX, y: e.clientY, camStart, moved: false, clickHit: hit };
       return;
     }
-    /* 空白：Ctrl/Cmd + 拖拽在 select 工具下框选；其余左键旋转相机，单击取消选择 */
+    /* 空白：Ctrl/Cmd + 拖拽在 select 工具下框选/套索（+Shift 加选 / +Alt 减选）；其余左键旋转相机，单击取消选择 */
     if (tcur === 'select' && (e.ctrlKey || e.metaKey)) {
+      const r = c.getBoundingClientRect();
       dragRef.current = {
-        mode: 'marquee', x: e.clientX, y: e.clientY, canvasRect: c.getBoundingClientRect(), moved: false,
+        mode: 'marquee', kind: marqueeModeRef.current === 'lasso' ? 'lasso' : 'box',
+        selMode: e.altKey ? 'subtract' : e.shiftKey ? 'add' : 'replace',
+        startSel: selListRef.current.slice(),
+        x: e.clientX, y: e.clientY, canvasRect: r,
+        points: [[e.clientX - r.left, e.clientY - r.top]], moved: false,
       };
       return;
     }
@@ -1232,6 +1255,19 @@ export default function ModelStudio({ node, ctx }) {
       if (!d.moved && Math.hypot(dx, dy) < 4) return;
       d.moved = true;
       const r = d.canvasRect;
+      if (d.kind === 'lasso') {
+        const px = e.clientX - r.left, py = e.clientY - r.top;
+        const pts = d.points;
+        const last = pts[pts.length - 1];
+        if (!last || Math.hypot(px - last[0], py - last[1]) >= 2) pts.push([px, py]);
+        const svg = lassoRef.current, poly = lassoPathRef.current;
+        if (svg && poly) {
+          svg.style.display = 'block';
+          poly.setAttribute('points', pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' '));
+          poly.dataset.selmode = d.selMode;
+        }
+        return;
+      }
       const el = marqueeRef.current;
       if (el) {
         el.style.display = 'block';
@@ -1239,6 +1275,7 @@ export default function ModelStudio({ node, ctx }) {
         el.style.top = `${Math.min(d.y, e.clientY) - r.top}px`;
         el.style.width = `${Math.abs(e.clientX - d.x)}px`;
         el.style.height = `${Math.abs(e.clientY - d.y)}px`;
+        el.dataset.selmode = d.selMode;
       }
       return;
     }
@@ -1327,11 +1364,24 @@ export default function ModelStudio({ node, ctx }) {
       if (!d.moved || !e) return;
       const r = d.canvasRect;
       const info = modelCamera(camRef.current, r.width / Math.max(1, r.height));
-      const uuids = marqueeSelectCubes(docRef.current, info, r.width, r.height, {
-        x0: d.x - r.left, y0: d.y - r.top, x1: e.clientX - r.left, y1: e.clientY - r.top,
-      });
-      if (uuids.length) selectCubes(uuids, uuids[uuids.length - 1]);
-      else applySelection(null, [], null);
+      let hits = [];
+      if (d.kind === 'lasso') {
+        const pts = d.points.slice();
+        const end = [e.clientX - r.left, e.clientY - r.top];
+        const last = pts[pts.length - 1];
+        if (!last || Math.hypot(end[0] - last[0], end[1] - last[1]) >= 1) pts.push(end);
+        hits = lassoSelectCubes(docRef.current, info, r.width, r.height, pts);
+      } else {
+        hits = marqueeSelectCubes(docRef.current, info, r.width, r.height, {
+          x0: d.x - r.left, y0: d.y - r.top, x1: e.clientX - r.left, y1: e.clientY - r.top,
+        });
+      }
+      const merged = combineSelection(d.startSel, hits, d.selMode);
+      if (!merged.length) { applySelection(null, [], null); return; }
+      let primary = merged[merged.length - 1];
+      if (d.selMode === 'add' && hits.length) primary = hits[hits.length - 1];
+      else if (d.selMode !== 'replace' && selRef.current && merged.includes(selRef.current)) primary = selRef.current;
+      selectCubes(merged, primary);
       return;
     }
     finishDrag(d);
@@ -2074,6 +2124,8 @@ export default function ModelStudio({ node, ctx }) {
       camera: () => ({ ...camRef.current }),
       setCamera: (patch) => { camRef.current = { ...camRef.current, ...patch }; SESSION.cam = { ...camRef.current }; drawFrame(); },
       setTool, setAxis, axis: () => axisRef.current,
+      marqueeMode: () => marqueeModeRef.current,
+      setMarqueeMode,
       select: (uuid, f) => { if (uuid) applySelection(uuid, [uuid], null); else applySelection(null, [], null); if (f) setFace(f); },
       selectCubes: (uuids, primary) => selectCubes(uuids, primary),
       toggleCube: (uuid) => toggleCubeSelection(uuid, true),
@@ -2161,7 +2213,7 @@ export default function ModelStudio({ node, ctx }) {
       },
     };
     return () => { delete window.__modelHost; };
-  }, [addCube, deleteCube, dupCube, undo, redo, applyDoc, setTool, setAxis, setSel, setSelGroup, selectCubes, toggleCubeSelection, currentPivotWorld, addGroupAction, groupSelectedCubes, moveNodeAction, moveNodeRelativeAction, patchGroupUndo, patchNodeUndo, toggleGroupOpen, copySelection, pasteSelection, duplicateSelection, deleteSelection, deleteGroup, setFace, focusAll]);
+  }, [addCube, deleteCube, dupCube, undo, redo, applyDoc, setTool, setAxis, setMarqueeMode, setSel, setSelGroup, selectCubes, toggleCubeSelection, currentPivotWorld, addGroupAction, groupSelectedCubes, moveNodeAction, moveNodeRelativeAction, patchGroupUndo, patchNodeUndo, toggleGroupOpen, copySelection, pasteSelection, duplicateSelection, deleteSelection, deleteGroup, setFace, focusAll]);
 
   /* ── 渲染 ── */
   const numProps = { digits: 2, step: 0.25, style: { width: 46 } };
@@ -2433,6 +2485,9 @@ export default function ModelStudio({ node, ctx }) {
             onContextMenu={(e) => e.preventDefault()}
           />
           <div ref={marqueeRef} className="model-marquee" style={{ display: 'none' }} />
+          <svg ref={lassoRef} className="model-lasso" style={{ display: 'none' }}>
+            <polygon ref={lassoPathRef} points="" />
+          </svg>
           <svg
             ref={gizmoRef}
             className="model-gizmo"
@@ -2482,7 +2537,8 @@ export default function ModelStudio({ node, ctx }) {
             <IconButton icon={Undo2} title="撤销 (Ctrl+Z)" size={13} disabled={!hist.undo} onClick={undo} />
             <IconButton icon={Redo2} title="重做 (Ctrl+Shift+Z / Ctrl+Y)" size={13} disabled={!hist.redo} onClick={redo} />
             <span className="struct-sep" />
-            <IconButton icon={MousePointer2} title="选择工具：点击选中 / Shift·Ctrl 多选 / Ctrl+拖空白框选 / 拖空白旋转视角" size={13} on={tool === 'select'} onClick={() => setTool('select')} />
+            <IconButton icon={MousePointer2} title="选择工具：点击选中 / Shift·Ctrl 多选 / Ctrl+拖空白框选或套索（+Shift 加选 / +Alt 减选） / 拖空白旋转视角" size={13} on={tool === 'select'} onClick={() => setTool('select')} />
+            <IconButton icon={Lasso} title="套索选择：选择工具下 Ctrl/Cmd+拖空白自由圈选（Shift 加选 / Alt 减选；再点切回矩形框选）" size={13} on={tool === 'select' && marqueeMode === 'lasso'} onClick={() => { setTool('select'); setMarqueeMode(marqueeMode === 'lasso' ? 'box' : 'lasso'); }} />
             <IconButton icon={Move3d} title="移动工具：拖 X/Y/Z 轴沿轴移动 · 拖中心方框在相机平面移动 · 或拖画布平移 XZ（Shift 上下）" size={13} on={tool === 'move'} onClick={() => setTool('move')} />
             <IconButton icon={Rotate3d} title="旋转工具：拖 X/Y/Z 半圆环绕轴旋转，或画布左右拖（Shift 15° 吸附）" size={13} on={tool === 'rotate'} onClick={() => setTool('rotate')} />
             <IconButton icon={Scaling} title="缩放工具：拖 X/Y/Z 轴或 XY/XZ/YZ 平面手柄缩放双轴 · 拖中心方框三轴等比（Shift 0.1 吸附）" size={13} on={tool === 'scale'} onClick={() => setTool('scale')} />
@@ -2507,7 +2563,7 @@ export default function ModelStudio({ node, ctx }) {
           </div>
           <div className="struct-hint model-hint">{displaySlot
             ? '展示模式（只读）：左键/右键拖拽旋转 · Shift+拖拽平移 · 滚轮缩放 · 右栏调 display 变换'
-            : '左键点选 · Shift/Ctrl 多选 · Ctrl+拖空白框选 · 拖空白旋转 · 中/右键旋转 · Shift+拖拽平移 · 滚轮缩放 · M/R/S 手柄：移动轴/中心平面 · 旋转半圆环 · 缩放轴/平面/中心等比 · 金点改 origin（角点吸附） · Ctrl+G 编组 · Ctrl+C/V 复制粘贴'}</div>
+            : '左键点选 · Shift/Ctrl 多选 · Ctrl+拖空白框选/套索（+Shift 加选 · +Alt 减选） · 拖空白旋转 · 中/右键旋转 · Shift+拖拽平移 · 滚轮缩放 · M/R/S 手柄：移动轴/中心平面 · 旋转半圆环 · 缩放轴/平面/中心等比 · 金点改 origin（角点吸附） · Ctrl+G 编组 · Ctrl+C/V 复制粘贴'}</div>
 
           {/* 原版贴图选择器 */}
           {vanillaOpen ? (

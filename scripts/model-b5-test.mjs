@@ -26,7 +26,10 @@ import { rayCubes } from '../src/model/pick.js';
 import { toJavaBlockModel } from '../src/model/javaModel.js';
 import { toBBModel, parseBBModel } from '../src/model/bbmodel.js';
 import { mirrorModelCube } from '../src/model/mirror.js';
-import { projectWorld, cubeScreenRect, marqueeSelectCubes, snapPointNear, snapCornerCandidates } from '../src/model/screenSelect.js';
+import {
+  projectWorld, cubeScreenRect, marqueeSelectCubes, snapPointNear, snapCornerCandidates,
+  pointInPolygon, rectPolygonOverlap, lassoSelectCubes, combineSelection,
+} from '../src/model/screenSelect.js';
 import {
   RING_BASIS, SCALE_PLANES, ringPointsWorld, projectRing, intersectRayPlane, ringAngleFromRay, wrapAngle,
   centerScaleFactor, scaleFactorsForPlane,
@@ -461,6 +464,42 @@ function baseDoc() {
   eq(scaleSelectionAxes(locked, { cubeUuids: [B] }, { x: 2, y: 2 }), locked, '锁定立方体多轴缩放被跳过');
   const gr = groupCubes(doc, [A]);
   eq(scaleSelectionAxes(gr.doc, { groupUuid: gr.uuid }, { x: 2, y: 2 }), gr.doc, '组选中多轴缩放返回原 doc（组无 scale）');
+}
+
+/* ── B5-5：自由套索 / 框选增删 ── */
+{
+  const sq = [[0, 0], [10, 0], [10, 10], [0, 10]];
+  ok(pointInPolygon([5, 5], sq), 'pointInPolygon：方形内点命中');
+  ok(pointInPolygon([0, 0], sq) && pointInPolygon([10, 5], sq), 'pointInPolygon：边界点命中');
+  ok(!pointInPolygon([11, 5], sq) && !pointInPolygon([-1, -1], sq), 'pointInPolygon：外部点不命中');
+  const concave = [[0, 0], [10, 0], [10, 10], [5, 5], [0, 10]];
+  ok(pointInPolygon([5, 2], concave) && !pointInPolygon([5, 8], concave), 'pointInPolygon：凹多边形内凹口不误判');
+  ok(!pointInPolygon([5, 5], sq.slice(0, 2)), 'pointInPolygon：少于 3 点返回 false');
+  const rect = { minX: 20, minY: 20, maxX: 40, maxY: 40 };
+  ok(rectPolygonOverlap(rect, [[25, 25], [30, 25], [30, 30], [25, 30]]), '多边形完全在矩形内相交');
+  ok(rectPolygonOverlap(rect, [[20, 20], [60, 20], [60, 60], [20, 60]]), '矩形完全在多边形内相交');
+  ok(rectPolygonOverlap(rect, [[35, 35], [50, 35], [50, 50], [35, 50]]), '边界/顶点重叠相交');
+  ok(!rectPolygonOverlap(rect, [[50, 50], [60, 50], [60, 60], [50, 60]]), '完全分离的多边形不相交');
+
+  const vpId = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  const info = { vp: vpId };
+  const d0 = emptyModelDoc({ name: 'b55' });
+  const ins = insertCube(d0, { name: 'm', from: [-0.5, -0.5, -0.5], to: [0.5, 0.5, 0.5] });
+  const id = ins.uuid, d = ins.doc;
+  /* 该立方体投影为屏幕 [25,75]×[25,75]（identity VP，w=100） */
+  const inside = [[40, 40], [60, 40], [60, 60], [40, 60]];
+  eq(lassoSelectCubes(d, info, 100, 100, inside), [id], '套索多边形落在立方体屏幕 AABB 内命中');
+  eq(lassoSelectCubes(d, info, 100, 100, [[0, 0], [10, 0], [10, 10], [0, 10]]), [], '套索在立方体外部不命中');
+  eq(lassoSelectCubes(d, info, 100, 100, [[20, 20], [30, 20], [30, 30], [20, 30]]), [id], '套索擦到立方体包围盒角部即命中');
+  eq(lassoSelectCubes(d, info, 100, 100, [[40, 40], [60, 40]]), [], '套索少于 3 点返回空');
+  eq(lassoSelectCubes(d, info, 100, 100, [[5, 5], [5, 5], [5, 5]]), [], '套索退化成一个点返回空');
+  const hidden = patchNode(d, id, { visibility: false });
+  eq(lassoSelectCubes(hidden, info, 100, 100, inside), [], '隐藏立方体不参与套索');
+  eq(combineSelection(['a', 'b'], ['b', 'c'], 'replace'), ['b', 'c'], 'combineSelection replace 直接替换');
+  eq(combineSelection(['a', 'b'], ['b', 'c'], 'add'), ['a', 'b', 'c'], 'combineSelection add 保留顺序并去重追加');
+  eq(combineSelection(['a', 'b'], ['b', 'c'], 'subtract'), ['a'], 'combineSelection subtract 移除命中');
+  eq(combineSelection(['a', 'b'], [], 'subtract'), ['a', 'b'], 'combineSelection subtract 无命中保持原选择');
+  eq(combineSelection([], ['b', 'a'], 'replace'), ['b', 'a'], 'combineSelection replace 保留命中顺序');
 }
 
 console.log(`model-b5-test: ${n} assertions OK`);

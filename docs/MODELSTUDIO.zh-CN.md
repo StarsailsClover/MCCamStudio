@@ -1,6 +1,6 @@
 # ModelStudio 锚点：按 Blockbench 官方仓库分阶段补齐建模能力
 
-状态：**B5-4 旋转半圆弧 / 缩放平面手柄 / 中心手柄完成**（`26.2.0-alpha.73`）。写于 2026-12-23，基线 `26.2.0-alpha.65`；Blockbench 源码差异对照见 `docs/BLOCKBENCH-PARITY.zh-CN.md`。
+状态：**B5-5 自由套索 / 框选增删完成**（`26.2.0-alpha.74`）。写于 2026-12-23，基线 `26.2.0-alpha.65`；Blockbench 源码差异对照见 `docs/BLOCKBENCH-PARITY.zh-CN.md`。
 
 B0 已落地：
 
@@ -368,6 +368,16 @@ MCCamStudio 不打算模仿 Blockbench 的界面，但必须对齐它的**数据
 - **回归**：`scripts/model-b5-test.mjs` 扩到 162 断言（环世界点/半弧朝向相机/投影/射线求交/右手角度/wrapAngle/中心等比/平面双轴因子/多轴缩放跳过锁定与组）；`scripts/model-b5-2-ui-check.mjs` 旋转段改为真实鼠标拖半圆弧（保留其余三轴移动/缩放/框选/吸附断言）；新增 `scripts/model-b5-4-ui-check.mjs`（`npm run model:b5-4-ui`）：真鼠标拖 X 半圆弧旋转/撤销、XY 平面手柄双轴缩放/撤销、中心手柄三轴等比/撤销、移动中心方框相机平面自由移/撤销、旋转/缩放截图 `out/model-b5-4-rotate.png`、`out/model-b5-4-scale.png`；旧 `model:ui` / `model:b4-ui` / `model:b5-ui` / `model:b5-3-ui` 全过；`test:node` 48/48 组通过。
 - **限制**：旋转工具未做 Blockbench 的 E 外圈屏幕空间自由旋转（当前 Euler 增量按 X/Y/Z 轴）；缩放轴手柄仍为 + 方向单箭头，未画 ± 双向；移动中心手柄是相机平面自由移而非世界 XY/XZ/YZ 三平面手柄；平面缩放用世界轴分量换算（组旋转下的立方体缩放仍按本地 from/to，与原有单轴缩放同口径）。
 
+### B5-5 落盘说明（`alpha.74`）
+
+- **纯逻辑**（`src/model/screenSelect.js`）：`pointInPolygon(pt, polygon)`（奇偶规则、边界算命中）、`rectPolygonOverlap(rect, polygon)`（矩形四角入多边形 / 多边形点入矩形 / 边相交三段判定）、`lassoSelectCubes(doc, info, w, h, polygon)`（可见立方体投影 AABB 与套索多边形相交即选，按 outliner 顺序去重、跳 hidden；少于 3 点/退化点返回空）、`combineSelection(current, hits, mode)`（replace 替换 / add 并集保留原顺序追加去重 / subtract 差集）。
+- **UI（`src/ui/ModelStudio.jsx` + `src/styles.css`）**：
+  - 选择工具下空白处 **Ctrl/Cmd+拖拽** 仍为矩形框选（replace）；**Ctrl/Cmd+Shift+拖拽** 为加选（add，实时框变绿）；**Ctrl/Cmd+Alt+拖拽** 为减选（subtract，实时框变红且不再触发 Alt 旋转相机）；松手时把命中结果与拖拽开始时的选择集合 `combineSelection` 合并，保留现有选择顺序，加选时主选落到最后新命中。
+  - 工具栏选择工具旁新增 **套索** 切换按钮（`Lasso` 图标）；激活时选择工具的 Ctrl/Cmd+拖空白改为自由套索：拖拽中累积屏幕点（间距 ≥2px）渲染 `.model-lasso` 虚线半透明多边形（z-index 6，pointer-events none），按同样 Shift/Alt 规则加选/减选；松手把最终点并入后用 `lassoSelectCubes` 判定，隐藏并清空折线；模式状态存 `SESSION.marqueeMode`，`__modelHost.marqueeMode()/setMarqueeMode()` 可查可切。
+  - 套索/框选只改选择，不改文档、不污染撤销栈；`hideMarquee` 同时隐藏矩形框与套索。
+- **回归**：`scripts/model-b5-test.mjs` 扩到 182 断言（点在多边形内/边界/凹口、AABB-多边形相交、套索命中/外离/擦角/少于 3 点/退化/隐藏、`combineSelection` 三模式）；新增 `scripts/model-b5-5-ui-check.mjs`（`npm run model:b5-5-ui`）：真鼠标验证 Ctrl 框选替换、Ctrl+Shift 框选加选（实时框 add 标记）、Ctrl+Alt 框选减选（不旋转相机）、套索切换与实时多边形（25 点）/替换/加选/减选/清空、切回矩形、不污染撤销栈；截图 `out/model-b5-5-lasso.png`、`out/model-b5-5-box-add.png`；旧 `model:ui` / `model:b4-ui` / `model:b5-ui` / `model:b5-2-ui` / `model:b5-3-ui` / `model:b5-4-ui` 全过；`test:node` 48/48 组通过。
+- **限制**：套索/框选都按立方体投影屏幕 AABB 判定（非逐像素轮廓），被遮挡立方体只要可见（`hidden` 标志跳过）仍可能被选中；套索不自动平滑/闭合少于 2px 的细节；仍仅选立方体，不支持多组选择；无触屏长按套索。
+
 ### B5 · 收口
 
 - 文档：`docs/MODELDOC.zh-CN.md`（schema + 编解码规则）、`docs/STRUCT-EDIT.zh-CN.md`、`docs/ENTITY-MODEL.zh-CN.md`（中英各一份）。
@@ -397,7 +407,7 @@ npm run model:render-test # node scripts/model-render-test.mjs（148 断言）
 npm run model:edit-test   # node scripts/model-edit-test.mjs（124 断言）
 npm run entity:model-test # node scripts/entity-model-test.mjs（705 断言）
 npm run model:b4-test     # 310 断言
-npm run model:b5-test     # 162 断言（组树/多选变换/缓存/屏幕框选/枢轴吸附/批量排序/旋转弧与平面缩放数学）
+npm run model:b5-test     # 182 断言（组树/多选变换/缓存/屏幕框选/枢轴吸附/批量排序/旋转弧与平面缩放数学/套索与集合合并）
 npm run test:node         # 48 组，含 model-doc / model-render / model-edit / model-b4 / model-b5 / entity-model
 npm run build
 npm run model:ui          # puppeteer 真鼠标回归 + out/model-studio.png（需先 build）
@@ -406,5 +416,6 @@ npm run model:b5-ui       # B5 浏览器回归 + out/model-b5.png（需先 build
 npm run model:b5-2-ui     # B5-2 三轴手柄/框选/吸附回归 + out/model-b5-2.png（需先 build）
 npm run model:b5-3-ui     # B5-3 大纲改名/右键菜单/多选拖放回归 + out/model-b5-3.png（需先 build）
 npm run model:b5-4-ui     # B5-4 旋转弧/缩放平面/中心手柄回归 + out/model-b5-4-*.png（需先 build）
+npm run model:b5-5-ui     # B5-5 套索/框选增删回归 + out/model-b5-5-*.png（需先 build）
 npm run entity:model-ui   # puppeteer 真鼠标回归 + out/entity-model.png（需先 build）
 ```

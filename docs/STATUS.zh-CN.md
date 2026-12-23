@@ -399,7 +399,7 @@ Blockbench v5.2.4 官方仓库调研与分阶段路线写在 `docs/MODELSTUDIO.z
 （`mccs:model@1` 文档工厂 / 归一化、box UV、ZYX 旋转、rescale、角点）、`src/model/bbmodel.js`
 （`.bbmodel` 5.0 读写 + 4.x 内联组）、`src/model/javaModel.js`（`java_block` 26.4 默认，含 26.3+
 `shade_direction_override` 与 1.21.11+ 多轴旋转）；`scripts/model-doc-test.mjs` 进 `npm run test:node`（`model-doc`）。
-B1（结构工作区，附件 P0）已落盘（`alpha.66`，见 `docs/STRUCT-EDIT.zh-CN.md` 与下节）；B2（模型工作区，P1）已落盘（`alpha.67`，见文末「十四」与 `docs/MODELSTUDIO.zh-CN.md` 的 B2 落盘说明）；B3（实体骨骼与动画，P2）已落盘（`alpha.68`，见「十五」与 `docs/ENTITY-MODEL.zh-CN.md`）；B4（进阶）也已落盘（`alpha.69`，见「十六」）；B5-1 组树与变换也已落盘（`alpha.70`，见「十七」）；B5-2 三轴手柄/框选/枢轴吸附已落盘（`alpha.71`，见「十八」）；B5-3 大纲交互补齐已落盘（`alpha.72`，见「十九」）；B5-4 旋转半圆弧/缩放平面/中心手柄已落盘（`alpha.73`，见「二十」），后续按 Blockbench 差异补齐推进。
+B1（结构工作区，附件 P0）已落盘（`alpha.66`，见 `docs/STRUCT-EDIT.zh-CN.md` 与下节）；B2（模型工作区，P1）已落盘（`alpha.67`，见文末「十四」与 `docs/MODELSTUDIO.zh-CN.md` 的 B2 落盘说明）；B3（实体骨骼与动画，P2）已落盘（`alpha.68`，见「十五」与 `docs/ENTITY-MODEL.zh-CN.md`）；B4（进阶）也已落盘（`alpha.69`，见「十六」）；B5-1 组树与变换也已落盘（`alpha.70`，见「十七」）；B5-2 三轴手柄/框选/枢轴吸附已落盘（`alpha.71`，见「十八」）；B5-3 大纲交互补齐已落盘（`alpha.72`，见「十九」）；B5-4 旋转半圆弧/缩放平面/中心手柄已落盘（`alpha.73`，见「二十」）；B5-5 自由套索/框选增删已落盘（`alpha.74`，见「二十一」），后续按 Blockbench 差异补齐推进。
 
 ## 十三、ModelStudio B1（结构工作区可编辑，已落盘）
 
@@ -465,4 +465,11 @@ B1（结构工作区，附件 P0）已落盘（`alpha.66`，见 `docs/STRUCT-EDI
 - UI（`src/ui/ModelStudio.jsx` + `src/styles.css`）：旋转工具显示 X/Y/Z 3 条朝相机半圆弧（32 段、16px 透明 hit 弧），拖弧射线与旋转平面求交累计绕轴角度（Shift 15°）；缩放工具新增 XY/XZ/YZ 平面手柄（投影四边形，拖拽按射线平面交点世界位移同时缩放两轴，Shift 0.1）+ 中心手柄三轴等比；移动工具中心手柄相机朝向平面自由平移；`.model-gizmo` z-index 5 高于金色枢轴点，`__modelHost.gizmoScreen()` 增 rings/planes/center/pivot/worldBaseLen。
 - 回归：`model-b5-test` 162 断言；`model-b5-2-ui` 旋转段升级为真鼠标拖半圆弧；新增 `scripts/model-b5-4-ui-check.mjs`（`npm run model:b5-4-ui`）验证旋转弧/撤销、XY 平面双轴缩放/撤销、中心等比/撤销、移动中心平面/撤销，截图 `out/model-b5-4-rotate.png`、`out/model-b5-4-scale.png`；旧 `model:ui`、`model:b4-ui`、`model:b5-ui`、`model:b5-3-ui` 全过；`test:node` 48/48 通过。
 - 限制：无旋转 E 外圈屏幕自由旋转；缩放轴柄仍单侧 +；移动中心为相机平面非世界三平面；平面缩放按世界轴分量换算（组旋转下仍按本地 from/to，同原单轴口径）。
+
+## 二十一、ModelStudio B5-5（自由套索 / 框选增删，已落盘 `alpha.74`）
+
+- 纯逻辑 `src/model/screenSelect.js` 新增 `pointInPolygon`（奇偶规则+边界）、`rectPolygonOverlap`（角点/点/边相交）、`lassoSelectCubes`（投影 AABB 与套索多边形相交即选、跳 hidden、按 outliner 顺序）、`combineSelection`（replace / add / subtract）；纯测试扩到 182 断言。
+- UI（`src/ui/ModelStudio.jsx` + `src/styles.css`）：选择工具 Ctrl/Cmd+拖空白矩形框选；加 Shift 为加选（绿框）、加 Alt 为减选（红框且绕开 Alt 旋转分支）；工具栏新增套索切换按钮，激活后在空白拖拽生成 `.model-lasso` 实时半透明虚线多边形，松手用 `lassoSelectCubes` + `combineSelection` 提交选择；`SESSION.marqueeMode` 与 `__modelHost.marqueeMode()/setMarqueeMode` 持久化；套索/框选不改文档、不入撤销栈。
+- 回归：`model-b5-test` 182 断言；新增 `scripts/model-b5-5-ui-check.mjs`（`npm run model:b5-5-ui`）真鼠标验证框选替换/加选/减选与相机不动、套索切换/实时 25 点/替换/加选/减选/清空/切回、不污染撤销栈，截图 `out/model-b5-5-lasso.png`、`out/model-b5-5-box-add.png`；旧 `model:ui`、`model:b4-ui`、`model:b5-ui`、`model:b5-2-ui`、`model:b5-3-ui`、`model:b5-4-ui` 全过；`test:node` 48/48 通过。
+- 限制：按屏幕 AABB 判定（非逐像素轮廓），遮挡可见立方体也可能命中；仍只选立方体、不支持多组选择。
 
