@@ -28,6 +28,7 @@ import {
   normalizeTexture,
   outlinerCubes,
 } from './doc.js';
+import { exportDisplay } from './display.js';
 
 /* 数字点分版本比较：'26.4' vs '1.21.11' → 1；'26.3' vs '26.4' → -1 */
 export function compareVersion(a, b) {
@@ -168,7 +169,8 @@ export function toJavaBlockModel(doc, options = {}) {
   if (texCount) blockmodel.textures = textures;
   if (elements.length) blockmodel.elements = elements;
   if (options.frontGuiLight) blockmodel.gui_light = 'front';
-  if (Object.keys(model.display).length) blockmodel.display = model.display;
+  const display = exportDisplay(model.display);
+  if (Object.keys(display).length) blockmodel.display = display;
   return blockmodel;
 }
 

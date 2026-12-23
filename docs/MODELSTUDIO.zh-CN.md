@@ -1,6 +1,6 @@
 # ModelStudio 锚点：按 Blockbench 官方仓库分阶段补齐建模能力
 
-状态：**B3 实体骨骼与动画完成**（`26.2.0-alpha.68`）。写于 2026-12-22，基线 `26.2.0-alpha.65`。
+状态：**B4 进阶完成**（`26.2.0-alpha.69`）。写于 2026-12-22，基线 `26.2.0-alpha.65`；Blockbench 源码差异对照见 `docs/BLOCKBENCH-PARITY.zh-CN.md`。
 
 B0 已落地：
 
@@ -15,6 +15,10 @@ B2 已落地（`alpha.67`）：`src/model/{transform,mesh,pick,render,edit,expor
 B3 已落地（`alpha.68`）：`src/entity/{presetToDoc,modelMesh,docAnim,docEdit,exportMcse}.js`，`EntityView` 本体改为消费 ModelDoc，
 Entity 工作区新增骨架树/枢轴拖拽/关键帧时间线；`entity-model`（705 断言）进 `test:node`，`npm run entity:model-ui` 浏览器回归并出图 `out/entity-model.png`；
 细节见 `docs/ENTITY-MODEL.zh-CN.md`。
+
+B4 已落地（`alpha.69`）：`src/model/{png,tint,texAnim,display,mirror,samples,deepLink}.js` + ModelStudio 贴图动画/展示/镜像/tint 控件；
+`model-b4`（310 断言）进 `test:node`，`npm run model:b4-ui` 浏览器回归并出 `out/model-b4*.png`；
+功能面与行为面的 Blockbench v5.2.4 差异对照见 `docs/BLOCKBENCH-PARITY.zh-CN.md`。
 
 ModelStudio 是把 MCCamStudio 从「看模型 / 摆方块」推进到「做模型」的建模线：自定义方块与物品模型、
 实体骨架与关键帧动画、`.bbmodel` 互通、按 MCSE 26.4.1 的出口打包。本文件记录 Blockbench 官方仓库的
@@ -192,7 +196,7 @@ MCCamStudio 不打算模仿 Blockbench 的界面，但必须对齐它的**数据
 | B1 | 结构工作区：NBT 写入器、`structDoc`、编辑操作、视口拾取编辑、导出 `.nbt`（DataVersion 5141） | P0 | **完成**（`alpha.66`） |
 | B2 | 模型工作区：ModelDoc 渲染 + 立方体建模工具 + 逐面/box UV 编辑 + 贴图管理 + 资源包导出 + `.bbmodel` 导入导出 | P1 | **完成**（`alpha.67`） |
 | B3 | 实体骨骼与动画：`presetToDoc`、通用骨架网格、Outliner 树 / pivot 编辑、时间线关键帧、MCSE Java 模型类与动画表导出（display 模式留 B4） | P2 | **完成**（`alpha.68`） |
-| B4 | 进阶：多档分辨率、tintindex 预览、镜像建模、贴图动画（mcmeta）、完整资源包（`pack.mcmeta`）、深链 `?model=` | P3 | 待做 |
+| B4 | 进阶：多档分辨率、tintindex 预览、镜像建模、display 展示槽、贴图动画（mcmeta）、样本库、深链 `?model=` | P3 | **完成**（`alpha.69`） |
 | B5 | 收口：文档双语、性能（大模型网格缓存）、与 ItemStudio/CubeStudio/EntityStudio 的入口合并 | P3 | 待做 |
 
 ### B1 · 结构工作区（P0，已完成，`alpha.66`）
@@ -297,6 +301,23 @@ MCCamStudio 不打算模仿 Blockbench 的界面，但必须对齐它的**数据
 - 完整资源包：`pack.mcmeta`、`atlases` 不需要改（26.4.1 的 `blocks.json` directory source 已覆盖 `block/`、`item/` 前缀）。
 - 深链与样本：`?model=`、模型样本库（门、灯、栅栏柱、盔甲架式多层盒）。
 
+### B4 落盘说明（`alpha.69`）
+
+- **纯逻辑模块**：
+  - `src/model/doc.js`：`normalizeTexture` 新增 `frame_time/frame_interpolate/frame_order_type/frame_order/frame_width/frame_height`。
+  - `src/model/png.js`：纯 JS RGBA8 PNG 编码器（CRC32/Adler32、zlib stored 多块）→ `makePngBytes/makePngDataUrl/encodePngRGBA/bytesToBase64`。
+  - `src/model/tint.js`：8 个 `TINT_PRESETS`（草、树叶、水、红石、青金石、金、铁、铜）与 `tintColor/tintHex/tintLabel`。
+  - `src/model/texAnim.js`：按 Blockbench `frameCount` 公式现算帧数（显式 `frame_width/height` 优先）、`textureFrameInfo/isAnimatedTexture`、帧顺序解析、`animationTimeline/frameAtTime/frameSourceRect/exportFrameIndices`、mcmeta 生成/解析（支持 `index:time` 帧时长覆盖与 `interpolate`）。
+  - `src/model/display.js`：10 槽位 `DISPLAY_SLOTS`、`normalizeDisplaySlot`（负 scale→mirror+abs）、`exportDisplay`（默认省略/负 scale 写回/枢轴非零写出/未知槽清洗）、`rotationMatrixXYZ`、左右手预览变换（左槽 rotation.y/z 与 translation.x 取反）。
+  - `src/model/mirror.js`：Blockbench `Cube.flip`/`flipNameOnAxis`/`getMirroredElement` 语义的 `flipCube/findMirrorCube/findCounterpartForMirror/mirrorModelCube`；显式镜像按钮、UV 也镜像（默认开，关时 counterpart 沿用自己 UV）、左右名字兜底、居中 cube 有 counterpart 时删除。
+  - `src/model/samples.js`：4 个内置样本（橡木门 6 盒 16×32、路灯 4 盒、栅栏柱 3 盒、盔甲架 11 盒），贴图用 `png.js` 现生成。
+  - `src/model/deepLink.js`：`?model=`/`?sample=` 样本或 URL 拉取，自动识别 `.bbmodel` / Java model / `mccs:model@1`。
+  - `mesh.js`/`render.js`：`buildModelMesh` 支持 `tintPalette`（按 tint 拆 `tex|tint:n` 层）与 `displaySlot`；FS 加 `uTint`；`cubeOutline/modelBounds` 透传 display。
+  - `bbmodel.js`/`javaModel.js`/`exportPack.js`：写帧动画字段、`exportDisplay` 清洗、资源包写 `.png.mcmeta` 并更新 README。
+- **UI**：头部样本下拉；左轨贴图动画区（帧数/单帧尺寸/frametime/插值/顺序/播放暂停/custom 帧序/导入 mcmeta）；右栏「展示」区（槽位下拉、rotation/translation/scale、mirror X/Y/Z、重置）与顶点镜像按钮 + UV 也镜像；面面板 tintindex 数字 + 色块 + 预设下拉；深链首屏自动进模型工作区；display 模式画布只读并显示角标；动画贴图 ~30fps 刷新。
+- **回归**：`scripts/model-b4-test.mjs`（310 断言）、`scripts/model-b4-ui-check.mjs`（`npm run model:b4-ui`，真实 DOM/文件上传/WebGL2 像素校验）全部通过；`test:node` 47/47；旧 `model:ui`、`ui:audit`、`ui:assert` 全过；出图 `out/model-b4.png` / `model-b4-display.png` / `model-b4-anim.png`。
+- **限制**：镜像只做 X 轴、显式按钮非实时、不镜像父组；display 预览无原版预设/场景参考物/GUI 正交裁切/`fit_to_frame`/枢轴字段 UI；tint 用固定 8 色近似而非生物群系 colormap；帧数推断不按贴图 UV 宽高比校正（与 Blockbench 有边界差异）；mcmeta 预览把 `interpolate` 与逐帧 `time` 按 Minecraft 语义解释（Blockbench flipbook 预览为离散帧且忽略 `index:time` 时间），详见 `docs/BLOCKBENCH-PARITY.zh-CN.md`。
+
 ### B5 · 收口
 
 - 文档：`docs/MODELDOC.zh-CN.md`（schema + 编解码规则）、`docs/STRUCT-EDIT.zh-CN.md`、`docs/ENTITY-MODEL.zh-CN.md`（中英各一份）。
@@ -325,8 +346,10 @@ npm run model:test        # node scripts/model-doc-test.mjs
 npm run model:render-test # node scripts/model-render-test.mjs（148 断言）
 npm run model:edit-test   # node scripts/model-edit-test.mjs（124 断言）
 npm run entity:model-test # node scripts/entity-model-test.mjs（705 断言）
-npm run test:node         # 46 组，含 model-doc / model-render / model-edit / entity-model
+npm run model:b4-test     # 310 断言
+npm run test:node         # 47 组，含 model-doc / model-render / model-edit / model-b4 / entity-model
 npm run build
 npm run model:ui          # puppeteer 真鼠标回归 + out/model-studio.png（需先 build）
+npm run model:b4-ui       # B4 浏览器回归 + out/model-b4*.png（需先 build）
 npm run entity:model-ui   # puppeteer 真鼠标回归 + out/entity-model.png（需先 build）
 ```

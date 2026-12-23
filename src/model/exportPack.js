@@ -15,6 +15,7 @@ import { zipStore, safeName } from '../item/pack.js';
 import { toJavaBlockModel } from './javaModel.js';
 import { toBBModel } from './bbmodel.js';
 import { outlinerCubes } from './doc.js';
+import { textureMcmeta } from './texAnim.js';
 
 const enc = new TextEncoder();
 const PNG_SIG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
@@ -120,6 +121,8 @@ export function buildModelPack(doc, opts = {}) {
       return;
     }
     put(`assets/${ns}/textures/${kind}/${texFiles[i]}.png`, decoded.bytes);
+    const mc = textureMcmeta(t, doc.resolution);
+    if (mc) putJson(`assets/${ns}/textures/${kind}/${texFiles[i]}.png.mcmeta`, mc);
   });
 
   if (!outlinerCubes(doc).length) warnings.push('模型里没有立方体（只导出 parent/贴图定义）');
@@ -145,6 +148,7 @@ export function buildModelPack(doc, opts = {}) {
     kind === 'block'
       ? `方块状态：assets/${ns}/blockstates/${name}.json（variants=${rotations}）`
       : `物品模型：assets/${ns}/models/item/${name}.json`,
+    '贴图帧动画：帧数>1 的贴图在 PNG 旁写同名 .png.mcmeta（frametime/interpolate/frames，同 Java 资源包格式）',
     '',
     '把模型套到已有物品上：',
     `  /give @s <物品>[minecraft:item_model="${ns}:${kind}/${name}"]`,

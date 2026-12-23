@@ -399,7 +399,7 @@ Blockbench v5.2.4 官方仓库调研与分阶段路线写在 `docs/MODELSTUDIO.z
 （`mccs:model@1` 文档工厂 / 归一化、box UV、ZYX 旋转、rescale、角点）、`src/model/bbmodel.js`
 （`.bbmodel` 5.0 读写 + 4.x 内联组）、`src/model/javaModel.js`（`java_block` 26.4 默认，含 26.3+
 `shade_direction_override` 与 1.21.11+ 多轴旋转）；`scripts/model-doc-test.mjs` 进 `npm run test:node`（`model-doc`）。
-B1（结构工作区，附件 P0）已落盘（`alpha.66`，见 `docs/STRUCT-EDIT.zh-CN.md` 与下节）；B2（模型工作区，P1）已落盘（`alpha.67`，见文末「十四」与 `docs/MODELSTUDIO.zh-CN.md` 的 B2 落盘说明）；B3（实体骨骼与动画，P2）已落盘（`alpha.68`，见「十五」与 `docs/ENTITY-MODEL.zh-CN.md`）；下一批按 B4 → B5 推进。
+B1（结构工作区，附件 P0）已落盘（`alpha.66`，见 `docs/STRUCT-EDIT.zh-CN.md` 与下节）；B2（模型工作区，P1）已落盘（`alpha.67`，见文末「十四」与 `docs/MODELSTUDIO.zh-CN.md` 的 B2 落盘说明）；B3（实体骨骼与动画，P2）已落盘（`alpha.68`，见「十五」与 `docs/ENTITY-MODEL.zh-CN.md`）；B4（进阶）也已落盘（`alpha.69`，见「十六」），下一批按 B5 → Blockbench 差异补齐推进。
 
 ## 十三、ModelStudio B1（结构工作区可编辑，已落盘）
 
@@ -430,3 +430,10 @@ B1（结构工作区，附件 P0）已落盘（`alpha.66`，见 `docs/STRUCT-EDI
 - `src/ui/Entity.jsx`：顶栏「编辑」；右栏骨架树（组/盒、拖放改父子、拖「根」回根、可见性、重命名、增删、pivot/rotation/from/to 数字字段、可见/导出/锁定/镜像 UV）；画布金色 pivot 手柄拖动（相机平面）；底部时间线（播放/暂停、动画下拉、loop、时长、三通道关键帧菱形、点击拨时间、+ 加帧、插值/XYZ/删除、新建动画）；导出 `.bbmodel` 与 MCSE；`window.__entityEdit` 调试钩子。
 - `src/entity/exportMcse.js`：`exportEntityJavaClass`（ModelPart/PartDefinition/PartPose/CubeListBuilder，UV 盒尺寸反推 + inflate/mirror + `_r` 子骨骼）、`exportAnimationTable`（`sails:entity_animation@1`）、`buildEntityMcsePack`（pack.mcmeta + 贴图 PNG + 动画 JSON + Java 源码 + patch-lines + README，zipStore）。
 - 回归：`scripts/entity-model-test.mjs` 705 断言进 `test:node`（46/46 通过）；`scripts/entity-model-ui-check.mjs`（`npm run entity:model-ui`）真鼠标回归通过并出图 `out/entity-model.png`；`ui:audit` 全部合规；`ui:assert` 全部通过。
+
+## 十六、ModelStudio B4（进阶，已落盘 `alpha.69`）
+
+- 纯逻辑新增 `src/model/png.js`（RGBA8 PNG 编码器）、`tint.js`（8 色 tint 预设）、`texAnim.js`（帧数/帧序/mcmeta）、`display.js`（10 槽 display 往返与预览矩阵）、`mirror.js`（Blockbench `flipCube` / 镜像配对，支持左右命名兜底）、`samples.js`（门/路灯/栅栏/盔甲架 4 样本）、`deepLink.js`（`?model=`/`?sample=`）；`doc/mesh/render/bbmodel/javaModel/exportPack` 接入帧字段、tint 分层、display 变换与 `.png.mcmeta`。
+- UI（`src/ui/ModelStudio.jsx`）：头部样本下拉与动态分辨率选项；左轨贴图动画（帧数/单帧尺寸/frametime/插值/loop·backwards·back_and_forth·custom/播放暂停/导 mcmeta）；右栏「展示」槽位与 rotation·translation·scale·mirror·重置；立方体镜像 X + UV 也镜像（默认开，同 Blockbench `mirror_uv`）；面 tintindex 选择器与色块；display 只读模式角标与 `focusAll` 重新取景；深链首屏进「模型」并加载。
+- 差异报告：`docs/BLOCKBENCH-PARITY.zh-CN.md` 逐项对照 Blockbench v5.2.4 功能面与行为面（镜像触发/父子层级、display 场景参考与 `fit_to_frame`、mcmeta 帧数推断/插值/逐帧时间、tint 染色属扩展、贴图工具/UV 面板/动画系统差距等），并给出后续优先级。
+- 回归：`model-b4-test` 310 断言、`test:node` 47/47 组、`model:ui` 旧回归、`model:b4-ui` 真实浏览器回归（样本/镜像/tint/4 帧动画/mcmeta 文件上传/exports/display/深链）均通过；`ui:audit`、`ui:assert` 全部合规；截图 `out/model-b4.png`、`out/model-b4-display.png`、`out/model-b4-anim.png`。

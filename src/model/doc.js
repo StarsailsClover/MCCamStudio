@@ -186,6 +186,14 @@ export function normalizeTexture(raw, resolution = { width: 16, height: 16 }) {
     uv_height: num(t.uv_height, height) || height,
     path: typeof t.path === 'string' ? t.path : '',
     particle: !!t.particle,
+    /* B4：贴图动画 / .png.mcmeta（字段名同 Blockbench Texture） */
+    frame_time: Math.max(1, int(t.frame_time, 1) || 1),
+    frame_interpolate: !!t.frame_interpolate,
+    frame_order_type: ['custom', 'loop', 'backwards', 'back_and_forth'].includes(t.frame_order_type) ? t.frame_order_type : 'loop',
+    frame_order: typeof t.frame_order === 'string' ? t.frame_order : '',
+    /* 显式 mcmeta width/height（单个帧尺寸）；0 = 按图像/工程分辨率推导 */
+    frame_width: Math.max(0, num(t.frame_width, 0) || 0),
+    frame_height: Math.max(0, num(t.frame_height, 0) || 0),
   };
 }
 

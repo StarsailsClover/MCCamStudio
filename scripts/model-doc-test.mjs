@@ -439,7 +439,8 @@ const jpo = toJavaBlockModel(jp);
 assert.equal(jpo.parent, 'minecraft:block/block');
 assert.equal(jpo.credit, 'x');
 assert.equal(jpo.ambientocclusion, false);
-assert.deepEqual(jpo.display, jp.display);
+assert.deepEqual(jpo.display, { gui: { rotation: [30, 45, 0], scale: [0.625, 0.625, 0.625] } });
+assert.deepEqual(jp.display, { gui: { rotation: [30, 45, 0], translation: [0, 0, 0], scale: [0.625, 0.625, 0.625] } }, '读入时原样保留');
 assert.deepEqual(jpo.textures, { particle: 'block/stone' }, '无立方体 + 有 parent：粒子贴图保留');
 
 /* face uv 换算带分辨率：32×16 时 u 减半 v 不变；resolution 非 16×16 必须写 texture_size */

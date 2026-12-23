@@ -68,11 +68,12 @@ const FS_MESH = `#version 300 es
 precision highp float;
 in vec2 vUv; in float vShade;
 uniform sampler2D uTex;
+uniform vec3 uTint;
 out vec4 o;
 void main(){
   vec4 c = texture(uTex, vUv);
   if (c.a < 0.02) discard;
-  o = vec4(c.rgb * vShade, c.a);
+  o = vec4(c.rgb * vShade * uTint, c.a);
 }`;
 
 const VS_LINE = `#version 300 es
@@ -123,6 +124,7 @@ export class ModelRenderer {
     this.uMesh = {
       vp: gl.getUniformLocation(this.progMesh, 'uVP'),
       tex: gl.getUniformLocation(this.progMesh, 'uTex'),
+      tint: gl.getUniformLocation(this.progMesh, 'uTint'),
     };
     this.uLine = {
       vp: gl.getUniformLocation(this.progLine, 'uVP'),
@@ -137,7 +139,8 @@ export class ModelRenderer {
     this.mesh = null;
   }
 
-  /* mesh.layers: [{ key, data }]；imageMap: Map key → CanvasImageSource（缺省用棋盘格） */
+  /* mesh.layers: [{ key, texKey?, tint?, data }]；imageMap: Map key → CanvasImageSource（缺省用棋盘格）
+   * tint 图层（key=`uuid|tint:i`）先按 key 找帧动画 canvas，再按 texKey 找原贴图；没染色保持老行为。 */
   setMesh(mesh, imageMap) {
     const gl = this.gl;
     for (const l of this.layers) { gl.deleteVertexArray(l.vao); gl.deleteBuffer(l.vbo); }
@@ -146,8 +149,9 @@ export class ModelRenderer {
     if (!mesh) return;
     for (const layer of mesh.layers) {
       if (!layer.data || !layer.data.length) continue;
-      const src = (imageMap && imageMap.get(layer.key)) || this.checker;
+      const src = (imageMap && (imageMap.get(layer.key) || (layer.texKey && imageMap.get(layer.texKey)))) || this.checker;
       const tex = this._texture(layer.key, src);
+      const tint = Array.isArray(layer.tint) && layer.tint.length === 3 ? layer.tint.map((v) => Math.max(0, Math.min(1, Number(v) || 0))) : [1, 1, 1];
       const vao = gl.createVertexArray();
       const vbo = gl.createBuffer();
       gl.bindVertexArray(vao);
@@ -161,7 +165,7 @@ export class ModelRenderer {
       gl.enableVertexAttribArray(aUv); gl.vertexAttribPointer(aUv, 2, gl.FLOAT, false, stride, 12);
       gl.enableVertexAttribArray(aShade); gl.vertexAttribPointer(aShade, 1, gl.FLOAT, false, stride, 20);
       gl.bindVertexArray(null);
-      this.layers.push({ key: layer.key, vao, vbo, count: layer.data.length / VERTEX_STRIDE, tex });
+      this.layers.push({ key: layer.key, vao, vbo, count: layer.data.length / VERTEX_STRIDE, tex, tint });
     }
   }
 
@@ -216,6 +220,7 @@ export class ModelRenderer {
     gl.uniform1i(this.uMesh.tex, 0);
     gl.activeTexture(gl.TEXTURE0);
     for (const l of this.layers) {
+      gl.uniform3fv(this.uMesh.tint, l.tint);
       gl.bindTexture(gl.TEXTURE_2D, l.tex);
       gl.bindVertexArray(l.vao);
       gl.drawArrays(gl.TRIANGLES, 0, l.count);

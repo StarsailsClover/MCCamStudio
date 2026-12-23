@@ -20,6 +20,7 @@ import {
   normalizeTexture,
   newUuid,
 } from './doc.js';
+import { exportDisplay } from './display.js';
 
 export const BBMODEL_FORMAT_VERSION = '5.0';
 
@@ -232,6 +233,13 @@ export function toBBModel(doc, options = {}) {
     if (t.path) o.path = t.path;
     if (t.source) o.source = t.source;
     if (t.particle) o.particle = true;
+    /* B4：贴图帧动画属性（同 Blockbench Texture 的 properties；默认值不写） */
+    if (t.frame_time !== 1) o.frame_time = t.frame_time;
+    if (t.frame_interpolate) o.frame_interpolate = true;
+    if (t.frame_order_type !== 'loop') o.frame_order_type = t.frame_order_type;
+    if (t.frame_order) o.frame_order = t.frame_order;
+    if (t.frame_width) o.frame_width = t.frame_width;
+    if (t.frame_height) o.frame_height = t.frame_height;
     return o;
   });
 
@@ -262,7 +270,8 @@ export function toBBModel(doc, options = {}) {
     textures,
   };
   if (animations.length) out.animations = animations;
-  if (Object.keys(model.display).length) out.display = model.display;
+  const display = exportDisplay(model.display);
+  if (Object.keys(display).length) out.display = display;
   if (model.parent) out.parent = model.parent;
   if (model.credit) out.credit = model.credit;
   if (model.ambientocclusion === false) out.ambientocclusion = false;

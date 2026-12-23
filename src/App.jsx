@@ -30,6 +30,13 @@ import ContextMenu from './ui/ContextMenu.jsx';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const fovFromLens = (mm) => 2 * Math.atan(13.5 / mm);
+/* 模型深链（?model=... / ?sample=...）首屏直接落在「模型」工作区，由 ModelStudio 挂载后加载 */
+const INITIAL_WORKSPACE = (() => {
+  try {
+    const sp = new URLSearchParams(location.search);
+    return sp.get('model') || sp.get('sample') ? '模型' : '布局';
+  } catch { return '布局'; }
+})();
 
 /* 镜头求值：轨道参数 → 注视点 / 眼位
  * pan 是屏幕平面的世界位移（右 / 上两个方向），所以必须先有 az/el 才能落成世界坐标——
@@ -99,8 +106,8 @@ export default function App() {
   /* 接缝预演：非空时播放只在 [from,to] 帧之间循环，不动 shot.range */
   const [seamLoop, setSeamLoop] = useState(null);
   const [ui, setUi] = useState({
-    workspace: '布局',
-    tree: workspaceTree('布局'),
+    workspace: INITIAL_WORKSPACE,
+    tree: workspaceTree(INITIAL_WORKSPACE),
     maxId: null,
     propsTab: 'render',
     mode: '物体模式',

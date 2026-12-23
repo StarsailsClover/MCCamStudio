@@ -12,7 +12,7 @@ import { AreaHeader } from './AreaTree.jsx';
 import { IconButton, NumberField, Toggle } from './widgets.jsx';
 import {
   Download, Upload, Focus, Undo2, Redo2, Plus, Trash2, Copy, Pencil, Image as ImageIcon, Search, Ruler,
-  MousePointer2, Move3d, RotateCw, X, RefreshCw, FlipHorizontal2,
+  MousePointer2, Move3d, RotateCw, X, RefreshCw, FlipHorizontal2, Monitor, Film, Play, Pause,
 } from './icons.jsx';
 import { loadAssets } from '../assets/blocks.js';
 import {
@@ -30,6 +30,16 @@ import { rayCubes } from '../model/pick.js';
 import { ModelRenderer, modelCamera, cameraRay } from '../model/render.js';
 import { buildModelPack, exportBBModelText, dataUrlToBytes, isPngBytes } from '../model/exportPack.js';
 import { safeName } from '../item/pack.js';
+import { listSamples, sampleModel } from '../model/samples.js';
+import { hasModelQuery, loadModelFromQuery } from '../model/deepLink.js';
+import { mirrorModelCube } from '../model/mirror.js';
+import {
+  DISPLAY_SLOTS, DISPLAY_SLOT_LABELS, getDisplaySlot, patchDisplay,
+} from '../model/display.js';
+import {
+  textureFrameInfo, frameSourceRect, parseTextureMcmeta, isAnimatedTexture,
+} from '../model/texAnim.js';
+import { TINT_PRESETS, tintHex, tintLabel } from '../model/tint.js';
 
 const FACE_LABEL = { north: '北', east: '东', south: '南', west: '西', up: '上', down: '下' };
 const FACE_ROT = [0, 90, 180, 270];
@@ -40,7 +50,8 @@ const DEFAULT_CAM = { yaw: 0.62, pitch: 0.32, dist: 48, target: [8, 8, 8], ortho
 const MAX_UNDO = 60;
 
 /* 跨挂载的工作会话 */
-const SESSION = { doc: null, sel: null, face: 'north', cam: { ...DEFAULT_CAM }, tool: 'select', activeTex: null };
+const SESSION = { doc: null, sel: null, face: 'north', cam: { ...DEFAULT_CAM }, tool: 'select', activeTex: null, displaySlot: '', mirrorUV: true };
+let deepLinkHandled = false;
 
 /* 贴图解码缓存：key = uuid + source 指纹；加载完成后通知已挂载的 ModelStudio 重绘 */
 const IMG_CACHE = new Map();
@@ -59,13 +70,38 @@ function ensureTextureImage(tex) {
   }
   return entry;
 }
-function imageMapFor(doc) {
+/* 当前时间点的贴图映射：静态贴图给 HTMLImageElement；帧动画贴图画到临时 canvas
+ * （每帧新建 canvas 以触发 renderer 的 source 身份比较重新 upload；interpolate 时下一帧按 blend 叠上去）。 */
+function frameCanvasFor(tex, img, timeSec, resolution) {
+  const st = frameSourceRect(tex, timeSec, resolution);
+  const cv = document.createElement('canvas');
+  cv.width = st.frameWidth; cv.height = st.frameHeight;
+  const g = cv.getContext('2d');
+  g.imageSmoothingEnabled = false;
+  const cols = Math.max(1, Math.floor(st.width / st.frameWidth));
+  const drawFrame = (idx, alpha) => {
+    const col = cols > 1 ? idx % cols : 0;
+    const row = cols > 1 ? Math.floor(idx / cols) : idx;
+    g.globalAlpha = alpha;
+    g.drawImage(img, col * st.frameWidth, row * st.frameHeight, st.frameWidth, st.frameHeight, 0, 0, st.frameWidth, st.frameHeight);
+  };
+  drawFrame(st.frame, 1);
+  if (st.blend > 0 && st.nextFrame !== st.frame) drawFrame(st.nextFrame, Math.max(0, Math.min(1, st.blend)));
+  g.globalAlpha = 1;
+  return cv;
+}
+function imageMapFor(doc, timeSec = 0) {
   const map = new Map();
   for (const t of doc.textures || []) {
     const e = ensureTextureImage(t);
-    if (e && e.ready) map.set(t.uuid, e.img);
+    if (!e || !e.ready) continue;
+    if (isAnimatedTexture(t, doc.resolution)) map.set(t.uuid, frameCanvasFor(t, e.img, timeSec, doc.resolution));
+    else map.set(t.uuid, e.img);
   }
   return map;
+}
+function hasAnimatedTextures(doc) {
+  return (doc.textures || []).some((t) => isAnimatedTexture(t, doc.resolution));
 }
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -146,7 +182,14 @@ export default function ModelStudio({ node, ctx }) {
   const paintColorRef = useRef('#4fd6e0');
   const fileInputRef = useRef(null);
   const texInputRef = useRef(null);
+  const mcmetaInputRef = useRef(null);
   const assetsRef = useRef(null);
+  const displaySlotRef = useRef(SESSION.displaySlot || '');
+  const activeTexRef = useRef(SESSION.activeTex || null);
+  const animTimeRef = useRef(0);
+  const animOffsetRef = useRef(0);
+  const animBaseRef = useRef(0);
+  const animPausedRef = useRef(false);
 
   const initial = useMemo(() => {
     if (!SESSION.doc) {
@@ -173,6 +216,12 @@ export default function ModelStudio({ node, ctx }) {
   const [status, setStatus] = useState('');
   const [texTick, setTexTick] = useState(0);
   const [activeTex, setActiveTexState] = useState(SESSION.activeTex || null);
+  activeTexRef.current = activeTex;
+  const [displaySlot, setDisplaySlotState] = useState(SESSION.displaySlot || '');
+  displaySlotRef.current = displaySlot;
+  const [mirrorUV, setMirrorUVState] = useState(!!SESSION.mirrorUV);
+  const [animPaused, setAnimPausedState] = useState(false);
+  animPausedRef.current = animPaused;
   const [painter, setPainter] = useState(null);
   const [paintColor, setPaintColor] = useState('#4fd6e0');
   paintColorRef.current = paintColor;
@@ -246,7 +295,18 @@ export default function ModelStudio({ node, ctx }) {
   }, []);
   const setActiveTex = useCallback((uuid) => {
     SESSION.activeTex = uuid;
+    activeTexRef.current = uuid;
     setActiveTexState(uuid);
+  }, []);
+  const setDisplaySlot = useCallback((slot) => {
+    const s = slot || '';
+    SESSION.displaySlot = s;
+    displaySlotRef.current = s;
+    setDisplaySlotState(s);
+  }, []);
+  const setMirrorUV = useCallback((v) => {
+    SESSION.mirrorUV = !!v;
+    setMirrorUVState(!!v);
   }, []);
 
   /* 贴图加载完 → 触发重绘 */
@@ -270,9 +330,11 @@ export default function ModelStudio({ node, ctx }) {
     const r = rendRef.current;
     if (!r) return;
     const d = docRef.current;
-    const mesh = buildModelMesh(d);
-    r.setMesh(mesh, imageMapFor(d));
-    r.setLines(selRef.current ? cubeOutline(d, selRef.current) : null);
+    const slot = displaySlotRef.current;
+    const mesh = buildModelMesh(d, slot ? { displaySlot: slot } : {});
+    r.setMesh(mesh, imageMapFor(d, animTimeRef.current));
+    /* display 模式只读预览：不画选中线框（Blockbench 展示模式同样无编辑手柄） */
+    r.setLines(slot || !selRef.current ? null : cubeOutline(d, selRef.current));
     drawFrame();
   }, [drawFrame]);
 
@@ -295,15 +357,28 @@ export default function ModelStudio({ node, ctx }) {
     };
   }, [drawFrame, rebuild, flash]);
 
-  /* doc / 选中 / 贴图加载 → 重建网格与线框 */
+  /* doc / 选中 / 贴图加载 / 展示槽位 → 重建网格与线框 */
   useEffect(() => {
-    const r = rendRef.current;
-    if (!r) return;
-    const mesh = buildModelMesh(doc);
-    r.setMesh(mesh, imageMapFor(doc));
-    r.setLines(sel ? cubeOutline(doc, sel) : null);
-    drawFrame();
-  }, [doc, sel, texTick, drawFrame]);
+    rebuild();
+  }, [doc, sel, texTick, displaySlot, rebuild]);
+
+  /* 贴图帧动画：存在多帧贴图且未暂停时 ~30fps 推进时间并重建（只重绘贴图层，不触发 React setState） */
+  const hasAnim = useMemo(() => hasAnimatedTextures(doc), [doc]);
+  useEffect(() => {
+    if (!hasAnim || animPaused) return undefined;
+    animBaseRef.current = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+    let raf = 0;
+    let last = 0;
+    const loop = (ts) => {
+      const now = ts || (typeof performance !== 'undefined' ? performance.now() : Date.now());
+      animTimeRef.current = animOffsetRef.current + (now - animBaseRef.current) / 1000;
+      if (now - last >= 28) { last = now; rebuild(); }
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [hasAnim, animPaused, rebuild]);
+
 
   /* 选中失效兜底 */
   useEffect(() => {
@@ -320,7 +395,7 @@ export default function ModelStudio({ node, ctx }) {
       const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
       if ((e.ctrlKey || e.metaKey) && k === 'z') { if (e.shiftKey) redo(); else undo(); return; }
       if ((e.ctrlKey || e.metaKey) && k === 'y') { redo(); return; }
-      if ((k === 'Delete' || k === 'Backspace') && selRef.current) {
+      if ((k === 'Delete' || k === 'Backspace') && selRef.current && !displaySlotRef.current) {
         e.preventDefault();
         applyDoc(removeCube(docRef.current, selRef.current), { snapshot: true });
         return;
@@ -336,6 +411,8 @@ export default function ModelStudio({ node, ctx }) {
   const selCube = sel ? findCube(doc, sel) : null;
   const selFace = selCube ? selCube.faces[face] : null;
   const activeTexture = activeTex ? findTexture(doc, activeTex) : null;
+  const activeTexInfo = activeTexture ? textureFrameInfo(activeTexture, doc.resolution) : null;
+  const dispSlot = displaySlot ? getDisplaySlot(doc, displaySlot) : null;
 
   /* ── 相机 ── */
   const focusOn = useCallback((target, radius, keepAngle = true) => {
@@ -354,11 +431,18 @@ export default function ModelStudio({ node, ctx }) {
   }, [drawFrame]);
 
   const focusAll = useCallback(() => {
-    const b = modelBounds(docRef.current);
+    const slot = displaySlotRef.current;
+    const b = modelBounds(docRef.current, slot ? { displaySlot: slot } : {});
     const c = [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2];
     const rad = Math.max(4, Math.hypot(b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]) / 2);
     focusOn(c, rad);
   }, [focusOn]);
+
+  /* 切到展示槽位时按展示后的包围盒重新取景（等本周期的 rebuild 生效后再算） */
+  useEffect(() => {
+    if (!displaySlot) return;
+    focusAll();
+  }, [displaySlot, focusAll]);
 
   /* ── 视口指针 ── */
   const ptrInfo = (e) => {
@@ -376,7 +460,8 @@ export default function ModelStudio({ node, ctx }) {
     e.preventDefault();
     try { c.setPointerCapture(e.pointerId); } catch { /* 无指针捕获也能用 */ }
     const { info, ray } = ptrInfo(e);
-    const hit = rayCubes(docRef.current, ray);
+    const inDisplay = !!displaySlotRef.current;
+    const hit = inDisplay ? null : rayCubes(docRef.current, ray);
     const camStart = { ...camRef.current };
 
     if (e.button === 1 || e.button === 2 || (e.button === 0 && e.altKey)) {
@@ -384,6 +469,11 @@ export default function ModelStudio({ node, ctx }) {
       return;
     }
     if (e.button !== 0) return;
+    /* 展示模式：左键只做轨道旋转，不拾取、不移动 */
+    if (inDisplay) {
+      dragRef.current = { mode: e.shiftKey ? 'pan' : 'orbit', x: e.clientX, y: e.clientY, camStart, moved: false, clickHit: undefined };
+      return;
+    }
 
     if (hit) {
       setSel(hit.uuid);
@@ -560,6 +650,42 @@ export default function ModelStudio({ node, ctx }) {
     applyDoc(setModelBoxUV(docRef.current, on), { snapshot: true });
   };
 
+  /* ── B4：镜像建模 ── */
+  const mirrorSel = (opts = {}) => {
+    const uuid = opts.uuid || selRef.current;
+    if (!uuid) { flash('先选一个立方体'); return null; }
+    const useUV = opts.mirrorUV !== undefined ? !!opts.mirrorUV : mirrorUV;
+    const r = mirrorModelCube(docRef.current, uuid, { center: 8, mirrorUV: useUV });
+    if (!r.changed) {
+      flash(r.centered ? '居中立方体已左右对称，无需镜像' : '这个立方体无法镜像（可能已锁定）');
+      return r;
+    }
+    applyDoc(r.doc, { snapshot: true });
+    if (r.uuid) setSel(r.uuid);
+    flash(r.created ? `已创建镜像立方体 ${r.doc.elements.find((e) => e.uuid === r.uuid)?.name || ''}` : r.updated ? '已更新镜像立方体' : '已移除对称重复立方体');
+    return r;
+  };
+
+  /* ── B4：display 展示变换 ── */
+  const applyDisplayPatch = (slot, patch, coalesce) => {
+    if (!slot) return;
+    const display = patchDisplay(docRef.current.display || {}, slot, patch);
+    applyDoc(patchDoc(docRef.current, { display }), { snapshot: true, coalesce: coalesce || null });
+  };
+  const setDisplayField = (slot, key, i, v) => {
+    const cur = getDisplaySlot(docRef.current, slot);
+    const arr = cur[key].slice();
+    arr[i] = key === 'scale' ? Math.abs(v) : v;
+    applyDisplayPatch(slot, { [key]: arr }, `display:${slot}:${key}:${i}`);
+  };
+  const resetDisplaySlot = (slot) => {
+    applyDisplayPatch(slot, {
+      rotation: [0, 0, 0], translation: [0, 0, 0], scale: [1, 1, 1],
+      mirror: [false, false, false], rotation_pivot: [0, 0, 0], scale_pivot: [0, 0, 0],
+    });
+    flash(`已重置展示槽位 ${slot}`);
+  };
+
   /* ── 贴图动作 ── */
   const addTextureFlow = (init, { openPainter = false } = {}) => {
     const r = addTexture(docRef.current, init);
@@ -612,6 +738,42 @@ export default function ModelStudio({ node, ctx }) {
     applyDoc(next, { snapshot: true });
     if (activeTex === uuid) setActiveTex(next.textures[0]?.uuid || null);
     if (painter && painter.texUuid === uuid) setPainter(null);
+  };
+
+  /* ── B4：贴图帧动画 / mcmeta ── */
+  const patchActiveTex = (patch, coalesce) => {
+    const u = activeTexRef.current;
+    if (!u) return;
+    applyDoc(patchTexture(docRef.current, u, patch), { snapshot: true, coalesce: coalesce || null });
+  };
+  const applyMcmetaText = (text) => {
+    const u = activeTexRef.current;
+    if (!u) { flash('先在左轨选一张贴图'); return false; }
+    const fields = parseTextureMcmeta(text);
+    if (!fields) { flash('不是有效的 .png.mcmeta（缺少 animation 对象）', 3500); return false; }
+    const next = patchTexture(docRef.current, u, fields);
+    applyDoc(next, { snapshot: true });
+    const t = findTexture(next, u);
+    const info = textureFrameInfo(t, next.resolution);
+    flash(`已应用 mcmeta：${info.frameCount} 帧 · frametime ${t.frame_time} · ${t.frame_order_type}${t.frame_interpolate ? ' · 插值' : ''}`);
+    return true;
+  };
+  const onMcmetaFile = (file) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => applyMcmetaText(String(reader.result || ''));
+    reader.readAsText(file);
+  };
+  const toggleAnimPlay = () => {
+    if (animPaused) {
+      animOffsetRef.current = animTimeRef.current;
+      animBaseRef.current = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+      animPausedRef.current = false;
+      setAnimPausedState(false);
+    } else {
+      animPausedRef.current = true;
+      setAnimPausedState(true);
+    }
   };
 
   /* 原版贴图选择器 */
@@ -667,16 +829,17 @@ export default function ModelStudio({ node, ctx }) {
     if (!painter || !painterTex) return;
     const cv = paintRef.current;
     if (!cv) return;
-    const S = Math.max(1, Math.round(painterTex.width || 16));
-    cv.width = S; cv.height = S;
+    const W = Math.max(1, Math.round(painterTex.width || 16));
+    const H = Math.max(1, Math.round(painterTex.height || 16));
+    cv.width = W; cv.height = H;
     const g = cv.getContext('2d');
     g.imageSmoothingEnabled = false;
-    g.clearRect(0, 0, S, S);
+    g.clearRect(0, 0, W, H);
     const e = ensureTextureImage(painterTex);
-    if (e && e.ready) g.drawImage(e.img, 0, 0, S, S);
+    if (e && e.ready) g.drawImage(e.img, 0, 0, W, H);
     else if (e && !e.ready) {
       /* 等图片加载完再画一次 */
-      e.img.addEventListener('load', () => { const gg = cv.getContext('2d'); gg.imageSmoothingEnabled = false; gg.clearRect(0, 0, S, S); gg.drawImage(e.img, 0, 0, S, S); }, { once: true });
+      e.img.addEventListener('load', () => { const gg = cv.getContext('2d'); gg.imageSmoothingEnabled = false; gg.clearRect(0, 0, W, H); gg.drawImage(e.img, 0, 0, W, H); }, { once: true });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [painter?.texUuid, painterTex?.uuid, painterTex?.source]);
@@ -723,6 +886,23 @@ export default function ModelStudio({ node, ctx }) {
     flash(pack.warnings.length ? `已导出 · ${pack.warnings.length} 条提示：${pack.warnings[0]}` : `已导出 ${pack.files.length} 个文件`, pack.warnings.length ? 4500 : 2200);
   };
 
+  /* ── B4：样本加载 ── */
+  const loadSampleModel = (id) => {
+    const d = sampleModel(id);
+    if (!d) { flash(`未知样本：${id}`); return false; }
+    coalesceRef.current = { key: '', t: 0 };
+    undoRef.current.push(docRef.current);
+    if (undoRef.current.length > MAX_UNDO) undoRef.current.shift();
+    redoRef.current = [];
+    syncHist();
+    docRef.current = d; SESSION.doc = d; setDoc(d);
+    setSel(d.elements[0]?.uuid || null);
+    setActiveTex(d.textures[0]?.uuid || null);
+    setPainter(null);
+    flash(`已加载样本 ${d.name}：${d.elements.length} 个立方体`);
+    return true;
+  };
+
   const importText = (text) => {
     let next = null;
     try {
@@ -765,6 +945,24 @@ export default function ModelStudio({ node, ctx }) {
     setSel(st.sel); setActiveTex(st.tex);
   };
 
+  /* ── B4：深链 `?model=door|/x.bbmodel|https://…` / `?sample=lamp` 首次挂载加载一次 ── */
+  useEffect(() => {
+    if (deepLinkHandled || typeof window === 'undefined') return;
+    deepLinkHandled = true;
+    if (!hasModelQuery(window.location.search)) return;
+    loadModelFromQuery(window.location.search).then((res) => {
+      if (!res) return;
+      coalesceRef.current = { key: '', t: 0 };
+      undoRef.current = []; redoRef.current = []; syncHist();
+      docRef.current = res.doc; SESSION.doc = res.doc; setDoc(res.doc);
+      setSel(res.doc.elements[0]?.uuid || null);
+      setActiveTex(res.doc.textures[0]?.uuid || null);
+      setPainter(null);
+      setDisplaySlotState(''); displaySlotRef.current = ''; SESSION.displaySlot = '';
+      flash(`深链加载：${res.source.label}`);
+    }).catch((e) => flash('深链加载失败：' + e.message, 4500));
+  }, [flash, setSel, setActiveTex, syncHist]);
+
   /* 调试钩子（无头脚本用） */
   useEffect(() => {
     window.__modelHost = {
@@ -790,7 +988,25 @@ export default function ModelStudio({ node, ctx }) {
         return { files: p.files, warnings: p.warnings, namespace: p.namespace, name: p.name, size: p.zip.length, b64: bytesToB64(p.zip), patchLines: p.patchLines };
       },
       mesh: () => { try { return buildModelMesh(docRef.current).quads; } catch { return []; } },
+      meshInfo: () => {
+        const slot = displaySlotRef.current;
+        const m = buildModelMesh(docRef.current, slot ? { displaySlot: slot } : {});
+        return { quads: m.quads, layers: m.layers.map((l) => ({ key: l.key, tint: l.tint, texKey: l.texKey })), bounds: m.bounds, displaySlot: m.displaySlot };
+      },
       canvasUrl: () => canvasRef.current?.toDataURL('image/png') || '',
+      /* B4 调试入口 */
+      displaySlot: () => displaySlotRef.current || '',
+      setDisplaySlot,
+      display: () => (displaySlotRef.current ? getDisplaySlot(docRef.current, displaySlotRef.current) : null),
+      setDisplay: (slot, patch) => { const display = patchDisplay(docRef.current.display || {}, slot, patch); const next = patchDoc(docRef.current, { display }); applyDoc(next, { snapshot: true }); return next.display; },
+      mirror: (opts) => { const r = mirrorSel(opts || {}); return r ? { changed: !!r.changed, uuid: r.uuid, created: !!r.created, updated: !!r.updated, removed: r.removed || null, centered: !!r.centered } : null; },
+      samples: () => listSamples(),
+      loadSample: (id) => loadSampleModel(id),
+      importMcmeta: (text) => applyMcmetaText(text),
+      texturesReady: () => (docRef.current.textures || []).every((t) => !t.source || !String(t.source).startsWith('data:') || !!ensureTextureImage(t)?.ready),
+      tickAnim: (t) => { animTimeRef.current = Number(t) || 0; animOffsetRef.current = animTimeRef.current; animPausedRef.current = true; setAnimPausedState(true); rebuild(); return animTimeRef.current; },
+      resumeAnim: () => { animOffsetRef.current = animTimeRef.current; animBaseRef.current = (typeof performance !== 'undefined' ? performance.now() : Date.now()); animPausedRef.current = false; setAnimPausedState(false); },
+      animTime: () => animTimeRef.current,
       center: () => {
         const c = canvasRef.current; const r = c.getBoundingClientRect();
         const info = modelCamera(camRef.current, r.width / r.height);
@@ -817,6 +1033,13 @@ export default function ModelStudio({ node, ctx }) {
 
   /* ── 渲染 ── */
   const numProps = { digits: 2, step: 0.25, style: { width: 46 } };
+  const resOptions = useMemo(() => {
+    const cur = `${doc.resolution.width}x${doc.resolution.height}`;
+    const list = [{ k: '16x16', w: 16, h: 16 }, { k: '32x32', w: 32, h: 32 }, { k: '64x64', w: 64, h: 64 }];
+    if (!list.some((r) => r.k === cur)) list.push({ k: cur, w: doc.resolution.width, h: doc.resolution.height });
+    return list;
+  }, [doc.resolution.width, doc.resolution.height]);
+  const sampleList = useMemo(() => listSamples(), []);
 
   return (
     <>
@@ -830,6 +1053,8 @@ export default function ModelStudio({ node, ctx }) {
               onChange={(e) => { onImportFile(e.target.files?.[0]); e.target.value = ''; }} />
             <input ref={texInputRef} type="file" accept="image/png" style={{ display: 'none' }}
               onChange={(e) => { onUploadTexture(e.target.files?.[0]); e.target.value = ''; }} />
+            <input ref={mcmetaInputRef} type="file" accept=".mcmeta,.json,application/json" style={{ display: 'none' }}
+              onChange={(e) => { onMcmetaFile(e.target.files?.[0]); e.target.value = ''; }} />
             <button className="btn ghost" title="导入 .bbmodel / Java 模型 JSON" onClick={() => fileInputRef.current?.click()}><Upload size={12} /> 导入</button>
             <button className="btn ghost" title="导出 .bbmodel 工程存档" onClick={exportBb}><Download size={12} /> .bbmodel</button>
             <button className="btn" title="导出 Java 模型 JSON + blockstates + items + 贴图 的 zip" onClick={() => exportPack(false)}><Download size={12} /> 资源包</button>
@@ -848,11 +1073,15 @@ export default function ModelStudio({ node, ctx }) {
           onBlur={breakCoalesce}
         />
         <span className="divider" />
-        <select className="sel" value={doc.resolution.width} title="模型分辨率（UV 单位）"
-          onChange={(e) => applyDoc(patchDoc(docRef.current, { resolution: { width: +e.target.value, height: +e.target.value } }), { snapshot: true })}>
-          <option value={16}>16×16</option>
-          <option value={32}>32×32</option>
-          <option value={64}>64×64</option>
+        <select className="sel" value={`${doc.resolution.width}x${doc.resolution.height}`} title="模型分辨率（UV 单位）"
+          onChange={(e) => { const [w, h] = e.target.value.split('x').map(Number); applyDoc(patchDoc(docRef.current, { resolution: { width: w, height: h } }), { snapshot: true }); }}>
+          {resOptions.map((r) => <option key={r.k} value={r.k}>{r.w}×{r.h}</option>)}
+        </select>
+        <span className="divider" />
+        <select className="sel model-samplesel" value="" title="加载内置样本模型（门 / 路灯 / 栅栏柱 / 盔甲架）"
+          onChange={(e) => { const v = e.target.value; if (v) loadSampleModel(v); e.target.value = ''; }}>
+          <option value="">样本…</option>
+          {sampleList.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
         </select>
       </AreaHeader>
 
@@ -897,6 +1126,54 @@ export default function ModelStudio({ node, ctx }) {
             <button className="btn ghost" onClick={() => texInputRef.current?.click()}><Upload size={11} /> 上传 PNG</button>
             <button className="btn ghost" onClick={openVanilla}><ImageIcon size={11} /> 原版…</button>
           </div>
+
+          {/* B4：当前贴图的帧动画设置（.png.mcmeta） */}
+          {activeTexture ? (
+            <div className="model-texstyle">
+              <div className="model-railhd" style={{ marginTop: 4 }}>
+                <Film size={10} /> 贴图动画
+                <span style={{ marginLeft: 'auto' }}>{activeTexInfo?.frameCount > 1 ? `${activeTexInfo.frameCount} 帧` : '静态'}</span>
+              </div>
+              <div className="model-tinfo mono">
+                {activeTexture.width}×{activeTexture.height}
+                {activeTexInfo?.frameCount > 1 ? ` · 单帧 ${activeTexInfo.frameWidth}×${activeTexInfo.frameHeight}` : ''}
+              </div>
+              {activeTexInfo?.frameCount > 1 ? (
+                <>
+                  <div className="model-inline">
+                    <span className="model-lbl">frametime</span>
+                    <NumberField value={activeTexture.frame_time} min={1} step={1} digits={0} style={{ width: 42 }}
+                      onChange={(v) => patchActiveTex({ frame_time: Math.max(1, Math.round(v)) }, `tex:${activeTexture.uuid}:ft`)} onEnd={breakCoalesce} />
+                    <Toggle value={!!activeTexture.frame_interpolate} onChange={(v) => patchActiveTex({ frame_interpolate: v })} label="插值" />
+                  </div>
+                  <div className="model-inline">
+                    <span className="model-lbl">顺序</span>
+                    <select className="sel model-ords" value={activeTexture.frame_order_type}
+                      onChange={(e) => patchActiveTex({ frame_order_type: e.target.value })}>
+                      <option value="loop">循环 loop</option>
+                      <option value="backwards">倒放 backwards</option>
+                      <option value="back_and_forth">往返 back_and_forth</option>
+                      <option value="custom">自定义 custom</option>
+                    </select>
+                    <button className="mc-ico model-animplay" title={animPaused ? '继续播放帧动画' : '暂停帧动画预览'} onClick={toggleAnimPlay}>
+                      {animPaused ? <Play size={11} /> : <Pause size={11} />}
+                    </button>
+                  </div>
+                  {activeTexture.frame_order_type === 'custom' ? (
+                    <input className="model-inp" value={activeTexture.frame_order} placeholder="0:2 2 3:3"
+                      title="每项为帧下标，可用 index:time 覆盖该帧持续 tick 数"
+                      onChange={(e) => patchActiveTex({ frame_order: e.target.value }, `tex:${activeTexture.uuid}:order`)} onBlur={breakCoalesce} />
+                  ) : null}
+                </>
+              ) : (
+                <div className="model-tinfo">静态贴图（竖条多帧图按比例自动识别，或用 .mcmeta 指定 width/height）</div>
+              )}
+              <div className="model-texbtns">
+                <button className="btn ghost model-mcmeta-btn" title="导入 .png.mcmeta，把 frametime / interpolate / frames 应用到当前贴图"
+                  onClick={() => mcmetaInputRef.current?.click()}><Upload size={11} /> 导入 mcmeta</button>
+              </div>
+            </div>
+          ) : null}
         </div>
 
         {/* 画布 */}
@@ -908,8 +1185,14 @@ export default function ModelStudio({ node, ctx }) {
             onPointerUp={onPointerUp}
             onPointerCancel={onPointerUp}
             onContextMenu={(e) => e.preventDefault()}
-            style={{ cursor: tool === 'move' && sel ? 'grab' : 'default' }}
+            style={{ cursor: displaySlot || (tool === 'move' && sel) ? 'grab' : 'default' }}
           />
+          {displaySlot ? (
+            <div className="model-dispbadge" title="展示模式为只读预览：画布不拾取/不移动；在右栏修改 display 参数">
+              <Monitor size={11} /> {DISPLAY_SLOT_LABELS[displaySlot] || displaySlot}
+              <span className="mono">{displaySlot}</span>
+            </div>
+          ) : null}
           <div className="struct-tools model-tools">
             <button className="model-fit" title="取景：把整个模型放进画面（Home）" onClick={focusAll}><Focus size={13} /></button>
             <span className="struct-sep" />
@@ -928,7 +1211,9 @@ export default function ModelStudio({ node, ctx }) {
                 patchSelCube({ from: [16 - c.to[0], c.from[1], 16 - c.to[2]], to: [16 - c.from[0], c.to[1], 16 - c.from[2]] });
               }} />
           </div>
-          <div className="struct-hint model-hint">左键点选 · 拖拽旋转 · 中键/右键旋转 · Shift+拖拽平移 · 滚轮缩放 · 移动工具拖立方体（Shift=Y）</div>
+          <div className="struct-hint model-hint">{displaySlot
+            ? '展示模式（只读）：左键/右键拖拽旋转 · Shift+拖拽平移 · 滚轮缩放 · 右栏调 display 变换'
+            : '左键点选 · 拖拽旋转 · 中键/右键旋转 · Shift+拖拽平移 · 滚轮缩放 · 移动工具拖立方体（Shift=Y）'}</div>
 
           {/* 原版贴图选择器 */}
           {vanillaOpen ? (
@@ -970,7 +1255,7 @@ export default function ModelStudio({ node, ctx }) {
                   onContextMenu={(e) => e.preventDefault()}
                   title="左键涂色 · 右键 / Shift+左键 擦除"
                 />
-                {painterTex.width <= 32 ? <div className="mp-grid" style={{ backgroundSize: `${100 / painterTex.width}% ${100 / painterTex.width}%` }} /> : null}
+                {painterTex.width <= 32 && painterTex.height <= 32 ? <div className="mp-grid" style={{ backgroundSize: `${100 / painterTex.width}% ${100 / painterTex.height}%` }} /> : null}
               </div>
               <div className="mp-tools">
                 <input type="color" value={paintColor} onChange={(e) => setPaintColor(e.target.value)} title="自选颜色" />
@@ -994,6 +1279,50 @@ export default function ModelStudio({ node, ctx }) {
               <button className="btn ghost" onClick={newEmpty}><Plus size={11} /> 新建空模型</button>
               <button className="btn ghost" onClick={resetDemo}><RefreshCw size={11} /> 示例</button>
             </div>
+
+            {/* B4：display 展示槽位 */}
+            <div className="struct-edhd">展示 <span>Java display 槽位</span></div>
+            <div className="model-inline">
+              <Monitor size={12} color={displaySlot ? '#8fc47a' : '#7c8794'} />
+              <select className="sel model-dispsel" style={{ flex: 1, minWidth: 0 }} value={displaySlot}
+                title="选择物品展示槽位；「编辑视图」不套用 display 变换"
+                onChange={(e) => setDisplaySlot(e.target.value)}>
+                <option value="">编辑视图（无）</option>
+                {DISPLAY_SLOTS.map((s) => <option key={s} value={s}>{DISPLAY_SLOT_LABELS[s]} · {s}</option>)}
+              </select>
+            </div>
+            {displaySlot && dispSlot ? (
+              <>
+                <div className="model-lbl">rotation <i>Euler XYZ（度；左手槽预览自动取反 Y/Z）</i></div>
+                <div className="model-xyz">
+                  {[0, 1, 2].map((i) => <NumberField key={i} value={dispSlot.rotation[i]} step={1} digits={1} style={{ width: 50 }}
+                    onChange={(v) => setDisplayField(displaySlot, 'rotation', i, v)} onEnd={breakCoalesce} />)}
+                </div>
+                <div className="model-lbl">translation <i>1/16 方块</i></div>
+                <div className="model-xyz">
+                  {[0, 1, 2].map((i) => <NumberField key={i} value={dispSlot.translation[i]} step={0.25} digits={2} style={{ width: 50 }}
+                    onChange={(v) => setDisplayField(displaySlot, 'translation', i, v)} onEnd={breakCoalesce} />)}
+                </div>
+                <div className="model-lbl">scale</div>
+                <div className="model-xyz">
+                  {[0, 1, 2].map((i) => <NumberField key={i} value={dispSlot.scale[i]} step={0.05} digits={3} style={{ width: 50 }}
+                    onChange={(v) => setDisplayField(displaySlot, 'scale', i, v)} onEnd={breakCoalesce} />)}
+                </div>
+                <div className="model-inline">
+                  <span className="model-lbl" style={{ margin: 0 }}>mirror</span>
+                  {[0, 1, 2].map((i) => (
+                    <button key={i} className={`model-ax ${dispSlot.mirror[i] ? 'on' : ''}`}
+                      title={`镜像 ${'XYZ'[i]} 轴（导出为负 scale）`}
+                      onClick={() => applyDisplayPatch(displaySlot, { mirror: dispSlot.mirror.map((v, j) => (j === i ? !v : v)) })}>
+                      {'XYZ'[i]}
+                    </button>
+                  ))}
+                  <button className="btn ghost model-dispreset" style={{ marginLeft: 'auto' }} title="重置当前槽位为默认值（导出时省略）" onClick={() => resetDisplaySlot(displaySlot)}>
+                    <RefreshCw size={10} /> 重置
+                  </button>
+                </div>
+              </>
+            ) : null}
 
             {selCube ? (
               <>
@@ -1029,6 +1358,11 @@ export default function ModelStudio({ node, ctx }) {
                 <div className="row model-row">
                   <button className="btn ghost" onClick={() => dupCube(selCube.uuid)}><Copy size={11} /> 复制</button>
                   <button className="btn ghost" onClick={() => deleteCube(selCube.uuid)}><Trash2 size={11} /> 删除</button>
+                </div>
+                <div className="model-inline">
+                  <button className="btn ghost model-mirrorbtn" title="沿 X=8 对称面镜像选中立方体：已有镜像则更新（默认沿用对方 UV），没有则新建 counterpart"
+                    onClick={() => mirrorSel()} disabled={!selCube}><FlipHorizontal2 size={11} /> 镜像 X</button>
+                  <Toggle value={mirrorUV} onChange={setMirrorUV} label="UV 也镜像" />
                 </div>
 
                 {/* 面 */}
@@ -1077,6 +1411,21 @@ export default function ModelStudio({ node, ctx }) {
                       <span className="model-lbl" style={{ margin: 0 }}>cullface</span>
                       <select className="sel" value={selFace.cullface || ''} onChange={(e) => patchSelFace({ cullface: e.target.value || null })} style={{ flex: 1, minWidth: 0 }}>
                         {CULL_OPTIONS.map((c) => <option key={c} value={c}>{c || '（无）'}</option>)}
+                      </select>
+                    </div>
+                    {/* B4：tintindex 预览染色（索引导出，颜色仅编辑器色板） */}
+                    <div className="model-inline">
+                      <span className="model-lbl" style={{ margin: 0 }}>tint</span>
+                      <NumberField value={selFace.tint} min={-1} step={1} digits={0} style={{ width: 40 }}
+                        onChange={(v) => patchSelFace({ tint: Math.max(-1, Math.trunc(v)) }, `${selCube.uuid}:${face}:tint`)} onEnd={breakCoalesce} />
+                      <span className="model-tswatch" style={{ background: selFace.tint >= 0 ? tintHex(selFace.tint) : 'transparent' }}
+                        title={selFace.tint >= 0 ? `tintindex ${selFace.tint} · 预览 ${tintLabel(selFace.tint) || '自定义'}` : '无 tintindex（-1，导出省略）'} />
+                      <select className="sel model-tintsel" style={{ flex: 1, minWidth: 0 }}
+                        value={selFace.tint >= 0 && selFace.tint < TINT_PRESETS.length ? String(selFace.tint) : selFace.tint >= TINT_PRESETS.length ? 'custom' : '-1'}
+                        onChange={(e) => { const v = e.target.value; if (v === 'custom') return; patchSelFace({ tint: +v }); }}>
+                        <option value="-1">无</option>
+                        {TINT_PRESETS.map((p, i) => <option key={p.id} value={String(i)}>{i} · {p.label}</option>)}
+                        {selFace.tint >= TINT_PRESETS.length ? <option value="custom">{selFace.tint} · 自定义</option> : null}
                       </select>
                     </div>
                   </>

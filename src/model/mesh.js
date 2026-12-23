@@ -12,6 +12,8 @@
 
 import { FACE_NAMES, boxUV, cubeBox } from './doc.js';
 import { modelMatrices, transformPoint } from './transform.js';
+import { TINT_PRESETS, tintColor } from './tint.js';
+import { displayTransform } from './display.js';
 
 /* 原版面朝向亮度（Minecraft BlockModel 的 shade 系数） */
 export const FACE_SHADE = Object.freeze({ up: 1.0, down: 0.5, north: 0.8, south: 0.8, east: 0.6, west: 0.6 });
@@ -66,19 +68,28 @@ export function solidBox(el) {
   return { from, to };
 }
 
-/* doc → { layers: [{ key, data: Float32Array }], quads, bounds, cubes }
- * options: { hideUnbound? } 不传时没挂贴图的面进 key='' 的棋盘格层（编辑器里能看见新立方体）。
+/* doc → { layers: [{ key, texKey, tint, data: Float32Array }], quads, bounds, cubes }
+ * options:
+ *   hideUnbound?  没挂贴图的面跳过（实体网格用）
+ *   tintPalette?  tintindex 预览调色板（默认 TINT_PRESETS；传 false/[] 则不染色）
+ *   displaySlot?  按 doc.display[slot] 做物品展示变换（B4）；不传 = 普通编辑视图
+ * 图层 key：未染色面仍为贴图 uuid（保持 B2/B3 测试与老调用）；染色面为 `${texUuid}|tint:${idx}`，
+ * 层带 texKey（真实贴图 uuid，供渲染器/贴图映射回退）与 tint=[r,g,b]。
  */
 export function buildModelMesh(doc, options = {}) {
   const rw = Math.max(1, doc.resolution?.width || 16);
   const rh = Math.max(1, doc.resolution?.height || 16);
   const entries = modelMatrices(doc);
+  const palette = options.tintPalette === false ? null : (options.tintPalette || TINT_PRESETS);
+  const dslot = options.displaySlot && doc.display?.[options.displaySlot]
+    ? displayTransform(options.displaySlot, doc.display[options.displaySlot], options.displayCenter || [8, 8, 8])
+    : null;
   const layers = new Map();
   const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
   let quads = 0;
 
-  const layer = (key) => {
-    if (!layers.has(key)) layers.set(key, { key, data: [] });
+  const layer = (key, texKey, tint) => {
+    if (!layers.has(key)) layers.set(key, { key, texKey, tint, data: [] });
     return layers.get(key).data;
   };
   const pushVert = (arr, p, u, v, shade) => {
@@ -94,8 +105,11 @@ export function buildModelMesh(doc, options = {}) {
     for (const dir of FACE_NAMES) {
       const f = cube.faces?.[dir];
       if (!f || f.enabled === false) continue;
-      const key = typeof f.texture === 'string' && f.texture ? f.texture : '';
-      if (options.hideUnbound && !key) continue;
+      const texKey = typeof f.texture === 'string' && f.texture ? f.texture : '';
+      if (options.hideUnbound && !texKey) continue;
+      const tintIdx = Number.isInteger(f.tint) && f.tint >= 0 ? f.tint : -1;
+      const tint = palette && tintIdx >= 0 ? tintColor(tintIdx, palette) : null;
+      const key = tint ? `${texKey}|tint:${tintIdx}` : texKey;
       const local = facePositions(dir, from, to);
       const uv = resolveFaceUV(doc, cube, dir);
       const base = [
@@ -103,10 +117,11 @@ export function buildModelMesh(doc, options = {}) {
         [uv[0] / rw, uv[3] / rh], [uv[2] / rw, uv[3] / rh],
       ];
       const cuv = rotateCornerUVs(base, f.rotation);
-      const world = local.map((p) => transformPoint(matrix, p));
+      let world = local.map((p) => transformPoint(matrix, p));
+      if (dslot) world = world.map((p) => dslot.apply(p));
       const flat = cube.shade === false || (group && group.shade === false);
       const shade = flat ? 1 : FACE_SHADE[dir];
-      const arr = layer(key);
+      const arr = layer(key, texKey, tint);
       /* 两个三角形：(v0,v2,v1) 与 (v2,v3,v1) */
       for (const i of [0, 2, 1, 2, 3, 1]) {
         pushVert(arr, world[i], cuv[i][0], cuv[i][1], shade);
@@ -116,15 +131,19 @@ export function buildModelMesh(doc, options = {}) {
   }
 
   const outLayers = [];
-  for (const [key, obj] of layers) outLayers.push({ key, data: new Float32Array(obj.data) });
+  for (const [key, obj] of layers) outLayers.push({ key, texKey: obj.texKey, tint: obj.tint, data: new Float32Array(obj.data) });
   const bounds = quads ? { min, max } : { min: [-8, 0, -8], max: [8, 16, 8] };
-  return { layers: outLayers, quads, bounds, cubes: entries.length };
+  return { layers: outLayers, quads, bounds, cubes: entries.length, displaySlot: dslot ? options.displaySlot : null };
 }
 
-/* 选中立方体的线框（世界空间，12 条边 → 24 个顶点 × 3 float） */
-export function cubeOutline(doc, uuid) {
+/* 选中立方体的线框（世界空间，12 条边 → 24 个顶点 × 3 float）
+ * options.displaySlot 给出时与网格一样套用 display 变换（虽然 display 模式禁用编辑/拾取）。 */
+export function cubeOutline(doc, uuid, options = {}) {
   const hit = modelMatrices(doc).find((e) => e.cube.uuid === uuid);
   if (!hit) return null;
+  const dslot = options.displaySlot && doc.display?.[options.displaySlot]
+    ? displayTransform(options.displaySlot, doc.display[options.displaySlot], options.displayCenter || [8, 8, 8])
+    : null;
   const { from, to } = cubeBox(hit.cube);
   const [x, y, z] = from, [X, Y, Z] = to;
   const pts = [
@@ -133,12 +152,16 @@ export function cubeOutline(doc, uuid) {
     [x, y, z], [x, Y, z], [X, y, z], [X, Y, z], [X, y, Z], [X, Y, Z], [x, y, Z], [x, Y, Z],
   ];
   const out = new Float32Array(pts.length * 3);
-  pts.forEach((p, i) => { const w = transformPoint(hit.matrix, p); out.set(w, i * 3); });
+  pts.forEach((p, i) => {
+    let w = transformPoint(hit.matrix, p);
+    if (dslot) w = dslot.apply(w);
+    out.set(w, i * 3);
+  });
   return out;
 }
 
-/* 整个模型的轴对齐包围盒在世界里的角点（相机取景用） */
-export function modelBounds(doc) {
-  const mesh = buildModelMesh(doc, { includeHidden: false });
+/* 整个模型的轴对齐包围盒在世界里的角点（相机取景用；可传 displaySlot 取展示态） */
+export function modelBounds(doc, options = {}) {
+  const mesh = buildModelMesh(doc, { includeHidden: false, ...options });
   return mesh.bounds;
 }

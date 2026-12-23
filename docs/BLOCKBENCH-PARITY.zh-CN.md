@@ -1,0 +1,135 @@
+# MCCamStudio ↔ Blockbench v5.2.4 差异对照（B4 之后）
+
+> 对照基线：`JannisX11/blockbench` tag **v5.2.4**，commit `a9603c8f144de07ef2fad03102fe0ef648ff014e`。
+> 本地：`/tmp/blockbench`。本文件只写能从源码核对的**功能面**与**行为面**差异，不凭印象。
+> 结论一句话：**方块/物品的 Java 模型数据口径已高度对齐；编辑器工具面、display 场景预览、贴图绘制、动画系统则仍是一个子集。**
+
+## 1. 总览
+
+| 能力 | Blockbench v5.2.4 | MCCamStudio（B4，`alpha.69`） | 判定 |
+|---|---|---|---|
+| Java 方块/物品模型（cube + group + 多轴旋转 + shade + light_emission + cullface + tint + UV 旋转 / box UV / mirror_uv） | 完整 | ModelDoc + `.bbmodel` 5.0 + Java JSON 读写、资源包 / MCSE 导出 | **数据层对齐**，UI 是子集 |
+| 工程格式 | `java_block / modded_entity / bedrock / optifine / free / image / skin / collada / fbx / gltf / obj / stl` | `mccs:model@1`、`.bbmodel`、`java_block`、MCSE 实体包 | **只覆盖 Java 系** |
+| 建模工具 | 移动 / 缩放 / 旋转 / pivot / 顶点吸附 / stretch 手柄 | 数字字段 + 视口 XZ 拖动（Shift 改 Y）；无旋转手柄、无顶点吸附 | 差距大 |
+| 镜像建模 | 开关式**实时**镜像编辑（移动/缩放/旋转/镜像组） | 选中立方体点「镜像 X」显式按钮 | 部分对齐，交互不同 |
+| Outliner / 组 | 组 / 嵌套组 / 组变换 / 镜像组 / 锁定 / 导出开关 | 文档与网格支持组；ModelStudio 左轨只列扁平立方体，无组树 | 数据支持，UI 缺口 |
+| Display 展示 | 10 槽位、原版预设、各槽位场景参考物（僵尸、盔甲架、展示框、书架…）、GUI 正交视图与 `fit_to_frame`、枢轴字段 | 10 槽位数值编辑 + 预览变换 + 导出；无场景参考物、无预设、无 GUI 正交裁切 | 数据/导出对齐，预览场景缺 |
+| tintindex | 面属性 `tint`；3D 预览不按 tint 染色 | 面属性 `tint` + 8 色预设分层染色预览 | **数据对齐 + 预览扩展** |
+| 贴图绘制 | 铅笔/笔刷/橡皮/油漆桶/渐变/模糊/抖动/选区/移动/旋转/取色 | 单像素铅笔（16 色 + 吸管）、上传 PNG、原版方块图集取图 | 差距大 |
+| 贴图帧动画（mcmeta） | 读写 `frametime / interpolate / frames / width / height`，flipbook 预览 + 帧时间条 | 读写、自动识别竖条帧、循环/倒放/往返/自定义、播放/暂停、`index:time` 时间加权、插值混合预览、导出 `.png.mcmeta` | **字段对齐，预览语义有差异（见 §3.3）** |
+| 实体骨骼 / 动画 | 骨架、关键帧、动画控制器、Molang 表达式、声音/粒子/指令关键帧、贝塞尔手柄曲线编辑 | EntityStudio：组=骨骼、三通道关键帧、linear/step/catmullrom/bezier、loop 四态、时间线增删改 | 覆盖核心三通道，系统能力是子集 |
+| 多工程 / 标签页 / 开始页 / 插件 API / 主题快捷键 | 有 | 无（单工程工作区，壳与布局归 UI 线） | 未做，见 §2-F |
+| 样本库与深链 | 非 Blockbench 对应功能（Web 版用 `?loadtype=` / `?loaddata=`） | `?model=door` / `?sample=armor_stand` 深链 + 4 个内置样本 | **自有扩展** |
+
+## 2. 功能面差异
+
+### A. 建模与编辑工具
+
+- **变换手柄**：Blockbench `main_tools.ts` 有 move / resize / rotate / pivot / vertex_snap / stretch；MCCamStudio 只有数值字段与移动拖拽（XZ 平面 + Shift Y），没有旋转/缩放手柄、没有 pivot 工具条（EntityStudio 有枢轴手柄，ModelStudio 没有）、没有顶点吸附（`vertex_snap`）。
+- **网格 / 蒙皮 / 其他节点类型**：Blockbench 支持 `mesh`、`armature_bone`（IK/蒙皮）、`locator`、`billboard`、`bounding_box`、`spline_mesh`、`texture_mesh`；MCCamStudio 按 `MODELSTUDIO` §6 明确只做 cube + group（实体为 group=骨骼）。
+- **组与 Outliner**：ModelDoc 的 outliner / group 变换 / 嵌套在网格与拾取里生效，但 ModelStudio 左侧是扁平立方体列表，没有新建组、拖放改父子、组显隐/锁定/导出开关、多选。
+- **UV 编辑**：有逐面 UV 数字字段、旋转 90°、铺满、六面同贴图；没有 Blockbench `uv/uv.js` 的 UV 面板拖拽、纹理偏移/缩放平移工具、逐顶点 UV、UV 复制粘贴、自动 UV 重新展开。
+- **尺寸约束**：没有 `cube_size_limiter`（java_block 坐标 [-16, 32] 提示/夹紧）与 `rotate_cubes` 限制提示，字段可越界写。
+
+### B. 镜像建模
+
+- Blockbench 是 **Toggle**（`mirror_modeling`，`mirror_modeling.ts:814`）：开启后普通编辑的 `init_edit / finish_edit` 自动同步 counterpart；MCCamStudio 是选中一个立方体后的显式「镜像 X」按钮。
+- Blockbench 同步整棵层级：`getParentMirror` 会新建/复用镜像组、翻转组 `origin.x / rotation.y / rotation.z`（`mirror_modeling.ts:93-140`）；MCCamStudio 只把新立方体放到原立方体同一 parent 下，不处理不对称父组，且没有组镜像。
+- Blockbench 支持每元素 `allow_mirror_modeling` 开关与 `apply_mirror_modeling` 动作；MCCamStudio 没有该开关。
+- Blockbench `center = Format.centered_grid ? 0 : 8`；MCCamStudio 固定 8（对齐 `java_block` 的 16 格网格，未支持 `centered_grid` 格式）。
+- Blockbench `getMirrorElement` 按几何对称找 counterpart（`mirror_modeling.ts:408-451`）；MCCamStudio 先几何对称匹配，失败时对显式按钮加**名字兜底**（`left/right` 或基础名+编号，左右命名对不再要求旧几何尺寸一致）。这是为了解决「原立方体先改尺寸再点镜像」时旧 counterpart 几何已不匹配的问题，属于扩展行为。
+
+### C. Display 展示
+
+- 槽位列表一致（10 个：`thirdperson_righthand/lefthand`、`firstperson_righthand/lefthand`、`ground`、`gui`、`head`、`embedded`、`fixed`、`on_shelf`，`display_mode.js:809-825`），导出字段一致（旋转/平移非零写，scale 非 1 或 mirror 写负 scale，默认省略，`display_mode.js:50-70`）。
+- Blockbench 的 display 模式带**场景上下文**：按槽位摆参考物与基座——僵尸/小僵尸手臂、盔甲架、物品展示框/隐形框/顶框、书架（左右/中/底部对齐）、花盆、监示器等，并有各槽位原版预设值（`display_mode.js:360-460, 844-1007`）；MCCamStudio 只是把模型绕 [8,8,8] 施加 T·R·S 后居中取景，没有参考物、没有预设按钮。
+- Blockbench `gui` 槽位用正交预览 + `updateGUISlotCrop` 裁切，并支持 `fit_to_frame`；MCCamStudio 的 display 预览仍是普通透视视口，`exportDisplay` 会丢弃 `fit_to_frame` 与未知槽/未知字段（严谨按 Java 标准字段输出）。
+- Blockbench UI 暴露 `rotation_pivot / scale_pivot`；MCCamStudio 的 display 模块能读/保持/预览这些字段并写回非零值，但右栏 UI 只给了 rotation / translation / scale / mirror，没有枢轴字段编辑。
+- `scale` 含 0 时：模块按 Blockbench 保留 0（不擅自改 0.001），预览矩阵照常计算（Blockbench 预览有额外兜底，属未覆盖的边界）。
+
+### D. 贴图与绘画
+
+- Blockbench 贴图绘制工具齐全（`painter.js`：画笔尺寸/不透明度/softness/流量、橡皮、油漆桶、渐变、模糊、抖动、选区、复制粘贴、贴图移动/旋转、色板）；MCCamStudio 只有 1px 铅笔 + 16 色 + 吸管，一笔一次撤销。
+- Blockbench 支持贴图组 / 多层、PBR 通道、贴图旋转/偏移、颜色选择器任意 hex；MCCamStudio 单层 `source`（data URL），只有 PNG 上传、原版方块图集裁剪、导出 PNG。
+- Blockbench 有动画贴图帧滑条（`flipbook_frame_timeline`）与逐帧拖动；MCCamStudio 有播放/暂停、frametime、顺序与 custom 帧序，但没有逐帧时间条拖动。
+
+### E. 动画
+
+- EntityStudio 已覆盖 rotation / position / scale 三通道、linear / step / catmullrom / bezier、loop 四态、关键帧增删改与时间线播放；这与 Blockbench `animate` 模式的基础骨架动画对齐。
+- 仍缺：动画控制器与 Molang 表达式、sound / particle / instruction / effect 关键帧、locator、时间线复制粘贴/框选/多选缩放、曲线编辑器（MCCamStudio 可通过数值/插值选择改 bezier，无曲线视图）、洋葱皮、动画长度/循环高级预设、多动画混合层。
+- 实体外层（盔甲/马铠/披风）仍是独立 legacy 层，不随编辑后的骨骼走——这是产品集成层的已知限制，不是 Blockbench 能力差异。
+
+### F. 工程 / 平台
+
+- Blockbench 有开始页、模板、最近工程、多标签页、多工程并排、Merging、主题/语言/快捷键设置、插件与脚本 API。
+- MCCamStudio 是单工程工作区：没做多工程/标签页/开始页/插件系统/自定义快捷键（插件与界面壳不在本轮美术台范围，界面归 UI 线）。
+- 格式面：只支持 Java 系（`.bbmodel` / Java 方块 JSON / 资源包 / MCSE 实体包），没有 Bedrock（含 Molang/几何）、OptiFine JEM、皮肤、glTF/OBJ/FBX/STL/Collada 导入导出，也没有 item overrides、parent 模型链的 UI 管理、26.x `gui_light` / `front_gui_light` 开关（读入基本保留，未暴露编辑）。
+
+## 3. 行为面差异（同一输入下的具体差别）
+
+### 3.1 镜像
+
+| 行为 | Blockbench v5.2.4 | MCCamStudio B4 |
+|---|---|---|
+| 触发方式 | 打开镜像建模开关，编辑动作结束 `finish_edit` 时自动同步 | 点「镜像 X」按钮时同步一次 |
+| counterpart 不存在 | 复制 + `flip(0, 8)`，自动插到镜像父组 / 根 | 复制 + flipCube，插到原 cube 同一 parent 后，翻名去重 |
+| counterpart 已存在 | extend 原元素 → flip → 恢复名字/颜色；`!mirror_uv && maintainUV` 时保留对方 UV | 先按几何找 twin；失败按翻转名配对（左右命名不要求旧几何一致）；默认 `mirrorUV=true` 翻 UV，关闭后沿用对方 faces/uv_offset/mirror_uv/box_uv/autouv |
+| UV 翻转 | `mirror_uv` 默认 `true`（`mirror_modeling.ts:828`） | B4 默认改为 `true`（对齐）；`box_uv && axis===0` 才翻 `mirror_uv`；旋转 90/270 面特判同 Blockbench `flipCube` |
+| 居中元素 | 若存在 counterpart 则删除；没有则保留（mesh 有 `createLocalSymmetry`） | cube 居中且存在 counterpart → 删除 counterpart；无 counterpart 不动（不创建新 cube）；没有 mesh 局部对称 |
+| 多选 / 保持编辑侧 | 同时选中左右时按 `edit_side` 判断谁是 copy，避免互相覆盖；组也同步 | 单选用按钮，无 edit_side；连续操作时按钮镜像会切到 counterpart |
+| 轴的维度 | 代码当前镜像轴写死 X（`flip(0, center)`），`symmetry_axes=[0]` | 同样只有 X；固定 center=8 |
+
+### 3.2 display 预览
+
+- 坐标系：两者都用 Blockbench 的 `rotation`（Euler XYZ）、`translation`（1/16 方块单位）、`scale`、`mirror→负 scale`；预览顺序 T·R·S 绕模型中心 [8,8,8]。
+- 左手槽预览：MCCamStudio 将 `rotation.y/z`、`translation.x` 取反后套用（看向另一只手的方向）；Blockbench 则切换场景基座到左手位置（僵尸左手/盔甲架等），模型本身变换不取反。两者在视觉上接近但数学实现不同，特殊 `rotation_pivot` 下不等价。
+- Blockbench 在 display 模式使用独立 `display_preview` 场景，带地面/参考物/正交切换；MCCamStudio 复用主编辑器相机，切槽后 `focusAll` 重新取景，画布只读（不拾取、不移动、禁用删除）。
+- 导出：`exportDisplay` 丢掉默认槽、非标准槽与未知字段；Blockbench 仅导出 `Project.display_settings` 里已创建的槽（字段组合同标准）。
+
+### 3.3 贴图帧动画 / mcmeta
+
+| 项 | Blockbench v5.2.4 | MCCamStudio B4 |
+|---|---|---|
+| 帧数推断 | `ceil((getUVWidth()/getUVHeight()) / (width/height) - 0.05)`（`textures.js:240-247`，`animated_textures` 格式开关） | `textureFrameInfo` 用工程分辨率（或显式 `frame_width/height`，`0`=自动）对贴图宽高比算帧数；**没有** UV 宽高比校正项，贴图宽高与工程分辨率不一致时可能推断不同 |
+| 单帧尺寸覆盖 | 无 `frame_width/frame_height` 属性；mcmeta 写宽高按 `getUVWidth()!=getUVHeight()` | 新增显式 `frame_width/frame_height` 字段，优先于自动推断，并写入 mcmeta 的 `width/height` |
+| 导出 mcmeta | `{animation:{frametime,width?,height?,interpolate?:true,frames?}}`；backwards/back_and_forth 展开成整数数组，custom 支持 `"i:t"` → `{index,time}` | 字段一致；custom 保持字符串解析后同样输出对象/索引；仅 `frameCount>1` 输出 |
+| 读入 mcmeta | 逐帧元素可为整数或 `{index,time}`；据此反推 loop/backwards/back_and_forth/custom | 同规则移植（`parseTextureMcmeta`）；另外支持读取 `width/height` 写入 frame_width/height |
+| 预览顺序 | `playAnimationFrame` 对 custom 用 `parseInt(token)` —— `0:2` 里的 per-frame time 在预览被忽略，只取 index；backwards / back_and_forth / loop 同公式 | `parseFrameOrderString` 解析 `index:time`（小数时间），`animationTimeline` 按每帧持续 tick 数加权，**符合 Minecraft 语义** |
+| 插值预览 | `frame_interpolate` 只保存/导入导出；flipbook 预览按离散帧切换（源码未找到混合逻辑） | 预览在 `frame_time` 周期内按线性比例把下一帧以 alpha 叠上去（扩展，更接近游戏内插值） |
+| 帧时间轴 | 有帧时间条可拖动逐帧看 | 只有播放/暂停 + frametime / 顺序 / custom 文本；无逐帧时间条 |
+
+### 3.4 tintindex 预览
+
+- 面 `tint` 字段的默认/导出/导入与 Blockbench `CubeFace` 一致（默认 -1，非默认才写）。
+- Blockbench 3D 预览不按 `tint` 染色；MCCamStudio 将带 tint 的面拆成独立图层，按 8 个固定预设（草、树叶、水、红石、青金石、金、铁、铜）在 FS 里乘 `uTint`。**这是扩展行为**：真实 Minecraft 草/树叶颜色随生物群系 colormap 变化，预设只是近似；未知 tint 值按自定义索引不染色（保留原贴图色）。
+- 未实现 tint 的资源包/colormap 解析，也没有 Blockbench 那种「只在 UV/格式面板显示 tint 字段、不染色」的开关。
+
+### 3.5 样本与深链
+
+- `?model=<样本id/名称>` / `?sample=`：模块加载时读取，命中 4 个内置样本（`door/oak_door`、`lamp/street_lamp`、`fence_post/fence_post`、`armor_stand/armor_stand`）直接返回 ModelDoc；否则当作 URL 拉取文本并依次尝试 `.bbmodel` / Java model / `mccs:model@1`，加载后清掉地址栏 query 并切到「模型」工作区。
+- 这是 MCCamStudio 的产品功能，不是 Blockbench 行为；Blockbench Web 版是 `?loadtype=...&loaddata=...` 项目加载参数，且没有内置样本库。
+- 样本贴图由纯 JS PNG 编码器（`png.js`）在浏览器里现生成 data URL，不依赖外部文件；Blockbench 模板工程则带独立贴图资源。
+
+### 3.6 其他行为差异
+
+- **撤销粒度**：MCCamStudio 文档快照 + 按字段 key 合并（输入框连续编辑合并）；Blockbench 是带 aspects（elements/outliner/textures/display_slots）的细粒度 undo，多工程独立栈。大模型下快照内存/耗时更高，B5 需要网格缓存与按版本失效。
+- **渲染**：MCCamStudio 是自研 WebGL2 前向渲染 + 逐面 shade，离屏 canvas 用于展示；Blockbench 是 Three.js 场景（有轮廓线、网格地面、多种预览模式如 wireframe/normal/UV）。MCCamStudio 只对齐了模型网格/UV/着色口径，不追求块式界面。
+- **资源包导出**：MCCamStudio 额外输出 26.4 的 `items/<id>.json` 与 MCSE `patch-lines.txt`（`sails` 命名空间），带 `.png.mcmeta`；Blockbench 只导 Java 模型/贴图并依赖用户自己打包资源包。
+
+## 4. 建议后续（B5 之后）
+
+按「对自定义方块/物品产出收益」排序，而不是照抄 Blockbench 全部功能：
+
+1. **ModelStudio 组树与变换手柄**（P1）：左轨 group 树（增删/拖放/显隐/锁定/导出）、旋转/缩放/枢轴拖拽、复制粘贴、多选对齐；这是当前做复杂方块模型最痛的缺口。
+2. **Display 预设与场景参考**（P1）：每个槽位加载原版预设值（可直接抄 `display_mode.js:844-1007` 数值）、GUI 正交裁切、`fit_to_frame`、`rotation_pivot/scale_pivot` 字段；方便逐槽核对游戏内手持/物品栏姿态。
+3. **UV 面板与贴图工具**（P1）：UV 面板拖拽/缩放框选、橡皮/油漆桶/取色任意色，再把帧时间条加上；否则复杂贴图仍要回 Blockbench。
+4. **块状态变体与多模型引用**（P2）：多 variants/weighted、parent 模型链、item overrides；当前 blockstate 只有 none/facing4。
+5. **动画补齐**（P2）：时间线框选/复制粘贴/曲线视图，声音/粒子/指令关键帧，动画控制器字段透传（不解释 Molang）。
+6. **明确不做**（与 `docs/MODELSTUDIO.zh-CN.md` §6 一致）：mesh/IK/蒙皮、Molang 求值、Bedrock/OptiFine/glTF/OBJ、皮肤/PBR、插件系统、界面外壳复刻。
+
+## 5. 本次 B4 验证与证据
+
+- `node scripts/model-b4-test.mjs`：310 断言（PNG 编码、样本、tint、mesh 染色分层、display 往返/左右手预览、mirror `flipCube` 面交换/UV/box_uv/mirror_uv/居中/命名配对、mcmeta、深链、bbmodel/Java/资源包导出往返）。
+- `node scripts/test-all.mjs --node`：47 / 47 组通过。
+- `node scripts/model-b4-ui-check.mjs`：puppeteer + WebGL2 真点击回归，覆盖样本下拉、镜像（默认 UV 翻转 / 关闭后沿用 / 删除后新建 / 改尺寸再更新）、tint 选择器与绘图变化、4 帧贴图自动识别 / backwards / 播放暂停 / 上传 `.mcmeta` / zip 含 `.png.mcmeta`、display `gui` 与左手槽预览 / 重置 / 回编辑视图、`?model=door` 与 `?sample=armor_stand` 深链；页面零 JS 错误。
+- 截图：`out/model-b4.png`（armor_stand 样本）、`out/model-b4-display.png`（door 的 GUI display 预览）、`out/model-b4-anim.png`（fence_post + 4 帧火焰贴图 + mcmeta 自定义顺序/插值）。
