@@ -1,6 +1,6 @@
 # ModelStudio 锚点：按 Blockbench 官方仓库分阶段补齐建模能力
 
-状态：**B5-8 旋转外圈 E / 缩放 ± 双向轴柄完成**（`26.2.0-alpha.77`）。写于 2026-12-23，基线 `26.2.0-alpha.65`；Blockbench 源码差异对照见 `docs/BLOCKBENCH-PARITY.zh-CN.md`。
+状态：**B5-9 框选/套索按组选择完成**（`26.2.0-alpha.78`）。写于 2026-12-23，基线 `26.2.0-alpha.65`；Blockbench 源码差异对照见 `docs/BLOCKBENCH-PARITY.zh-CN.md`。
 
 B0 已落地：
 
@@ -405,6 +405,16 @@ MCCamStudio 不打算模仿 Blockbench 的界面，但必须对齐它的**数据
 - **回归**：`scripts/model-b5-test.mjs` 扩到 212 断言（cameraRingBasis 正交/单位/对齐 eye−target、ringPointsBasis 整圆、通用环角度、绕世界 Z 90°、预旋转 [30,20,10]+Z15° 矩阵精确合成、组绕轴/锁定跳过、父组旋转下子组世界轴左乘 Rx90 等价）；新增 `scripts/model-b5-8-ui-check.mjs`（`npm run model:b5-8-ui`）：真鼠标命中并拖 E 外圈自由旋转（至少两轴欧拉角变化、不切轴按钮、撤销）、缩放 -X 轴柄向外拖 ×1.2 不改 Y/Z 与撤销、移动/旋转隐藏负向轴柄、截图 `out/model-b5-8-rotate.png` / `out/model-b5-8-scale.png`；旧 `model:ui` / `model:b4-ui` / `model:b5-ui` / `model:b5-2-ui` / `model:b5-3-ui` / `model:b5-4-ui` / `model:b5-5-ui` / `model:b5-6-ui` / `model:b5-7-ui` 全过；`test:node` 48/48 组通过。
 - **限制**：E 外圈与世界轴旋转只绕各节点自身 origin（与现有旋转工具一致，不是整体选择围绕共同世界枢轴公转）；gimbal lock 时把 z 归零写入 x/y；缩放负向轴柄只在缩放工具显示；轴拖仍是屏幕投影近似。
 
+### B5-9 落盘说明（`alpha.78`）
+
+- **纯逻辑**（`src/model/hierarchy.js`）：新增 `groupUuidsForCubes(doc, cubeUuids, opts = {})` —— 遍历 outliner 记录每个命中立方体的祖先组链；默认取 `ancestors[0]` 顶层组（避免嵌套父子组同选），`opts.topLevel === false` 取最近直属组；根级未编组立方体忽略，结果按 outliner 组行顺序去重。
+- **UI（`src/ui/ModelStudio.jsx` + `src/styles.css`）**：
+  - 选择状态新增 `marqueeTarget`（`'cube' | 'group'`，state + ref + `SESSION.marqueeTarget`）；工具栏套索按钮旁新增「框选/套索按组」切换按钮（`FolderTree` 图标），点击自动切到选择工具并切换目标；`__modelHost.marqueeTarget()/setMarqueeTarget()` 可查可切。
+  - 框选/套索 pointerdown 记录 `target`，组目标下 `startSel` 取 `orderedSelectedGroups()`；拖拽中实时框/套索多边形写 `dataset.target='group'`，CSS 加虚线边框/虚线描边标记；松手先把命中立方体经 `groupUuidsForCubes` 映射成组 uuid（仍是 replace/add/subtract 走 `combineSelection`），再 `applySelection(null, [], primary, merged)` 提交；减选保留原主选、加选主选落到最后新命中组；立方体目标路径保持原样。
+  - 套索与框选 modifier（Ctrl/Cmd 替换、+Shift 加选、+Alt 减选）在按组与按立方体两种目标下语义一致；按组/按立方体都不改文档、不污染撤销栈。
+- **回归**：`scripts/model-b5-test.mjs` 扩到 221 断言（未编组忽略、直属映射、嵌套默认顶层/`topLevel:false` 最近、跨组按 outliner 顺序去重、未知/空命中）；新增 `scripts/model-b5-9-ui-check.mjs`（`npm run model:b5-9-ui`）：真鼠标验证按组按钮切换、按组框选替换命中 inner 内 base → 顶层 g1（不选 inner）、框选加选/减选 g2、按组套索替换/加选、实时框 `target=group`（虚线）、切回按立方体后框选恢复选 base、不修改文档；截图 `out/model-b5-9.png`；旧 `model:ui` / `model:b4-ui` / `model:b5-ui` / `model:b5-2-ui` / `model:b5-3-ui` / `model:b5-4-ui` / `model:b5-5-ui` / `model:b5-6-ui` / `model:b5-7-ui` / `model:b5-8-ui` 全过；`test:node` 48/48 组通过。
+- **限制**：按组模式命中映射到顶层祖先组，想直接选内层组仍在大纲点选（纯函数支持 `topLevel:false` 但 UI 未暴露）；未编组立方体在按组模式下被忽略；仍不支持组+立方体混合选择；命中判定仍是立方体屏幕 AABB/套索多边形，不按组包围盒。
+
 ### B5 · 收口
 
 - 文档：`docs/MODELDOC.zh-CN.md`（schema + 编解码规则）、`docs/STRUCT-EDIT.zh-CN.md`、`docs/ENTITY-MODEL.zh-CN.md`（中英各一份）。
@@ -434,7 +444,7 @@ npm run model:render-test # node scripts/model-render-test.mjs（148 断言）
 npm run model:edit-test   # node scripts/model-edit-test.mjs（124 断言）
 npm run entity:model-test # node scripts/entity-model-test.mjs（705 断言）
 npm run model:b4-test     # 310 断言
-npm run model:b5-test     # 212 断言（组树/多选变换/缓存/屏幕框选/枢轴吸附/批量排序/旋转弧与平面缩放数学/套索与集合合并/多组变换/世界轴旋转）
+npm run model:b5-test     # 221 断言（组树/多选变换/缓存/屏幕框选/枢轴吸附/批量排序/旋转弧与平面缩放数学/套索与集合合并/多组变换/世界轴旋转/按组映射）
 npm run test:node         # 48 组，含 model-doc / model-render / model-edit / model-b4 / model-b5 / entity-model
 npm run build
 npm run model:ui          # puppeteer 真鼠标回归 + out/model-studio.png（需先 build）
@@ -447,5 +457,6 @@ npm run model:b5-5-ui     # B5-5 套索/框选增删回归 + out/model-b5-5-*.pn
 npm run model:b5-6-ui     # B5-6 拖拽悬停折叠组自动展开回归 + out/model-b5-6.png（需先 build）
 npm run model:b5-7-ui     # B5-7 多组选择/变换/剪贴板删除回归 + out/model-b5-7.png（需先 build）
 npm run model:b5-8-ui     # B5-8 旋转外圈 E / 缩放 ± 双向轴柄回归 + out/model-b5-8-*.png（需先 build）
+npm run model:b5-9-ui     # B5-9 框选/套索按组选择回归 + out/model-b5-9.png（需先 build）
 npm run entity:model-ui   # puppeteer 真鼠标回归 + out/entity-model.png（需先 build）
 ```

@@ -1375,6 +1375,7 @@ input[type="range"]:hover::-webkit-slider-thumb { background: #e6e6e6; }
 }
 .model-marquee[data-selmode="add"] { border-color: #7fd69a; background: #5fbf6826; }
 .model-marquee[data-selmode="subtract"] { border-color: #f08d8d; background: #e35b5b26; }
+.model-marquee[data-target="group"] { border-style: dashed; }
 .model-lasso {
   position: absolute; inset: 0; width: 100%; height: 100%; z-index: 6;
   pointer-events: none; overflow: visible;
@@ -1385,6 +1386,7 @@ input[type="range"]:hover::-webkit-slider-thumb { background: #e6e6e6; }
 }
 .model-lasso polygon[data-selmode="add"] { fill: #5fbf6826; stroke: #7fd69a; }
 .model-lasso polygon[data-selmode="subtract"] { fill: #e35b5b26; stroke: #f08d8d; }
+.model-lasso polygon[data-target="group"] { stroke-dasharray: 2 2; }
 .model-multilist {
   max-height: 112px; overflow-y: auto; border: 1px solid #ffffff12; border-radius: 2px;
   background: #14161a; padding: 3px 5px; display: flex; flex-direction: column; gap: 1px;

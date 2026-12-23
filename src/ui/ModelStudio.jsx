@@ -32,6 +32,7 @@ import {
 import {
   outlinerRows, findParentInfo, findGroup, addGroup, patchGroup, patchNode, groupCubes,
   moveNode, moveNodeRelative, moveNodes, moveNodesRelative, removeNode, removeNodes, copyNodes, pasteNodes, duplicateNodes,
+  groupUuidsForCubes,
 } from '../model/hierarchy.js';
 import {
   selectionPivotWorld, translateSelection, rotateSelection, rotateSelectionAroundAxis, scaleSelection, scaleSelectionAxes, moveSelectionPivot,
@@ -69,7 +70,7 @@ const DRAG_HOVER_EXPAND_MS = 500;
 
 /* 跨挂载的工作会话 */
 const SESSION = {
-  doc: null, sel: null, selList: null, selGroup: null, selGroups: null, face: 'north', cam: { ...DEFAULT_CAM },
+  doc: null, sel: null, selList: null, selGroup: null, selGroups: null, face: 'north', cam: { ...DEFAULT_CAM }, marqueeTarget: 'cube',
   tool: 'select', axis: 'y', activeTex: null, displaySlot: '', mirrorUV: true, clip: null, marqueeMode: 'box',
 };
 let deepLinkHandled = false;
@@ -291,6 +292,7 @@ export default function ModelStudio({ node, ctx }) {
   const lassoRef = useRef(null);
   const lassoPathRef = useRef(null);
   const marqueeModeRef = useRef(SESSION.marqueeMode || 'box');
+  const marqueeTargetRef = useRef(SESSION.marqueeTarget === 'group' ? 'group' : 'cube');
   const dragNodeRef = useRef(null);
   const dragListRef = useRef([]);
   const dragHoverOpenRef = useRef(null);
@@ -357,6 +359,8 @@ export default function ModelStudio({ node, ctx }) {
   toolRef.current = tool;
   const [marqueeMode, setMarqueeModeState] = useState(SESSION.marqueeMode || 'box');
   marqueeModeRef.current = marqueeMode;
+  const [marqueeTarget, setMarqueeTargetState] = useState(SESSION.marqueeTarget === 'group' ? 'group' : 'cube');
+  marqueeTargetRef.current = marqueeTarget;
   const [axis, setAxisState] = useState(SESSION.axis || 'y');
   axisRef.current = axis;
   const [dragOver, setDragOver] = useState(null);
@@ -522,6 +526,12 @@ export default function ModelStudio({ node, ctx }) {
     SESSION.marqueeMode = v;
     marqueeModeRef.current = v;
     setMarqueeModeState(v);
+  }, []);
+  const setMarqueeTarget = useCallback((t) => {
+    const v = t === 'group' ? 'group' : 'cube';
+    SESSION.marqueeTarget = v;
+    marqueeTargetRef.current = v;
+    setMarqueeTargetState(v);
   }, []);
   const setAxis = useCallback((a) => {
     const ax = ['x', 'y', 'z'].includes(a) ? a : 'y';
@@ -1262,9 +1272,9 @@ export default function ModelStudio({ node, ctx }) {
 
   const hideMarquee = () => {
     const el = marqueeRef.current;
-    if (el) { el.style.display = 'none'; el.style.width = '0px'; el.style.height = '0px'; delete el.dataset.selmode; }
+    if (el) { el.style.display = 'none'; el.style.width = '0px'; el.style.height = '0px'; delete el.dataset.selmode; delete el.dataset.target; }
     const svg = lassoRef.current, poly = lassoPathRef.current;
-    if (poly) { poly.setAttribute('points', ''); delete poly.dataset.selmode; }
+    if (poly) { poly.setAttribute('points', ''); delete poly.dataset.selmode; delete poly.dataset.target; }
     if (svg) svg.style.display = 'none';
   };
 
@@ -1340,10 +1350,12 @@ export default function ModelStudio({ node, ctx }) {
     /* 空白：Ctrl/Cmd + 拖拽在 select 工具下框选/套索（+Shift 加选 / +Alt 减选）；其余左键旋转相机，单击取消选择 */
     if (tcur === 'select' && (e.ctrlKey || e.metaKey)) {
       const r = c.getBoundingClientRect();
+      const target = marqueeTargetRef.current === 'group' ? 'group' : 'cube';
       dragRef.current = {
         mode: 'marquee', kind: marqueeModeRef.current === 'lasso' ? 'lasso' : 'box',
         selMode: e.altKey ? 'subtract' : e.shiftKey ? 'add' : 'replace',
-        startSel: selListRef.current.slice(),
+        target,
+        startSel: target === 'group' ? orderedSelectedGroups() : selListRef.current.slice(),
         x: e.clientX, y: e.clientY, canvasRect: r,
         points: [[e.clientX - r.left, e.clientY - r.top]], moved: false,
       };
@@ -1382,6 +1394,7 @@ export default function ModelStudio({ node, ctx }) {
           svg.style.display = 'block';
           poly.setAttribute('points', pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' '));
           poly.dataset.selmode = d.selMode;
+          poly.dataset.target = d.target;
         }
         return;
       }
@@ -1393,6 +1406,7 @@ export default function ModelStudio({ node, ctx }) {
         el.style.width = `${Math.abs(e.clientX - d.x)}px`;
         el.style.height = `${Math.abs(e.clientY - d.y)}px`;
         el.dataset.selmode = d.selMode;
+        el.dataset.target = d.target;
       }
       return;
     }
@@ -1481,20 +1495,28 @@ export default function ModelStudio({ node, ctx }) {
       if (!d.moved || !e) return;
       const r = d.canvasRect;
       const info = modelCamera(camRef.current, r.width / Math.max(1, r.height));
-      let hits = [];
+      let cubeHits = [];
       if (d.kind === 'lasso') {
         const pts = d.points.slice();
         const end = [e.clientX - r.left, e.clientY - r.top];
         const last = pts[pts.length - 1];
         if (!last || Math.hypot(end[0] - last[0], end[1] - last[1]) >= 1) pts.push(end);
-        hits = lassoSelectCubes(docRef.current, info, r.width, r.height, pts);
+        cubeHits = lassoSelectCubes(docRef.current, info, r.width, r.height, pts);
       } else {
-        hits = marqueeSelectCubes(docRef.current, info, r.width, r.height, {
+        cubeHits = marqueeSelectCubes(docRef.current, info, r.width, r.height, {
           x0: d.x - r.left, y0: d.y - r.top, x1: e.clientX - r.left, y1: e.clientY - r.top,
         });
       }
+      const hits = d.target === 'group' ? groupUuidsForCubes(docRef.current, cubeHits) : cubeHits;
       const merged = combineSelection(d.startSel, hits, d.selMode);
-      if (!merged.length) { applySelection(null, [], null); return; }
+      if (!merged.length) { applySelection(null, [], null, null); return; }
+      if (d.target === 'group') {
+        let gp = merged[merged.length - 1];
+        if (d.selMode === 'add' && hits.length) gp = hits[hits.length - 1];
+        else if (d.selMode !== 'replace' && selGroupRef.current && merged.includes(selGroupRef.current)) gp = selGroupRef.current;
+        applySelection(null, [], gp, merged);
+        return;
+      }
       let primary = merged[merged.length - 1];
       if (d.selMode === 'add' && hits.length) primary = hits[hits.length - 1];
       else if (d.selMode !== 'replace' && selRef.current && merged.includes(selRef.current)) primary = selRef.current;
@@ -2290,6 +2312,8 @@ export default function ModelStudio({ node, ctx }) {
       setTool, setAxis, axis: () => axisRef.current,
       marqueeMode: () => marqueeModeRef.current,
       setMarqueeMode,
+      marqueeTarget: () => marqueeTargetRef.current,
+      setMarqueeTarget,
       select: (uuid, f) => { if (uuid) applySelection(uuid, [uuid], null); else applySelection(null, [], null); if (f) setFace(f); },
       selectCubes: (uuids, primary) => selectCubes(uuids, primary),
       toggleCube: (uuid) => toggleCubeSelection(uuid, true),
@@ -2384,7 +2408,7 @@ export default function ModelStudio({ node, ctx }) {
       },
     };
     return () => { delete window.__modelHost; };
-  }, [addCube, deleteCube, dupCube, undo, redo, applyDoc, setTool, setAxis, setMarqueeMode, setSel, setSelGroup, toggleGroupSelection, selectCubes, toggleCubeSelection, currentPivotWorld, addGroupAction, groupSelectedCubes, moveNodeAction, moveNodeRelativeAction, patchGroupUndo, patchNodeUndo, toggleGroupOpen, copySelection, pasteSelection, duplicateSelection, deleteSelection, deleteGroup, setFace, focusAll]);
+  }, [addCube, deleteCube, dupCube, undo, redo, applyDoc, setTool, setAxis, setMarqueeMode, setMarqueeTarget, setSel, setSelGroup, toggleGroupSelection, selectCubes, toggleCubeSelection, currentPivotWorld, addGroupAction, groupSelectedCubes, moveNodeAction, moveNodeRelativeAction, patchGroupUndo, patchNodeUndo, toggleGroupOpen, copySelection, pasteSelection, duplicateSelection, deleteSelection, deleteGroup, setFace, focusAll]);
 
   /* ── 渲染 ── */
   const numProps = { digits: 2, step: 0.25, style: { width: 46 } };
@@ -2726,6 +2750,7 @@ export default function ModelStudio({ node, ctx }) {
             <span className="struct-sep" />
             <IconButton icon={MousePointer2} title="选择工具：点击选中 / Shift·Ctrl 多选 / Ctrl+拖空白框选或套索（+Shift 加选 / +Alt 减选） / 拖空白旋转视角" size={13} on={tool === 'select'} onClick={() => setTool('select')} />
             <IconButton icon={Lasso} title="套索选择：选择工具下 Ctrl/Cmd+拖空白自由圈选（Shift 加选 / Alt 减选；再点切回矩形框选）" size={13} on={tool === 'select' && marqueeMode === 'lasso'} onClick={() => { setTool('select'); setMarqueeMode(marqueeMode === 'lasso' ? 'box' : 'lasso'); }} />
+            <IconButton icon={FolderTree} title="框选/套索按组：开启后 Ctrl/Cmd+拖空白框选/套索命中组内任一可见立方体即选中其顶层组；再点切回按立方体" size={13} on={tool === 'select' && marqueeTarget === 'group'} onClick={() => { setTool('select'); setMarqueeTarget(marqueeTarget === 'group' ? 'cube' : 'group'); }} />
             <IconButton icon={Move3d} title="移动工具：拖 X/Y/Z 轴沿轴移动 · 拖中心方框在相机平面移动 · 或拖画布平移 XZ（Shift 上下）" size={13} on={tool === 'move'} onClick={() => setTool('move')} />
             <IconButton icon={Rotate3d} title="旋转工具：拖 X/Y/Z 半圆环绕轴旋转 · 拖外圈 E 绕相机视线自由旋转，或画布左右拖（Shift 15° 吸附）" size={13} on={tool === 'rotate'} onClick={() => setTool('rotate')} />
             <IconButton icon={Scaling} title="缩放工具：拖 X/Y/Z 轴（± 双向）或 XY/XZ/YZ 平面手柄缩放双轴 · 拖中心方框三轴等比（Shift 0.1 吸附）" size={13} on={tool === 'scale'} onClick={() => setTool('scale')} />

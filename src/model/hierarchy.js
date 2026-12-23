@@ -370,6 +370,34 @@ export function removeNodes(doc, uuids) {
   return next;
 }
 
+/* 框选/套索按组选择：把命中的立方体映射到其所属组。
+ * 默认取顶层组（顶层 ancestors[0]，避免同时选中父组与子组）；opts.topLevel=false 取最近直属组。
+ * 根级无组立方体忽略；结果按 outliner 组行顺序去重。 */
+export function groupUuidsForCubes(doc, cubeUuids, opts = {}) {
+  const want = new Set(cubeUuids || []);
+  if (!want.size) return [];
+  const picked = new Set();
+  const visit = (list, ancestors) => {
+    for (const item of list || []) {
+      if (typeof item === 'string') {
+        if (want.has(item) && ancestors.length) {
+          picked.add(opts.topLevel === false ? ancestors[ancestors.length - 1] : ancestors[0]);
+        }
+      } else if (item && Array.isArray(item.children)) {
+        ancestors.push(item.uuid);
+        visit(item.children, ancestors);
+        ancestors.pop();
+      }
+    }
+  };
+  visit(doc?.outliner || [], []);
+  const out = [];
+  for (const row of outlinerRows(doc)) {
+    if (row.type === 'group' && picked.has(row.uuid)) out.push(row.uuid);
+  }
+  return out;
+}
+
 /* ── 剪贴板 ── */
 function captureGroup(g, outCubes) {
   const children = [];

@@ -15,6 +15,7 @@ import { emptyModelDoc, insertCube, addTexture, bindCubeTexture, patchCube } fro
 import {
   outlinerRows, nodeFlags, findParentInfo, findGroup, listGroups, addGroup, patchGroup, patchNode,
   groupCubes, moveNode, moveNodeRelative, moveNodes, moveNodesRelative, removeNode, removeNodes, copyNodes, pasteNodes, duplicateNodes,
+  groupUuidsForCubes,
 } from '../src/model/hierarchy.js';
 import {
   translateCubes, rotateCubes, scaleCubes, moveCubesOrigin, rotateGroup, translateGroupOrigin,
@@ -589,6 +590,25 @@ function baseDoc() {
   const afterW = mat4.mul(parentMatrixOf(cd2, child), groupMatrix(findGroup(cd2, child)));
   const expectedW = mat4.mul(mat4RotateZYX([90, 0, 0]), beforeW);
   ok(expectedW.every((v, i) => Math.abs(v - afterW[i]) < 1e-4), '父组已旋转时子组绕世界 X 自由旋转：父链×新矩阵 = Rx90×旧世界矩阵');
+}
+
+/* ── B5-9：框选/套索按组（命中立方体 → 顶层组） ── */
+{
+  const { doc, A, B, C } = baseDoc();
+  const r1 = groupCubes(doc, [A]); const g1 = r1.uuid;
+  const innerRes = addGroup(r1.doc, { name: 'inner' }, { parentUuid: g1 }); const inner = innerRes.uuid;
+  const d2 = moveNode(innerRes.doc, B, inner);
+  const r2 = groupCubes(d2, [C]); const g2 = r2.uuid;
+  const d = r2.doc;
+  eq(groupUuidsForCubes(doc, [A]), [], '未编组立方体在按组模式下不产生组命中');
+  eq(groupUuidsForCubes(d, [A]), [g1], '直属 g1 的立方体映射到 g1');
+  eq(groupUuidsForCubes(d, [B]), [g1], '嵌套 inner 内立方体默认映射到顶层组 g1');
+  eq(groupUuidsForCubes(d, [B], { topLevel: false }), [inner], 'topLevel:false 时映射到最近直属组 inner');
+  eq(groupUuidsForCubes(d, [C]), [g2], '第二个顶层组 g2 的立方体映射到 g2');
+  eq(groupUuidsForCubes(d, [C, B, A]), [g1, g2], '多个命中立方体按 outliner 组顺序去重输出');
+  eq(groupUuidsForCubes(d, [A, C]), [g1, g2], '跨组命中两个组均保留');
+  eq(groupUuidsForCubes(d, ['no-such-uuid']), [], '未知立方体 uuid 忽略');
+  eq(groupUuidsForCubes(d, []), [], '空命中列表返回空');
 }
 
 console.log(`model-b5-test: ${n} assertions OK`);
