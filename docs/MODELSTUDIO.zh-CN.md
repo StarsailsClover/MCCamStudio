@@ -1,6 +1,6 @@
 # ModelStudio 锚点：按 Blockbench 官方仓库分阶段补齐建模能力
 
-状态：**B5-5 自由套索 / 框选增删完成**（`26.2.0-alpha.74`）。写于 2026-12-23，基线 `26.2.0-alpha.65`；Blockbench 源码差异对照见 `docs/BLOCKBENCH-PARITY.zh-CN.md`。
+状态：**B5-6 拖拽悬停折叠组自动展开完成**（`26.2.0-alpha.75`）。写于 2026-12-23，基线 `26.2.0-alpha.65`；Blockbench 源码差异对照见 `docs/BLOCKBENCH-PARITY.zh-CN.md`。
 
 B0 已落地：
 
@@ -378,6 +378,12 @@ MCCamStudio 不打算模仿 Blockbench 的界面，但必须对齐它的**数据
 - **回归**：`scripts/model-b5-test.mjs` 扩到 182 断言（点在多边形内/边界/凹口、AABB-多边形相交、套索命中/外离/擦角/少于 3 点/退化/隐藏、`combineSelection` 三模式）；新增 `scripts/model-b5-5-ui-check.mjs`（`npm run model:b5-5-ui`）：真鼠标验证 Ctrl 框选替换、Ctrl+Shift 框选加选（实时框 add 标记）、Ctrl+Alt 框选减选（不旋转相机）、套索切换与实时多边形（25 点）/替换/加选/减选/清空、切回矩形、不污染撤销栈；截图 `out/model-b5-5-lasso.png`、`out/model-b5-5-box-add.png`；旧 `model:ui` / `model:b4-ui` / `model:b5-ui` / `model:b5-2-ui` / `model:b5-3-ui` / `model:b5-4-ui` 全过；`test:node` 48/48 组通过。
 - **限制**：套索/框选都按立方体投影屏幕 AABB 判定（非逐像素轮廓），被遮挡立方体只要可见（`hidden` 标志跳过）仍可能被选中；套索不自动平滑/闭合少于 2px 的细节；仍仅选立方体，不支持多组选择；无触屏长按套索。
 
+### B5-6 落盘说明（`alpha.75`）
+
+- **UI（`src/ui/ModelStudio.jsx`）**：新增 `DRAG_HOVER_EXPAND_MS = 500` 与 `dragHoverOpenRef`；`dragRowOver` 命中折叠组（`isOpen === false`）的中间 inside 区域（组行 44% 中段）时调用 `scheduleDragHoverOpen(uuid)`，500ms 后再次校验拖拽仍活跃、组仍折叠且未锁定，用 `patchGroup(doc, uuid, { isOpen: true })` + `applyDoc(..., { snapshot:false })` 原地展开（不改选择、不移动节点、不入撤销栈）；离开 inside 区、切到其他行、`dragRowDrop` / `dragRowEnd` / 根级 drop 或组件卸载都会 `cancelDragHoverOpen()` 清掉计时。展开后继续悬停仍走原 `dragRowDrop` 的 `moveNodes` 逻辑（一次快照撤销）。
+- **回归**：新增 `scripts/model-b5-6-ui-check.mjs`（`npm run model:b5-6-ui`）：合成 DragEvent 真流程验证 —— 悬停 320ms 不展开；移到组上边缘 before 区取消计时后 380ms 仍不展开；悬停 300ms 后 dragend 取消；悬停 620ms 自动展开（`isOpen=true`、组内 crystal 行出现、组行保持 `dragover-inside` 高亮、base 仍在根级）；展开后 drop 到组内（crystal+base 都在组中、组保持展开、仅改大纲）；Ctrl+Z 一次撤销把 base 移回根级且组保持展开；截图 `out/model-b5-6.png`；旧 `model:ui` / `model:b4-ui` / `model:b5-ui` / `model:b5-2-ui` / `model:b5-3-ui` / `model:b5-4-ui` / `model:b5-5-ui` 全过；`model-b5-test` 182 断言、`test:node` 48/48 组通过。
+- **限制**：悬停展开只针对折叠组（`isOpen === false`）的 inside 区，悬停展开不闪提示；不支持悬停自动滚动大纲（大纲很短暂无必要）；仍只支持拖动立方体多选（组单选拖动）。
+
 ### B5 · 收口
 
 - 文档：`docs/MODELDOC.zh-CN.md`（schema + 编解码规则）、`docs/STRUCT-EDIT.zh-CN.md`、`docs/ENTITY-MODEL.zh-CN.md`（中英各一份）。
@@ -417,5 +423,6 @@ npm run model:b5-2-ui     # B5-2 三轴手柄/框选/吸附回归 + out/model-b5
 npm run model:b5-3-ui     # B5-3 大纲改名/右键菜单/多选拖放回归 + out/model-b5-3.png（需先 build）
 npm run model:b5-4-ui     # B5-4 旋转弧/缩放平面/中心手柄回归 + out/model-b5-4-*.png（需先 build）
 npm run model:b5-5-ui     # B5-5 套索/框选增删回归 + out/model-b5-5-*.png（需先 build）
+npm run model:b5-6-ui     # B5-6 拖拽悬停折叠组自动展开回归 + out/model-b5-6.png（需先 build）
 npm run entity:model-ui   # puppeteer 真鼠标回归 + out/entity-model.png（需先 build）
 ```

@@ -65,6 +65,7 @@ const PALETTE = ['#ffffff', '#c6c6c6', '#8b8b8b', '#373737', '#000000', '#b02e26
   '#80c71f', '#5e7c16', '#3ab3da', '#169c9c', '#3c44aa', '#8932b8', '#f38baa', '#835432'];
 const DEFAULT_CAM = { yaw: 0.62, pitch: 0.32, dist: 48, target: [8, 8, 8], ortho: false, span: 26 };
 const MAX_UNDO = 60;
+const DRAG_HOVER_EXPAND_MS = 500;
 
 /* 跨挂载的工作会话 */
 const SESSION = {
@@ -291,6 +292,7 @@ export default function ModelStudio({ node, ctx }) {
   const marqueeModeRef = useRef(SESSION.marqueeMode || 'box');
   const dragNodeRef = useRef(null);
   const dragListRef = useRef([]);
+  const dragHoverOpenRef = useRef(null);
   const clipRef = useRef(SESSION.clip || null);
   const keyActionsRef = useRef({});
   const undoRef = useRef([]);
@@ -1625,6 +1627,29 @@ export default function ModelStudio({ node, ctx }) {
 
   /* HTML5 拖放：组行中间 44% 成为子节点，上下边缘/立方体行按 before/after 排序；
    * B5-3：拖动多选中的任一立方体行会整批移动（一次快照撤销），顺序保持不变。 */
+  const cancelDragHoverOpen = () => {
+    const cur = dragHoverOpenRef.current;
+    if (cur && cur.timer) clearTimeout(cur.timer);
+    dragHoverOpenRef.current = null;
+  };
+  const scheduleDragHoverOpen = (uuid) => {
+    const cur = dragHoverOpenRef.current;
+    if (cur && cur.uuid === uuid) return;
+    cancelDragHoverOpen();
+    const timer = setTimeout(() => {
+      dragHoverOpenRef.current = null;
+      if (!dragListRef.current.length) return;
+      const g = findGroup(docRef.current, uuid);
+      if (!g || g.isOpen !== false || nodeIsLocked(docRef.current, uuid)) return;
+      applyDoc(patchGroup(docRef.current, uuid, { isOpen: true }), { snapshot: false });
+    }, DRAG_HOVER_EXPAND_MS);
+    dragHoverOpenRef.current = { uuid, timer };
+  };
+  useEffect(() => () => {
+    const cur = dragHoverOpenRef.current;
+    if (cur && cur.timer) clearTimeout(cur.timer);
+    dragHoverOpenRef.current = null;
+  }, []);
   const dragListFromEvent = (e) => {
     if (dragListRef.current.length) return dragListRef.current.slice();
     let raw = dragNodeRef.current;
@@ -1648,6 +1673,7 @@ export default function ModelStudio({ node, ctx }) {
       flash('节点已锁定，先解锁');
       return;
     }
+    cancelDragHoverOpen();
     dragNodeRef.current = list[0];
     dragListRef.current = list;
     try {
@@ -1655,7 +1681,7 @@ export default function ModelStudio({ node, ctx }) {
       e.dataTransfer.effectAllowed = 'move';
     } catch { /* 某些环境 dataTransfer 只读 */ }
   };
-  const dragRowEnd = () => { dragNodeRef.current = null; dragListRef.current = []; setDragOver(null); };
+  const dragRowEnd = () => { cancelDragHoverOpen(); dragNodeRef.current = null; dragListRef.current = []; setDragOver(null); };
   const dragRowOver = (e, row) => {
     const list = dragListFromEvent(e);
     if (!list.length || list.includes(row.uuid)) return;
@@ -1668,11 +1694,14 @@ export default function ModelStudio({ node, ctx }) {
     const rel = (e.clientY - rect.top) / Math.max(1, rect.height);
     const pos = row.type === 'group' ? (rel < 0.28 ? 'before' : rel > 0.72 ? 'after' : 'inside') : (rel < 0.5 ? 'before' : 'after');
     setDragOver(`${row.uuid}:${pos}`);
+    if (row.type === 'group' && pos === 'inside') scheduleDragHoverOpen(row.uuid);
+    else cancelDragHoverOpen();
   };
   const dragRowDrop = (e, row) => {
     e.preventDefault();
     e.stopPropagation();
     const list = dragListFromEvent(e);
+    cancelDragHoverOpen();
     dragNodeRef.current = null;
     dragListRef.current = [];
     setDragOver(null);
@@ -2384,7 +2413,7 @@ export default function ModelStudio({ node, ctx }) {
               onDrop={(e) => {
                 e.preventDefault(); e.stopPropagation();
                 const list = dragListFromEvent(e);
-                dragNodeRef.current = null; dragListRef.current = []; setDragOver(null);
+                cancelDragHoverOpen(); dragNodeRef.current = null; dragListRef.current = []; setDragOver(null);
                 if (list.length) moveToRootAction(list);
               }}>
               拖到此处移到根级

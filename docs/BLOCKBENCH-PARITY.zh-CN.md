@@ -122,7 +122,7 @@
 |---|---|---|
 | 大纲层级 | `Outliner` 根 children 混合 cube/group；组对象存 uuid/name/origin/rotation/visibility/locked/export/isOpen | ModelDoc 同形混合 children；`hierarchy.js` 纯函数操作，bbmodel 嵌套组/标志往返不丢 |
 | 新建组/子组 | 大纲右键或「添加组」；组可嵌套；可把选中 cube 移入组 | 左轨新建组按钮/根级；组面板「子组」按钮；`Ctrl+G` 把多选 cube 在同一父组内编组 |
-| 拖放改父子/排序 | 拖到组行中间进入为子节点，拖到上下边缘同层 before/after，根级 drop zone；可拖多选行 | B5-3 起拖动多选中的任一立方体行整批移动（保持 outliner 顺序，进入组/相对排序/根级各一次撤销快照）；防拖进自身/后代与锁定目标；拖拽悬停折叠组不自动展开 |
+| 拖放改父子/排序 | 拖到组行中间进入为子节点，拖到上下边缘同层 before/after，根级 drop zone；可拖多选行 | B5-3 起拖动多选中的任一立方体行整批移动（保持 outliner 顺序，进入组/相对排序/根级各一次撤销快照）；防拖进自身/后代与锁定目标；B5-6 悬停折叠组 inside 区 500ms 自动展开（离开/结束拖拽取消，展开不入撤销、drop 一次快照） |
 | 组标志 | visibility/locked/export 沿树继承到 cube 与子组；`isOpen` 只影响 UI | `nodeFlags` 计算有效继承；变换/删除/镜像均跳过锁定组内节点；组自身锁定不可平移/旋转/删除；显隐/锁定/导出可撤销；`draggable` 用有效 locked，锁定子树不可拖出 |
 | 变换工具 | 移动/旋转/缩放三轴 gizmo 手柄（轴/环/平面中心）、枢轴工具（可点选点）、数值面板 | B5-4 起：移动 = X/Y/Z 直线箭头 + 中心相机平面自由移手柄；旋转 = X/Y/Z 朝相机半圆弧（32 段，射线平面求交累计角度，Shift 15°）；缩放 = X/Y/Z 轴 + XY/XZ/YZ 平面手柄（双轴同时缩放）+ 中心三轴等比（Shift 0.1）；均单次撤销、支持组/多选；保留画布水平拖拽与 X/Y/Z 轴按钮；剩余：旋转 E 外圈屏幕自由旋转、缩放轴柄 ± 双向；轴拖为屏幕投影近似；组选中时缩放不显示手柄 |
 | 枢轴 | 组 origin / cube origin 为枢轴；拖动枢轴手柄在视图平面移动，支持枢轴点吸附 | 金色 `.model-pivot` 手柄反射 `selectionPivotWorld`；相机平面求射线交点，支持组与 cube origin；B5-2 起拖到可见立方体角点 10px 内自动吸附（8 角点含组旋转/缩放），Alt 关闭吸附；无任意边/面点吸附与屏幕投影距离外的吸附 |
@@ -137,7 +137,7 @@
 
 按「对自定义方块/物品产出收益」排序，而不是照抄 Blockbench 全部功能：
 
-1. **ModelStudio 组树与变换手柄**（P1，B5-1 `alpha.70` / B5-2 `alpha.71` / B5-3 `alpha.72` / B5-4 `alpha.73` / B5-5 `alpha.74`）：组树/拖放/显隐/锁定/导出、多选变换、旋转/缩放/枢轴拖拽、复制粘贴/克隆、三轴直线箭头手柄、Ctrl+拖框选、枢轴角点吸附、行内双击改名、右键菜单、多选整体拖放、旋转半圆弧、缩放平面手柄与中心等比/移动中心平面、自由套索与框选 add/subtract 均已具备；剩余：旋转 E 外圈屏幕自由旋转、缩放轴柄 ± 双向、拖拽悬停自动展开折叠组、多组选择。
+1. **ModelStudio 组树与变换手柄**（P1，B5-1 `alpha.70` / B5-2 `alpha.71` / B5-3 `alpha.72` / B5-4 `alpha.73` / B5-5 `alpha.74` / B5-6 `alpha.75`）：组树/拖放/显隐/锁定/导出、多选变换、旋转/缩放/枢轴拖拽、复制粘贴/克隆、三轴直线箭头手柄、Ctrl+拖框选、枢轴角点吸附、行内双击改名、右键菜单、多选整体拖放、旋转半圆弧、缩放平面手柄与中心等比/移动中心平面、自由套索与框选 add/subtract、拖拽悬停折叠组 500ms 自动展开均已具备；剩余：旋转 E 外圈屏幕自由旋转、缩放轴柄 ± 双向、多组选择。
 2. **Display 预设与场景参考**（P1）：每个槽位加载原版预设值（可直接抄 `display_mode.js:844-1007` 数值）、GUI 正交裁切、`fit_to_frame`、`rotation_pivot/scale_pivot` 字段；方便逐槽核对游戏内手持/物品栏姿态。
 3. **UV 面板与贴图工具**（P1）：UV 面板拖拽/缩放框选、橡皮/油漆桶/取色任意色，再把帧时间条加上；否则复杂贴图仍要回 Blockbench。
 4. **块状态变体与多模型引用**（P2）：多 variants/weighted、parent 模型链、item overrides；当前 blockstate 只有 none/facing4。
@@ -155,3 +155,4 @@
 - **B5-3（`alpha.72`）**：`node scripts/model-b5-test.mjs` 139 断言全过；`node scripts/test-all.mjs --node` 48/48 组通过；`node scripts/model-b5-3-ui-check.mjs`（`model:b5-3-ui`）真鼠标验证行内双击改名/Esc/撤销、右键立方体与组菜单、根级粘贴、多选整体拖入组与相对排序单次撤销、截图 `out/model-b5-3.png`；旧 `model:ui`、`model:b4-ui`、`model:b5-ui`、`model:b5-2-ui` 重跑全过。
 - **B5-4（`alpha.73`）**：`node scripts/model-b5-test.mjs` 162 断言全过；`node scripts/test-all.mjs --node` 48/48 组通过；`node scripts/model-b5-4-ui-check.mjs`（`model:b5-4-ui`）真鼠标验证 X 半圆弧旋转/撤销、XY 平面手柄双轴缩放/撤销、中心手柄三轴等比/撤销、移动中心平面自由移/撤销，截图 `out/model-b5-4-rotate.png` / `out/model-b5-4-scale.png`；`model:b5-2-ui` 旋转段升级后与旧 `model:ui`、`model:b4-ui`、`model:b5-ui`、`model:b5-3-ui` 全过。
 - **B5-5（`alpha.74`）**：`node scripts/model-b5-test.mjs` 182 断言全过；`node scripts/test-all.mjs --node` 48/48 组通过；`node scripts/model-b5-5-ui-check.mjs`（`model:b5-5-ui`）真鼠标验证矩形框选替换 / Ctrl+Shift 加选 / Ctrl+Alt 减选（不转相机）、套索切换与 25 点实时多边形 / 替换 / 加选 / 减选 / 清空 / 切回、均不污染撤销栈，截图 `out/model-b5-5-lasso.png` / `out/model-b5-5-box-add.png`；旧 `model:ui`、`model:b4-ui`、`model:b5-ui`、`model:b5-2-ui`、`model:b5-3-ui`、`model:b5-4-ui` 全过。
+- **B5-6（`alpha.75`）**：`node scripts/model-b5-6-ui-check.mjs`（`model:b5-6-ui`）真合成 DragEvent 验证悬停 320ms 不展开、移出 inside 取消、dragend 取消、620ms 自动展开并显示组内子行、展开不移动节点、drop 进组并仅一次撤销（组保持展开），截图 `out/model-b5-6.png`；`model-b5-test` 182 断言、`test:node` 48/48、旧 7 个 ModelStudio 浏览器回归全过。
