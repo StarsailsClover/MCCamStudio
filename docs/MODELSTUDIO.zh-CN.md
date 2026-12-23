@@ -1,6 +1,6 @@
 # ModelStudio 锚点：按 Blockbench 官方仓库分阶段补齐建模能力
 
-状态：**B5-6 拖拽悬停折叠组自动展开完成**（`26.2.0-alpha.75`）。写于 2026-12-23，基线 `26.2.0-alpha.65`；Blockbench 源码差异对照见 `docs/BLOCKBENCH-PARITY.zh-CN.md`。
+状态：**B5-7 大纲多组选择（变换 / 复制 / 克隆 / 删除）完成**（`26.2.0-alpha.76`）。写于 2026-12-23，基线 `26.2.0-alpha.65`；Blockbench 源码差异对照见 `docs/BLOCKBENCH-PARITY.zh-CN.md`。
 
 B0 已落地：
 
@@ -384,6 +384,16 @@ MCCamStudio 不打算模仿 Blockbench 的界面，但必须对齐它的**数据
 - **回归**：新增 `scripts/model-b5-6-ui-check.mjs`（`npm run model:b5-6-ui`）：合成 DragEvent 真流程验证 —— 悬停 320ms 不展开；移到组上边缘 before 区取消计时后 380ms 仍不展开；悬停 300ms 后 dragend 取消；悬停 620ms 自动展开（`isOpen=true`、组内 crystal 行出现、组行保持 `dragover-inside` 高亮、base 仍在根级）；展开后 drop 到组内（crystal+base 都在组中、组保持展开、仅改大纲）；Ctrl+Z 一次撤销把 base 移回根级且组保持展开；截图 `out/model-b5-6.png`；旧 `model:ui` / `model:b4-ui` / `model:b5-ui` / `model:b5-2-ui` / `model:b5-3-ui` / `model:b5-4-ui` / `model:b5-5-ui` 全过；`model-b5-test` 182 断言、`test:node` 48/48 组通过。
 - **限制**：悬停展开只针对折叠组（`isOpen === false`）的 inside 区，悬停展开不闪提示；不支持悬停自动滚动大纲（大纲很短暂无必要）；仍只支持拖动立方体多选（组单选拖动）。
 
+### B5-7 落盘说明（`alpha.76`）
+
+- **纯逻辑**（`src/model/transformEdit.js`）：新增 `selectionGroupUuids(sel)`（`groupUuids` 数组优先，兼容单 `groupUuid`，`cubeUuids` 返回空）；`selectionPivotWorld` 多组取首个有效组 origin；`translateSelection` / `rotateSelection` / `moveSelectionPivot` 对 `groupUuids` 数组逐个 reduce（每个组按自己的父链换算、锁定组由 `translateGroupOrigin` / `rotateGroup` 内部跳过）；`scaleSelection` / `scaleSelectionAxes` 多组仍返回原 doc（组无 scale）。
+- **UI（`src/ui/ModelStudio.jsx` + `src/styles.css`）**：
+  - 选择状态新增 `selGroups`（state + ref + `SESSION.selGroups`），`applySelection(primary, list, groupUuid, groupUuids)` 第四参扩展多组数组；`selGroup` 仍为主选组（兼容旧单组 API/测试）；新增 `orderedSelectedGroups`（主选在前）与 `toggleGroupSelection`（Shift/Ctrl 点组行切换加选/移除，移除到最后时清空选择）；组行 `.on` 按 `selGroups` 高亮并加 `.primary` 左蓝条；点击立方体仍清空组多选（组选与立方体选择互斥）。
+  - 变换：`currentSelSpec` 返回 `{groupUuids}`；所有手柄/枢轴拖拽走 `selectionGroupUuids`；点击任一已选组内立方体保持多组选择；多组轮廓线框合并 `subtreeCubeUuids`；组多选时缩放工具仍整体隐藏。
+  - 右侧面板：`selGroups.length > 1` 时显示「多选 N 个组」面板（组名列表 + 复制 / 克隆 / 粘贴 / 删除）；`copySelection` / `duplicateSelection` / `deleteSelection` 支持多组批量；组右键菜单若右键的组在多选内则对整组多选执行复制/克隆/删除；粘贴仍优先进入主选组。调试钩子新增 `selectGroups(uuids, primary)` / `toggleGroup(uuid)`，`selection()` 返回增 `groups` 数组（保留 `group` 主选兼容）。
+- **回归**：`scripts/model-b5-test.mjs` 扩到 196 断言（`selectionGroupUuids` 兼容、多组 pivot/平移/旋转/枢轴移动/缩放拒绝、失效 uuid 跳过、锁定组跳过）；新增 `scripts/model-b5-7-ui-check.mjs`（`npm run model:b5-7-ui`）：真鼠标 Ctrl/Shift 多选与取消、主选高亮、右侧多组面板、点立方体清空、多组 X 轴手柄平移与一次撤销、多组 Y 旋转弧与一次撤销、多组复制粘贴/克隆/删除与撤销；截图 `out/model-b5-7.png`；旧 `model:ui` / `model:b4-ui` / `model:b5-ui` / `model:b5-2-ui` / `model:b5-3-ui` / `model:b5-4-ui` / `model:b5-5-ui` / `model:b5-6-ui` 全过；`test:node` 48/48 组通过。
+- **限制**：组多选只通过大纲 Shift/Ctrl 点击（框选/套索仍只选立方体）；不支持组+立方体混合选择；仅选嵌套父组与子组时两者都会各自变换（未做祖先去重）；组无 scale；多选组粘贴进入主选组而非根级。
+
 ### B5 · 收口
 
 - 文档：`docs/MODELDOC.zh-CN.md`（schema + 编解码规则）、`docs/STRUCT-EDIT.zh-CN.md`、`docs/ENTITY-MODEL.zh-CN.md`（中英各一份）。
@@ -413,7 +423,7 @@ npm run model:render-test # node scripts/model-render-test.mjs（148 断言）
 npm run model:edit-test   # node scripts/model-edit-test.mjs（124 断言）
 npm run entity:model-test # node scripts/entity-model-test.mjs（705 断言）
 npm run model:b4-test     # 310 断言
-npm run model:b5-test     # 182 断言（组树/多选变换/缓存/屏幕框选/枢轴吸附/批量排序/旋转弧与平面缩放数学/套索与集合合并）
+npm run model:b5-test     # 196 断言（组树/多选变换/缓存/屏幕框选/枢轴吸附/批量排序/旋转弧与平面缩放数学/套索与集合合并/多组变换）
 npm run test:node         # 48 组，含 model-doc / model-render / model-edit / model-b4 / model-b5 / entity-model
 npm run build
 npm run model:ui          # puppeteer 真鼠标回归 + out/model-studio.png（需先 build）
@@ -424,5 +434,6 @@ npm run model:b5-3-ui     # B5-3 大纲改名/右键菜单/多选拖放回归 + 
 npm run model:b5-4-ui     # B5-4 旋转弧/缩放平面/中心手柄回归 + out/model-b5-4-*.png（需先 build）
 npm run model:b5-5-ui     # B5-5 套索/框选增删回归 + out/model-b5-5-*.png（需先 build）
 npm run model:b5-6-ui     # B5-6 拖拽悬停折叠组自动展开回归 + out/model-b5-6.png（需先 build）
+npm run model:b5-7-ui     # B5-7 多组选择/变换/剪贴板删除回归 + out/model-b5-7.png（需先 build）
 npm run entity:model-ui   # puppeteer 真鼠标回归 + out/entity-model.png（需先 build）
 ```

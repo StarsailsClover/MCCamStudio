@@ -1243,6 +1243,7 @@ input[type="range"]:hover::-webkit-slider-thumb { background: #e6e6e6; }
 .model-group:hover { background: #ffffff0d; }
 .model-group.on { background: #2c3a52; border-color: #4e6f9e; }
 .model-group.on:hover { background: #33435e; }
+.model-group.primary { box-shadow: inset 2px 0 0 #6d97d8; }
 .mg-caret {
   flex: none; width: 16px; height: 20px; padding: 0; display: inline-flex; align-items: center; justify-content: center;
   background: transparent; border: 0; border-radius: 2px; color: #8a96a3; cursor: pointer;

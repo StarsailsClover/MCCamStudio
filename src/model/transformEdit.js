@@ -149,11 +149,18 @@ export function translateGroupOrigin(doc, groupUuid, worldDelta) {
   return patchGroup(doc, groupUuid, { origin: g.origin.map((v, i) => r6(v + d[i])) });
 }
 
-/* 选中状态统一入口：{ cubeUuids, groupUuid } 二选一（组优先） */
+/* 选中状态统一入口：{ cubeUuids, groupUuid, groupUuids }（组优先；多组按数组顺序逐个变换） */
+export function selectionGroupUuids(sel = {}) {
+  if (Array.isArray(sel.groupUuids) && sel.groupUuids.length) return sel.groupUuids.filter(Boolean);
+  if (sel.groupUuid) return [sel.groupUuid];
+  return [];
+}
+
 export function selectionPivotWorld(doc, sel = {}) {
-  if (sel.groupUuid) {
-    if (!findGroup(doc, sel.groupUuid)) return null;
-    return worldPivot(doc, { groupUuid: sel.groupUuid });
+  const groups = selectionGroupUuids(sel);
+  if (groups.length) {
+    const g = groups.find((u) => findGroup(doc, u));
+    return g ? worldPivot(doc, { groupUuid: g }) : null;
   }
   const u = (sel.cubeUuids || [])[0];
   if (!u || !(doc.elements || []).some((e) => e.uuid === u)) return null;
@@ -161,22 +168,25 @@ export function selectionPivotWorld(doc, sel = {}) {
 }
 
 export function translateSelection(doc, sel, worldDelta) {
-  if (sel.groupUuid) return translateGroupOrigin(doc, sel.groupUuid, worldDelta);
+  const groups = selectionGroupUuids(sel);
+  if (groups.length) return groups.reduce((d, g) => translateGroupOrigin(d, g, worldDelta), doc);
   return translateCubes(doc, sel.cubeUuids || [], worldDelta);
 }
 export function rotateSelection(doc, sel, axis, deltaDeg) {
-  if (sel.groupUuid) return rotateGroup(doc, sel.groupUuid, axis, deltaDeg);
+  const groups = selectionGroupUuids(sel);
+  if (groups.length) return groups.reduce((d, g) => rotateGroup(d, g, axis, deltaDeg), doc);
   return rotateCubes(doc, sel.cubeUuids || [], axis, deltaDeg);
 }
 export function scaleSelection(doc, sel, axis, factor) {
-  if (sel.groupUuid) return doc; // Blockbench 组也没有 scale；组缩放不做伪变换
+  if (selectionGroupUuids(sel).length) return doc; // Blockbench 组也没有 scale；组缩放不做伪变换
   return scaleCubes(doc, sel.cubeUuids || [], axis, factor);
 }
 export function scaleSelectionAxes(doc, sel, factors) {
-  if (sel.groupUuid) return doc;
+  if (selectionGroupUuids(sel).length) return doc;
   return scaleCubesAxes(doc, sel.cubeUuids || [], factors);
 }
 export function moveSelectionPivot(doc, sel, worldDelta) {
-  if (sel.groupUuid) return translateGroupOrigin(doc, sel.groupUuid, worldDelta);
+  const groups = selectionGroupUuids(sel);
+  if (groups.length) return groups.reduce((d, g) => translateGroupOrigin(d, g, worldDelta), doc);
   return moveCubesOrigin(doc, sel.cubeUuids || [], worldDelta);
 }

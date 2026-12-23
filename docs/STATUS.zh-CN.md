@@ -399,7 +399,7 @@ Blockbench v5.2.4 官方仓库调研与分阶段路线写在 `docs/MODELSTUDIO.z
 （`mccs:model@1` 文档工厂 / 归一化、box UV、ZYX 旋转、rescale、角点）、`src/model/bbmodel.js`
 （`.bbmodel` 5.0 读写 + 4.x 内联组）、`src/model/javaModel.js`（`java_block` 26.4 默认，含 26.3+
 `shade_direction_override` 与 1.21.11+ 多轴旋转）；`scripts/model-doc-test.mjs` 进 `npm run test:node`（`model-doc`）。
-B1（结构工作区，附件 P0）已落盘（`alpha.66`，见 `docs/STRUCT-EDIT.zh-CN.md` 与下节）；B2（模型工作区，P1）已落盘（`alpha.67`，见文末「十四」与 `docs/MODELSTUDIO.zh-CN.md` 的 B2 落盘说明）；B3（实体骨骼与动画，P2）已落盘（`alpha.68`，见「十五」与 `docs/ENTITY-MODEL.zh-CN.md`）；B4（进阶）也已落盘（`alpha.69`，见「十六」）；B5-1 组树与变换也已落盘（`alpha.70`，见「十七」）；B5-2 三轴手柄/框选/枢轴吸附已落盘（`alpha.71`，见「十八」）；B5-3 大纲交互补齐已落盘（`alpha.72`，见「十九」）；B5-4 旋转半圆弧/缩放平面/中心手柄已落盘（`alpha.73`，见「二十」）；B5-5 自由套索/框选增删已落盘（`alpha.74`，见「二十一」）；B5-6 拖拽悬停折叠组自动展开已落盘（`alpha.75`，见「二十二」），后续按 Blockbench 差异补齐推进。
+B1（结构工作区，附件 P0）已落盘（`alpha.66`，见 `docs/STRUCT-EDIT.zh-CN.md` 与下节）；B2（模型工作区，P1）已落盘（`alpha.67`，见文末「十四」与 `docs/MODELSTUDIO.zh-CN.md` 的 B2 落盘说明）；B3（实体骨骼与动画，P2）已落盘（`alpha.68`，见「十五」与 `docs/ENTITY-MODEL.zh-CN.md`）；B4（进阶）也已落盘（`alpha.69`，见「十六」）；B5-1 组树与变换也已落盘（`alpha.70`，见「十七」）；B5-2 三轴手柄/框选/枢轴吸附已落盘（`alpha.71`，见「十八」）；B5-3 大纲交互补齐已落盘（`alpha.72`，见「十九」）；B5-4 旋转半圆弧/缩放平面/中心手柄已落盘（`alpha.73`，见「二十」）；B5-5 自由套索/框选增删已落盘（`alpha.74`，见「二十一」）；B5-6 拖拽悬停折叠组自动展开已落盘（`alpha.75`，见「二十二」）；B5-7 多组选择/变换/剪贴板删除已落盘（`alpha.76`，见「二十三」），后续按 Blockbench 差异补齐推进。
 
 ## 十三、ModelStudio B1（结构工作区可编辑，已落盘）
 
@@ -477,4 +477,11 @@ B1（结构工作区，附件 P0）已落盘（`alpha.66`，见 `docs/STRUCT-EDI
 
 - UI（`src/ui/ModelStudio.jsx`）：`dragRowOver` 命中折叠组的 inside 区后 500ms 自动展开（`patchGroup isOpen:true` + 非快照 `applyDoc`，不改选择、不移动节点、不入撤销栈）；离开 inside 区/切换目标行/drop/end/根级 drop/卸载均取消计时；展开后继续 drop 沿用 `moveNodes` 一次快照撤销。
 - 回归：新增 `scripts/model-b5-6-ui-check.mjs`（`npm run model:b5-6-ui`）覆盖 320ms 不展开、移出 inside 取消、dragend 取消、620ms 展开显示子节点并保持高亮、松手前不移动、drop 进组并一次撤销后组仍展开，截图 `out/model-b5-6.png`；`model-b5-test` 182 断言、`test:node` 48/48、旧全部 ModelStudio 浏览器回归通过。
+
+## 二十三、ModelStudio B5-7（大纲多组选择：变换 / 复制 / 克隆 / 删除，已落盘 `alpha.76`）
+
+- 纯逻辑 `transformEdit.js` 新增 `selectionGroupUuids`，多组选择支持 pivot/平移/旋转/枢轴移动（逐组 reduce，锁定跳过），缩放仍返回原 doc；`model-b5-test` 扩到 196 断言。
+- UI `ModelStudio.jsx`：`selGroups` 状态/ref + `applySelection` 第四参；Shift/Ctrl 点组行多选切换，主选 `.primary` 高亮；右侧「多选 N 个组」面板（列表/复制/克隆/粘贴/删除）；多选时画布手柄 `groupUuids` 批量移动/旋转、点击已选组内立方体保持多选、组多选轮廓合并；组右键在多选内时批量操作；`__modelHost.selection().groups` / `selectGroups` / `toggleGroup`。
+- 回归：新增 `scripts/model-b5-7-ui-check.mjs`（`npm run model:b5-7-ui`）真鼠标验证 Ctrl/Shift 多选切换、主选高亮、多组面板、点立方体清空、多组 X 轴平移/Y 弧旋转及各一次撤销、多组复制粘贴/克隆/删除及撤销，截图 `out/model-b5-7.png`；旧 8 个 ModelStudio 浏览器回归全过；`test:node` 48/48 通过。
+- 限制：组多选仅大纲 Shift/Ctrl；框选/套索仍只选立方体；无组+立方体混合选择；嵌套父子同选未做祖先去重；组无 scale。
 

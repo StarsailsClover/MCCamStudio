@@ -18,7 +18,7 @@ import {
 } from '../src/model/hierarchy.js';
 import {
   translateCubes, rotateCubes, scaleCubes, moveCubesOrigin, rotateGroup, translateGroupOrigin,
-  selectionPivotWorld, translateSelection, rotateSelection, scaleSelection, scaleSelectionAxes, moveSelectionPivot,
+  selectionPivotWorld, selectionGroupUuids, translateSelection, rotateSelection, scaleSelection, scaleSelectionAxes, moveSelectionPivot,
 } from '../src/model/transformEdit.js';
 import { buildModelMesh, buildModelMeshCached, meshBuildStats, cubesOutline, modelBounds } from '../src/model/mesh.js';
 import { modelMatrices as modelMatricesForTest } from '../src/model/transform.js';
@@ -500,6 +500,42 @@ function baseDoc() {
   eq(combineSelection(['a', 'b'], ['b', 'c'], 'subtract'), ['a'], 'combineSelection subtract 移除命中');
   eq(combineSelection(['a', 'b'], [], 'subtract'), ['a', 'b'], 'combineSelection subtract 无命中保持原选择');
   eq(combineSelection([], ['b', 'a'], 'replace'), ['b', 'a'], 'combineSelection replace 保留命中顺序');
+}
+
+/* ── B5-7：多组选择变换 ── */
+{
+  const { doc, A, B } = baseDoc();
+  const r1 = groupCubes(doc, [A]);
+  const g1 = r1.uuid;
+  const r2 = groupCubes(r1.doc, [B]);
+  const g2 = r2.uuid;
+  const d = r2.doc;
+  const sel = { groupUuids: [g1, g2] };
+  eq(selectionGroupUuids(sel), [g1, g2], 'selectionGroupUuids 返回多组数组');
+  eq(selectionGroupUuids({ groupUuid: g1 }), [g1], 'selectionGroupUuids 兼容单 groupUuid');
+  eq(selectionGroupUuids({ cubeUuids: [A] }), [], 'selectionGroupUuids 纯立方体选择返回空');
+  eq(selectionPivotWorld(d, sel), selectionPivotWorld(d, { groupUuid: g1 }), '多组枢轴取首个有效组 origin');
+  eq(selectionPivotWorld(d, { groupUuids: ['nope', g2] }), selectionPivotWorld(d, { groupUuid: g2 }), '多组枢轴跳过失效 uuid 取下一个有效组');
+
+  const g1o = findGroup(d, g1).origin.slice(), g2o = findGroup(d, g2).origin.slice();
+  const moved = translateSelection(d, sel, [2, 0, 0]);
+  ok(Math.abs(findGroup(moved, g1).origin[0] - g1o[0] - 2) < 1e-6 && Math.abs(findGroup(moved, g2).origin[0] - g2o[0] - 2) < 1e-6, 'translateSelection 同时对多个组 origin 平移');
+  ok(findGroup(moved, g1).origin[1] === g1o[1] && findGroup(moved, g2).origin[1] === g2o[1], '多组平移只改目标轴');
+
+  const g1r = findGroup(d, g1).rotation.slice(), g2r = findGroup(d, g2).rotation.slice();
+  const rot = rotateSelection(d, sel, 'y', 30);
+  ok(Math.abs(findGroup(rot, g1).rotation[1] - g1r[1] - 30) < 1e-6 && Math.abs(findGroup(rot, g2).rotation[1] - g2r[1] - 30) < 1e-6, 'rotateSelection 同时对多个组旋转同一轴');
+  eq(scaleSelection(d, sel, 'x', 2), d, '多组选择缩放返回原 doc（组无 scale）');
+  eq(scaleSelectionAxes(d, sel, [2, 2, 2]), d, '多组选择多轴缩放返回原 doc');
+  const piv = moveSelectionPivot(d, sel, [0, 1.5, 0]);
+  ok(Math.abs(findGroup(piv, g1).origin[1] - g1o[1] - 1.5) < 1e-6 && Math.abs(findGroup(piv, g2).origin[1] - g2o[1] - 1.5) < 1e-6, 'moveSelectionPivot 同时对多个组 origin 移动');
+
+  const locked = patchGroup(d, g2, { locked: true });
+  const movedLocked = translateSelection(locked, sel, [3, 0, 0]);
+  ok(Math.abs(findGroup(movedLocked, g1).origin[0] - g1o[0] - 3) < 1e-6, '多组平移时未锁定组正常移动');
+  ok(findGroup(movedLocked, g2).origin[0] === g2o[0], '多组平移跳过锁定组');
+  const rotLocked = rotateSelection(locked, sel, 'x', 15);
+  ok(findGroup(rotLocked, g1).rotation[0] === g1r[0] + 15 && findGroup(rotLocked, g2).rotation[0] === g2r[0], '多组旋转跳过锁定组');
 }
 
 console.log(`model-b5-test: ${n} assertions OK`);
