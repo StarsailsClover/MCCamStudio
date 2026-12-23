@@ -37,7 +37,8 @@ import {
   selectionPivotWorld, translateSelection, rotateSelection, scaleSelection, moveSelectionPivot,
 } from '../model/transformEdit.js';
 import { rayCubes } from '../model/pick.js';
-import { ModelRenderer, modelCamera, cameraRay } from '../model/render.js';
+import { ModelRenderer, modelCamera, cameraRay, projectPoint } from '../model/render.js';
+import { marqueeSelectCubes, snapPointNear } from '../model/screenSelect.js';
 import { buildModelPack, exportBBModelText, dataUrlToBytes, isPngBytes } from '../model/exportPack.js';
 import { safeName } from '../item/pack.js';
 import { listSamples, sampleModel } from '../model/samples.js';
@@ -54,6 +55,7 @@ import { TINT_PRESETS, tintHex, tintLabel } from '../model/tint.js';
 const FACE_LABEL = { north: '北', east: '东', south: '南', west: '西', up: '上', down: '下' };
 const FACE_ROT = [0, 90, 180, 270];
 const CULL_OPTIONS = ['', 'north', 'east', 'south', 'west', 'up', 'down'];
+const GIZMO_AXES = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
 const PALETTE = ['#ffffff', '#c6c6c6', '#8b8b8b', '#373737', '#000000', '#b02e26', '#f9801d', '#fed83d',
   '#80c71f', '#5e7c16', '#3ab3da', '#169c9c', '#3c44aa', '#8932b8', '#f38baa', '#835432'];
 const DEFAULT_CAM = { yaw: 0.62, pitch: 0.32, dist: 48, target: [8, 8, 8], ortho: false, span: 26 };
@@ -242,6 +244,9 @@ export default function ModelStudio({ node, ctx }) {
   const toolRef = useRef(SESSION.tool || 'select');
   const axisRef = useRef(SESSION.axis || 'y');
   const pivotRef = useRef(null);
+  const gizmoRef = useRef(null);
+  const gizmoGeomRef = useRef(null);
+  const marqueeRef = useRef(null);
   const dragNodeRef = useRef(null);
   const clipRef = useRef(SESSION.clip || null);
   const keyActionsRef = useRef({});
@@ -482,6 +487,74 @@ export default function ModelStudio({ node, ctx }) {
     el.style.top = `${py.toFixed(1)}px`;
   }, [currentPivotWorld]);
 
+  /* 三轴变换手柄 SVG：每帧反射枢轴与 X/Y/Z 轴端点，拖拽逻辑在 onGizmoDown/Move/Up */
+  const updateGizmoHandle = useCallback(() => {
+    const svg = gizmoRef.current, c = canvasRef.current;
+    if (!svg || !c) return;
+    const toolNow = toolRef.current;
+    const list = selListRef.current;
+    const group = selGroupRef.current;
+    const show = !displaySlotRef.current && ['move', 'rotate', 'scale'].includes(toolNow)
+      && !(toolNow === 'scale' && group) && (!!group || !!(list && list.length));
+    const hide = () => { svg.style.display = 'none'; gizmoGeomRef.current = null; };
+    if (!show) { hide(); return; }
+    const rect = c.getBoundingClientRect();
+    if (rect.width < 2 || rect.height < 2) { hide(); return; }
+    const pivot = currentPivotWorld(docRef.current, list, group);
+    if (!pivot) { hide(); return; }
+    const info = modelCamera(camRef.current, rect.width / rect.height);
+    const ps = projectPoint(info, pivot, rect.width, rect.height);
+    if (!Number.isFinite(ps[0]) || !Number.isFinite(ps[1]) || (ps[2] || 0) <= 0) { hide(); return; }
+    const px = ps[0], py = ps[1];
+    const wpp = (camRef.current.ortho ? camRef.current.span
+      : 2 * Math.tan((camRef.current.fov || 0.68) / 2) * camRef.current.dist) / Math.max(1, rect.height);
+    const baseLen = 60 * wpp;
+    svg.setAttribute('viewBox', `0 0 ${rect.width} ${rect.height}`);
+    svg.style.display = 'block';
+    const geom = { px, py, axes: {} };
+    for (const ax of ['x', 'y', 'z']) {
+      const vec = GIZMO_AXES[ax];
+      const axisPoint = (len) => [pivot[0] + vec[0] * len, pivot[1] + vec[1] * len, pivot[2] + vec[2] * len];
+      let worldLen = baseLen;
+      let ep = projectPoint(info, axisPoint(worldLen), rect.width, rect.height);
+      let dx = ep[0] - px, dy = ep[1] - py, len = Math.hypot(dx, dy);
+      if (!Number.isFinite(len) || len < 18) {
+        const k = Math.min(8, 18 / Math.max(0.5, Number.isFinite(len) ? len : 0.5));
+        worldLen = baseLen * k;
+        ep = projectPoint(info, axisPoint(worldLen), rect.width, rect.height);
+        dx = ep[0] - px; dy = ep[1] - py; len = Math.hypot(dx, dy);
+      }
+      if (!Number.isFinite(len) || len < 0.5) continue;
+      const ux = dx / len, uy = dy / len;
+      const ex = ep[0], ey = ep[1];
+      const g = svg.querySelector(`[data-axis="${ax}"]`);
+      if (g) {
+        for (const el of [g.querySelector('.gizmo-line'), g.querySelector('.gizmo-hit')]) {
+          if (!el) continue;
+          el.setAttribute('x1', px.toFixed(1)); el.setAttribute('y1', py.toFixed(1));
+          el.setAttribute('x2', ex.toFixed(1)); el.setAttribute('y2', ey.toFixed(1));
+        }
+        const head = g.querySelector('.gizmo-head');
+        if (head) {
+          const bx = ex - ux * 9, by = ey - uy * 9;
+          const nx = -uy, ny = ux;
+          head.setAttribute('points',
+            `${ex.toFixed(1)},${ey.toFixed(1)} ${(bx + nx * 4.5).toFixed(1)},${(by + ny * 4.5).toFixed(1)} ${(bx - nx * 4.5).toFixed(1)},${(by - ny * 4.5).toFixed(1)}`);
+        }
+        const label = g.querySelector('.gizmo-label');
+        if (label) {
+          label.setAttribute('x', (ex + ux * 11).toFixed(1));
+          label.setAttribute('y', (ey + uy * 11 + 3).toFixed(1));
+        }
+      }
+      geom.axes[ax] = {
+        axis: ax, axisVec: vec, pivot: pivot.slice(), dir: [ux, uy], len,
+        worldLen, worldPerPx: worldLen / Math.max(1, len), end: [ex, ey],
+      };
+    }
+    gizmoGeomRef.current = geom;
+  }, [currentPivotWorld]);
+
   const drawFrame = useCallback(() => {
     const r = rendRef.current, c = canvasRef.current;
     if (!r || !c) return;
@@ -491,7 +564,8 @@ export default function ModelStudio({ node, ctx }) {
     if (c.clientWidth === 0 || c.clientHeight === 0) return;
     r.draw({ width: w, height: h, cam: camRef.current });
     updatePivotHandle();
-  }, [updatePivotHandle]);
+    updateGizmoHandle();
+  }, [updatePivotHandle, updateGizmoHandle]);
 
   const rebuild = useCallback(() => {
     const r = rendRef.current;
@@ -535,6 +609,11 @@ export default function ModelStudio({ node, ctx }) {
   useEffect(() => {
     rebuild();
   }, [doc, sel, selList, selGroup, texTick, displaySlot, rebuild]);
+
+  /* 工具 / 轴切换 → 刷新枢轴与三轴手柄显示 */
+  useEffect(() => {
+    drawFrame();
+  }, [tool, axis, drawFrame]);
 
   /* 贴图帧动画：存在多帧贴图且未暂停时 ~30fps 推进时间并重建（只重绘贴图层，不触发 React setState） */
   const hasAnim = useMemo(() => hasAnimatedTextures(doc), [doc]);
@@ -678,7 +757,12 @@ export default function ModelStudio({ node, ctx }) {
     const t = vdot(d.normal, vsub(d.pivot0, ray.o)) / denom;
     if (!Number.isFinite(t)) return;
     const p = [ray.o[0] + ray.d[0] * t, ray.o[1] + ray.d[1] * t, ray.o[2] + ray.d[2] * t];
-    const delta = [round3(p[0] - d.p0[0]), round3(p[1] - d.p0[1]), round3(p[2] - d.p0[2])];
+    let delta = [round3(p[0] - d.p0[0]), round3(p[1] - d.p0[1]), round3(p[2] - d.p0[2])];
+    /* B5-2：靠近可见立方体角点时吸附到角点；按住 Alt 临时关闭吸附 */
+    if (!e.altKey) {
+      const snap = snapPointNear(docRef.current, info, rect.width, rect.height, p, 10);
+      if (snap) delta = [round3(snap.point[0] - d.pivot0[0]), round3(snap.point[1] - d.pivot0[1]), round3(snap.point[2] - d.pivot0[2])];
+    }
     const next = moveSelectionPivot(d.startDoc, d.startSel, delta);
     d.moved = true;
     coalesceRef.current = { key: '', t: 0 };
@@ -711,6 +795,70 @@ export default function ModelStudio({ node, ctx }) {
     e.preventDefault();
     dragRef.current = null;
     finishDrag(d);
+  };
+
+  /* ── B5-2：三轴手柄拖拽（移动 / 旋转 / 缩放沿点击的轴） ── */
+  const onGizmoDown = (e, ax) => {
+    if (e.button !== 0 || displaySlotRef.current) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const g = gizmoGeomRef.current?.axes?.[ax];
+    if (!g) return;
+    const spec = selGroupRef.current
+      ? { groupUuid: selGroupRef.current }
+      : { cubeUuids: selListRef.current.slice() };
+    if (!spec.groupUuid && !spec.cubeUuids.length) return;
+    setAxis(ax);
+    try { gizmoRef.current?.setPointerCapture(e.pointerId); } catch { /* 无指针捕获也能用 */ }
+    dragRef.current = {
+      mode: toolRef.current, viaAxis: true, axis: ax, axisVec: g.axisVec, screenDir: g.dir,
+      worldPerPx: g.worldPerPx, startDoc: docRef.current, startSel: spec,
+      x: e.clientX, y: e.clientY, moved: false,
+    };
+  };
+
+  const onGizmoMove = (e) => {
+    const d = dragRef.current;
+    if (!d || !d.viaAxis) return;
+    e.preventDefault();
+    const along = (e.clientX - d.x) * d.screenDir[0] + (e.clientY - d.y) * d.screenDir[1];
+    if (!d.moved && Math.abs(along) < 2) return;
+    d.moved = true;
+    let next = null;
+    if (d.mode === 'move') {
+      let dist = along * d.worldPerPx;
+      if (e.shiftKey) dist = Math.round(dist);
+      if (!Number.isFinite(dist) || Math.abs(dist) < 1e-5) return;
+      const delta = [round3(d.axisVec[0] * dist), round3(d.axisVec[1] * dist), round3(d.axisVec[2] * dist)];
+      next = translateSelection(d.startDoc, d.startSel, delta);
+    } else if (d.mode === 'rotate') {
+      let deg = along * 0.5;
+      if (e.shiftKey) deg = Math.round(deg / 15) * 15;
+      if (!Number.isFinite(deg) || Math.abs(deg) < 1e-5) return;
+      next = rotateSelection(d.startDoc, d.startSel, d.axis, round3(deg));
+    } else if (d.mode === 'scale') {
+      let f = 1 + along / 120;
+      if (e.shiftKey) f = Math.round(f * 10) / 10;
+      f = Math.max(0.05, f);
+      if (!Number.isFinite(f) || f === 1) return;
+      next = scaleSelection(d.startDoc, d.startSel, d.axis, f);
+    } else return;
+    coalesceRef.current = { key: '', t: 0 };
+    applyDoc(next, { snapshot: false });
+  };
+
+  const onGizmoUp = (e) => {
+    const d = dragRef.current;
+    if (!d || !d.viaAxis) return;
+    e.preventDefault();
+    try { gizmoRef.current?.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
+    dragRef.current = null;
+    finishDrag(d);
+  };
+
+  const hideMarquee = () => {
+    const el = marqueeRef.current;
+    if (el) { el.style.display = 'none'; el.style.width = '0px'; el.style.height = '0px'; }
   };
 
   const onPointerDown = (e) => {
@@ -779,7 +927,13 @@ export default function ModelStudio({ node, ctx }) {
       dragRef.current = { mode: 'orbit', x: e.clientX, y: e.clientY, camStart, moved: false, clickHit: hit };
       return;
     }
-    /* 空白：选择 / 旋转相机；单击（未拖动）在 pointerup 取消选择 */
+    /* 空白：Ctrl/Cmd + 拖拽在 select 工具下框选；其余左键旋转相机，单击取消选择 */
+    if (tcur === 'select' && (e.ctrlKey || e.metaKey)) {
+      dragRef.current = {
+        mode: 'marquee', x: e.clientX, y: e.clientY, canvasRect: c.getBoundingClientRect(), moved: false,
+      };
+      return;
+    }
     dragRef.current = { mode: 'orbit', x: e.clientX, y: e.clientY, camStart, moved: false, clickHit: null };
   };
 
@@ -797,6 +951,20 @@ export default function ModelStudio({ node, ctx }) {
       };
       SESSION.cam = { ...camRef.current };
       drawFrame();
+      return;
+    }
+    if (d.mode === 'marquee') {
+      if (!d.moved && Math.hypot(dx, dy) < 4) return;
+      d.moved = true;
+      const r = d.canvasRect;
+      const el = marqueeRef.current;
+      if (el) {
+        el.style.display = 'block';
+        el.style.left = `${Math.min(d.x, e.clientX) - r.left}px`;
+        el.style.top = `${Math.min(d.y, e.clientY) - r.top}px`;
+        el.style.width = `${Math.abs(e.clientX - d.x)}px`;
+        el.style.height = `${Math.abs(e.clientY - d.y)}px`;
+      }
       return;
     }
     if (d.mode === 'pan') {
@@ -875,10 +1043,22 @@ export default function ModelStudio({ node, ctx }) {
     }
   };
 
-  const onPointerUp = () => {
+  const onPointerUp = (e) => {
     const d = dragRef.current;
     dragRef.current = null;
     if (!d) return;
+    if (d.mode === 'marquee') {
+      hideMarquee();
+      if (!d.moved || !e) return;
+      const r = d.canvasRect;
+      const info = modelCamera(camRef.current, r.width / Math.max(1, r.height));
+      const uuids = marqueeSelectCubes(docRef.current, info, r.width, r.height, {
+        x0: d.x - r.left, y0: d.y - r.top, x1: e.clientX - r.left, y1: e.clientY - r.top,
+      });
+      if (uuids.length) selectCubes(uuids, uuids[uuids.length - 1]);
+      else applySelection(null, [], null);
+      return;
+    }
     finishDrag(d);
   };
 
@@ -1530,6 +1710,7 @@ export default function ModelStudio({ node, ctx }) {
       deleteGroup,
       patchNode: (uuid, patch) => { patchNodeUndo(uuid, patch); return docRef.current; },
       pivotWorld: () => currentPivotWorld(),
+      gizmoScreen: () => (gizmoGeomRef.current ? JSON.parse(JSON.stringify(gizmoGeomRef.current)) : null),
       pivotScreen: () => {
         const p = currentPivotWorld();
         const c = canvasRef.current;
@@ -1838,13 +2019,33 @@ export default function ModelStudio({ node, ctx }) {
             ref={pivotRef}
             className={`model-pivot tool-${tool}`}
             style={{ display: 'none' }}
-            title="枢轴 origin：按住拖拽移动立方体 origin / 组枢轴（相机平面）"
+            title="枢轴 origin：拖拽移动立方体 origin / 组枢轴（相机平面）；靠近角点自动吸附，Alt 关闭"
             onPointerDown={onPivotDown}
             onPointerMove={onPivotMove}
             onPointerUp={onPivotUp}
             onPointerCancel={onPivotUp}
             onContextMenu={(e) => e.preventDefault()}
           />
+          <div ref={marqueeRef} className="model-marquee" style={{ display: 'none' }} />
+          <svg
+            ref={gizmoRef}
+            className="model-gizmo"
+            style={{ display: 'none' }}
+            onPointerMove={onGizmoMove}
+            onPointerUp={onGizmoUp}
+            onPointerCancel={onGizmoUp}
+            onContextMenu={(e) => e.preventDefault()}
+          >
+            {['x', 'y', 'z'].map((a) => (
+              <g key={a} data-axis={a} className={`gizmo-axis gizmo-${a}`}>
+                <title>{`拖动 ${a.toUpperCase()} 轴`}</title>
+                <line className="gizmo-line" />
+                <line className="gizmo-hit" onPointerDown={(e) => onGizmoDown(e, a)} />
+                <polygon className="gizmo-head" onPointerDown={(e) => onGizmoDown(e, a)} />
+                <text className="gizmo-label" onPointerDown={(e) => onGizmoDown(e, a)}>{a.toUpperCase()}</text>
+              </g>
+            ))}
+          </svg>
           {displaySlot ? (
             <div className="model-dispbadge" title="展示模式为只读预览：画布不拾取/不移动；在右栏修改 display 参数">
               <Monitor size={11} /> {DISPLAY_SLOT_LABELS[displaySlot] || displaySlot}
@@ -1857,11 +2058,11 @@ export default function ModelStudio({ node, ctx }) {
             <IconButton icon={Undo2} title="撤销 (Ctrl+Z)" size={13} disabled={!hist.undo} onClick={undo} />
             <IconButton icon={Redo2} title="重做 (Ctrl+Shift+Z / Ctrl+Y)" size={13} disabled={!hist.redo} onClick={redo} />
             <span className="struct-sep" />
-            <IconButton icon={MousePointer2} title="选择工具：点击选中 / Shift·Ctrl 多选 / 拖拽旋转视角" size={13} on={tool === 'select'} onClick={() => setTool('select')} />
-            <IconButton icon={Move3d} title="移动工具：左键拖选中立方体/组平移 XZ（Shift 上下）" size={13} on={tool === 'move'} onClick={() => setTool('move')} />
-            <IconButton icon={Rotate3d} title="旋转工具：左右拖按轴旋转（Shift 15° 吸附）" size={13} on={tool === 'rotate'} onClick={() => setTool('rotate')} />
-            <IconButton icon={Scaling} title="缩放工具：左右拖按轴缩放（Shift 0.1 吸附）" size={13} on={tool === 'scale'} onClick={() => setTool('scale')} />
-            <IconButton icon={Crosshair} title="枢轴工具：拖金点移动 origin（Shift 无）" size={13} on={tool === 'pivot'} onClick={() => setTool('pivot')} />
+            <IconButton icon={MousePointer2} title="选择工具：点击选中 / Shift·Ctrl 多选 / Ctrl+拖空白框选 / 拖空白旋转视角" size={13} on={tool === 'select'} onClick={() => setTool('select')} />
+            <IconButton icon={Move3d} title="移动工具：拖 X/Y/Z 轴手柄沿轴移动，或拖画布平移 XZ（Shift 上下）" size={13} on={tool === 'move'} onClick={() => setTool('move')} />
+            <IconButton icon={Rotate3d} title="旋转工具：拖 X/Y/Z 轴手柄绕轴旋转，或画布左右拖（Shift 15° 吸附）" size={13} on={tool === 'rotate'} onClick={() => setTool('rotate')} />
+            <IconButton icon={Scaling} title="缩放工具：拖 X/Y/Z 轴手柄沿轴缩放，或画布左右拖（Shift 0.1 吸附）" size={13} on={tool === 'scale'} onClick={() => setTool('scale')} />
+            <IconButton icon={Crosshair} title="枢轴工具：拖金点移动 origin；靠近立方体角点自动吸附，Alt 拖动关闭吸附" size={13} on={tool === 'pivot'} onClick={() => setTool('pivot')} />
             {tool !== 'select' && tool !== 'move' ? (
               <span className="model-axisgroup" title="旋转 / 缩放轴">
                 {['x', 'y', 'z'].map((a) => (
@@ -1882,7 +2083,7 @@ export default function ModelStudio({ node, ctx }) {
           </div>
           <div className="struct-hint model-hint">{displaySlot
             ? '展示模式（只读）：左键/右键拖拽旋转 · Shift+拖拽平移 · 滚轮缩放 · 右栏调 display 变换'
-            : '左键点选 · Shift/Ctrl 多选 · 拖空白旋转 · 中/右键旋转 · Shift+拖拽平移 · 滚轮缩放 · M/R/S 工具拖拽 · 金点改 origin · Ctrl+G 编组 · Ctrl+C/V 复制粘贴'}</div>
+            : '左键点选 · Shift/Ctrl 多选 · Ctrl+拖空白框选 · 拖空白旋转 · 中/右键旋转 · Shift+拖拽平移 · 滚轮缩放 · M/R/S 轴手柄/画布拖 · 金点改 origin（角点吸附） · Ctrl+G 编组 · Ctrl+C/V 复制粘贴'}</div>
 
           {/* 原版贴图选择器 */}
           {vanillaOpen ? (

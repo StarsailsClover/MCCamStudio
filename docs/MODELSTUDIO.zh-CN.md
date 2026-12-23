@@ -1,6 +1,6 @@
 # ModelStudio 锚点：按 Blockbench 官方仓库分阶段补齐建模能力
 
-状态：**B5-1 组树与变换完成**（`26.2.0-alpha.70`）。写于 2026-12-23，基线 `26.2.0-alpha.65`；Blockbench 源码差异对照见 `docs/BLOCKBENCH-PARITY.zh-CN.md`。
+状态：**B5-2 三轴手柄 / 框选 / 枢轴吸附完成**（`26.2.0-alpha.71`）。写于 2026-12-23，基线 `26.2.0-alpha.65`；Blockbench 源码差异对照见 `docs/BLOCKBENCH-PARITY.zh-CN.md`。
 
 B0 已落地：
 
@@ -333,6 +333,18 @@ MCCamStudio 不打算模仿 Blockbench 的界面，但必须对齐它的**数据
 - **回归**：`scripts/model-b5-test.mjs`（124 断言，注册进 `test-all.mjs` 与 `package.json` `model:b5-test`）覆盖树操作/编组/拖放防环/删除子树/剪贴板 uuid 重映射与唯一名/继承标志/网格缓存与 240 立方体性能/bbmodel 嵌套组往返/镜像锁定跳过；`scripts/model-b5-ui-check.mjs`（`npm run model:b5-ui`）用 puppeteer 真鼠标 + 真键盘覆盖新建组/改名/拖放/折叠/显隐/锁定/导出/旋转/金点拖拽/旋转缩放工具/Shift 多选/缓存命中/Ctrl+C·V·D·G/撤销/子组/截图 `out/model-b5.png`；旧 `model:ui`、`model:b4-ui` 回归均通过；`test:node` 48/48 组通过。
 - **限制**：没有 Blockbench 的三轴对象坐标 gizmo 手柄（当前用工具条选轴 + 水平拖拽）；没有框选/套索多选、拖拽多行组、右键菜单与行内双击改名（改名在右栏输入框）；没有组 scale（与 Blockbench 一致）；枢轴拖动仅相机平面拖动，没有点选吸附顶点/立方体角点；撤销仍为文档快照，不是 Blockbench 的 aspects 细粒度 undo。
 
+### B5-2 落盘说明（`alpha.71`）
+
+- **纯逻辑**（`src/model/screenSelect.js`）：`projectWorld`、`cubeWorldCorners`（含 inflate / 组与立方体旋转 / 父链矩阵的 8 个世界角点）、`cubeScreenRect`（投影屏幕 AABB）、`marqueeSelectCubes`（与框选矩形相交即选，跳过 hidden，按 outliner 顺序去重）、`snapCornerCandidates`、`snapPointNear`（可见立方体角点里找 <= maxPx 的最近投影点并返回世界坐标）。
+- **UI（`src/ui/ModelStudio.jsx` + `src/styles.css`）**：
+  - 三轴 SVG 手柄 `.model-gizmo`：移动 / 旋转 / 缩放工具选中对象时按枢轴投影显示 X 红 / Y 绿 / Z 蓝三轴与箭头标签；每帧由 `updateGizmoHandle` 用 ref 反射，不触发 React 重渲染；`gizmo-hit` 透明加粗描边承接鼠标。
+  - 轴拖拽 `onGizmoDown/Move/Up`：点击手柄自动切当前轴；移动沿轴按屏幕投影比例换算世界位移（Shift 吸附 1 单位），旋转沿轴 0.5°/px（Shift 15°），缩放沿轴 1+px/120（Shift 0.1，最小 0.05）；pointerup 一次入撤销栈；选择工具隐藏手柄，组选中时缩放工具不显示（组无 scale，对齐 Blockbench）。
+  - 框选：选择工具下 **Ctrl/Cmd + 从空白拖拽** 显示实时 `.model-marquee` 蓝框；松手用当前相机调用 `marqueeSelectCubes` 替换选择（空白清空）；不修改文档、不入撤销栈；普通左键拖空白仍保持原有旋转视角（兼容旧回归）。
+  - 枢轴吸附：拖动金色枢轴点时，若指针投影距任一可见立方体角点 <=10px 自动吸附到该角点（`snapPointNear`），按住 Alt 关闭吸附；`moveSelectionPivot` 仍只移动 origin。
+  - 提示与调试：工具栏 tooltip/底部 hint 更新；`window.__modelHost` 新增 `gizmoScreen()`（枢轴屏幕坐标 + 各轴方向/长度/轴向量/每像素世界单位）。
+- **回归**：`scripts/model-b5-test.mjs` 扩到 135 断言（screenSelect 投影/框选/隐藏/角点吸附/组旋转平移后的角点）；新增 `scripts/model-b5-2-ui-check.mjs`（`npm run model:b5-2-ui`）：真鼠标拖 X/Y/Z 手柄验证移动、旋转、缩放与撤销，枢轴角点吸附与 Alt 自由，Ctrl+拖框选实时框/2 立方体选中/不污染撤销栈/空白清空，组选中缩放隐藏手柄，截图 `out/model-b5-2.png`；旧 `model:ui`、`model:b4-ui`、`model:b5-ui` 全过；`test:node` 48/48 组通过。
+- **限制**：手柄是直线箭头而非 Blockbench 的环形旋转弧/平面中心手柄；轴拖屏幕投影近似（强透视下面元位移与指针有轻微偏差）；框选只支持 Ctrl/Cmd 空白拖拽，无套索、无框选内加法；无多行拖拽/行内双击改名/右键菜单（仍属 B5-3 大纲交互）；无完整对象 gizmo 的中心自由平面手柄。
+
 ### B5 · 收口
 
 - 文档：`docs/MODELDOC.zh-CN.md`（schema + 编解码规则）、`docs/STRUCT-EDIT.zh-CN.md`、`docs/ENTITY-MODEL.zh-CN.md`（中英各一份）。
@@ -362,11 +374,12 @@ npm run model:render-test # node scripts/model-render-test.mjs（148 断言）
 npm run model:edit-test   # node scripts/model-edit-test.mjs（124 断言）
 npm run entity:model-test # node scripts/entity-model-test.mjs（705 断言）
 npm run model:b4-test     # 310 断言
-npm run model:b5-test     # 124 断言（组树/多选变换/缓存）
+npm run model:b5-test     # 135 断言（组树/多选变换/缓存/屏幕框选/枢轴吸附）
 npm run test:node         # 48 组，含 model-doc / model-render / model-edit / model-b4 / model-b5 / entity-model
 npm run build
 npm run model:ui          # puppeteer 真鼠标回归 + out/model-studio.png（需先 build）
 npm run model:b4-ui       # B4 浏览器回归 + out/model-b4*.png（需先 build）
 npm run model:b5-ui       # B5 浏览器回归 + out/model-b5.png（需先 build）
+npm run model:b5-2-ui     # B5-2 三轴手柄/框选/吸附回归 + out/model-b5-2.png（需先 build）
 npm run entity:model-ui   # puppeteer 真鼠标回归 + out/entity-model.png（需先 build）
 ```

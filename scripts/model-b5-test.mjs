@@ -1,10 +1,11 @@
-/* ModelStudio B5-1 纯逻辑回归（node）：
+/* ModelStudio B5-1/B5-2 纯逻辑回归（node）：
  *   - hierarchy.js：树扁平行/有效标志继承、新建组、编组、改组、拖放改父子/相对排序（防成环）、删组连带立方体、
  *     剪贴板复制粘贴（uuid 重映射 / 名字唯一 / 嵌套组）、duplicateNodes；
  *   - transformEdit.js：多选平移（父组旋转下的方向换算）、旋转、缩放、组 origin / rotation、立方体 origin 枢轴、锁定跳过；
  *   - mesh.js：组 visibility 生效 / includeHidden、cubesOutline 多选线框、buildModelMeshCached 缓存与失效、240 立方体性能；
  *   - pick.js：隐藏组不拾取；javaModel：组/立方体 export:false 不导出；bbmodel：嵌套组 + 标志往返；
- *   - mirror.js：锁定 cube 不改写。
+ *   - mirror.js：锁定 cube 不改写；
+ *   - screenSelect.js：投影屏幕包围盒、框选、枢轴角点吸附（B5-2）。
  */
 //    GitHub@StarsailsClover
 import assert from 'node:assert/strict';
@@ -20,10 +21,12 @@ import {
   selectionPivotWorld, translateSelection, rotateSelection, scaleSelection, moveSelectionPivot,
 } from '../src/model/transformEdit.js';
 import { buildModelMesh, buildModelMeshCached, meshBuildStats, cubesOutline, modelBounds } from '../src/model/mesh.js';
+import { modelMatrices as modelMatricesForTest } from '../src/model/transform.js';
 import { rayCubes } from '../src/model/pick.js';
 import { toJavaBlockModel } from '../src/model/javaModel.js';
 import { toBBModel, parseBBModel } from '../src/model/bbmodel.js';
 import { mirrorModelCube } from '../src/model/mirror.js';
+import { projectWorld, cubeScreenRect, marqueeSelectCubes, snapPointNear, snapCornerCandidates } from '../src/model/screenSelect.js';
 
 let n = 0;
 const ok = (cond, msg) => { assert.ok(cond, msg); n++; };
@@ -355,6 +358,38 @@ function baseDoc() {
   eq(bmid.rotation, [4, 5, 6], '子组 rotation 往返');
   ok(bmid.mirror_uv && bmid.visibility === false && bmid.locked === true && bmid.export === false && bmid.isOpen === false, '子组标志往返');
   eq(back.elements.find((e) => e.name === 'C')?.uuid, bmid.children[0], 'bbmodel 子组 C 引用保留');
+}
+
+/* ── B5-2：屏幕空间框选与枢轴角点吸附 ── */
+{
+  const vpId = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  const info = { vp: vpId };
+  const d0 = emptyModelDoc({ name: 'b52' });
+  const ins = insertCube(d0, { name: 'm', from: [-0.5, -0.5, -0.5], to: [0.5, 0.5, 0.5] });
+  const id = ins.uuid;
+  const d = ins.doc;
+  const pr = projectWorld(info, [0.5, 0.5, 0.5], 100, 100);
+  ok(Math.abs(pr.x - 75) < 1e-6 && Math.abs(pr.y - 25) < 1e-6, 'projectWorld 把 NDC (0.5,0.5) 映射到屏幕 (75,25)');
+  const entries = modelMatricesForTest(d);
+  const rect = cubeScreenRect(entries[0], info, 100, 100);
+  ok(Math.abs(rect.minX - 25) < 1e-6 && Math.abs(rect.maxX - 75) < 1e-6 && Math.abs(rect.minY - 25) < 1e-6 && Math.abs(rect.maxY - 75) < 1e-6,
+    'cubeScreenRect 投影 8 角点得到 [25,75] 屏幕包围盒');
+  eq(marqueeSelectCubes(d, info, 100, 100, { x0: 0, y0: 0, x1: 30, y1: 30 }), [id], '框选相交即选中（只压到包围盒一角也命中）');
+  eq(marqueeSelectCubes(d, info, 100, 100, { x0: 80, y0: 80, x1: 95, y1: 95 }), [], '框选在立方体屏幕包围盒外不命中');
+  eq(marqueeSelectCubes(d, info, 100, 100, { x0: 0, y0: 0, x1: 100, y1: 100 }), [id], '全屏框选命中');
+  const hidden = patchNode(d, id, { visibility: false });
+  eq(marqueeSelectCubes(hidden, info, 100, 100, { x0: 0, y0: 0, x1: 100, y1: 100 }), [], '隐藏立方体不参与框选');
+  eq(snapCornerCandidates(d, info, 100, 100).length, 8, '可见立方体给出 8 个吸附角点');
+  const snap = snapPointNear(d, info, 100, 100, [0.42, 0.42, 0.42], 12);
+  ok(snap && snap.point.every((v, i) => Math.abs(v - [0.5, 0.5, 0.5][i]) < 1e-6), '枢轴指针靠近角点时吸附到最近的立方体角点');
+  ok(snapPointNear(d, info, 100, 100, [0, 0, 0], 12) === null, '离角点超过阈值不吸附');
+  ok(snapPointNear(hidden, info, 100, 100, [0.5, 0.5, 0.5], 12) === null, '隐藏立方体不参与枢轴吸附');
+  /* 组平移+旋转后角点跟着矩阵走 */
+  const gr = groupCubes(d, [id]);
+  const rot = patchGroup(gr.doc, gr.uuid, { origin: [0, 0, 0], rotation: [0, 45, 0] });
+  const translated = translateSelection(rot, { groupUuid: gr.uuid }, [1, 0, 0]);
+  const cs = snapCornerCandidates(translated, info, 100, 100);
+  ok(cs.length === 8 && cs.some((c) => Math.abs(c.point[0] - 1) < 1e-4), '组旋转 + 平移后吸附候选角点按最终世界矩阵变化');
 }
 
 console.log(`model-b5-test: ${n} assertions OK`);

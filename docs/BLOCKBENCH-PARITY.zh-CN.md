@@ -124,9 +124,9 @@
 | 新建组/子组 | 大纲右键或「添加组」；组可嵌套；可把选中 cube 移入组 | 左轨新建组按钮/根级；组面板「子组」按钮；`Ctrl+G` 把多选 cube 在同一父组内编组 |
 | 拖放改父子/排序 | 拖到组行中间进入为子节点，拖到上下边缘同层 before/after，根级 drop zone | 同语义（组行中间 44% inside，其余 before/after；底部根级 drop zone）；单节点拖拽；防把组拖进自己子树 |
 | 组标志 | visibility/locked/export 沿树继承到 cube 与子组；`isOpen` 只影响 UI | `nodeFlags` 计算有效继承；变换/删除/镜像均跳过锁定组内节点；组自身锁定不可平移/旋转/删除；显隐/锁定/导出可撤销 |
-| 变换工具 | 移动/旋转/缩放三轴 gizmo 手柄、枢轴工具（可点选点）、数值面板 | 工具栏选移动/旋转/缩放/枢轴 + X/Y/Z 轴按钮；画布水平拖拽旋转（0.5°/px，Shift 15° 吸附）、缩放（1+dx/120，Shift 0.1 吸附，最小 0.05）；无三轴 gizmo 图形手柄 |
-| 枢轴 | 组 origin / cube origin 为枢轴；拖动枢轴手柄在视图平面移动 | 金色 `.model-pivot` 手柄反射 `selectionPivotWorld`；在过枢轴且垂直相机视线的平面上求射线交点，支持组与 cube origin；无点吸附 |
-| 多选 | 大纲/Ctrl 点选/框选，多选后整体变换 | Shift/Ctrl 点选 cube 多选、Shift 点选切换；组选中高亮整棵子树；无框选/套索、无多行拖拽 |
+| 变换工具 | 移动/旋转/缩放三轴 gizmo 手柄（轴/环/平面中心）、枢轴工具（可点选点）、数值面板 | B5-2 起有 SVG 三轴直线箭头手柄（X 红/Y 绿/Z 蓝，点击拖拽沿轴移动/旋转/缩放 + Shift 吸附）；保留画布水平拖拽与 X/Y/Z 轴按钮；**没有**环形旋转弧、中心自由平面手柄；轴拖是屏幕投影近似；组选中时缩放不显示手柄 |
+| 枢轴 | 组 origin / cube origin 为枢轴；拖动枢轴手柄在视图平面移动，支持枢轴点吸附 | 金色 `.model-pivot` 手柄反射 `selectionPivotWorld`；相机平面求射线交点，支持组与 cube origin；B5-2 起拖到可见立方体角点 10px 内自动吸附（8 角点含组旋转/缩放），Alt 关闭吸附；无任意边/面点吸附与屏幕投影距离外的吸附 |
+| 多选 | 大纲/Ctrl 点选/框选，多选后整体变换 | Shift/Ctrl 点选 cube 多选、Shift 点选切换；组选中高亮整棵子树；B5-2 支持选择工具 **Ctrl/Cmd+拖空白框选**（屏幕 AABB 与框选矩形相交）；无套索、无多行拖拽 |
 | 复制粘贴/克隆 | 剪贴板跨组、uuid 重映射、唯一名字；原位克隆 | `Ctrl+C/V/D`、组/多选面板按钮；`copyNodes/pasteNodes/duplicateNodes` 重映射 uuid、`_copy`/`_copy2` 唯一名，可粘贴进选中组 |
 | 组 scale | 组无 scale（只 origin/rotation） | 一致：组面板无 scale，`scaleSelection` 只对子树 cube 生效 |
 | 网格缓存/性能 | 脏标记触发重建，场景对象复用 | `buildModelMeshCached` WeakMap(doc→options)；240 cube 构网约 20ms、同 doc 缓存命中约 0.02ms、多选移动约 5ms |
@@ -136,7 +136,7 @@
 
 按「对自定义方块/物品产出收益」排序，而不是照抄 Blockbench 全部功能：
 
-1. **ModelStudio 组树与变换手柄**（P1，B5-1 已落盘 `alpha.70`）：组树/拖放/显隐/锁定/导出、多选变换、旋转/缩放/枢轴拖拽、复制粘贴/克隆已具备；剩余：三轴对象 gizmo 手柄、框选/套索、多行拖拽、行内双击改名与右键菜单、枢轴点吸附。
+1. **ModelStudio 组树与变换手柄**（P1，B5-1 `alpha.70` / B5-2 `alpha.71`）：组树/拖放/显隐/锁定/导出、多选变换、旋转/缩放/枢轴拖拽、复制粘贴/克隆、三轴直线箭头手柄、Ctrl+拖框选、枢轴角点吸附已具备；剩余：环形旋转弧与中心自由平面手柄、套索/框选加选、多行拖拽、行内双击改名与右键菜单。
 2. **Display 预设与场景参考**（P1）：每个槽位加载原版预设值（可直接抄 `display_mode.js:844-1007` 数值）、GUI 正交裁切、`fit_to_frame`、`rotation_pivot/scale_pivot` 字段；方便逐槽核对游戏内手持/物品栏姿态。
 3. **UV 面板与贴图工具**（P1）：UV 面板拖拽/缩放框选、橡皮/油漆桶/取色任意色，再把帧时间条加上；否则复杂贴图仍要回 Blockbench。
 4. **块状态变体与多模型引用**（P2）：多 variants/weighted、parent 模型链、item overrides；当前 blockstate 只有 none/facing4。
@@ -150,3 +150,4 @@
 - `node scripts/model-b4-ui-check.mjs`：puppeteer + WebGL2 真点击回归，覆盖样本下拉、镜像（默认 UV 翻转 / 关闭后沿用 / 删除后新建 / 改尺寸再更新）、tint 选择器与绘图变化、4 帧贴图自动识别 / backwards / 播放暂停 / 上传 `.mcmeta` / zip 含 `.png.mcmeta`、display `gui` 与左手槽预览 / 重置 / 回编辑视图、`?model=door` 与 `?sample=armor_stand` 深链；页面零 JS 错误。
 - 截图：`out/model-b4.png`（armor_stand 样本）、`out/model-b4-display.png`（door 的 GUI display 预览）、`out/model-b4-anim.png`（fence_post + 4 帧火焰贴图 + mcmeta 自定义顺序/插值）。
 - **B5-1（`alpha.70`）**：`node scripts/model-b5-test.mjs` 124 断言全过；`node scripts/test-all.mjs --node` 48/48 组通过；`node scripts/model-b5-ui-check.mjs`（`model:b5-ui`）真鼠标/真键盘回归全过（大纲树、拖放、折叠、标志、旋转/缩放工具、枢轴金点、Shift 多选、缓存命中、Ctrl+C/V/D/G、撤销、子组）；旧 `model:ui`、`model:b4-ui` 重跑全过；截图 `out/model-b5.png`。
+- **B5-2（`alpha.71`）**：`node scripts/model-b5-test.mjs` 135 断言全过；`node scripts/test-all.mjs --node` 48/48 组通过；`node scripts/model-b5-2-ui-check.mjs`（`model:b5-2-ui`）真鼠标验证 X/Y/Z 直线手柄拖拽移动/旋转/缩放与撤销、枢轴角点吸附/Alt 关闭、Ctrl+拖空白框选、组选中缩放隐藏手柄；旧 `model:ui`、`model:b4-ui`、`model:b5-ui` 重跑全过；截图 `out/model-b5-2.png`。

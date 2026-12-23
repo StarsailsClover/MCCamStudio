@@ -399,7 +399,7 @@ Blockbench v5.2.4 官方仓库调研与分阶段路线写在 `docs/MODELSTUDIO.z
 （`mccs:model@1` 文档工厂 / 归一化、box UV、ZYX 旋转、rescale、角点）、`src/model/bbmodel.js`
 （`.bbmodel` 5.0 读写 + 4.x 内联组）、`src/model/javaModel.js`（`java_block` 26.4 默认，含 26.3+
 `shade_direction_override` 与 1.21.11+ 多轴旋转）；`scripts/model-doc-test.mjs` 进 `npm run test:node`（`model-doc`）。
-B1（结构工作区，附件 P0）已落盘（`alpha.66`，见 `docs/STRUCT-EDIT.zh-CN.md` 与下节）；B2（模型工作区，P1）已落盘（`alpha.67`，见文末「十四」与 `docs/MODELSTUDIO.zh-CN.md` 的 B2 落盘说明）；B3（实体骨骼与动画，P2）已落盘（`alpha.68`，见「十五」与 `docs/ENTITY-MODEL.zh-CN.md`）；B4（进阶）也已落盘（`alpha.69`，见「十六」）；B5-1 组树与变换也已落盘（`alpha.70`，见「十七」），后续按 Blockbench 差异补齐推进。
+B1（结构工作区，附件 P0）已落盘（`alpha.66`，见 `docs/STRUCT-EDIT.zh-CN.md` 与下节）；B2（模型工作区，P1）已落盘（`alpha.67`，见文末「十四」与 `docs/MODELSTUDIO.zh-CN.md` 的 B2 落盘说明）；B3（实体骨骼与动画，P2）已落盘（`alpha.68`，见「十五」与 `docs/ENTITY-MODEL.zh-CN.md`）；B4（进阶）也已落盘（`alpha.69`，见「十六」）；B5-1 组树与变换也已落盘（`alpha.70`，见「十七」）；B5-2 三轴手柄/框选/枢轴吸附已落盘（`alpha.71`，见「十八」），后续按 Blockbench 差异补齐推进。
 
 ## 十三、ModelStudio B1（结构工作区可编辑，已落盘）
 
@@ -444,4 +444,11 @@ B1（结构工作区，附件 P0）已落盘（`alpha.66`，见 `docs/STRUCT-EDI
 - UI（`src/ui/ModelStudio.jsx` + `src/styles.css`）：左轨「大纲」嵌套树（折叠、文件夹/立方体行、显隐/锁定/导出继承开关、组行拖放改父子/排序、拖回根、重命名/origin/rotation/mirror_uv 面板、子组、复制/克隆/删除子树）；互斥三元选择（单 cube / 多选 cube / 单组）；工具栏扩展 移动/旋转/缩放/枢轴工具 + X/Y/Z 轴按钮，画布拖拽旋转（水平 0.5°/px，Shift 15° 吸附）、缩放（1+dx/120，Shift 0.1 吸附，最小 0.05）；金色枢轴手柄 `.model-pivot` 相机平面拖拽；全局快捷键 `Ctrl+C/V/D/G`、Delete、Ctrl+Z/Y 改 ref 稳定监听；多选面板 编组/复制/克隆/粘贴/删除 按钮；`window.__modelHost` 增 selection/rows/selectCubes/toggleCube/selectGroup/patchNode/patchGroup/moveNode/pivotScreen/meshBuilds 等调试钩子。
 - 回归：新增 `scripts/model-b5-test.mjs` 124 断言（注册进 `test-all.mjs` 与 `model:b5-test`）；`scripts/model-b5-ui-check.mjs`（`model:b5-ui`）puppeteer 真鼠标/真键盘回归全过，截图 `out/model-b5.png`；旧 `model:ui`、`model:b4-ui` 重跑通过；`test:node` 48/48 组通过。
 - 限制：无三轴对象 gizmo（工具条选轴 + 拖拽）、无框选/多行拖拽/右键菜单/行内双击改名（右栏改名）、枢轴无点吸附；撤销仍为快照粒度。
+
+## 十八、ModelStudio B5-2（三轴手柄 / 框选 / 枢轴吸附，已落盘 `alpha.71`）
+
+- 纯逻辑新增 `src/model/screenSelect.js`：立方体 8 角点世界/屏幕投影、屏幕 AABB、`marqueeSelectCubes`（相交即选、跳 hidden）、`snapCornerCandidates`、`snapPointNear`（10px 内最近可见立方体角点返回世界坐标）。
+- UI（`src/ui/ModelStudio.jsx` + `src/styles.css`）：三轴 SVG 手柄 `.model-gizmo`（X 红 / Y 绿 / Z 蓝直线箭头 + 透明加粗 hit 线），移动/旋转/缩放工具在选中对象时显示、选择工具隐藏、组选中缩放隐藏（组无 scale）；轴拖拽支持移动沿轴（Shift 1 单位吸附）、旋转沿轴（0.5°/px，Shift 15°）、缩放沿轴（1+px/120，Shift 0.1，最小 0.05），pointerup 一次入撤销；选择工具 Ctrl/Cmd+拖空白显示 `.model-marquee` 实时框，松手按屏幕包围盒相交选中（不污染撤销栈，旧左键拖空白旋转保留）；枢轴金点拖动在 10px 内自动吸附可见立方体角点、Alt 关闭吸附；`__modelHost.gizmoScreen()` 暴露手柄几何。
+- 回归：`model-b5-test` 扩到 135 断言；新增 `scripts/model-b5-2-ui-check.mjs`（`npm run model:b5-2-ui`）真鼠标手柄拖拽/框选/吸附/组缩放隐藏/截图 `out/model-b5-2.png` 全过；旧 `model:ui`、`model:b4-ui`、`model:b5-ui` 全过；`test:node` 48/48 通过。
+- 限制：箭头手柄非环形弧/平面中心手柄；轴拖为屏幕投影近似；框选需 Ctrl/Cmd 空白拖拽、无套索；大纲多行拖拽/行内双击改名/右键菜单留给 B5-3。
 
