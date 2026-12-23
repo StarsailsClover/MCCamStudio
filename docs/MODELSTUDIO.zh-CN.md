@@ -1,6 +1,6 @@
 # ModelStudio 锚点：按 Blockbench 官方仓库分阶段补齐建模能力
 
-状态：**B5-9 框选/套索按组选择完成**（`26.2.0-alpha.78`）。写于 2026-12-23，基线 `26.2.0-alpha.65`；Blockbench 源码差异对照见 `docs/BLOCKBENCH-PARITY.zh-CN.md`。
+状态：**B5-10 组 + 立方体混合选择完成**（`26.2.0-alpha.79`）。写于 2026-12-23，基线 `26.2.0-alpha.65`；Blockbench 源码差异对照见 `docs/BLOCKBENCH-PARITY.zh-CN.md`。
 
 B0 已落地：
 
@@ -415,6 +415,16 @@ MCCamStudio 不打算模仿 Blockbench 的界面，但必须对齐它的**数据
 - **回归**：`scripts/model-b5-test.mjs` 扩到 221 断言（未编组忽略、直属映射、嵌套默认顶层/`topLevel:false` 最近、跨组按 outliner 顺序去重、未知/空命中）；新增 `scripts/model-b5-9-ui-check.mjs`（`npm run model:b5-9-ui`）：真鼠标验证按组按钮切换、按组框选替换命中 inner 内 base → 顶层 g1（不选 inner）、框选加选/减选 g2、按组套索替换/加选、实时框 `target=group`（虚线）、切回按立方体后框选恢复选 base、不修改文档；截图 `out/model-b5-9.png`；旧 `model:ui` / `model:b4-ui` / `model:b5-ui` / `model:b5-2-ui` / `model:b5-3-ui` / `model:b5-4-ui` / `model:b5-5-ui` / `model:b5-6-ui` / `model:b5-7-ui` / `model:b5-8-ui` 全过；`test:node` 48/48 组通过。
 - **限制**：按组模式命中映射到顶层祖先组，想直接选内层组仍在大纲点选（纯函数支持 `topLevel:false` 但 UI 未暴露）；未编组立方体在按组模式下被忽略；仍不支持组+立方体混合选择；命中判定仍是立方体屏幕 AABB/套索多边形，不按组包围盒。
 
+### B5-10 落盘说明（`alpha.79`）
+
+- **纯逻辑**（`src/model/transformEdit.js`）：新增 `topSelection(doc, sel)` 归一化混合选择 —— 剔除落在已选祖先组内的子组与立方体（防止祖先组与后代节点双重变换）；`translateSelection` / `rotateSelection` / `moveSelectionPivot` / `rotateSelectionAroundAxis` 对 `{groupUuids, cubeUuids}` 同时应用组与立方体变换；`scaleSelection` / `scaleSelectionAxes` 仅缩放未落在选中组内的立方体（组无 scale）；`selectionPivotWorld` 优先首个有效组，否则主选立方体。
+- **UI（`src/ui/ModelStudio.jsx` + `src/styles.css`）**：
+  - `applySelection` 不再用组清空立方体，可同时保存 `selList` 与 `selGroups`；`toggleGroupSelection` / `toggleCubeSelection` 的 Ctrl/Shift 切换互相保留另一类选择（移除到空时保留另一类）；选择失效清理、轮廓线框（组子树 + 选中立方体并集）、`currentSelSpec` 均同时携带 `groupUuids` 与按主选排序的 `cubeUuids`；变换工具点击任一已选组内或已选立方体保持混合选择。
+  - 框选/套索：replace 只替换目标类型并清空另一类；add/subtract 在目标类型上合并时保留另一类选择（按组/按立方体两种目标都适用）；主选规则各自保持。
+  - 右侧面板新增混合分支「多选 N 组 + M 立方体」：列出选中组与立方体、复制/克隆/粘贴/删除；`copySelection` / `duplicateSelection` 合并 `[groups..., cubes...]`（`copyNodes` 自动去重组内立方体）；`deleteSelection` 统一先删未锁组再删未锁立方体，一次撤销；含组选择时缩放工具仍隐藏（组无 scale）。
+- **回归**：`scripts/model-b5-test.mjs` 扩到 237 断言（`topSelection` 去重、混合平移/旋转/缩放/枢轴移动/世界轴旋转、组内立方体本地坐标/旋转不变、嵌套父子组仅顶层组、混合缩放只作用于组外立方体）；新增 `scripts/model-b5-10-ui-check.mjs`（`npm run model:b5-10-ui`）：真鼠标验证 Ctrl 点立方体保留组、Ctrl 点组保留立方体、混合面板、Ctrl+Shift 框选加立方体保留组、混合 X 轴平移 / Y 弧旋转与一次撤销（组内 base 不双重变换）、混合复制粘贴/克隆/删除与撤销、含组选择缩放隐藏手柄；截图 `out/model-b5-10.png`；旧 `model:ui` / `model:b4-ui` / `model:b5-ui` / `model:b5-2-ui` / `model:b5-3-ui` / `model:b5-4-ui` / `model:b5-5-ui` / `model:b5-6-ui` / `model:b5-7-ui` / `model:b5-8-ui` / `model:b5-9-ui` 全过；`test:node` 48/48 组通过。
+- **限制**：混合选择仍不显示任何组的 scale（只对组外立方体应用缩放 API，UI 直接隐藏缩放工具）；混合粘贴仍优先进入主选组；框选/套索按组目标只产组、按立方体目标只产立方体（通过 Ctrl 点击或 add 保留混合）。
+
 ### B5 · 收口
 
 - 文档：`docs/MODELDOC.zh-CN.md`（schema + 编解码规则）、`docs/STRUCT-EDIT.zh-CN.md`、`docs/ENTITY-MODEL.zh-CN.md`（中英各一份）。
@@ -444,7 +454,7 @@ npm run model:render-test # node scripts/model-render-test.mjs（148 断言）
 npm run model:edit-test   # node scripts/model-edit-test.mjs（124 断言）
 npm run entity:model-test # node scripts/entity-model-test.mjs（705 断言）
 npm run model:b4-test     # 310 断言
-npm run model:b5-test     # 221 断言（组树/多选变换/缓存/屏幕框选/枢轴吸附/批量排序/旋转弧与平面缩放数学/套索与集合合并/多组变换/世界轴旋转/按组映射）
+npm run model:b5-test     # 237 断言（组树/多选变换/缓存/屏幕框选/枢轴吸附/批量排序/旋转弧与平面缩放数学/套索与集合合并/多组变换/世界轴旋转/按组映射/混合选择）
 npm run test:node         # 48 组，含 model-doc / model-render / model-edit / model-b4 / model-b5 / entity-model
 npm run build
 npm run model:ui          # puppeteer 真鼠标回归 + out/model-studio.png（需先 build）
@@ -458,5 +468,6 @@ npm run model:b5-6-ui     # B5-6 拖拽悬停折叠组自动展开回归 + out/m
 npm run model:b5-7-ui     # B5-7 多组选择/变换/剪贴板删除回归 + out/model-b5-7.png（需先 build）
 npm run model:b5-8-ui     # B5-8 旋转外圈 E / 缩放 ± 双向轴柄回归 + out/model-b5-8-*.png（需先 build）
 npm run model:b5-9-ui     # B5-9 框选/套索按组选择回归 + out/model-b5-9.png（需先 build）
+npm run model:b5-10-ui    # B5-10 组+立方体混合选择回归 + out/model-b5-10.png（需先 build）
 npm run entity:model-ui   # puppeteer 真鼠标回归 + out/entity-model.png（需先 build）
 ```

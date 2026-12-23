@@ -156,11 +156,37 @@ export function selectionGroupUuids(sel = {}) {
   return [];
 }
 
+/* 混合选择（组 + 立方体）归一化：剔除落在已选祖先组内的后代节点，避免双重变换。
+ * 归还 { groups, cubes }，保持各自原顺序。 */
+export function topSelection(doc, sel = {}) {
+  const groups = selectionGroupUuids(sel);
+  const cubes = Array.from(new Set(sel.cubeUuids || []));
+  if (!groups.length && !cubes.length) return { groups: [], cubes: [] };
+  const parentOf = new Map();
+  for (const row of outlinerRows(doc)) parentOf.set(row.uuid, row.parentUuid || null);
+  const inSet = (uuid, set) => {
+    let p = parentOf.get(uuid) || null;
+    while (p) { if (set.has(p)) return true; p = parentOf.get(p) || null; }
+    return false;
+  };
+  const gset = new Set(groups);
+  const topGroups = [];
+  const gseen = new Set();
+  for (const g of groups) {
+    if (!g || gseen.has(g) || !findGroup(doc, g)) continue;
+    gseen.add(g);
+    if (!inSet(g, gset)) topGroups.push(g);
+  }
+  const topGS = new Set(topGroups);
+  const topCubes = cubes.filter((u) => !inSet(u, topGS));
+  return { groups: topGroups, cubes: topCubes };
+}
+
 export function selectionPivotWorld(doc, sel = {}) {
   const groups = selectionGroupUuids(sel);
   if (groups.length) {
     const g = groups.find((u) => findGroup(doc, u));
-    return g ? worldPivot(doc, { groupUuid: g }) : null;
+    if (g) return worldPivot(doc, { groupUuid: g });
   }
   const u = (sel.cubeUuids || [])[0];
   if (!u || !(doc.elements || []).some((e) => e.uuid === u)) return null;
@@ -168,27 +194,35 @@ export function selectionPivotWorld(doc, sel = {}) {
 }
 
 export function translateSelection(doc, sel, worldDelta) {
-  const groups = selectionGroupUuids(sel);
-  if (groups.length) return groups.reduce((d, g) => translateGroupOrigin(d, g, worldDelta), doc);
-  return translateCubes(doc, sel.cubeUuids || [], worldDelta);
+  const top = topSelection(doc, sel);
+  let out = doc;
+  if (top.groups.length) out = top.groups.reduce((d, g) => translateGroupOrigin(d, g, worldDelta), out);
+  if (top.cubes.length) out = translateCubes(out, top.cubes, worldDelta);
+  return out;
 }
 export function rotateSelection(doc, sel, axis, deltaDeg) {
-  const groups = selectionGroupUuids(sel);
-  if (groups.length) return groups.reduce((d, g) => rotateGroup(d, g, axis, deltaDeg), doc);
-  return rotateCubes(doc, sel.cubeUuids || [], axis, deltaDeg);
+  const top = topSelection(doc, sel);
+  let out = doc;
+  if (top.groups.length) out = top.groups.reduce((d, g) => rotateGroup(d, g, axis, deltaDeg), out);
+  if (top.cubes.length) out = rotateCubes(out, top.cubes, axis, deltaDeg);
+  return out;
 }
 export function scaleSelection(doc, sel, axis, factor) {
-  if (selectionGroupUuids(sel).length) return doc; // Blockbench 组也没有 scale；组缩放不做伪变换
-  return scaleCubes(doc, sel.cubeUuids || [], axis, factor);
+  const top = topSelection(doc, sel);
+  if (!top.cubes.length) return doc; // 组没有 scale；混合选择只缩放未落在选中组内的立方体
+  return scaleCubes(doc, top.cubes, axis, factor);
 }
 export function scaleSelectionAxes(doc, sel, factors) {
-  if (selectionGroupUuids(sel).length) return doc;
-  return scaleCubesAxes(doc, sel.cubeUuids || [], factors);
+  const top = topSelection(doc, sel);
+  if (!top.cubes.length) return doc;
+  return scaleCubesAxes(doc, top.cubes, factors);
 }
 export function moveSelectionPivot(doc, sel, worldDelta) {
-  const groups = selectionGroupUuids(sel);
-  if (groups.length) return groups.reduce((d, g) => translateGroupOrigin(d, g, worldDelta), doc);
-  return moveCubesOrigin(doc, sel.cubeUuids || [], worldDelta);
+  const top = topSelection(doc, sel);
+  let out = doc;
+  if (top.groups.length) out = top.groups.reduce((d, g) => translateGroupOrigin(d, g, worldDelta), out);
+  if (top.cubes.length) out = moveCubesOrigin(out, top.cubes, worldDelta);
+  return out;
 }
 
 /* ── B5-8：绕任意世界轴旋转（E 外圈自由旋转 / 精确欧拉合成） ── */
@@ -262,7 +296,9 @@ export function rotateGroupAroundAxis(doc, groupUuid, worldAxis, deltaDeg) {
   return patchGroup(doc, groupUuid, { rotation: nxt });
 }
 export function rotateSelectionAroundAxis(doc, sel, worldAxis, deltaDeg) {
-  const groups = selectionGroupUuids(sel);
-  if (groups.length) return groups.reduce((d, g) => rotateGroupAroundAxis(d, g, worldAxis, deltaDeg), doc);
-  return rotateCubesAroundAxis(doc, sel.cubeUuids || [], worldAxis, deltaDeg);
+  const top = topSelection(doc, sel);
+  let out = doc;
+  if (top.groups.length) out = top.groups.reduce((d, g) => rotateGroupAroundAxis(d, g, worldAxis, deltaDeg), out);
+  if (top.cubes.length) out = rotateCubesAroundAxis(out, top.cubes, worldAxis, deltaDeg);
+  return out;
 }

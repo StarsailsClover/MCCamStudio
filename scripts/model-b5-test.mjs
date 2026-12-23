@@ -19,7 +19,7 @@ import {
 } from '../src/model/hierarchy.js';
 import {
   translateCubes, rotateCubes, scaleCubes, moveCubesOrigin, rotateGroup, translateGroupOrigin,
-  selectionPivotWorld, selectionGroupUuids, translateSelection, rotateSelection, rotateSelectionAroundAxis, rotateGroupAroundAxis, scaleSelection, scaleSelectionAxes, moveSelectionPivot,
+  selectionPivotWorld, selectionGroupUuids, topSelection, translateSelection, rotateSelection, rotateSelectionAroundAxis, rotateGroupAroundAxis, scaleSelection, scaleSelectionAxes, moveSelectionPivot,
 } from '../src/model/transformEdit.js';
 import { buildModelMesh, buildModelMeshCached, meshBuildStats, cubesOutline, modelBounds } from '../src/model/mesh.js';
 import { modelMatrices as modelMatricesForTest, mat4RotateZYX, parentMatrixOf, groupMatrix } from '../src/model/transform.js';
@@ -609,6 +609,58 @@ function baseDoc() {
   eq(groupUuidsForCubes(d, [A, C]), [g1, g2], '跨组命中两个组均保留');
   eq(groupUuidsForCubes(d, ['no-such-uuid']), [], '未知立方体 uuid 忽略');
   eq(groupUuidsForCubes(d, []), [], '空命中列表返回空');
+}
+
+/* ── B5-10：组 + 立方体混合选择 ── */
+{
+  const { doc, A, B, C } = baseDoc();
+  const r1 = groupCubes(doc, [A]); const g1 = r1.uuid; const d = r1.doc;
+  const selMixed = { groupUuids: [g1], cubeUuids: [A, B] };
+  const top = topSelection(d, selMixed);
+  eq(top.groups, [g1], 'topSelection：混合选择保留组');
+  eq(top.cubes, [B], 'topSelection：剔除已选组内的立方体 A（防双重变换）');
+
+  const g1o = findGroup(d, g1).origin.slice(); const Ao = findGroup(d, g1).children.includes(A) ? d.elements.find((e) => e.uuid === A).from.slice() : [];
+  const Bo = d.elements.find((e) => e.uuid === B).from.slice();
+  const Co = d.elements.find((e) => e.uuid === C).from.slice();
+  const tr = translateSelection(d, selMixed, [2, 0, 0]);
+  ok(Math.abs(findGroup(tr, g1).origin[0] - g1o[0] - 2) < 1e-6, '混合平移：组 origin 移动');
+  const trB = tr.elements.find((e) => e.uuid === B).from;
+  ok(Math.abs(trB[0] - Bo[0] - 2) < 1e-6, '混合平移：组外立方体 B 移动');
+  const trA = tr.elements.find((e) => e.uuid === A).from;
+  ok(trA.every((v, i) => Math.abs(v - Ao[i]) < 1e-6), '混合平移：组内立方体 A 本地坐标不变（随组移动，不双重平移）');
+  const trC = tr.elements.find((e) => e.uuid === C).from;
+  ok(trC.every((v, i) => Math.abs(v - Co[i]) < 1e-6), '混合平移：未选 C 不动');
+
+  const g1r = findGroup(d, g1).rotation.slice(); const Brot = d.elements.find((e) => e.uuid === B).rotation.slice();
+  const rr = rotateSelection(d, selMixed, 'y', 30);
+  ok(Math.abs(findGroup(rr, g1).rotation[1] - g1r[1] - 30) < 1e-6, '混合旋转：组 rotation.y +30');
+  const rrB = rr.elements.find((e) => e.uuid === B).rotation;
+  ok(Math.abs(rrB[1] - Brot[1] - 30) < 1e-6, '混合旋转：组外立方体 B rotation.y +30');
+  ok(rr.elements.find((e) => e.uuid === A).rotation.every((v, i) => Math.abs(v - d.elements.find((e) => e.uuid === A).rotation[i]) < 1e-6), '混合旋转：组内 A 本地旋转不变（不双重旋转）');
+
+  const Bspan = d.elements.find((e) => e.uuid === B).to[0] - d.elements.find((e) => e.uuid === B).from[0];
+  const AselFrom = d.elements.find((e) => e.uuid === A).from.slice();
+  const sc = scaleSelection(d, selMixed, 'x', 2);
+  const scB = sc.elements.find((e) => e.uuid === B);
+  ok(Math.abs((scB.to[0] - scB.from[0]) - Bspan * 2) < 1e-6, '混合缩放：只缩放组外立方体 B（X ×2）');
+  ok(sc.elements.find((e) => e.uuid === A).from.every((v, i) => Math.abs(v - AselFrom[i]) < 1e-6), '混合缩放：选中组不计入（组无 scale，也不缩放组内 A）');
+  const scAx = scaleSelectionAxes(d, selMixed, { x: 1.5, z: 1.5 });
+  const scAxB = scAx.elements.find((e) => e.uuid === B);
+  ok(Math.abs((scAxB.to[0] - scAxB.from[0]) - Bspan * 1.5) < 1e-6, '混合多轴缩放：组外 B 按因子缩放');
+
+  const piv = moveSelectionPivot(d, selMixed, [0, 0, 1]);
+  ok(Math.abs(findGroup(piv, g1).origin[2] - g1o[2] - 1) < 1e-6 && Math.abs(piv.elements.find((e) => e.uuid === B).origin[2] - d.elements.find((e) => e.uuid === B).origin[2] - 1) < 1e-6, '混合枢轴移动：组 origin 与组外 B origin 同时移动');
+  const free = rotateSelectionAroundAxis(d, selMixed, [0, 0, 1], 45);
+  const freeB = free.elements.find((e) => e.uuid === B).rotation;
+  ok(Math.abs(freeB[2] - 45) < 1e-5 && Math.abs(findGroup(free, g1).rotation[2] - 45) < 1e-5, '混合世界轴旋转：组与组外 B 同时绕 Z 45°');
+
+  /* 嵌套组同时选中时只变换顶层组 */
+  const childRes = addGroup(d, { name: 'inner' }, { parentUuid: g1 });
+  const inner = childRes.uuid;
+  const d2 = moveNode(childRes.doc, B, inner);
+  eq(topSelection(d2, { groupUuids: [inner, g1], cubeUuids: [C] }).groups, [g1], 'topSelection：父子组同选剔除子组，仅保留顶层 g1');
+  eq(topSelection(d2, { groupUuids: [inner, g1], cubeUuids: [B, C] }).cubes, [C], 'topSelection：父组内 B 剔除，仅留组外 C');
 }
 
 console.log(`model-b5-test: ${n} assertions OK`);

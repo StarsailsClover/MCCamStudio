@@ -453,8 +453,7 @@ export default function ModelStudio({ node, ctx }) {
     }
     const cleanGroup = cleanGroups.includes(groupUuid) ? groupUuid : (cleanGroups[cleanGroups.length - 1] || null);
     const cleanPrimary = primary && clean.includes(primary) ? primary : (clean[clean.length - 1] || null);
-    if (cleanGroup) clean = [];
-    const p = cleanGroup ? null : cleanPrimary;
+    const p = cleanPrimary;
     SESSION.sel = p; SESSION.selList = clean; SESSION.selGroup = cleanGroup; SESSION.selGroups = cleanGroups;
     selRef.current = p; selListRef.current = clean; selGroupRef.current = cleanGroup; selGroupsRef.current = cleanGroups;
     setSelState(p); setSelListState(clean); setSelGroupState(cleanGroup); setSelGroupsState(cleanGroups);
@@ -484,12 +483,14 @@ export default function ModelStudio({ node, ctx }) {
     if (!findGroup(d, uuid)) return;
     if (!additive) { setSelGroup(uuid); return; }
     const cur = orderedSelectedGroups(d);
+    const cubes = selListRef.current.slice();
+    const cubePrimary = selRef.current && cubes.includes(selRef.current) ? selRef.current : (cubes[cubes.length - 1] || null);
     if (cur.includes(uuid)) {
       const rest = cur.filter((u) => u !== uuid);
-      if (!rest.length) applySelection(null, [], null, null);
-      else applySelection(null, [], rest[rest.length - 1], rest);
+      if (!rest.length) applySelection(cubePrimary, cubes, null, null);
+      else applySelection(cubePrimary, cubes, rest[rest.length - 1], rest);
     } else {
-      applySelection(null, [], uuid, [...cur, uuid]);
+      applySelection(cubePrimary, cubes, uuid, [...cur, uuid]);
     }
   }, [applySelection, orderedSelectedGroups, setSelGroup]);
 
@@ -500,17 +501,19 @@ export default function ModelStudio({ node, ctx }) {
 
   const toggleCubeSelection = useCallback((uuid, additive = true) => {
     if (!findCube(docRef.current, uuid)) return;
-    if (!additive) { applySelection(uuid, [uuid], null); return; }
+    if (!additive) { applySelection(uuid, [uuid], null, null); return; }
     const cur = selListRef.current.slice();
+    const groups = orderedSelectedGroups();
+    const gp = groups.includes(selGroupRef.current) ? selGroupRef.current : (groups[groups.length - 1] || null);
     const at = cur.indexOf(uuid);
     if (at >= 0) {
       cur.splice(at, 1);
-      applySelection(cur[cur.length - 1] || null, cur, null);
+      applySelection(cur[cur.length - 1] || null, cur, gp, groups);
     } else {
       cur.push(uuid);
-      applySelection(uuid, cur, null);
+      applySelection(uuid, cur, gp, groups);
     }
-  }, [applySelection]);
+  }, [applySelection, orderedSelectedGroups]);
 
   const setFace = useCallback((f) => {
     SESSION.face = f;
@@ -821,11 +824,10 @@ export default function ModelStudio({ node, ctx }) {
     let outlineIds = [];
     if (!slot) {
       const groups = orderedSelectedGroups(d, group);
-      if (groups.length) {
-        const ids = new Set();
-        for (const g of groups) for (const u of subtreeCubeUuids(d, g)) ids.add(u);
-        outlineIds = Array.from(ids);
-      } else outlineIds = list || [];
+      const ids = new Set();
+      for (const g of groups) for (const u of subtreeCubeUuids(d, g)) ids.add(u);
+      for (const u of list || []) ids.add(u);
+      outlineIds = Array.from(ids);
     }
     r.setLines(slot || !outlineIds.length ? null : cubesOutline(d, outlineIds));
     drawFrame();
@@ -886,11 +888,14 @@ export default function ModelStudio({ node, ctx }) {
     const validGroups = curGroups.filter((u) => findGroup(doc, u));
     const primaryGone = selGroupRef.current && !validGroups.includes(selGroupRef.current);
     if (valid.length !== curList.length || validGroups.length !== curGroups.length || primaryGone) {
-      if (validGroups.length) {
-        const primary = validGroups.includes(selGroupRef.current) ? selGroupRef.current : validGroups[validGroups.length - 1];
-        applySelection(null, [], primary, validGroups);
-      } else if (valid.length) {
-        applySelection(valid.includes(selRef.current) ? selRef.current : valid[valid.length - 1], valid, null, null);
+      if (validGroups.length || valid.length) {
+        const gp = validGroups.length
+          ? (validGroups.includes(selGroupRef.current) ? selGroupRef.current : validGroups[validGroups.length - 1])
+          : null;
+        const cp = valid.length
+          ? (valid.includes(selRef.current) ? selRef.current : valid[valid.length - 1])
+          : null;
+        applySelection(cp, valid, gp, validGroups);
       } else if (selRef.current || selGroupRef.current || curList.length || curGroups.length) {
         applySelection(null, [], null, null);
       }
@@ -1063,9 +1068,13 @@ export default function ModelStudio({ node, ctx }) {
   };
   const currentSelSpec = () => {
     const groups = orderedSelectedGroups();
-    return groups.length
-      ? { groupUuids: groups, cubeUuids: [] }
-      : { groupUuids: [], cubeUuids: selListRef.current.slice() };
+    const list = selListRef.current.slice();
+    let cubes = [];
+    if (list.length) {
+      const primary = selRef.current && list.includes(selRef.current) ? selRef.current : list[0];
+      cubes = [primary, ...list.filter((u) => u !== primary)];
+    }
+    return { groupUuids: groups, cubeUuids: cubes };
   };
   const captureGizmoPointer = (e) => {
     try { gizmoRef.current?.setPointerCapture(e.pointerId); } catch { /* 无指针捕获也能用 */ }
@@ -1311,19 +1320,16 @@ export default function ModelStudio({ node, ctx }) {
         dragRef.current = { mode: 'orbit', x: e.clientX, y: e.clientY, camStart, moved: false, clickHit: hit };
         return;
       }
-      /* 变换工具：点在任一已选组内立方体上保持组多选，否则切到被点立方体（立方体多选保留） */
+      /* 变换工具：点在已选组内 / 已选立方体上保持混合选择，否则切到被点立方体 */
       let activeCubes = selListRef.current.slice();
-      const selectedGroups = orderedSelectedGroups();
+      let selectedGroups = orderedSelectedGroups();
       const inSelGroup = selectedGroups.some((g) => nodeInsideGroup(docRef.current, hit.uuid, g));
-      if (!inSelGroup) {
-        if (!activeCubes.includes(hit.uuid)) {
-          applySelection(hit.uuid, [hit.uuid], null, null);
-          activeCubes = [hit.uuid];
-        }
+      if (!inSelGroup && !activeCubes.includes(hit.uuid)) {
+        applySelection(hit.uuid, [hit.uuid], null, null);
+        activeCubes = [hit.uuid];
+        selectedGroups = [];
       }
-      const selSpec = inSelGroup
-        ? { groupUuids: selectedGroups, cubeUuids: [] }
-        : { groupUuids: [], cubeUuids: activeCubes };
+      const selSpec = { groupUuids: selectedGroups, cubeUuids: activeCubes };
       if (tcur === 'move') {
         const y0 = hit.point[1];
         dragRef.current = {
@@ -1351,11 +1357,16 @@ export default function ModelStudio({ node, ctx }) {
     if (tcur === 'select' && (e.ctrlKey || e.metaKey)) {
       const r = c.getBoundingClientRect();
       const target = marqueeTargetRef.current === 'group' ? 'group' : 'cube';
+      const startCubes = selListRef.current.slice();
+      const startGroups = orderedSelectedGroups();
       dragRef.current = {
         mode: 'marquee', kind: marqueeModeRef.current === 'lasso' ? 'lasso' : 'box',
         selMode: e.altKey ? 'subtract' : e.shiftKey ? 'add' : 'replace',
         target,
-        startSel: target === 'group' ? orderedSelectedGroups() : selListRef.current.slice(),
+        startSel: target === 'group' ? startGroups : startCubes,
+        startCubes, startGroups,
+        startCubePrimary: selRef.current || null,
+        startGroupPrimary: selGroupRef.current || null,
         x: e.clientX, y: e.clientY, canvasRect: r,
         points: [[e.clientX - r.left, e.clientY - r.top]], moved: false,
       };
@@ -1508,19 +1519,26 @@ export default function ModelStudio({ node, ctx }) {
         });
       }
       const hits = d.target === 'group' ? groupUuidsForCubes(docRef.current, cubeHits) : cubeHits;
-      const merged = combineSelection(d.startSel, hits, d.selMode);
-      if (!merged.length) { applySelection(null, [], null, null); return; }
+      const replace = d.selMode === 'replace';
       if (d.target === 'group') {
-        let gp = merged[merged.length - 1];
+        const mergedGroups = combineSelection(d.startGroups, hits, d.selMode);
+        let gp = mergedGroups[mergedGroups.length - 1] || null;
         if (d.selMode === 'add' && hits.length) gp = hits[hits.length - 1];
-        else if (d.selMode !== 'replace' && selGroupRef.current && merged.includes(selGroupRef.current)) gp = selGroupRef.current;
-        applySelection(null, [], gp, merged);
+        else if (d.selMode === 'subtract' && d.startGroupPrimary && mergedGroups.includes(d.startGroupPrimary)) gp = d.startGroupPrimary;
+        const cubes = replace ? [] : (d.startCubes || []);
+        const cp = cubes.length ? (d.startCubePrimary && cubes.includes(d.startCubePrimary) ? d.startCubePrimary : cubes[cubes.length - 1]) : null;
+        if (!mergedGroups.length && !cubes.length) { applySelection(null, [], null, null); return; }
+        applySelection(cp, cubes, gp, mergedGroups);
         return;
       }
-      let primary = merged[merged.length - 1];
-      if (d.selMode === 'add' && hits.length) primary = hits[hits.length - 1];
-      else if (d.selMode !== 'replace' && selRef.current && merged.includes(selRef.current)) primary = selRef.current;
-      selectCubes(merged, primary);
+      const mergedCubes = combineSelection(d.startCubes, hits, d.selMode);
+      let cp = mergedCubes[mergedCubes.length - 1] || null;
+      if (d.selMode === 'add' && hits.length) cp = hits[hits.length - 1];
+      else if (d.selMode === 'subtract' && d.startCubePrimary && mergedCubes.includes(d.startCubePrimary)) cp = d.startCubePrimary;
+      const groups = replace ? [] : (d.startGroups || []);
+      const gp = groups.length ? (d.startGroupPrimary && groups.includes(d.startGroupPrimary) ? d.startGroupPrimary : groups[groups.length - 1]) : null;
+      if (!mergedCubes.length && !groups.length) { applySelection(null, [], null, null); return; }
+      applySelection(cp, mergedCubes, gp, groups);
       return;
     }
     finishDrag(d);
@@ -1599,8 +1617,11 @@ export default function ModelStudio({ node, ctx }) {
     let list;
     if (opts.groupUuids !== undefined) list = (opts.groupUuids || []).slice();
     else if (opts.groupUuid !== undefined) list = opts.groupUuid ? [opts.groupUuid] : [];
-    else if ((selGroupsRef.current || []).length) list = orderedSelectedGroups(d);
-    else list = selListRef.current.slice();
+    else {
+      const groups = orderedSelectedGroups(d);
+      const cubes = selListRef.current.slice();
+      list = groups.length && cubes.length ? [...groups, ...cubes] : (groups.length ? groups : cubes);
+    }
     if (!list.length) { flash('先选中要复制的节点'); return false; }
     const clip = copyNodes(d, list);
     if (!clip.nodes.length) { flash('没有可复制的节点'); return false; }
@@ -1631,7 +1652,8 @@ export default function ModelStudio({ node, ctx }) {
 
   const duplicateSelection = () => {
     const groups = orderedSelectedGroups();
-    const list = groups.length ? groups : selListRef.current.slice();
+    const cubes = selListRef.current.slice();
+    const list = groups.length && cubes.length ? [...groups, ...cubes] : (groups.length ? groups : cubes);
     if (!list.length) { flash('先选中要复制的节点'); return null; }
     const r = duplicateNodes(docRef.current, list);
     if (!r.changed) { flash('没有可复制的节点'); return null; }
@@ -1659,26 +1681,23 @@ export default function ModelStudio({ node, ctx }) {
   const deleteSelection = () => {
     if (displaySlotRef.current) return false;
     const groups = orderedSelectedGroups();
-    if (groups.length) {
-      const glist = groups.filter((u) => !nodeIsLocked(docRef.current, u));
-      if (!glist.length) { flash('组已锁定，先解锁'); return false; }
-      const next = removeNodes(docRef.current, glist);
-      if (next === docRef.current) return false;
-      applyDoc(next, { snapshot: true });
-      const first = next.elements[0]?.uuid || null;
-      applySelection(first, first ? [first] : [], null, null);
-      flash(glist.length > 1 ? `已删除 ${glist.length} 个组` : '已删除组');
-      return true;
+    const cubes = selListRef.current.slice();
+    if (!groups.length && !cubes.length) return false;
+    const glist = groups.filter((u) => !nodeIsLocked(docRef.current, u));
+    const clist = cubes.filter((u) => !nodeIsLocked(docRef.current, u));
+    if (!glist.length && !clist.length) {
+      flash(groups.length ? '组已锁定，先解锁' : '节点已锁定，先解锁');
+      return false;
     }
-    const all = selListRef.current.slice();
-    const list = all.filter((u) => !nodeIsLocked(docRef.current, u));
-    if (!list.length) return false;
-    const next = removeNodes(docRef.current, list);
+    let next = removeNodes(docRef.current, glist);
+    next = removeNodes(next, clist);
     if (next === docRef.current) return false;
     applyDoc(next, { snapshot: true });
     const first = next.elements[0]?.uuid || null;
-    applySelection(first, first ? [first] : [], null);
-    flash(`已删除 ${list.length} 个立方体`);
+    applySelection(first, first ? [first] : [], null, null);
+    if (glist.length && clist.length) flash(`已删除 ${glist.length} 个组 / ${clist.length} 个立方体`);
+    else if (glist.length) flash(glist.length > 1 ? `已删除 ${glist.length} 个组` : '已删除组');
+    else flash(`已删除 ${clist.length} 个立方体`);
     return true;
   };
 
@@ -2886,7 +2905,29 @@ export default function ModelStudio({ node, ctx }) {
               </>
             ) : null}
 
-            {selGroups.length > 1 ? (
+            {selGroups.length > 0 && selList.length > 0 ? (
+              <>
+                <div className="struct-edhd">多选 <span>{selGroups.length} 组 + {selList.length} 立方体</span></div>
+                <div className="model-multilist">
+                  {selGroupRows.map((r) => (
+                    <div key={r.uuid} className="model-multirow"><span>{r.name}</span><i className="mono">组 · {r.group.children.length} 子 · {r.uuid.slice(0, 6)}</i></div>
+                  ))}
+                  {selList.map((u) => {
+                    const el = findCube(doc, u);
+                    return el ? <div key={u} className="model-multirow"><span>{el.name}</span><i className="mono">立方体 · {el.uuid.slice(0, 6)}</i></div> : null;
+                  })}
+                </div>
+                <div className="model-tinfo">移动 / 旋转 / 枢轴工具对全部未锁定组与立方体同时生效（已在选中组内的立方体随组移动，不重复变换）；组没有 scale。</div>
+                <div className="row model-row">
+                  <button className="btn ghost" title="复制选中节点 (Ctrl+C)" onClick={() => copySelection()}><Copy size={11} /> 复制</button>
+                  <button className="btn ghost" title="原位克隆选中节点 (Ctrl+D)" onClick={() => duplicateSelection()}><Layers size={11} /> 克隆</button>
+                  <button className="btn ghost" title="粘贴剪贴板 (Ctrl+V)" onClick={() => pasteSelection()} disabled={!hasClip}><Copy size={11} /> 粘贴</button>
+                </div>
+                <div className="row model-row">
+                  <button className="btn ghost" title="删除所有选中组与立方体 (Delete)" onClick={() => deleteSelection()}><Trash2 size={11} /> 删除</button>
+                </div>
+              </>
+            ) : selGroups.length > 1 ? (
               <>
                 <div className="struct-edhd">多选 <span>{selGroups.length} 个组</span></div>
                 <div className="model-multilist">

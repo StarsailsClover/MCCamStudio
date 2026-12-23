@@ -399,7 +399,7 @@ Blockbench v5.2.4 官方仓库调研与分阶段路线写在 `docs/MODELSTUDIO.z
 （`mccs:model@1` 文档工厂 / 归一化、box UV、ZYX 旋转、rescale、角点）、`src/model/bbmodel.js`
 （`.bbmodel` 5.0 读写 + 4.x 内联组）、`src/model/javaModel.js`（`java_block` 26.4 默认，含 26.3+
 `shade_direction_override` 与 1.21.11+ 多轴旋转）；`scripts/model-doc-test.mjs` 进 `npm run test:node`（`model-doc`）。
-B1（结构工作区，附件 P0）已落盘（`alpha.66`，见 `docs/STRUCT-EDIT.zh-CN.md` 与下节）；B2（模型工作区，P1）已落盘（`alpha.67`，见文末「十四」与 `docs/MODELSTUDIO.zh-CN.md` 的 B2 落盘说明）；B3（实体骨骼与动画，P2）已落盘（`alpha.68`，见「十五」与 `docs/ENTITY-MODEL.zh-CN.md`）；B4（进阶）也已落盘（`alpha.69`，见「十六」）；B5-1 组树与变换也已落盘（`alpha.70`，见「十七」）；B5-2 三轴手柄/框选/枢轴吸附已落盘（`alpha.71`，见「十八」）；B5-3 大纲交互补齐已落盘（`alpha.72`，见「十九」）；B5-4 旋转半圆弧/缩放平面/中心手柄已落盘（`alpha.73`，见「二十」）；B5-5 自由套索/框选增删已落盘（`alpha.74`，见「二十一」）；B5-6 拖拽悬停折叠组自动展开已落盘（`alpha.75`，见「二十二」）；B5-7 多组选择/变换/剪贴板删除已落盘（`alpha.76`，见「二十三」）；B5-8 旋转外圈 E / 缩放 ± 双向轴柄已落盘（`alpha.77`，见「二十四」）；B5-9 框选/套索按组选择已落盘（`alpha.78`，见「二十五」），后续按 Blockbench 差异补齐推进。
+B1（结构工作区，附件 P0）已落盘（`alpha.66`，见 `docs/STRUCT-EDIT.zh-CN.md` 与下节）；B2（模型工作区，P1）已落盘（`alpha.67`，见文末「十四」与 `docs/MODELSTUDIO.zh-CN.md` 的 B2 落盘说明）；B3（实体骨骼与动画，P2）已落盘（`alpha.68`，见「十五」与 `docs/ENTITY-MODEL.zh-CN.md`）；B4（进阶）也已落盘（`alpha.69`，见「十六」）；B5-1 组树与变换也已落盘（`alpha.70`，见「十七」）；B5-2 三轴手柄/框选/枢轴吸附已落盘（`alpha.71`，见「十八」）；B5-3 大纲交互补齐已落盘（`alpha.72`，见「十九」）；B5-4 旋转半圆弧/缩放平面/中心手柄已落盘（`alpha.73`，见「二十」）；B5-5 自由套索/框选增删已落盘（`alpha.74`，见「二十一」）；B5-6 拖拽悬停折叠组自动展开已落盘（`alpha.75`，见「二十二」）；B5-7 多组选择/变换/剪贴板删除已落盘（`alpha.76`，见「二十三」）；B5-8 旋转外圈 E / 缩放 ± 双向轴柄已落盘（`alpha.77`，见「二十四」）；B5-9 框选/套索按组选择已落盘（`alpha.78`，见「二十五」）；B5-10 组+立方体混合选择已落盘（`alpha.79`，见「二十六」），后续按 Blockbench 差异补齐推进。
 
 ## 十三、ModelStudio B1（结构工作区可编辑，已落盘）
 
@@ -497,4 +497,10 @@ B1（结构工作区，附件 P0）已落盘（`alpha.66`，见 `docs/STRUCT-EDI
 - UI `ModelStudio.jsx`：工具栏套索旁新增「框选/套索按组」切换按钮（`FolderTree`）；`SESSION.marqueeTarget` 状态；框选/套索 pointerdown 记录 target，组模式 startSel 取组选择，拖拽中框/套索 dataset.target=group（CSS 虚线）、松手用 `groupUuidsForCubes` + `combineSelection` + `applySelection(groups)` 提交；未改文档/撤销栈；`__modelHost.marqueeTarget()/setMarqueeTarget`。
 - 回归：新增 `scripts/model-b5-9-ui-check.mjs`（`npm run model:b5-9-ui`）真鼠标验证按组框选替换（嵌套 inner base → 顶层 g1）、加选 g2、减选 g2、按组套索替换/加选、切回按立方体恢复 cube 选择、不修改文档，截图 `out/model-b5-9.png`；旧 10 个 ModelStudio 浏览器回归全过；`test:node` 48/48 通过。
 - 限制：按组映射默认顶层祖先；无组+立方体混合选择；命中基于立方体屏幕 AABB。
+
+## 二十六、ModelStudio B5-10（组 + 立方体混合选择，已落盘 `alpha.79`）
+
+- 纯逻辑 `transformEdit.js` 新增 `topSelection`（剔除选中祖先组内后代，防双重变换），平移/旋转/枢轴移动/世界轴旋转同时作用于组与立方体；缩放仅作用于未落在选中组内的立方体；纯测试 237 断言。
+- UI `ModelStudio.jsx`：`applySelection` 允许组与立方体共存；Ctrl/Shift 切换互相保留另一类；`currentSelSpec` 同时带 `groupUuids`+`cubeUuids`，轮廓线框并集；框选/套索 add/subtract 保留另一类选择、replace 清空；右侧「多选 N 组 + M 立方体」面板；混合复制/克隆/删除与一次撤销；含组选择缩放手柄隐藏。
+- 回归：新增 `scripts/model-b5-10-ui-check.mjs`（`npm run model:b5-10-ui`）真鼠标验证混合选择创建/双向切换、Ctrl+Shift 框选混合、混合平移/旋转不双重变换与撤销、混合复制/克隆/删除与撤销、缩放隐藏，截图 `out/model-b5-10.png`；旧 11 个 ModelStudio 浏览器回归全过；`test:node` 48/48 通过。
 
