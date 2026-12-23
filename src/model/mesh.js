@@ -99,8 +99,8 @@ export function buildModelMesh(doc, options = {}) {
     if (p[2] < min[2]) min[2] = p[2]; if (p[2] > max[2]) max[2] = p[2];
   };
 
-  for (const { cube, matrix, group } of entries) {
-    if (!options.includeHidden && cube.visibility === false) continue;
+  for (const { cube, matrix, group, hidden } of entries) {
+    if (!options.includeHidden && hidden) continue;
     const { from, to } = solidBox(cube);
     for (const dir of FACE_NAMES) {
       const f = cube.faces?.[dir];
@@ -131,6 +131,7 @@ export function buildModelMesh(doc, options = {}) {
   }
 
   const outLayers = [];
+  MESH_BUILDS++;
   for (const [key, obj] of layers) outLayers.push({ key, texKey: obj.texKey, tint: obj.tint, data: new Float32Array(obj.data) });
   const bounds = quads ? { min, max } : { min: [-8, 0, -8], max: [8, 16, 8] };
   return { layers: outLayers, quads, bounds, cubes: entries.length, displaySlot: dslot ? options.displaySlot : null };
@@ -161,7 +162,38 @@ export function cubeOutline(doc, uuid, options = {}) {
 }
 
 /* 整个模型的轴对齐包围盒在世界里的角点（相机取景用；可传 displaySlot 取展示态） */
+/* 多选线框：把若干立方体的 cubeOutline 拼成一个 Float32Array */
+export function cubesOutline(doc, uuids, options = {}) {
+  const parts = [];
+  let total = 0;
+  for (const u of uuids || []) {
+    const o = cubeOutline(doc, u, options);
+    if (o && o.length) { parts.push(o); total += o.length; }
+  }
+  const out = new Float32Array(total);
+  let at = 0;
+  for (const p of parts) { out.set(p, at); at += p.length; }
+  return total ? out : null;
+}
+
+/* 网格缓存：doc 是不可变快照，同一个 doc 对象可以反复用于相机拖拽/重绘；
+ * 不同 options 分开缓存；自定义 tintPalette 数组或 noCache 时不缓存。 */
+const MESH_CACHE = new WeakMap();
+let MESH_BUILDS = 0;
+export function meshBuildStats() { return { builds: MESH_BUILDS }; }
+export function buildModelMeshCached(doc, options = {}) {
+  if (options.noCache || Array.isArray(options.tintPalette)) return buildModelMesh(doc, options);
+  const center = (options.displayCenter || [8, 8, 8]).join(',');
+  const key = `${options.includeHidden ? 1 : 0}|${options.hideUnbound ? 1 : 0}|${options.tintPalette === false ? 'off' : 'def'}|${options.displaySlot || ''}|${center}`;
+  let map = MESH_CACHE.get(doc);
+  if (!map) { map = new Map(); MESH_CACHE.set(doc, map); }
+  if (map.has(key)) return map.get(key);
+  const mesh = buildModelMesh(doc, options);
+  map.set(key, mesh);
+  return mesh;
+}
+
 export function modelBounds(doc, options = {}) {
-  const mesh = buildModelMesh(doc, { includeHidden: false, ...options });
+  const mesh = buildModelMeshCached(doc, { includeHidden: false, ...options });
   return mesh.bounds;
 }

@@ -1,0 +1,360 @@
+/* ModelStudio B5-1 纯逻辑回归（node）：
+ *   - hierarchy.js：树扁平行/有效标志继承、新建组、编组、改组、拖放改父子/相对排序（防成环）、删组连带立方体、
+ *     剪贴板复制粘贴（uuid 重映射 / 名字唯一 / 嵌套组）、duplicateNodes；
+ *   - transformEdit.js：多选平移（父组旋转下的方向换算）、旋转、缩放、组 origin / rotation、立方体 origin 枢轴、锁定跳过；
+ *   - mesh.js：组 visibility 生效 / includeHidden、cubesOutline 多选线框、buildModelMeshCached 缓存与失效、240 立方体性能；
+ *   - pick.js：隐藏组不拾取；javaModel：组/立方体 export:false 不导出；bbmodel：嵌套组 + 标志往返；
+ *   - mirror.js：锁定 cube 不改写。
+ */
+//    GitHub@StarsailsClover
+import assert from 'node:assert/strict';
+import { performance } from 'node:perf_hooks';
+import { createModel, createCube, normalizeModel, FACE_NAMES } from '../src/model/doc.js';
+import { emptyModelDoc, insertCube, addTexture, bindCubeTexture, patchCube } from '../src/model/edit.js';
+import {
+  outlinerRows, nodeFlags, findParentInfo, findGroup, listGroups, addGroup, patchGroup, patchNode,
+  groupCubes, moveNode, moveNodeRelative, removeNode, removeNodes, copyNodes, pasteNodes, duplicateNodes,
+} from '../src/model/hierarchy.js';
+import {
+  translateCubes, rotateCubes, scaleCubes, moveCubesOrigin, rotateGroup, translateGroupOrigin,
+  selectionPivotWorld, translateSelection, rotateSelection, scaleSelection, moveSelectionPivot,
+} from '../src/model/transformEdit.js';
+import { buildModelMesh, buildModelMeshCached, meshBuildStats, cubesOutline, modelBounds } from '../src/model/mesh.js';
+import { rayCubes } from '../src/model/pick.js';
+import { toJavaBlockModel } from '../src/model/javaModel.js';
+import { toBBModel, parseBBModel } from '../src/model/bbmodel.js';
+import { mirrorModelCube } from '../src/model/mirror.js';
+
+let n = 0;
+const ok = (cond, msg) => { assert.ok(cond, msg); n++; };
+const eq = (a, b, msg) => { assert.deepEqual(a, b, msg); n++; };
+
+/* 基础文档：3 个根立方体 A/B/C + 贴图 */
+function baseDoc() {
+  let d = emptyModelDoc({ name: 'b5_tree' });
+  const t = addTexture(d, { name: 't.png', source: 'data:image/png;base64,AA==', width: 16, height: 16 });
+  d = t.doc;
+  const mk = (name, from, to) => {
+    const r = insertCube(d, { name, from, to, faces: Object.fromEntries(FACE_NAMES.map((f) => [f, { uv: [0, 0, 16, 16] }])) });
+    d = bindCubeTexture(r.doc, r.uuid, t.uuid);
+    return r.uuid;
+  };
+  const A = mk('A', [0, 0, 0], [4, 4, 4]);
+  const B = mk('B', [6, 0, 0], [10, 4, 4]);
+  const C = mk('C', [12, 0, 0], [16, 4, 4]);
+  return { doc: d, A, B, C, tex: t.uuid };
+}
+
+/* ── 1. 组新建 / 移动 / 防成环 / 相对排序 ── */
+{
+  const { doc, A, B, C } = baseDoc();
+  eq(outlinerRows(doc).map((r) => r.name), ['A', 'B', 'C'], '初始三根立方体');
+  eq(outlinerRows(doc).map((r) => r.depth), [0, 0, 0], '根节点 depth=0');
+  let r = addGroup(doc, { origin: [8, 0, 8] });
+  ok(r.uuid && r.changed, 'addGroup 返回新组 uuid');
+  eq(listGroups(r.doc)[0].name, 'group', '默认组名 group');
+  const g1 = r.uuid;
+  const g2r = addGroup(r.doc);
+  eq(listGroups(g2r.doc)[1].name, 'group2', '第二个默认组名 group2');
+  const g2 = g2r.uuid;
+  const innerRes = addGroup(g2r.doc, { name: 'inner' }, { parentUuid: g1 });
+  const d1 = innerRes.doc;
+  const inner = listGroups(d1).find((g) => g.name === 'inner');
+  ok(!!inner, '可在组内新建子组');
+  eq(findParentInfo(d1, inner.uuid), { kind: 'group', parentUuid: g1, index: 0 }, '子组 parentUuid 指向外层组');
+  /* 不能把组拖进自己/后代 */
+  eq(moveNode(d1, g1, inner.uuid), d1, '拒绝把组移入自己的后代');
+  eq(moveNode(d1, g1, g1), d1, '拒绝把组移入自身');
+  /* 移动立方体进组 */
+  let d = moveNode(d1, A, g1);
+  eq(findParentInfo(d, A), { kind: 'cube', parentUuid: g1, index: 1 }, 'A 移入 g1（追加在子组 inner 后）');
+  eq(outlinerRows(d).find((x) => x.uuid === A).depth, 1, 'A depth=1');
+  /* 把 B 插到 A 后面（自动进入 g1）→ children [inner?, ...] */
+  d = moveNodeRelative(d, B, A, 'after');
+  const g1Children = findGroup(d, g1).children;
+  const kidsUuids = g1Children.map((c) => (typeof c === 'string' ? c : c.uuid));
+  eq(kidsUuids.slice(-2), [A, B], 'moveNodeRelative after A 把 B 放进同组 A 后');
+  d = moveNodeRelative(d, C, B, 'before');
+  eq(findParentInfo(d, C), { kind: 'cube', parentUuid: g1, index: kidsUuids.length - 1 }, 'moveNodeRelative before B → C 在 B 前');
+  /* 拖回根（inner 保持；移动 A 回根末尾） */
+  d = moveNode(d, A, null, null);
+  eq(findParentInfo(d, A), { kind: 'cube', parentUuid: null, index: 2 }, 'A 拖回根列表末尾');
+  /* 通过 parentUuid 指定 index 插回 */
+  d = moveNode(d, A, g1, 0);
+  eq(findParentInfo(d, A), { kind: 'cube', parentUuid: g1, index: 0 }, '指定 index=0 插入组头');
+  /* 拖动到目标前/后（跨父级） */
+  d = moveNodeRelative(d, A, C, 'after');
+  eq(findParentInfo(d, A).parentUuid, g1, '同组相对排序仍在 g1');
+  ok(findParentInfo(d, A).index === findParentInfo(d, C).index + 1, 'A 紧跟 C');
+  /* 折叠 isOpen 往返 */
+  d = patchGroup(d, g1, { isOpen: false, name: '调色组', origin: [8, 1, 8], rotation: [0, 30, 0] });
+  eq(findGroup(d, g1).name, '调色组', 'patchGroup 改名');
+  eq(findGroup(d, g1).isOpen, false, 'patchGroup 折叠状态');
+  eq(findGroup(d, g1).rotation, [0, 30, 0], 'patchGroup 旋转');
+  eq(outlinerRows(d).find((x) => x.uuid === g1).isOpen, false, 'outlinerRows 读 isOpen');
+}
+
+/* ── 2. 有效标志继承 / 编组保持顺序 / 删除组连带子树 ── */
+{
+  const { doc, A, B, C } = baseDoc();
+  const d0 = doc;
+  const gr = groupCubes(doc, [C, A]); // 选择顺序 C,A；树顺序应为 A,C
+  ok(gr.uuid, 'groupCubes 创建组');
+  const g = gr.uuid;
+  eq(findGroup(gr.doc, g).children, [A, C], '编组 children 按大纲顺序 [A,C]');
+  eq(gr.doc.outliner[0]?.uuid, g, '编组插在第一个被选节点原位置（index 0）');
+  eq(outlinerRows(gr.doc).filter((x) => x.depth === 0).map((x) => x.name), ['group', 'B'], '根层变 [group,B]');
+  eq(outlinerRows(gr.doc).filter((x) => x.depth === 1).map((x) => x.name), ['A', 'C'], '组内顺序 [A,C]');
+  /* 跨父级编组 */
+  let d = moveNode(gr.doc, B, g); // g: A,C,B
+  const g2 = groupCubes(d, [B, A]); // B in g, A in g -> same parent actually
+  eq(findGroup(g2.doc, g2.uuid).children, [A, B], '同组内再编组按树序 [A,B]');
+  const rootGroup = addGroup(d).uuid;
+  const d3 = moveNode(d, C, null);
+  const g3 = groupCubes(d3, [A, C]);
+  ok(g3.uuid && outlinerRows(g3.doc).find((x) => x.uuid === g3.uuid).parentUuid === null, '不同父编组落根');
+  eq(findGroup(g3.doc, g3.uuid).children, [A, C], '不同父组 children [A,C]');
+  ok(findGroup(g3.doc, g).children.every((x) => x !== A), '原组里被编走的 A 已移除');
+  /* 标志继承 */
+  let f = patchGroup(gr.doc, g, { visibility: false, locked: true, export: false });
+  let rows = outlinerRows(f);
+  for (const u of [A, C]) {
+    const row = rows.find((x) => x.uuid === u);
+    ok(row.hidden && row.locked && row.noExport, '组 hidden/locked/noExport 继承到子立方体');
+    eq(nodeFlags(f, u), { hidden: true, locked: true, noExport: true }, 'nodeFlags 继承');
+  }
+  ok(!rows.find((x) => x.uuid === B).hidden, '组外 B 不受影响');
+  /* 子立方体自身 visibility/export false 的叠加 */
+  f = patchNode(doc, A, { visibility: false, export: false });
+  eq(outlinerRows(f).find((x) => x.uuid === A).hidden, true, '立方体自身 visibility=false 生效');
+  eq(outlinerRows(f).find((x) => x.uuid === A).noExport, true, '立方体自身 export=false 生效');
+  /* 删除组连带 subtree elements（含嵌套组） */
+  let nested = addGroup(gr.doc, { name: 'inner' }, { parentUuid: g });
+  let inside = moveNode(nested.doc, C, nested.uuid);
+  let del = removeNode(inside, g);
+  ok(!del.elements.some((e) => [A, C].includes(e.uuid)), '删除组连带删掉子树 descendants 立方体');
+  ok(del.elements.some((e) => e.uuid === B), '删除组不影响组外立方体');
+  ok(!listGroups(del).some((x) => x.uuid === g || x.uuid === nested.uuid), '删除组连带删掉子组');
+  /* removeNodes 混合 */
+  eq(removeNodes(doc, [A, B]).elements.map((e) => e.uuid), [C], 'removeNodes 批量删除立方体');
+}
+
+/* ── 3. 剪贴板 / 复制粘贴 / 重名 / 嵌套组 ── */
+{
+  const { doc, A, B, C } = baseDoc();
+  const gr = groupCubes(doc, [A, B]);
+  const g = gr.uuid;
+  const nested = addGroup(gr.doc, { name: 'inner' }, { parentUuid: g });
+  let d = moveNode(nested.doc, C, nested.uuid); // g[ A, B, inner[C] ]
+  d = patchGroup(d, g, { visibility: false, locked: true, origin: [8, 2, 8], rotation: [10, 20, 30], export: false });
+  d = patchGroup(d, nested.uuid, { origin: [2, 3, 4] });
+  const clip = copyNodes(d, [g]); // 组整棵带走
+  eq(clip.kind, 'mccs:clipboard@1', '剪贴板 kind');
+  eq(clip.nodes.length, 1, '选中组只拷贝一个顶层组节点');
+  eq(clip.cubes.length, 3, '剪贴板自包含 3 个立方体');
+  const beforeOutliner = JSON.stringify(d.outliner);
+  const pasted = pasteNodes(d, clip);
+  ok(pasted.changed && pasted.uuids.length === 1 && pasted.groupUuids.length === 2 && pasted.cubeUuids.length === 3, '粘贴产出 1 顶层组 / 2 组 / 3 立方体');
+  const ng = findGroup(pasted.doc, pasted.uuids[0]);
+  eq(ng.name, 'group_copy', '粘贴组名 group_copy');
+  eq(ng.children.length, 3, '粘贴组含 3 子节点');
+  ok(ng.uuid !== g && ng.children[0] !== A && ng.children[1] !== B, '粘贴重映射节点 uuid');
+  eq(ng.origin, [8, 2, 8], '粘贴保留组 origin');
+  eq(ng.rotation, [10, 20, 30], '粘贴保留组 rotation');
+  ok(ng.visibility === false && ng.locked === true && ng.export === false, '粘贴保留组 flags');
+  const ninner = ng.children[2];
+  ok(ninner && typeof ninner === 'object' && ninner.name === 'inner_copy', '嵌套组名 inner_copy');
+  ok(ninner.children[0] !== C && pasted.doc.elements.some((e) => e.uuid === ninner.children[0]), '嵌套组子引用重映射到新 cube');
+  eq(pasted.doc.elements.length, 6, '元素 3+3');
+  eq(JSON.stringify(d.outliner), beforeOutliner, 'copyNodes/pasteNodes 不修改原 doc');
+  const pasted2 = pasteNodes(pasted.doc, clip);
+  eq(findGroup(pasted2.doc, pasted2.uuids[0]).name, 'group_copy2', '二次粘贴组名 group_copy2');
+  ok(findGroup(pasted2.doc, pasted2.uuids[0]).children[0] !== ng.children[0], '两次粘贴产生独立 uuid');
+  /* 粘贴到组内 / 指定 after */
+  const into = pasteNodes(d, copyNodes(d, [A, B]), { parentUuid: g });
+  eq(findParentInfo(into.doc, into.cubeUuids[0]).parentUuid, g, 'pasteNodes parentUuid 插到选中组内');
+  eq(into.cubeUuids.length, 2, '粘贴两个立方体');
+  /* 只复制立方体，不重复复制被选中组里的单 cube */
+  const clipMix = copyNodes(d, [g, A]);
+  eq(clipMix.nodes.length, 1, '组 + 组内 A 只复制组，不重复');
+  /* duplicateNodes 放在最后选中后 */
+  const dup = duplicateNodes(doc, [A, B]);
+  ok(dup.changed && dup.cubeUuids.length === 2, 'duplicateNodes 复制两个');
+  eq(outlinerRows(dup.doc).map((x) => x.name), ['A', 'B', 'A_copy', 'B_copy', 'C'], 'duplicateNodes 插在最后选中 B 后');
+  const dupGroup = duplicateNodes(gr.doc, [g]);
+  eq(listGroups(dupGroup.doc).length, 2, 'duplicateNodes 组 → 新根组');
+  eq(outlinerRows(dupGroup.doc).filter((x) => x.depth === 0).length, 3, '根层 [组, 组副本, B]');
+  eq(listGroups(dupGroup.doc)[1].name, 'group_copy', '复制组名 group_copy');
+}
+
+/* ── 4. 几何标志：隐藏 / 锁定 / 不导出 ── */
+{
+  const { doc, A, B } = baseDoc();
+  const gr = groupCubes(doc, [A]);
+  const g = gr.uuid;
+  let d = moveNode(gr.doc, B, g);
+  const fullQuads = buildModelMesh(d).quads;
+  eq(fullQuads, 18, '3 立方体 18 面');
+  const hidden = patchGroup(d, g, { visibility: false });
+  eq(buildModelMesh(hidden).quads, 6, '组 visibility=false → 仅剩组外 C 的 6 面');
+  eq(buildModelMesh(hidden, { includeHidden: true }).quads, 18, 'includeHidden 仍全部生成');
+  eq(rayCubes(hidden, { o: [2, 2, 100], d: [0, 0, -1] }), null, '隐藏组内立方体不被拾取');
+  ok(rayCubes(d, { o: [2, 2, 100], d: [0, 0, -1] })?.uuid === A, '可见时射线命中 A');
+  /* cube visibility=false 同样不拾取 */
+  eq(rayCubes(patchNode(d, A, { visibility: false }), { o: [2, 2, 100], d: [0, 0, -1] }), null, '隐藏立方体不被拾取');
+  /* Java 导出遵循 export 继承 */
+  const fullJava = toJavaBlockModel(d);
+  eq(fullJava.elements.length, 3, '正常导出 3 个 element');
+  const noExpGroup = toJavaBlockModel(patchGroup(d, g, { export: false }));
+  eq(noExpGroup.elements.length, 1, '组 export=false → 省略子树的 A/B，只剩 C');
+  const noExpCube = toJavaBlockModel(patchNode(d, A, { export: false }));
+  ok(noExpCube.elements.length === 2 && noExpCube.elements.some((e) => e.name === 'B') && noExpCube.elements.some((e) => e.name === 'C'), '立方体 export=false 只省略自己');
+  /* 锁定：transformEdit 跳过 & 混合选择只动未锁 */
+  const locked = patchGroup(d, g, { locked: true });
+  eq(translateCubes(locked, [A, B], [2, 0, 0]), locked, '组锁定 → 子立方体平移被跳过（返回原 doc）');
+  eq(rotateCubes(locked, [A], 'y', 30), locked, '组锁定 → 子立方体旋转被跳过');
+  const mixed = translateCubes(locked, [A, B], [2, 0, 0]);
+  eq(mixed, locked, '全锁选择无变化');
+  /* 锁定组本身不可改 */
+  eq(translateGroupOrigin(locked, g, [2, 0, 0]), locked, '锁定组 origin 不可移');
+  eq(moveCubesOrigin(locked, [A], [1, 1, 1]), locked, '锁定子立方体 origin 不可移');
+  /* mirror locked cube */
+  const lockCube = patchNode(d, A, { locked: true });
+  const mr = mirrorModelCube(lockCube, A, { center: 8, mirrorUV: true });
+  ok(mr.changed === false && mr.doc === lockCube, 'mirrorModelCube 跳过锁定 cube');
+  const mrGroup = mirrorModelCube(locked, A, { center: 8, mirrorUV: true });
+  ok(mrGroup.changed === false && mrGroup.doc === locked, 'mirrorModelCube 跳过锁定组内 cube');
+}
+
+/* ── 5. 多选 / 组变换（含父组旋转坐标换算） ── */
+{
+  const { doc, A, B, C } = baseDoc();
+  const gr = groupCubes(doc, [A]);
+  const g = gr.uuid;
+  let d = gr.doc;
+  /* 父组绕 Y 转 90°：把 {rotY:90} 放到 g 上 */
+  d = patchGroup(d, g, { origin: [2, 0, 2], rotation: [0, 90, 0] });
+  const afterT = translateCubes(d, [A], [4, 0, 0]);
+  const onlyA = removeNodes(d, [B, C]);
+  const onlyAAfter = removeNodes(afterT, [B, C]);
+  const bBefore = modelBounds(onlyA, { includeHidden: true });
+  const bAfter = modelBounds(onlyAAfter, { includeHidden: true });
+  ok(Math.abs((bAfter.max[0] - bAfter.min[0]) - (bBefore.max[0] - bBefore.min[0])) < 1e-4
+    && Math.abs((bAfter.max[2] - bAfter.min[2]) - (bBefore.max[2] - bBefore.min[2])) < 1e-4, '平移不改变尺寸');
+  ok(Math.abs((bAfter.min[0] - bBefore.min[0]) - 4) < 1e-4 && Math.abs(bAfter.min[2] - bBefore.min[2]) < 1e-4,
+    'translateCubes 的 worldDelta +4x 在父组旋转 90° 下仍是世界 +4x');
+  const a0 = d.elements.find((e) => e.uuid === A), a1 = afterT.elements.find((e) => e.uuid === A);
+  ok(Math.abs(a1.from[0] - a0.from[0]) < 1e-4 && Math.abs((a1.from[2] - a0.from[2]) - 4) < 1e-4,
+    '局部坐标按父组逆矩阵换算：世界 +x → 本地 +z');
+  /* pivot 世界坐标：组 origin [2,0,2] 绕 Y90 固定；立方体 origin 跟随父组 */
+  const pwCube = selectionPivotWorld(d, { cubeUuids: [A] });
+  const pwCubeBack = selectionPivotWorld(afterT, { cubeUuids: [A] });
+  const dx = pwCubeBack[0] - pwCube[0], dz = pwCubeBack[2] - pwCube[2];
+  ok(Math.abs(dx - 4) < 1e-4 && Math.abs(dz) < 1e-4, `move pivot 世界坐标跟随 +4 x（${dx.toFixed(3)},${dz.toFixed(3)}）`);
+  /* 立方体 origin 移动（枢轴） */
+  const d5 = moveCubesOrigin(d, [A], [4, 0, 0]);
+  const oc0 = d.elements.find((e) => e.uuid === A).origin;
+  const oc1 = d5.elements.find((e) => e.uuid === A).origin;
+  ok(Math.abs(oc1[0] - oc0[0]) < 1e-4 && Math.abs((oc1[2] - oc0[2]) - 4) < 1e-4, 'moveCubesOrigin 世界 +4x → 旋转父组内本地 origin +4z');
+  /* 旋转：立方体绕自身轴 */
+  const rr = rotateCubes(d, [A, B], 'y', 45);
+  eq(rr.elements.find((e) => e.uuid === A).rotation[1], 45, '多选旋转 A y=45');
+  eq(rr.elements.find((e) => e.uuid === B).rotation[1], 45, '多选旋转 B y=45');
+  eq(rr.elements.find((e) => e.uuid === B).from, d.elements.find((e) => e.uuid === B).from, '旋转不改变 from');
+  /* 缩放：以中心为锚沿 x 轴 ×2 */
+  const sc = scaleCubes(d, [B], 'x', 2);
+  const b0 = d.elements.find((e) => e.uuid === B), b1 = sc.elements.find((e) => e.uuid === B);
+  eq(b1.from[0], 4, 'B from.x 6→4');
+  eq(b1.to[0], 12, 'B to.x 10→12');
+  eq(b1.from[1], b0.from[1], '未选轴不变');
+  eq(b1.origin, b0.origin, '缩放不改 origin');
+  const scMin = scaleCubes(d, [B], 'x', 0);
+  const bMin = scMin.elements.find((e) => e.uuid === B);
+  ok(Math.abs((bMin.to[0] - bMin.from[0]) - 4 * 0.05) < 1e-6, 'factor 下限 clamp 到 0.05');
+  const scAll = scaleCubes(d, [B], null, 0.5);
+  eq(scAll.elements.find((e) => e.uuid === B).from, [7, 1, 1], '全轴缩放 ×0.5 以中心缩放');
+  /* 组旋转 / 组 origin */
+  const grpRot = rotateGroup(d, g, 'z', 15);
+  eq(findGroup(grpRot, g).rotation, [0, 90, 15], 'rotateGroup 加到 rotation.z');
+  const grpMove = translateGroupOrigin(grpRot, g, [0, 2, 0]);
+  eq(findGroup(grpMove, g).origin, [2, 2, 2], 'translateGroupOrigin 改 origin');
+  eq(selectionPivotWorld(d, { groupUuid: g }), [2, 0, 2], '组枢轴世界坐标 = origin');
+  /* 统一入口 */
+  const sSel = { groupUuid: g };
+  const ts = translateSelection(d, sSel, [0, 1, 0]);
+  eq(findGroup(ts, g).origin, [2, 1, 2], 'translateSelection 组');
+  eq(rotateSelection(d, sSel, 'x', 10), patchGroup(d, g, { rotation: [10, 90, 0] }), 'rotateSelection 组等价 rotateGroup');
+  eq(scaleSelection(d, sSel, 'x', 2), d, 'scaleSelection 组不伪造缩放');
+  const mp = moveSelectionPivot(d, sSel, [0, 3, 0]);
+  eq(findGroup(mp, g).origin, [2, 3, 2], 'moveSelectionPivot 组');
+}
+
+/* ── 6. 网格缓存 / 多选线框 / 240 立方体性能 ── */
+{
+  const { doc, A, B } = baseDoc();
+  const s0 = meshBuildStats().builds;
+  const m1 = buildModelMeshCached(doc);
+  const m2 = buildModelMeshCached(doc);
+  ok(m1 === m2, '同一 doc 再次 buildModelMeshCached 命中同一对象');
+  eq(meshBuildStats().builds - s0, 1, '缓存命中不重复构建');
+  const m3 = buildModelMeshCached(doc, { displaySlot: 'gui' });
+  ok(m3 !== m1, '不同 options 分开缓存');
+  eq(meshBuildStats().builds - s0, 2, '不同 options 构建一次');
+  buildModelMeshCached(doc, { tintPalette: false });
+  eq(meshBuildStats().builds - s0, 3, 'tintPalette=false 独立缓存');
+  const d2 = translateCubes(doc, [A], [1, 0, 0]);
+  const m4 = buildModelMeshCached(d2);
+  ok(m4 !== m1, '新 doc 快照自动失效缓存');
+  eq(meshBuildStats().builds - s0, 4, '新 doc 构建一次');
+  buildModelMeshCached(doc, { tintPalette: [{ id: 0, hex: '#fff' }] });
+  eq(meshBuildStats().builds - s0, 5, '自定义 tintPalette 不缓存（绕过）');
+  /* 多选线框 */
+  const out = cubesOutline(doc, [A, B]);
+  eq(out.length, 2 * 24 * 3, 'cubesOutline 两个立方体 2×24 顶点');
+  eq(cubesOutline(doc, []), null, '空选择线框 null');
+  /* 240 立方体 */
+  const elements = [], outliner = [];
+  for (let i = 0; i < 240; i++) {
+    const u = createCube({ name: `c${i}`, from: [i % 16, Math.floor(i / 16) * 2, 0], to: [(i % 16) + 1, Math.floor(i / 16) * 2 + 2, 1] });
+    elements.push(u);
+    outliner.push(u.uuid);
+  }
+  const big = normalizeModel({ ...doc, name: 'big', elements, outliner });
+  const t0 = performance.now();
+  const bm = buildModelMeshCached(big);
+  const tBuild = performance.now() - t0;
+  eq(bm.quads, 240 * 6, '240 立方体 1440 面');
+  const ids = elements.map((e) => e.uuid);
+  const t1 = performance.now();
+  const bigMove = translateCubes(big, ids, [1, 0, 0]);
+  const tMove = performance.now() - t1;
+  const t2 = performance.now();
+  const bcache = buildModelMeshCached(big);
+  const tCache = performance.now() - t2;
+  ok(bcache === bm && tCache < 20, `缓存读 < 20ms（实际 ${tCache.toFixed(3)}ms）`);
+  ok(tBuild < 800, `240 立方体首次构网 < 800ms（实际 ${tBuild.toFixed(1)}ms）`);
+  ok(tMove < 300, `240 立方体多选平移 < 300ms（实际 ${tMove.toFixed(1)}ms）`);
+  ok(modelBounds(bigMove).min[0] - modelBounds(big).min[0] > 0.99, '大模型平移生效');
+  console.log(`  · 240 立方体：构网 ${tBuild.toFixed(1)}ms / 缓存 ${tCache.toFixed(3)}ms / 多选移动 ${tMove.toFixed(1)}ms`);
+}
+
+/* ── 7. bbmodel 嵌套组与标志往返 ── */
+{
+  const { doc, A, B, C } = baseDoc();
+  const gr = groupCubes(doc, [A, B]);
+  const g = gr.uuid;
+  const mid = addGroup(gr.doc, { name: 'branch', origin: [1, 2, 3], rotation: [4, 5, 6], mirror_uv: true, visibility: false, locked: true, export: false, isOpen: false }, { parentUuid: g });
+  const d = moveNode(mid.doc, C, mid.uuid);
+  const back = parseBBModel(toBBModel(d));
+  eq(back.elements.length, 3, 'bbmodel 往返 3 立方体');
+  const bg = listGroups(back).find((x) => x.name === 'group');
+  const bmid = listGroups(back).find((x) => x.name === 'branch');
+  ok(bg && bmid, 'bbmodel 往返保留嵌套组');
+  eq(bg.children.map((x) => (typeof x === 'string' ? back.elements.find((e) => e.uuid === x)?.name : x.name)), ['A', 'B', 'branch'], '组内子节点顺序往返');
+  eq(bmid.origin, [1, 2, 3], '子组 origin 往返');
+  eq(bmid.rotation, [4, 5, 6], '子组 rotation 往返');
+  ok(bmid.mirror_uv && bmid.visibility === false && bmid.locked === true && bmid.export === false && bmid.isOpen === false, '子组标志往返');
+  eq(back.elements.find((e) => e.name === 'C')?.uuid, bmid.children[0], 'bbmodel 子组 C 引用保留');
+}
+
+console.log(`model-b5-test: ${n} assertions OK`);

@@ -1,6 +1,6 @@
 # ModelStudio 锚点：按 Blockbench 官方仓库分阶段补齐建模能力
 
-状态：**B4 进阶完成**（`26.2.0-alpha.69`）。写于 2026-12-22，基线 `26.2.0-alpha.65`；Blockbench 源码差异对照见 `docs/BLOCKBENCH-PARITY.zh-CN.md`。
+状态：**B5-1 组树与变换完成**（`26.2.0-alpha.70`）。写于 2026-12-23，基线 `26.2.0-alpha.65`；Blockbench 源码差异对照见 `docs/BLOCKBENCH-PARITY.zh-CN.md`。
 
 B0 已落地：
 
@@ -318,6 +318,21 @@ MCCamStudio 不打算模仿 Blockbench 的界面，但必须对齐它的**数据
 - **回归**：`scripts/model-b4-test.mjs`（310 断言）、`scripts/model-b4-ui-check.mjs`（`npm run model:b4-ui`，真实 DOM/文件上传/WebGL2 像素校验）全部通过；`test:node` 47/47；旧 `model:ui`、`ui:audit`、`ui:assert` 全过；出图 `out/model-b4.png` / `model-b4-display.png` / `model-b4-anim.png`。
 - **限制**：镜像只做 X 轴、显式按钮非实时、不镜像父组；display 预览无原版预设/场景参考物/GUI 正交裁切/`fit_to_frame`/枢轴字段 UI；tint 用固定 8 色近似而非生物群系 colormap；帧数推断不按贴图 UV 宽高比校正（与 Blockbench 有边界差异）；mcmeta 预览把 `interpolate` 与逐帧 `time` 按 Minecraft 语义解释（Blockbench flipbook 预览为离散帧且忽略 `index:time` 时间），详见 `docs/BLOCKBENCH-PARITY.zh-CN.md`。
 
+### B5-1 落盘说明（`alpha.70`）
+
+- **层次树纯逻辑**（`src/model/hierarchy.js`）：沿用 ModelDoc 的混合 `children`（cube uuid 字符串 / 子组对象）。提供 `outlinerRows`、`nodeFlags`/`isNodeLocked`、`addGroup`、`patchGroup`/`patchNode`、`groupCubes`、`moveNode`/`moveNodeRelative`（拖放改父子 + 同层排序，带防成环）、`removeNode`/`removeNodes`（删组连带子树）、`copyNodes`/`pasteNodes`/`duplicateNodes`（自包含剪贴板，重映射 uuid、唯一命名 `_copy`/`_copy2`，可嵌套）。
+- **多选 / 组变换**（`src/model/transformEdit.js`）：世界空间增量工具——`translateCubes`、`rotateCubes`、`scaleCubes`、`moveCubesOrigin`、`rotateGroup`、`translateGroupOrigin`、`selectionPivotWorld`、`translateSelection`、`rotateSelection`、`scaleSelection`、`moveSelectionPivot`；锁定节点与锁定组内子树跳过。组只有 origin/rotation，没有 scale（对齐 Blockbench 组模型）；立方体局部增量经父组世界矩阵逆换算，缩放以盒中心为锚，旋转按欧拉角相加。`transform.js` 新增 `parentMatrixOf`/`worldPivot`，`modelMatrices` 透传 hidden/locked/noExport 继承标志；拉取模型时 `pick.js` 跳过 hidden；`doc.js` `outlinerCubes` 支持 `exportOnly` 并正确继承组 export 标志；`javaModel.js` 导出走 `exportOnly`；`mirror.js` 镜像跳过自身或祖先组锁定的立方体。
+- **网格缓存与性能**（`src/model/mesh.js`）：`buildModelMeshCached(doc, options)` 用 `WeakMap<doc, Map<optionsKey, mesh>>` 按不可变文档对象缓存；同一 doc 下多选/切换选择/拖拽不重建，文档变更产生新对象才重建。新增 `cubesOutline`（多选/组选线框可只看子树 cube）与 `meshBuildStats` 供回归观察。240 立方体实测构网约 20ms，缓存命中 0.02ms 级。
+- **UI**（`src/ui/ModelStudio.jsx` + `src/styles.css`）：
+  - 左轨改为可折叠「大纲」树：组行显示折叠箭头、文件夹、显隐/锁定/导出三个继承标志开关；立方体行显示自己的显隐/锁定；支持拖放到组行中间改父子、拖到上下边缘同层排序、拖到底部「拖到此处移到根级」；组行可重命名、改 origin/rotation、mirror_uv、显示、锁定、导出，或新建「子组」；删除组连带子树。
+  - 选择状态互斥三元：单选 cube、多选 cube、单组；`Ctrl/Cmd`、`Shift` 点选 cube 加入多选；组选中时线框高亮整棵子树；失效 uuid 自动清理；`window.__modelHost` 暴露 selection/rows/selectCubes/toggleCube/selectGroup/patchNode/patchGroup/moveNode/pivotScreen/meshBuilds 等调试钩子。
+  - 剪贴板与动作：`Ctrl+C/V/D/G` 复制、粘贴、原位克隆、将多选 cube 编组到父组内；`Delete`/`Backspace` 删除选择（锁定节点拦截）；全部经过快照撤销栈（锁定/解锁/显隐/导出切换也各占一步撤销），折叠只改 UI `isOpen` 不入撤销栈。多选面板提供 编组 / 复制 / 克隆 / 粘贴 / 删除 按钮。
+  - 工具条扩展为 选择 | 移动 | 旋转 | 缩放 | 枢轴 + 镜像；旋转/缩放/枢轴工具显示 X/Y/Z 轴按钮（默认 Y），提示栏与鼠标指针同步更新。移动拖拽（Shift 锁世界 Y）、旋转拖拽（水平 0.5°/px，Shift 吸附 15°）、缩放拖拽（1+dx/120，Shift 吸附 0.1，最小 0.05）基于按下时文档收敛并在 pointerup 只入一次撤销；选择工具保留左键点选/Shift 多选与空白拖拽轨道旋转。
+  - 金色枢轴手柄 `.model-pivot` 反射到当前选中对象/多选的 `selectionPivotWorld`（组选时为组 origin），支持鼠标拖动或在枢轴工具下点画布拖拽；移动在过枢轴且垂直相机视线的平面上求射线交点，世界 delta 交给 `moveSelectionPivot`，支持组 origin 与 cube origin。
+  - 全局快捷键监听改为 `keyActionsRef.current` + 空依赖 `useEffect([])` 只挂一次，避免选择/重命名导致重渲染时反复卸载监听丢键。
+- **回归**：`scripts/model-b5-test.mjs`（124 断言，注册进 `test-all.mjs` 与 `package.json` `model:b5-test`）覆盖树操作/编组/拖放防环/删除子树/剪贴板 uuid 重映射与唯一名/继承标志/网格缓存与 240 立方体性能/bbmodel 嵌套组往返/镜像锁定跳过；`scripts/model-b5-ui-check.mjs`（`npm run model:b5-ui`）用 puppeteer 真鼠标 + 真键盘覆盖新建组/改名/拖放/折叠/显隐/锁定/导出/旋转/金点拖拽/旋转缩放工具/Shift 多选/缓存命中/Ctrl+C·V·D·G/撤销/子组/截图 `out/model-b5.png`；旧 `model:ui`、`model:b4-ui` 回归均通过；`test:node` 48/48 组通过。
+- **限制**：没有 Blockbench 的三轴对象坐标 gizmo 手柄（当前用工具条选轴 + 水平拖拽）；没有框选/套索多选、拖拽多行组、右键菜单与行内双击改名（改名在右栏输入框）；没有组 scale（与 Blockbench 一致）；枢轴拖动仅相机平面拖动，没有点选吸附顶点/立方体角点；撤销仍为文档快照，不是 Blockbench 的 aspects 细粒度 undo。
+
 ### B5 · 收口
 
 - 文档：`docs/MODELDOC.zh-CN.md`（schema + 编解码规则）、`docs/STRUCT-EDIT.zh-CN.md`、`docs/ENTITY-MODEL.zh-CN.md`（中英各一份）。
@@ -347,9 +362,11 @@ npm run model:render-test # node scripts/model-render-test.mjs（148 断言）
 npm run model:edit-test   # node scripts/model-edit-test.mjs（124 断言）
 npm run entity:model-test # node scripts/entity-model-test.mjs（705 断言）
 npm run model:b4-test     # 310 断言
-npm run test:node         # 47 组，含 model-doc / model-render / model-edit / model-b4 / entity-model
+npm run model:b5-test     # 124 断言（组树/多选变换/缓存）
+npm run test:node         # 48 组，含 model-doc / model-render / model-edit / model-b4 / model-b5 / entity-model
 npm run build
 npm run model:ui          # puppeteer 真鼠标回归 + out/model-studio.png（需先 build）
 npm run model:b4-ui       # B4 浏览器回归 + out/model-b4*.png（需先 build）
+npm run model:b5-ui       # B5 浏览器回归 + out/model-b5.png（需先 build）
 npm run entity:model-ui   # puppeteer 真鼠标回归 + out/entity-model.png（需先 build）
 ```

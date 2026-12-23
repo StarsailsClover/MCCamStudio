@@ -1083,7 +1083,7 @@ input[type="range"]:hover::-webkit-slider-thumb { background: #e6e6e6; }
 }
 .model-name:focus { border-color: var(--sel); }
 .model-rail {
-  width: 186px; flex: none; background: #262626; border-right: 1px solid var(--line);
+  width: 224px; flex: none; background: #262626; border-right: 1px solid var(--line);
   padding: 6px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px;
 }
 .model-railhd {
@@ -1232,6 +1232,71 @@ input[type="range"]:hover::-webkit-slider-thumb { background: #e6e6e6; }
   background-image: conic-gradient(#3a3f46 25%, #282c32 0 50%, #3a3f46 0 75%, #282c32 0);
   background-size: 6px 6px;
 }
+
+/* ── ModelStudio B5：大纲组树 / 多选 / 变换轴 / 枢轴金点 ── */
+.model-add + .model-add { margin-left: 0; }
+.model-tree { display: flex; flex-direction: column; gap: 1px; min-height: 0; }
+.model-group {
+  display: flex; align-items: center; gap: 1px; min-height: 24px;
+  border: 1px solid transparent; border-radius: 3px;
+}
+.model-group:hover { background: #ffffff0d; }
+.model-group.on { background: #2c3a52; border-color: #4e6f9e; }
+.model-group.on:hover { background: #33435e; }
+.mg-caret {
+  flex: none; width: 16px; height: 20px; padding: 0; display: inline-flex; align-items: center; justify-content: center;
+  background: transparent; border: 0; border-radius: 2px; color: #8a96a3; cursor: pointer;
+}
+.mg-caret:hover { color: #fff; background: #ffffff14; }
+.mg-pick {
+  flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 4px; height: 23px; padding: 0 2px;
+  background: transparent; border: 0; color: var(--tx-1); font: inherit; font-size: 11px; text-align: left; cursor: pointer;
+}
+.mg-ico { flex: none; color: #8a96a3; }
+.mg-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.model-tree .mc-ico { width: 17px; height: 20px; }
+.model-tree .mc-pick { padding: 0 3px; gap: 4px; }
+.model-tree .mc-pick i { font-size: 8.5px; }
+.model-cube.is-hidden, .model-group.is-hidden { opacity: .58; }
+.model-cube.is-hidden .mc-name, .model-group.is-hidden .mg-name { text-decoration: line-through; }
+.mc-ico.on { color: #e0b866; }
+.mc-ico.off { color: #665a5a; }
+.model-tree .model-cube.dragover-before, .model-tree .model-group.dragover-edge { box-shadow: inset 0 2px 0 #6d97d8; }
+.model-tree .model-cube.dragover-after { box-shadow: inset 0 -2px 0 #6d97d8; }
+.model-tree .model-group.dragover-inside { background: #33435e; border-color: #6d97d8; box-shadow: inset 0 0 0 1px #6d97d855; }
+.model-group.dragover-edge { background: #263246; }
+.model-rootdrop {
+  margin-top: 4px; height: 20px; display: flex; align-items: center; justify-content: center;
+  border: 1px dashed #ffffff1a; border-radius: 3px; color: #5f6b77; font-size: 9.5px;
+}
+.model-rootdrop.over { border-color: #6d97d8; background: #2c3a5266; color: #cfe2ff; }
+.model-axisgroup { display: inline-flex; align-items: center; gap: 2px; margin-left: 1px; }
+.model-axisbtn {
+  width: 19px; height: 20px; padding: 0; background: #1f2226cc; border: 1px solid #ffffff1f; border-radius: 2px;
+  color: #8b95a1; font: inherit; font-size: 9.5px; cursor: pointer;
+}
+.model-axisbtn:hover { color: #fff; }
+.model-axisbtn.on { background: var(--sel); border-color: #6d97d8; color: #fff; }
+.model-pivot {
+  position: absolute; width: 14px; height: 14px; margin-left: -7px; margin-top: -7px; z-index: 3;
+  border-radius: 50%; border: 1px solid #3a2a06; cursor: grab; touch-action: none;
+  background: radial-gradient(circle at 35% 30%, #fff6c9 0%, #f2c14e 45%, #b8860b 100%);
+  box-shadow: 0 0 0 2px #00000055, 0 0 10px #f2c14e99;
+}
+.model-pivot::after {
+  content: ''; position: absolute; inset: 4px; border-radius: 50%;
+  border: 1px solid #6b4b08; background: #ffe9a3;
+}
+.model-pivot:hover { box-shadow: 0 0 0 2px #00000066, 0 0 14px #ffd76a; }
+.model-pivot:active { cursor: grabbing; }
+.model-multilist {
+  max-height: 112px; overflow-y: auto; border: 1px solid #ffffff12; border-radius: 2px;
+  background: #14161a; padding: 3px 5px; display: flex; flex-direction: column; gap: 1px;
+}
+.model-multirow { display: flex; justify-content: space-between; gap: 6px; font-size: 10.5px; color: var(--tx-2); line-height: 1.5; }
+.model-multirow i { color: #65707c; font-style: normal; font-size: 9px; }
+.model-addsub { padding: 0 5px; font-size: 10px; }
+.model-groupbtn { border-color: #4e6f9e !important; color: #cfe2ff !important; }
 
 /* ── EntityStudio B3：骨骼树 / 时间线关键帧 / 枢轴手柄 ── */
 .entity-tl {

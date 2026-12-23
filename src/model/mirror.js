@@ -16,6 +16,7 @@
 
 import { normalizeCube, newUuid } from './doc.js';
 import { insertCube, removeCube, findCube } from './edit.js';
+import { isNodeLocked } from './hierarchy.js';
 
 const EPS = 1e-4;
 const near = (a, b, e = EPS) => Math.abs(a - b) <= e;
@@ -204,7 +205,7 @@ function uniqueCubeName(doc, base) {
  * 返回 { doc, uuid, created?, updated?, removed?, changed } */
 export function mirrorModelCube(doc, uuid, { center = 8, mirrorUV = false } = {}) {
   const raw = (doc.elements || []).find((e) => e.uuid === uuid && e.type === 'cube');
-  if (!raw) return { doc, uuid: null, changed: false };
+  if (!raw || raw.locked || isNodeLocked(doc, uuid)) return { doc, uuid: null, changed: false };
   const cube = normalizeCube(raw);
   const counterpart = findCounterpartForMirror(doc, cube, center);
 
@@ -243,7 +244,7 @@ export function mirrorModelCubes(doc, uuids, opts = {}) {
   const out = [];
   for (const uuid of uuids || []) {
     const raw = next.elements.find((e) => e.uuid === uuid);
-    if (!raw || raw.locked) continue;
+    if (!raw || raw.locked || isNodeLocked(next, uuid)) continue;
     const r = mirrorModelCube(next, uuid, opts);
     if (r.changed) { next = r.doc; out.push(r); }
   }

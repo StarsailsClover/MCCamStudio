@@ -12,7 +12,8 @@ import { AreaHeader } from './AreaTree.jsx';
 import { IconButton, NumberField, Toggle } from './widgets.jsx';
 import {
   Download, Upload, Focus, Undo2, Redo2, Plus, Trash2, Copy, Pencil, Image as ImageIcon, Search, Ruler,
-  MousePointer2, Move3d, RotateCw, X, RefreshCw, FlipHorizontal2, Monitor, Film, Play, Pause,
+  MousePointer2, Move3d, Rotate3d, Scaling, Crosshair, RotateCw, X, RefreshCw, FlipHorizontal2, Monitor, Film, Play, Pause,
+  FolderTree, ChevronRight, ChevronDown, Lock, Eye, EyeOff, Layers,
 } from './icons.jsx';
 import { loadAssets } from '../assets/blocks.js';
 import {
@@ -25,7 +26,16 @@ import {
   setCubeBoxUV, setModelBoxUV, addTexture, patchTexture, removeTexture, bindFaceTexture, bindCubeTexture,
   rotateFaceUVRect, modelStats,
 } from '../model/edit.js';
-import { buildModelMesh, cubeOutline, modelBounds } from '../model/mesh.js';
+import {
+  buildModelMesh, buildModelMeshCached, cubesOutline, meshBuildStats, modelBounds,
+} from '../model/mesh.js';
+import {
+  outlinerRows, findParentInfo, findGroup, addGroup, patchGroup, patchNode, groupCubes,
+  moveNode, moveNodeRelative, removeNode, removeNodes, copyNodes, pasteNodes, duplicateNodes,
+} from '../model/hierarchy.js';
+import {
+  selectionPivotWorld, translateSelection, rotateSelection, scaleSelection, moveSelectionPivot,
+} from '../model/transformEdit.js';
 import { rayCubes } from '../model/pick.js';
 import { ModelRenderer, modelCamera, cameraRay } from '../model/render.js';
 import { buildModelPack, exportBBModelText, dataUrlToBytes, isPngBytes } from '../model/exportPack.js';
@@ -50,7 +60,10 @@ const DEFAULT_CAM = { yaw: 0.62, pitch: 0.32, dist: 48, target: [8, 8, 8], ortho
 const MAX_UNDO = 60;
 
 /* 跨挂载的工作会话 */
-const SESSION = { doc: null, sel: null, face: 'north', cam: { ...DEFAULT_CAM }, tool: 'select', activeTex: null, displaySlot: '', mirrorUV: true };
+const SESSION = {
+  doc: null, sel: null, selList: null, selGroup: null, face: 'north', cam: { ...DEFAULT_CAM },
+  tool: 'select', axis: 'y', activeTex: null, displaySlot: '', mirrorUV: true, clip: null,
+};
 let deepLinkHandled = false;
 
 /* 贴图解码缓存：key = uuid + source 指纹；加载完成后通知已挂载的 ModelStudio 重绘 */
@@ -155,6 +168,59 @@ function bytesToB64(bytes) {
   return btoa(s);
 }
 
+/* 节点是否位于某个组子树里（多选/组变换用） */
+function nodeInsideGroup(doc, uuid, groupUuid) {
+  if (!groupUuid) return false;
+  const rows = outlinerRows(doc);
+  const parent = new Map(rows.map((r) => [r.uuid, r.parentUuid]));
+  let p = parent.get(uuid);
+  let guard = 0;
+  while (p && guard++ < 256) {
+    if (p === groupUuid) return true;
+    p = parent.get(p);
+  }
+  return false;
+}
+
+/* 某个组子树里的全部立方体（组选中时画线框 / 变换边界用） */
+function subtreeCubeUuids(doc, groupUuid) {
+  if (!groupUuid) return [];
+  const rows = outlinerRows(doc);
+  const inside = new Set([groupUuid]);
+  const out = [];
+  for (const row of rows) {
+    if (row.type === 'group') {
+      if (inside.has(row.parentUuid) || row.uuid === groupUuid) inside.add(row.uuid);
+    } else if (inside.has(row.parentUuid)) {
+      out.push(row.uuid);
+    }
+  }
+  return out;
+}
+
+const nodeIsLocked = (doc, uuid) => {
+  const row = outlinerRows(doc).find((r) => r.uuid === uuid);
+  return !!row?.locked;
+};
+
+/* 折叠状态过滤：outlinerRows 是完整前序，跳过折叠组后代 */
+function visibleOutlinerRows(rows) {
+  const out = [];
+  const openAt = [];
+  for (const row of rows) {
+    openAt.length = row.depth;
+    if (row.depth > 0 && !openAt[row.depth - 1]) continue;
+    out.push(row);
+    if (row.type === 'group') openAt[row.depth] = row.isOpen !== false;
+  }
+  return out;
+}
+
+const n3 = (v) => Array.isArray(v) ? v.map((x) => round3(x)) : round3(v);
+const vsub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const vdot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const vnorm = (a) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+
 /* 射线 × 水平面 y=y0 → 世界点（拖拽平移用） */
 function hitPlaneY(ray, y0) {
   if (!ray || Math.abs(ray.d[1]) < 1e-5) return null;
@@ -170,8 +236,15 @@ export default function ModelStudio({ node, ctx }) {
   const docRef = useRef(null);
   const camRef = useRef({ ...(SESSION.cam || DEFAULT_CAM) });
   const selRef = useRef(null);
+  const selListRef = useRef([]);
+  const selGroupRef = useRef(null);
   const faceRef = useRef('north');
   const toolRef = useRef(SESSION.tool || 'select');
+  const axisRef = useRef(SESSION.axis || 'y');
+  const pivotRef = useRef(null);
+  const dragNodeRef = useRef(null);
+  const clipRef = useRef(SESSION.clip || null);
+  const keyActionsRef = useRef({});
   const undoRef = useRef([]);
   const redoRef = useRef([]);
   const dragRef = useRef(null);
@@ -205,12 +278,24 @@ export default function ModelStudio({ node, ctx }) {
 
   const [doc, setDoc] = useState(initial);
   docRef.current = doc;
-  const [sel, setSelState] = useState(SESSION.sel && findCube(initial, SESSION.sel) ? SESSION.sel : (initial.elements[0]?.uuid || null));
+  const initialSel = SESSION.sel && findCube(initial, SESSION.sel) ? SESSION.sel : (initial.elements[0]?.uuid || null);
+  const initialSelList = (SESSION.selList && SESSION.selList.length
+    ? SESSION.selList.filter((u) => findCube(initial, u))
+    : (initialSel ? [initialSel] : []));
+  const [sel, setSelState] = useState(initialSel);
   selRef.current = sel;
+  const [selList, setSelListState] = useState(initialSelList);
+  selListRef.current = selList;
+  const [selGroup, setSelGroupState] = useState(SESSION.selGroup && findGroup(initial, SESSION.selGroup) ? SESSION.selGroup : null);
+  selGroupRef.current = selGroup;
   const [face, setFaceState] = useState(SESSION.face || 'north');
   faceRef.current = face;
   const [tool, setToolState] = useState(SESSION.tool || 'select');
   toolRef.current = tool;
+  const [axis, setAxisState] = useState(SESSION.axis || 'y');
+  axisRef.current = axis;
+  const [dragOver, setDragOver] = useState(null);
+  const [hasClip, setHasClip] = useState(!!SESSION.clip);
   const [ortho, setOrtho] = useState(!!SESSION.cam?.ortho);
   const [hist, setHist] = useState({ undo: 0, redo: 0 });
   const [status, setStatus] = useState('');
@@ -281,17 +366,64 @@ export default function ModelStudio({ node, ctx }) {
     setDoc(next); syncHist();
   }, [syncHist]);
 
-  const setSel = useCallback((uuid) => {
-    SESSION.sel = uuid;
-    setSelState(uuid);
+  /* 统一选择状态：主选立方体 + 多选列表 + 组选（互斥），同步 SESSION 与 refs */
+  const applySelection = useCallback((primary, list = [], groupUuid = null) => {
+    const d = docRef.current;
+    let clean = [];
+    const seen = new Set();
+    for (const u of list || []) {
+      if (u && !seen.has(u) && findCube(d, u)) { seen.add(u); clean.push(u); }
+    }
+    const cleanPrimary = primary && clean.includes(primary) ? primary : (clean[clean.length - 1] || null);
+    const cleanGroup = groupUuid && findGroup(d, groupUuid) ? groupUuid : null;
+    if (cleanGroup) clean = [];
+    const p = cleanGroup ? null : cleanPrimary;
+    SESSION.sel = p; SESSION.selList = clean; SESSION.selGroup = cleanGroup;
+    selRef.current = p; selListRef.current = clean; selGroupRef.current = cleanGroup;
+    setSelState(p); setSelListState(clean); setSelGroupState(cleanGroup);
   }, []);
+
+  const setSel = useCallback((uuid) => {
+    applySelection(uuid, uuid ? [uuid] : [], null);
+  }, [applySelection]);
+
+  const setSelGroup = useCallback((groupUuid) => {
+    applySelection(null, [], groupUuid || null);
+  }, [applySelection]);
+
+  const selectCubes = useCallback((uuids, primary) => {
+    const list = (uuids || []).filter(Boolean);
+    applySelection(primary || list[list.length - 1] || null, list, null);
+  }, [applySelection]);
+
+  const toggleCubeSelection = useCallback((uuid, additive = true) => {
+    if (!findCube(docRef.current, uuid)) return;
+    if (!additive) { applySelection(uuid, [uuid], null); return; }
+    const cur = selListRef.current.slice();
+    const at = cur.indexOf(uuid);
+    if (at >= 0) {
+      cur.splice(at, 1);
+      applySelection(cur[cur.length - 1] || null, cur, null);
+    } else {
+      cur.push(uuid);
+      applySelection(uuid, cur, null);
+    }
+  }, [applySelection]);
+
   const setFace = useCallback((f) => {
     SESSION.face = f;
     setFaceState(f);
   }, []);
   const setTool = useCallback((t) => {
     SESSION.tool = t;
+    toolRef.current = t;
     setToolState(t);
+  }, []);
+  const setAxis = useCallback((a) => {
+    const ax = ['x', 'y', 'z'].includes(a) ? a : 'y';
+    SESSION.axis = ax;
+    axisRef.current = ax;
+    setAxisState(ax);
   }, []);
   const setActiveTex = useCallback((uuid) => {
     SESSION.activeTex = uuid;
@@ -316,6 +448,40 @@ export default function ModelStudio({ node, ctx }) {
     return () => TEX_LISTENERS.delete(fn);
   }, []);
 
+  /* 当前选择对应的枢轴世界坐标（多选以主选立方体 / 组 origin 为准） */
+  const currentPivotWorld = useCallback((d = docRef.current, list = selListRef.current, group = selGroupRef.current) => {
+    if (group) return selectionPivotWorld(d, { groupUuid: group });
+    if (!list || !list.length) return null;
+    const primary = selRef.current || list[0];
+    const ordered = [primary, ...list.filter((u) => u !== primary)];
+    return selectionPivotWorld(d, { cubeUuids: ordered });
+  }, []);
+
+  /* 枢轴金点手柄：用 ref 直接改 left/top，不随相机拖拽触发 React 重渲染 */
+  const updatePivotHandle = useCallback(() => {
+    const el = pivotRef.current, c = canvasRef.current;
+    if (!el || !c) return;
+    const d = docRef.current;
+    const list = selListRef.current;
+    const group = selGroupRef.current;
+    if (displaySlotRef.current || (!group && (!list || !list.length))) { el.style.display = 'none'; return; }
+    const pivot = currentPivotWorld(d, list, group);
+    if (!pivot) { el.style.display = 'none'; return; }
+    const rect = c.getBoundingClientRect();
+    if (rect.width < 2 || rect.height < 2) { el.style.display = 'none'; return; }
+    const info = modelCamera(camRef.current, rect.width / rect.height);
+    const m = info.vp;
+    const x = m[0] * pivot[0] + m[4] * pivot[1] + m[8] * pivot[2] + m[12];
+    const y = m[1] * pivot[0] + m[5] * pivot[1] + m[9] * pivot[2] + m[13];
+    const w = m[3] * pivot[0] + m[7] * pivot[1] + m[11] * pivot[2] + m[15] || 1;
+    if (w <= 0) { el.style.display = 'none'; return; }
+    const px = (x / w * 0.5 + 0.5) * rect.width;
+    const py = (1 - (y / w * 0.5 + 0.5)) * rect.height;
+    el.style.display = 'block';
+    el.style.left = `${px.toFixed(1)}px`;
+    el.style.top = `${py.toFixed(1)}px`;
+  }, [currentPivotWorld]);
+
   const drawFrame = useCallback(() => {
     const r = rendRef.current, c = canvasRef.current;
     if (!r || !c) return;
@@ -324,17 +490,25 @@ export default function ModelStudio({ node, ctx }) {
     const h = Math.max(1, Math.round(c.clientHeight * dpr));
     if (c.clientWidth === 0 || c.clientHeight === 0) return;
     r.draw({ width: w, height: h, cam: camRef.current });
-  }, []);
+    updatePivotHandle();
+  }, [updatePivotHandle]);
 
   const rebuild = useCallback(() => {
     const r = rendRef.current;
     if (!r) return;
     const d = docRef.current;
     const slot = displaySlotRef.current;
-    const mesh = buildModelMesh(d, slot ? { displaySlot: slot } : {});
+    const list = selListRef.current;
+    const group = selGroupRef.current;
+    const mesh = buildModelMeshCached(d, slot ? { displaySlot: slot } : {});
     r.setMesh(mesh, imageMapFor(d, animTimeRef.current));
     /* display 模式只读预览：不画选中线框（Blockbench 展示模式同样无编辑手柄） */
-    r.setLines(slot || !selRef.current ? null : cubeOutline(d, selRef.current));
+    let outlineIds = [];
+    if (!slot) {
+      if (group) outlineIds = subtreeCubeUuids(d, group);
+      else outlineIds = list || [];
+    }
+    r.setLines(slot || !outlineIds.length ? null : cubesOutline(d, outlineIds));
     drawFrame();
   }, [drawFrame]);
 
@@ -360,7 +534,7 @@ export default function ModelStudio({ node, ctx }) {
   /* doc / 选中 / 贴图加载 / 展示槽位 → 重建网格与线框 */
   useEffect(() => {
     rebuild();
-  }, [doc, sel, texTick, displaySlot, rebuild]);
+  }, [doc, sel, selList, selGroup, texTick, displaySlot, rebuild]);
 
   /* 贴图帧动画：存在多帧贴图且未暂停时 ~30fps 推进时间并重建（只重绘贴图层，不触发 React setState） */
   const hasAnim = useMemo(() => hasAnimatedTextures(doc), [doc]);
@@ -380,34 +554,24 @@ export default function ModelStudio({ node, ctx }) {
   }, [hasAnim, animPaused, rebuild]);
 
 
-  /* 选中失效兜底 */
+  /* 选中失效兜底：删除/撤销后把悬空的 cube / 组 uuid 摘掉 */
   useEffect(() => {
-    if (sel && !findCube(doc, sel)) setSel(doc.elements[0]?.uuid || null);
+    const valid = (selListRef.current || []).filter((u) => findCube(doc, u));
+    const groupGone = selGroupRef.current && !findGroup(doc, selGroupRef.current);
+    if (valid.length !== (selListRef.current || []).length || groupGone) {
+      if (groupGone && !valid.length) applySelection(null, [], null);
+      else applySelection(valid.includes(selRef.current) ? selRef.current : (valid[valid.length - 1] || null), valid, groupGone ? null : selGroupRef.current);
+    }
     if (!doc.textures.length && activeTex) setActiveTex(null);
     else if (activeTex && !findTexture(doc, activeTex)) setActiveTex(doc.textures[0]?.uuid || null);
-  }, [doc, sel, activeTex, setSel, setActiveTex]);
-
-  /* 全局快捷键（避开输入框；不抢 App 自己的 G/R 等单键） */
-  useEffect(() => {
-    const kd = (e) => {
-      const t = e.target;
-      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
-      const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-      if ((e.ctrlKey || e.metaKey) && k === 'z') { if (e.shiftKey) redo(); else undo(); return; }
-      if ((e.ctrlKey || e.metaKey) && k === 'y') { redo(); return; }
-      if ((k === 'Delete' || k === 'Backspace') && selRef.current && !displaySlotRef.current) {
-        e.preventDefault();
-        applyDoc(removeCube(docRef.current, selRef.current), { snapshot: true });
-        return;
-      }
-      if (k === 'Escape') { if (dragRef.current) { dragRef.current = null; } else setSel(null); }
-    };
-    window.addEventListener('keydown', kd);
-    return () => window.removeEventListener('keydown', kd);
-  }, [undo, redo, applyDoc, setSel]);
+  }, [doc, activeTex, applySelection, setActiveTex]);
 
   const stats = useMemo(() => modelStats(doc), [doc]);
   const cubeEntries = useMemo(() => outlinerCubes(doc), [doc]);
+  const allRows = useMemo(() => outlinerRows(doc), [doc]);
+  const treeRows = useMemo(() => visibleOutlinerRows(allRows), [allRows]);
+  const groupCount = useMemo(() => allRows.filter((r) => r.type === 'group').length, [allRows]);
+  const selGroupRow = selGroup ? (allRows.find((r) => r.uuid === selGroup) || null) : null;
   const selCube = sel ? findCube(doc, sel) : null;
   const selFace = selCube ? selCube.faces[face] : null;
   const activeTexture = activeTex ? findTexture(doc, activeTex) : null;
@@ -454,12 +618,107 @@ export default function ModelStudio({ node, ctx }) {
     return { nx, ny, rect, info, ray: cameraRay(info, nx, ny) };
   };
 
+  const pushUndoDoc = useCallback((prev) => {
+    if (!prev) return;
+    undoRef.current.push(prev);
+    if (undoRef.current.length > MAX_UNDO) undoRef.current.shift();
+    redoRef.current = [];
+    coalesceRef.current = { key: '', t: 0 };
+    syncHist();
+  }, [syncHist]);
+
+  const finishDrag = useCallback((d) => {
+    if (!d) return;
+    if (d.mode === 'orbit') {
+      if (!d.moved && d.clickHit === null) setSel(null);
+      return;
+    }
+    if ((d.mode === 'move' || d.mode === 'rotate' || d.mode === 'scale' || d.mode === 'pivot') && d.moved) {
+      if (docRef.current !== d.startDoc) pushUndoDoc(d.startDoc);
+    }
+  }, [pushUndoDoc, setSel]);
+
+  /* 枢轴拖拽：在过枢轴、垂直于相机视线的平面里求交点，世界 delta 交给 moveSelectionPivot */
+  const beginPivotDrag = (e, selSpec, startDoc) => {
+    const c = canvasRef.current;
+    if (!c) return null;
+    const rect = c.getBoundingClientRect();
+    if (rect.width < 2 || rect.height < 2) return null;
+    const pivot = selectionPivotWorld(startDoc, selSpec);
+    if (!pivot) return null;
+    const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    const ny = 1 - ((e.clientY - rect.top) / rect.height) * 2;
+    const info = modelCamera(camRef.current, rect.width / rect.height);
+    const ray = cameraRay(info, nx, ny);
+    const normal = vnorm(vsub(info.eye, info.target));
+    const denom = vdot(normal, ray.d);
+    if (Math.abs(denom) < 1e-6) return null;
+    const t = vdot(normal, vsub(pivot, ray.o)) / denom;
+    if (!Number.isFinite(t) || t <= 0) return null;
+    return {
+      mode: 'pivot', startDoc, startSel: selSpec, pivot0: pivot, normal,
+      p0: [ray.o[0] + ray.d[0] * t, ray.o[1] + ray.d[1] * t, ray.o[2] + ray.d[2] * t],
+      x: e.clientX, y: e.clientY, moved: false,
+    };
+  };
+
+  const movePivotDrag = (d, e) => {
+    if (!d || d.mode !== 'pivot') return;
+    const dx = e.clientX - d.x, dy = e.clientY - d.y;
+    if (!d.moved && Math.hypot(dx, dy) < 2) return;
+    const c = canvasRef.current;
+    if (!c) return;
+    const rect = c.getBoundingClientRect();
+    const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    const ny = 1 - ((e.clientY - rect.top) / rect.height) * 2;
+    const info = modelCamera(camRef.current, rect.width / rect.height);
+    const ray = cameraRay(info, nx, ny);
+    const denom = vdot(d.normal, ray.d);
+    if (Math.abs(denom) < 1e-6) return;
+    const t = vdot(d.normal, vsub(d.pivot0, ray.o)) / denom;
+    if (!Number.isFinite(t)) return;
+    const p = [ray.o[0] + ray.d[0] * t, ray.o[1] + ray.d[1] * t, ray.o[2] + ray.d[2] * t];
+    const delta = [round3(p[0] - d.p0[0]), round3(p[1] - d.p0[1]), round3(p[2] - d.p0[2])];
+    const next = moveSelectionPivot(d.startDoc, d.startSel, delta);
+    d.moved = true;
+    coalesceRef.current = { key: '', t: 0 };
+    applyDoc(next, { snapshot: false });
+  };
+
+  const onPivotDown = (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (displaySlotRef.current) return;
+    const spec = selGroupRef.current
+      ? { groupUuid: selGroupRef.current }
+      : { cubeUuids: selListRef.current.slice() };
+    if (!spec.groupUuid && !spec.cubeUuids.length) return;
+    const drag = beginPivotDrag(e, spec, docRef.current);
+    if (!drag) return;
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* 无指针捕获也能用 */ }
+    dragRef.current = drag;
+  };
+  const onPivotMove = (e) => {
+    const d = dragRef.current;
+    if (!d || d.mode !== 'pivot') return;
+    e.preventDefault();
+    movePivotDrag(d, e);
+  };
+  const onPivotUp = (e) => {
+    const d = dragRef.current;
+    if (!d || d.mode !== 'pivot') return;
+    e.preventDefault();
+    dragRef.current = null;
+    finishDrag(d);
+  };
+
   const onPointerDown = (e) => {
     const c = canvasRef.current;
     if (!c) return;
     e.preventDefault();
     try { c.setPointerCapture(e.pointerId); } catch { /* 无指针捕获也能用 */ }
-    const { info, ray } = ptrInfo(e);
+    const { ray } = ptrInfo(e);
     const inDisplay = !!displaySlotRef.current;
     const hit = inDisplay ? null : rayCubes(docRef.current, ray);
     const camStart = { ...camRef.current };
@@ -475,20 +734,53 @@ export default function ModelStudio({ node, ctx }) {
       return;
     }
 
+    const tcur = toolRef.current;
+    const modToggle = e.shiftKey || e.ctrlKey || e.metaKey;
     if (hit) {
-      setSel(hit.uuid);
       if (hit.face) setFace(hit.face);
+      if (tcur === 'select') {
+        if (modToggle) toggleCubeSelection(hit.uuid, true);
+        else applySelection(hit.uuid, [hit.uuid], null);
+        dragRef.current = { mode: 'orbit', x: e.clientX, y: e.clientY, camStart, moved: false, clickHit: hit };
+        return;
+      }
+      /* 变换工具：点在已选中的组内立方体上保持组选择，否则切到被点立方体（多选保留） */
+      let activeCubes = selListRef.current.slice();
+      let activeGroup = selGroupRef.current;
+      const inSelGroup = activeGroup && nodeInsideGroup(docRef.current, hit.uuid, activeGroup);
+      if (!inSelGroup) {
+        activeGroup = null;
+        if (!activeCubes.includes(hit.uuid)) {
+          applySelection(hit.uuid, [hit.uuid], null);
+          activeCubes = [hit.uuid];
+        }
+      }
+      const selSpec = activeGroup ? { groupUuid: activeGroup } : { cubeUuids: activeCubes };
+      if (tcur === 'move') {
+        const y0 = hit.point[1];
+        dragRef.current = {
+          mode: 'move', startDoc: docRef.current, startSel: selSpec, x: e.clientX, y: e.clientY, moved: false,
+          y0, p0: hitPlaneY(ray, y0),
+        };
+        return;
+      }
+      if (tcur === 'rotate') {
+        dragRef.current = { mode: 'rotate', startDoc: docRef.current, startSel: selSpec, x: e.clientX, y: e.clientY, startX: e.clientX, moved: false };
+        return;
+      }
+      if (tcur === 'scale') {
+        dragRef.current = { mode: 'scale', startDoc: docRef.current, startSel: selSpec, x: e.clientX, y: e.clientY, startX: e.clientX, moved: false };
+        return;
+      }
+      if (tcur === 'pivot') {
+        const pd = beginPivotDrag(e, selSpec, docRef.current);
+        if (pd) { dragRef.current = pd; return; }
+      }
+      dragRef.current = { mode: 'orbit', x: e.clientX, y: e.clientY, camStart, moved: false, clickHit: hit };
+      return;
     }
-    if (toolRef.current === 'move' && hit) {
-      const y0 = hit.point[1];
-      dragRef.current = {
-        mode: 'move', uuid: hit.uuid, x: e.clientX, y: e.clientY, moved: false,
-        startDoc: docRef.current, y0, p0: hitPlaneY(ray, y0),
-      };
-    } else {
-      /* 选择工具：点击选中 / 点空白取消；拖起来则旋转 */
-      dragRef.current = { mode: 'orbit', x: e.clientX, y: e.clientY, camStart, moved: false, clickHit: hit || null };
-    }
+    /* 空白：选择 / 旋转相机；单击（未拖动）在 pointerup 取消选择 */
+    dragRef.current = { mode: 'orbit', x: e.clientX, y: e.clientY, camStart, moved: false, clickHit: null };
   };
 
   const onPointerMove = (e) => {
@@ -537,8 +829,6 @@ export default function ModelStudio({ node, ctx }) {
     if (d.mode === 'move') {
       if (!d.moved && Math.hypot(dx, dy) < 2) return;
       d.moved = true;
-      const cube = findCube(d.startDoc, d.uuid);
-      if (!cube) return;
       let delta;
       if (e.shiftKey) {
         const c = canvasRef.current;
@@ -552,29 +842,44 @@ export default function ModelStudio({ node, ctx }) {
         if (!p || !d.p0) return;
         delta = [p[0] - d.p0[0], 0, p[2] - d.p0[2]];
       }
-      const shift3 = (a) => [round3(a[0] + delta[0]), round3(a[1] + delta[1]), round3(a[2] + delta[2])];
-      const next = patchCube(d.startDoc, d.uuid, {
-        from: shift3(cube.from), to: shift3(cube.to), origin: shift3(cube.origin),
-      });
+      const next = translateSelection(d.startDoc, d.startSel, delta.map(round3));
       coalesceRef.current = { key: '', t: 0 };
       applyDoc(next, { snapshot: false });
+      return;
+    }
+    if (d.mode === 'rotate') {
+      if (!d.moved && Math.abs(dx) < 2) return;
+      d.moved = true;
+      let deg = (e.clientX - d.startX) * 0.5;
+      if (e.shiftKey) deg = Math.round(deg / 15) * 15;
+      if (!Number.isFinite(deg) || deg === 0) return;
+      const next = rotateSelection(d.startDoc, d.startSel, axisRef.current, round3(deg));
+      coalesceRef.current = { key: '', t: 0 };
+      applyDoc(next, { snapshot: false });
+      return;
+    }
+    if (d.mode === 'scale') {
+      if (!d.moved && Math.abs(dx) < 2) return;
+      d.moved = true;
+      let f = 1 + (e.clientX - d.startX) / 120;
+      if (e.shiftKey) f = Math.round(f * 10) / 10;
+      f = Math.max(0.05, f);
+      if (f === 1) return;
+      const next = scaleSelection(d.startDoc, d.startSel, axisRef.current, f);
+      coalesceRef.current = { key: '', t: 0 };
+      applyDoc(next, { snapshot: false });
+      return;
+    }
+    if (d.mode === 'pivot') {
+      movePivotDrag(d, e);
     }
   };
 
-  const onPointerUp = (e) => {
+  const onPointerUp = () => {
     const d = dragRef.current;
     dragRef.current = null;
     if (!d) return;
-    if (d.mode === 'orbit') {
-      if (!d.moved && d.clickHit === null) setSel(null);
-      return;
-    }
-    if (d.mode === 'move' && d.moved) {
-      undoRef.current.push(d.startDoc);
-      if (undoRef.current.length > MAX_UNDO) undoRef.current.shift();
-      redoRef.current = [];
-      syncHist();
-    }
+    finishDrag(d);
   };
 
   const onWheel = (e) => {
@@ -607,6 +912,7 @@ export default function ModelStudio({ node, ctx }) {
   const deleteCube = (uuid) => {
     const target = uuid || selRef.current;
     if (!target) return;
+    if (nodeIsLocked(docRef.current, target)) { flash('节点已锁定，先解锁'); return; }
     const next = removeCube(docRef.current, target);
     applyDoc(next, { snapshot: true });
     if (selRef.current === target) setSel(next.elements[0]?.uuid || null);
@@ -615,13 +921,194 @@ export default function ModelStudio({ node, ctx }) {
   const dupCube = (uuid) => {
     const target = uuid || selRef.current;
     if (!target) return;
+    if (nodeIsLocked(docRef.current, target)) { flash('节点已锁定，先解锁'); return; }
     const r = duplicateCube(docRef.current, target);
     applyDoc(r.doc, { snapshot: true });
     if (r.uuid) setSel(r.uuid);
   };
 
+  /* ── B5：组树 / 多选 / 剪贴板 / 变换动作 ── */
+  const addGroupAction = (parentUuidArg) => {
+    const parent = parentUuidArg !== undefined ? parentUuidArg : selGroupRef.current;
+    const r = addGroup(docRef.current, {}, parent ? { parentUuid: parent } : {});
+    if (!r.uuid) { flash('无法建立组'); return null; }
+    applyDoc(r.doc, { snapshot: true });
+    applySelection(null, [], r.uuid);
+    flash(parent ? '已新建子组' : '已新建组');
+    return r.uuid;
+  };
+
+  const groupSelectedCubes = () => {
+    const all = selListRef.current.slice();
+    const list = all.filter((u) => !nodeIsLocked(docRef.current, u));
+    if (!list.length) { flash('先选中至少一个未锁定的立方体'); return null; }
+    const r = groupCubes(docRef.current, list);
+    if (!r.uuid) { flash('无法编组（选择无效）'); return null; }
+    applyDoc(r.doc, { snapshot: true });
+    applySelection(null, [], r.uuid);
+    flash(`已编组 ${list.length} 个立方体`);
+    return r.uuid;
+  };
+
+  const copySelection = (opts = {}) => {
+    const d = docRef.current;
+    const group = opts.groupUuid !== undefined ? opts.groupUuid : selGroupRef.current;
+    const list = group ? [group] : selListRef.current.slice();
+    if (!list.length) { flash('先选中要复制的节点'); return false; }
+    const clip = copyNodes(d, list);
+    if (!clip.nodes.length) { flash('没有可复制的节点'); return false; }
+    clipRef.current = clip;
+    SESSION.clip = clip;
+    setHasClip(true);
+    flash(`已复制 ${clip.nodes.length} 个顶层节点`);
+    return true;
+  };
+
+  const pasteSelection = (opts = {}) => {
+    const clip = clipRef.current || SESSION.clip;
+    if (!clip) { flash('剪贴板为空'); return null; }
+    const o = { ...(opts || {}) };
+    if (o.parentUuid === undefined && o.afterUuid === undefined) {
+      const g = selGroupRef.current;
+      if (g && findGroup(docRef.current, g)) o.parentUuid = g;
+    }
+    const r = pasteNodes(docRef.current, clip, o);
+    if (!r.changed) { flash('粘贴失败'); return null; }
+    applyDoc(r.doc, { snapshot: true });
+    const first = r.uuids[0];
+    if (first && findGroup(r.doc, first)) setSelGroup(first);
+    else selectCubes(r.cubeUuids, r.cubeUuids[0]);
+    flash(`已粘贴：${r.cubeUuids.length} 立方体${r.groupUuids.length ? ` / ${r.groupUuids.length} 组` : ''}`);
+    return r;
+  };
+
+  const duplicateSelection = () => {
+    const g = selGroupRef.current;
+    const list = g ? [g] : selListRef.current.slice();
+    if (!list.length) { flash('先选中要复制的节点'); return null; }
+    const r = duplicateNodes(docRef.current, list);
+    if (!r.changed) { flash('没有可复制的节点'); return null; }
+    applyDoc(r.doc, { snapshot: true });
+    const first = r.uuids[0];
+    if (first && findGroup(r.doc, first)) setSelGroup(first);
+    else selectCubes(r.cubeUuids, r.cubeUuids[0]);
+    flash(`已克隆 ${r.cubeUuids.length} 个立方体`);
+    return r;
+  };
+
+  const deleteGroup = (uuid) => {
+    const g = uuid || selGroupRef.current;
+    if (!g) return false;
+    if (nodeIsLocked(docRef.current, g)) { flash('组已锁定，先解锁'); return false; }
+    const next = removeNode(docRef.current, g);
+    if (next === docRef.current) return false;
+    applyDoc(next, { snapshot: true });
+    const first = next.elements[0]?.uuid || null;
+    applySelection(first, first ? [first] : [], null);
+    flash('已删除组');
+    return true;
+  };
+
+  const deleteSelection = () => {
+    if (displaySlotRef.current) return false;
+    const g = selGroupRef.current;
+    if (g) return deleteGroup(g);
+    const all = selListRef.current.slice();
+    const list = all.filter((u) => !nodeIsLocked(docRef.current, u));
+    if (!list.length) return false;
+    const next = removeNodes(docRef.current, list);
+    if (next === docRef.current) return false;
+    applyDoc(next, { snapshot: true });
+    const first = next.elements[0]?.uuid || null;
+    applySelection(first, first ? [first] : [], null);
+    flash(`已删除 ${list.length} 个立方体`);
+    return true;
+  };
+
+  const moveNodeAction = (uuid, parentUuid = null, index = null) => {
+    if (!uuid || nodeIsLocked(docRef.current, uuid)) return false;
+    const next = moveNode(docRef.current, uuid, parentUuid, index);
+    if (next === docRef.current) return false;
+    applyDoc(next, { snapshot: true });
+    return true;
+  };
+  const moveNodeRelativeAction = (uuid, targetUuid, position = 'after') => {
+    if (!uuid || nodeIsLocked(docRef.current, uuid)) return false;
+    const next = moveNodeRelative(docRef.current, uuid, targetUuid, position);
+    if (next === docRef.current) return false;
+    applyDoc(next, { snapshot: true });
+    return true;
+  };
+
+  const patchGroupUndo = (uuid, patch, coalesce) => {
+    const next = patchGroup(docRef.current, uuid, patch);
+    if (next === docRef.current) return;
+    applyDoc(next, { snapshot: true, coalesce: coalesce || null });
+  };
+  const setGroupFlag = (uuid, key, value) => {
+    patchGroupUndo(uuid, { [key]: value });
+  };
+  const patchGroupArr = (uuid, key, i, v) => {
+    const g = findGroup(docRef.current, uuid);
+    if (!g) return;
+    const arr = g[key].slice();
+    arr[i] = v;
+    patchGroupUndo(uuid, { [key]: arr }, `grp:${uuid}:${key}:${i}`);
+  };
+  const patchNodeUndo = (uuid, patch) => {
+    const next = patchNode(docRef.current, uuid, patch);
+    if (next === docRef.current) return;
+    applyDoc(next, { snapshot: true });
+  };
+  const toggleGroupOpen = (uuid) => {
+    const g = findGroup(docRef.current, uuid);
+    if (!g) return;
+    applyDoc(patchGroup(docRef.current, uuid, { isOpen: g.isOpen === false }), { snapshot: false });
+  };
+
+  /* HTML5 拖放：组行中间 44% 成为子节点，上下边缘/立方体行按 before/after 排序 */
+  const dragRowStart = (e, uuid) => {
+    dragNodeRef.current = uuid;
+    try {
+      e.dataTransfer.setData('text/plain', uuid);
+      e.dataTransfer.effectAllowed = 'move';
+    } catch { /* 某些环境 dataTransfer 只读 */ }
+  };
+  const dragRowEnd = () => { dragNodeRef.current = null; setDragOver(null); };
+  const dragRowOver = (e, row) => {
+    const src = dragNodeRef.current || (() => { try { return e.dataTransfer?.getData('text/plain'); } catch { return ''; } })();
+    if (!src || src === row.uuid) return;
+    e.preventDefault();
+    e.stopPropagation();
+    try { e.dataTransfer.dropEffect = 'move'; } catch { /* noop */ }
+    const rect = e.currentTarget.getBoundingClientRect();
+    const rel = (e.clientY - rect.top) / Math.max(1, rect.height);
+    const pos = row.type === 'group' ? (rel < 0.28 ? 'before' : rel > 0.72 ? 'after' : 'inside') : (rel < 0.5 ? 'before' : 'after');
+    setDragOver(`${row.uuid}:${pos}`);
+  };
+  const dragRowDrop = (e, row) => {
+    e.preventDefault();
+    e.stopPropagation();
+    let uuid = dragNodeRef.current;
+    if (!uuid) { try { uuid = e.dataTransfer?.getData('text/plain'); } catch { uuid = ''; } }
+    dragNodeRef.current = null;
+    setDragOver(null);
+    if (!uuid || uuid === row.uuid) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const rel = (e.clientY - rect.top) / Math.max(1, rect.height);
+    const lockedTarget = row.type === 'group' && nodeIsLocked(docRef.current, row.uuid);
+    if (row.type === 'group' && rel >= 0.28 && rel <= 0.72) {
+      if (lockedTarget) { flash('目标组已锁定'); return; }
+      if (moveNodeAction(uuid, row.uuid, null)) flash(`已移动到组 ${row.name}`);
+    } else {
+      const pos = rel < 0.5 ? 'before' : 'after';
+      if (moveNodeRelativeAction(uuid, row.uuid, pos)) flash('已调整大纲顺序');
+    }
+  };
+
   const patchSelCube = (patch, coalesce) => {
     if (!selRef.current) return;
+    if (nodeIsLocked(docRef.current, selRef.current)) { flash('节点已锁定，先解锁'); return; }
     applyDoc(patchCube(docRef.current, selRef.current, patch), { snapshot: true, coalesce: coalesce || null });
   };
   const patchSelFace = (patch, coalesce) => {
@@ -942,8 +1429,57 @@ export default function ModelStudio({ node, ctx }) {
   const resetDemo = () => {
     const st = makeStarterDoc();
     applyDoc(st.doc, { snapshot: true });
-    setSel(st.sel); setActiveTex(st.tex);
+    applySelection(st.sel, [st.sel], null);
+    setActiveTex(st.tex);
   };
+
+  /* 全局快捷键（避开输入框；不抢 App 自己的 G/R 等单键）。
+   * 监听只挂一次，处理函数经 ref 取最新闭包，避免选择/编辑引发的重渲染把 keydown 监听反复卸载造成丢键。 */
+  keyActionsRef.current = {
+    undo, redo, focusAll, applySelection, copySelection, pasteSelection,
+    duplicateSelection, groupSelectedCubes, deleteSelection,
+  };
+  useEffect(() => {
+    const kd = (e) => {
+      const t = e.target;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+      const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      const mod = e.ctrlKey || e.metaKey;
+      const a = keyActionsRef.current;
+      if (mod && k === 'z') { e.preventDefault(); if (e.shiftKey) a.redo?.(); else a.undo?.(); return; }
+      if (mod && k === 'y') { e.preventDefault(); a.redo?.(); return; }
+      if (mod && k === 'c') {
+        if (selGroupRef.current || selListRef.current.length) { e.preventDefault(); a.copySelection?.(); }
+        return;
+      }
+      if (mod && k === 'v') {
+        if (!(clipRef.current || SESSION.clip)) return;
+        e.preventDefault();
+        a.pasteSelection?.();
+        return;
+      }
+      if (mod && k === 'd') {
+        if (selGroupRef.current || selListRef.current.length) { e.preventDefault(); a.duplicateSelection?.(); }
+        return;
+      }
+      if (mod && k === 'g') {
+        if (selListRef.current.length) { e.preventDefault(); a.groupSelectedCubes?.(); }
+        return;
+      }
+      if ((k === 'Delete' || k === 'Backspace') && !displaySlotRef.current && (selGroupRef.current || selListRef.current.length)) {
+        e.preventDefault();
+        a.deleteSelection?.();
+        return;
+      }
+      if (k === 'Home') { e.preventDefault(); a.focusAll?.(); return; }
+      if (k === 'Escape') {
+        if (dragRef.current) dragRef.current = null;
+        else if (selGroupRef.current || selListRef.current.length) a.applySelection?.(null, [], null);
+      }
+    };
+    window.addEventListener('keydown', kd);
+    return () => window.removeEventListener('keydown', kd);
+  }, []);
 
   /* ── B4：深链 `?model=door|/x.bbmodel|https://…` / `?sample=lamp` 首次挂载加载一次 ── */
   useEffect(() => {
@@ -974,7 +1510,39 @@ export default function ModelStudio({ node, ctx }) {
       tool: () => toolRef.current,
       camera: () => ({ ...camRef.current }),
       setCamera: (patch) => { camRef.current = { ...camRef.current, ...patch }; SESSION.cam = { ...camRef.current }; drawFrame(); },
-      setTool, select: (uuid, f) => { setSel(uuid); if (f) setFace(f); },
+      setTool, setAxis, axis: () => axisRef.current,
+      select: (uuid, f) => { if (uuid) applySelection(uuid, [uuid], null); else applySelection(null, [], null); if (f) setFace(f); },
+      selectCubes: (uuids, primary) => selectCubes(uuids, primary),
+      toggleCube: (uuid) => toggleCubeSelection(uuid, true),
+      selectGroup: (g) => setSelGroup(g),
+      selection: () => ({ sel: selRef.current, cubes: selListRef.current.slice(), group: selGroupRef.current }),
+      rows: () => outlinerRows(docRef.current),
+      addGroup: (parentUuid) => addGroupAction(parentUuid),
+      groupSelection: () => groupSelectedCubes(),
+      moveNode: (uuid, parentUuid, index) => moveNodeAction(uuid, parentUuid, index),
+      moveNodeRelative: (uuid, targetUuid, position) => moveNodeRelativeAction(uuid, targetUuid, position),
+      patchGroup: (uuid, patch) => { patchGroupUndo(uuid, patch); return docRef.current; },
+      toggleGroupOpen: (uuid) => { toggleGroupOpen(uuid); return docRef.current; },
+      copy: () => copySelection(),
+      paste: (opts) => { const r = pasteSelection(opts); return r ? { changed: r.changed, uuids: r.uuids, cubeUuids: r.cubeUuids, groupUuids: r.groupUuids } : null; },
+      duplicateSelection: () => { const r = duplicateSelection(); return r ? { changed: r.changed, uuids: r.uuids, cubeUuids: r.cubeUuids, groupUuids: r.groupUuids } : null; },
+      deleteSelection,
+      deleteGroup,
+      patchNode: (uuid, patch) => { patchNodeUndo(uuid, patch); return docRef.current; },
+      pivotWorld: () => currentPivotWorld(),
+      pivotScreen: () => {
+        const p = currentPivotWorld();
+        const c = canvasRef.current;
+        if (!p || !c) return null;
+        const r = c.getBoundingClientRect();
+        const info = modelCamera(camRef.current, r.width / Math.max(1, r.height));
+        const m = info.vp;
+        const x = m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12];
+        const y = m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13];
+        const w = m[3] * p[0] + m[7] * p[1] + m[11] * p[2] + m[15] || 1;
+        return { x: (x / w * 0.5 + 0.5) * r.width, y: (1 - (y / w * 0.5 + 0.5)) * r.height, world: p };
+      },
+      meshBuilds: () => meshBuildStats(),
       addCube, deleteCube, dupCube, undo, redo,
       newEmpty: () => { const next = createModel({ name: 'new_model' }); applyDoc(next, { snapshot: true }); setSel(null); },
       demo: resetDemo,
@@ -1029,7 +1597,7 @@ export default function ModelStudio({ node, ctx }) {
       },
     };
     return () => { delete window.__modelHost; };
-  }, [addCube, deleteCube, dupCube, undo, redo, applyDoc, setTool, setSel, setFace, focusAll]);
+  }, [addCube, deleteCube, dupCube, undo, redo, applyDoc, setTool, setAxis, setSel, setSelGroup, selectCubes, toggleCubeSelection, currentPivotWorld, addGroupAction, groupSelectedCubes, moveNodeAction, moveNodeRelativeAction, patchGroupUndo, patchNodeUndo, toggleGroupOpen, copySelection, pasteSelection, duplicateSelection, deleteSelection, deleteGroup, setFace, focusAll]);
 
   /* ── 渲染 ── */
   const numProps = { digits: 2, step: 0.25, style: { width: 46 } };
@@ -1086,23 +1654,102 @@ export default function ModelStudio({ node, ctx }) {
       </AreaHeader>
 
       <div className="area-body model-body">
-        {/* 左轨：立方体 + 贴图 */}
+        {/* 左轨：大纲树（组 / 立方体）+ 贴图 */}
         <div className="model-rail">
-          <div className="model-railhd">立方体 <span>{cubeEntries.length}</span>
+          <div className="model-railhd">大纲 <span>{cubeEntries.length} 立方体{groupCount ? ` · ${groupCount} 组` : ''}</span>
             <button className="model-add" title="新建立方体" onClick={addCube}><Plus size={12} /></button>
+            <button className="model-add model-addgroup" title="新建组（选中组时为子组）" onClick={() => addGroupAction()}><FolderTree size={12} /></button>
           </div>
-          <div className="model-cubes">
-            {cubeEntries.map((el) => (
-              <div key={el.uuid} className={`model-cube ${el.uuid === sel ? 'on' : ''}`}>
-                <button className="mc-pick" onClick={() => setSel(el.uuid)} title={`${el.name} · ${el.from.join(',')} → ${el.to.join(',')}`}>
-                  <span className="mc-name">{el.name}</span>
-                  <i className="mono">{Math.abs(el.to[0] - el.from[0])}×{Math.abs(el.to[1] - el.from[1])}×{Math.abs(el.to[2] - el.from[2])}</i>
+          <div className="model-tree">
+            {treeRows.map((row) => row.type === 'group' ? (
+              <div
+                key={row.uuid}
+                className={`model-group ${selGroup === row.uuid ? 'on' : ''} ${row.hidden ? 'is-hidden' : ''} ${row.locked ? 'is-locked' : ''} ${dragOver === `${row.uuid}:inside` ? 'dragover-inside' : dragOver && dragOver.startsWith(`${row.uuid}:`) ? 'dragover-edge' : ''}`}
+                style={{ marginLeft: row.depth * 12 }}
+                draggable={!row.group.locked}
+                onDragStart={(e) => dragRowStart(e, row.uuid)}
+                onDragEnd={dragRowEnd}
+                onDragOver={(e) => dragRowOver(e, row)}
+                onDrop={(e) => dragRowDrop(e, row)}
+              >
+                <button className="mg-caret" title={row.isOpen ? '折叠组' : '展开组'}
+                  onClick={(e) => { e.stopPropagation(); toggleGroupOpen(row.uuid); }}>
+                  {row.isOpen ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
                 </button>
-                <button className="mc-ico" title="复制" onClick={() => dupCube(el.uuid)}><Copy size={11} /></button>
-                <button className="mc-ico" title="删除 (Delete)" onClick={() => deleteCube(el.uuid)}><Trash2 size={11} /></button>
+                <button className="mg-pick" title={`${row.name} · ${row.group.children.length} 个子节点（拖到行中间成为子组）`}
+                  onClick={() => setSelGroup(row.uuid)}>
+                  <FolderTree size={11} className="mg-ico" />
+                  <span className="mg-name">{row.name}</span>
+                </button>
+                <button className={`mc-ico mg-eye ${row.hidden ? 'off' : ''}`}
+                  title={row.hidden ? '显示组（visibility=true）' : '隐藏组（visibility=false）'}
+                  onClick={(e) => { e.stopPropagation(); setGroupFlag(row.uuid, 'visibility', row.group.visibility === false); }}>
+                  {row.hidden ? <EyeOff size={11} /> : <Eye size={11} />}
+                </button>
+                <button className={`mc-ico mg-lock ${row.locked ? 'on' : ''}`}
+                  title={row.locked ? '解锁组' : '锁定组'}
+                  onClick={(e) => { e.stopPropagation(); setGroupFlag(row.uuid, 'locked', !(row.group.locked === true)); }}>
+                  <Lock size={11} />
+                </button>
+                <button className={`mc-ico mg-export ${row.noExport ? 'off' : ''}`}
+                  title={row.noExport ? '不导出（export=false）' : '导出（export=true）'}
+                  onClick={(e) => { e.stopPropagation(); setGroupFlag(row.uuid, 'export', row.group.export === false); }}>
+                  <Download size={11} />
+                </button>
+              </div>
+            ) : (
+              <div
+                key={row.uuid}
+                className={`model-cube ${selList.includes(row.uuid) ? 'on' : ''} ${sel === row.uuid ? 'primary' : ''} ${row.hidden ? 'is-hidden' : ''} ${row.locked ? 'is-locked' : ''} ${dragOver === `${row.uuid}:before` ? 'dragover-before' : dragOver === `${row.uuid}:after` ? 'dragover-after' : ''}`}
+                style={{ marginLeft: row.depth * 12 }}
+                draggable={!row.cube.locked}
+                onDragStart={(e) => dragRowStart(e, row.uuid)}
+                onDragEnd={dragRowEnd}
+                onDragOver={(e) => dragRowOver(e, row)}
+                onDrop={(e) => dragRowDrop(e, row)}
+              >
+                <button className="mc-pick"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (e.shiftKey || e.ctrlKey || e.metaKey) toggleCubeSelection(row.uuid, true);
+                    else setSel(row.uuid);
+                  }}
+                  title={`${row.name} · ${row.cube.from.join(',')} → ${row.cube.to.join(',')}（Shift/Ctrl 多选）`}>
+                  <span className="mc-name">{row.name}</span>
+                  <i className="mono">{Math.abs(row.cube.to[0] - row.cube.from[0])}×{Math.abs(row.cube.to[1] - row.cube.from[1])}×{Math.abs(row.cube.to[2] - row.cube.from[2])}</i>
+                </button>
+                <button className={`mc-ico ${row.cube.visibility === false ? 'off' : ''}`}
+                  title={row.cube.visibility === false ? '显示立方体' : '隐藏立方体'}
+                  onClick={(e) => { e.stopPropagation(); patchNodeUndo(row.uuid, { visibility: row.cube.visibility === false }); }}>
+                  {row.cube.visibility === false ? <EyeOff size={10} /> : <Eye size={10} />}
+                </button>
+                <button className={`mc-ico ${row.cube.locked ? 'on' : ''}`}
+                  title={row.cube.locked ? '解锁立方体' : '锁定立方体'}
+                  onClick={(e) => { e.stopPropagation(); patchNodeUndo(row.uuid, { locked: !(row.cube.locked === true) }); }}>
+                  <Lock size={10} />
+                </button>
+                <button className="mc-ico" title="复制" onClick={(e) => { e.stopPropagation(); dupCube(row.uuid); }}><Copy size={11} /></button>
+                <button className="mc-ico" title="删除 (Delete)" onClick={(e) => { e.stopPropagation(); deleteCube(row.uuid); }}><Trash2 size={11} /></button>
               </div>
             ))}
-            {!cubeEntries.length ? <div className="model-empty">还没有立方体<br /><button className="btn" onClick={addCube}><Plus size={11} /> 新建</button></div> : null}
+            {!treeRows.length ? (
+              <div className="model-empty">还没有节点<br /><button className="btn" onClick={addCube}><Plus size={11} /> 新建立方体</button></div>
+            ) : null}
+            <div className={`model-rootdrop ${dragOver === 'root' ? 'over' : ''}`}
+              onDragOver={(e) => {
+                if (!dragNodeRef.current) return;
+                e.preventDefault(); e.stopPropagation();
+                setDragOver('root');
+              }}
+              onDrop={(e) => {
+                e.preventDefault(); e.stopPropagation();
+                let uuid = dragNodeRef.current;
+                if (!uuid) { try { uuid = e.dataTransfer?.getData('text/plain'); } catch { uuid = ''; } }
+                dragNodeRef.current = null; setDragOver(null);
+                if (uuid && moveNodeAction(uuid, null, null)) flash('已移动到根级');
+              }}>
+              拖到此处移到根级
+            </div>
           </div>
 
           <div className="model-railhd" style={{ marginTop: 8 }}>贴图 <span>{doc.textures.length}</span></div>
@@ -1185,7 +1832,18 @@ export default function ModelStudio({ node, ctx }) {
             onPointerUp={onPointerUp}
             onPointerCancel={onPointerUp}
             onContextMenu={(e) => e.preventDefault()}
-            style={{ cursor: displaySlot || (tool === 'move' && sel) ? 'grab' : 'default' }}
+            style={{ cursor: displaySlot || (tool === 'move' && (sel || selGroup)) ? 'grab' : tool === 'select' ? 'default' : 'crosshair' }}
+          />
+          <div
+            ref={pivotRef}
+            className={`model-pivot tool-${tool}`}
+            style={{ display: 'none' }}
+            title="枢轴 origin：按住拖拽移动立方体 origin / 组枢轴（相机平面）"
+            onPointerDown={onPivotDown}
+            onPointerMove={onPivotMove}
+            onPointerUp={onPivotUp}
+            onPointerCancel={onPivotUp}
+            onContextMenu={(e) => e.preventDefault()}
           />
           {displaySlot ? (
             <div className="model-dispbadge" title="展示模式为只读预览：画布不拾取/不移动；在右栏修改 display 参数">
@@ -1199,8 +1857,19 @@ export default function ModelStudio({ node, ctx }) {
             <IconButton icon={Undo2} title="撤销 (Ctrl+Z)" size={13} disabled={!hist.undo} onClick={undo} />
             <IconButton icon={Redo2} title="重做 (Ctrl+Shift+Z / Ctrl+Y)" size={13} disabled={!hist.redo} onClick={redo} />
             <span className="struct-sep" />
-            <IconButton icon={MousePointer2} title="选择工具：点击选中 / 拖拽旋转" size={13} on={tool === 'select'} onClick={() => setTool('select')} />
-            <IconButton icon={Move3d} title="移动工具：左键拖选中立方体平移 XZ（Shift 上下）" size={13} on={tool === 'move'} onClick={() => setTool('move')} />
+            <IconButton icon={MousePointer2} title="选择工具：点击选中 / Shift·Ctrl 多选 / 拖拽旋转视角" size={13} on={tool === 'select'} onClick={() => setTool('select')} />
+            <IconButton icon={Move3d} title="移动工具：左键拖选中立方体/组平移 XZ（Shift 上下）" size={13} on={tool === 'move'} onClick={() => setTool('move')} />
+            <IconButton icon={Rotate3d} title="旋转工具：左右拖按轴旋转（Shift 15° 吸附）" size={13} on={tool === 'rotate'} onClick={() => setTool('rotate')} />
+            <IconButton icon={Scaling} title="缩放工具：左右拖按轴缩放（Shift 0.1 吸附）" size={13} on={tool === 'scale'} onClick={() => setTool('scale')} />
+            <IconButton icon={Crosshair} title="枢轴工具：拖金点移动 origin（Shift 无）" size={13} on={tool === 'pivot'} onClick={() => setTool('pivot')} />
+            {tool !== 'select' && tool !== 'move' ? (
+              <span className="model-axisgroup" title="旋转 / 缩放轴">
+                {['x', 'y', 'z'].map((a) => (
+                  <button key={a} className={`model-axisbtn ${axis === a ? 'on' : ''}`} title={`轴 ${a.toUpperCase()}`}
+                    onClick={() => setAxis(a)}>{a.toUpperCase()}</button>
+                ))}
+              </span>
+            ) : null}
             <span className="struct-sep" />
             <IconButton icon={Ruler} title={ortho ? '正交投影（点击切透视）' : '透视投影（点击切正交）'} size={13} on={ortho}
               onClick={() => { const n = !ortho; setOrtho(n); camRef.current = { ...camRef.current, ortho: n }; SESSION.cam = { ...camRef.current }; drawFrame(); }} />
@@ -1213,7 +1882,7 @@ export default function ModelStudio({ node, ctx }) {
           </div>
           <div className="struct-hint model-hint">{displaySlot
             ? '展示模式（只读）：左键/右键拖拽旋转 · Shift+拖拽平移 · 滚轮缩放 · 右栏调 display 变换'
-            : '左键点选 · 拖拽旋转 · 中键/右键旋转 · Shift+拖拽平移 · 滚轮缩放 · 移动工具拖立方体（Shift=Y）'}</div>
+            : '左键点选 · Shift/Ctrl 多选 · 拖空白旋转 · 中/右键旋转 · Shift+拖拽平移 · 滚轮缩放 · M/R/S 工具拖拽 · 金点改 origin · Ctrl+G 编组 · Ctrl+C/V 复制粘贴'}</div>
 
           {/* 原版贴图选择器 */}
           {vanillaOpen ? (
@@ -1324,7 +1993,62 @@ export default function ModelStudio({ node, ctx }) {
               </>
             ) : null}
 
-            {selCube ? (
+            {selGroupRow ? (
+              <>
+                <div className="struct-edhd">组 <span className="mono">{selGroupRow.uuid.slice(0, 8)}</span></div>
+                <input className="model-inp model-gname" value={selGroupRow.name} spellCheck={false} title="组名字"
+                  onChange={(e) => patchGroupUndo(selGroupRow.uuid, { name: e.target.value }, `grp:${selGroupRow.uuid}:name`)}
+                  onBlur={breakCoalesce} />
+                <div className="model-lbl">origin <i>组枢轴（父组空间）</i></div>
+                <div className="model-xyz">
+                  {[0, 1, 2].map((i) => <NumberField key={i} value={selGroupRow.group.origin[i]} step={0.25} digits={2} style={{ width: 50 }}
+                    onChange={(v) => patchGroupArr(selGroupRow.uuid, 'origin', i, v)} onEnd={breakCoalesce} />)}
+                </div>
+                <div className="model-lbl">rotation <i>欧拉角（度）</i></div>
+                <div className="model-xyz">
+                  {[0, 1, 2].map((i) => <NumberField key={i} value={selGroupRow.group.rotation[i]} step={1} digits={1} style={{ width: 50 }}
+                    onChange={(v) => patchGroupArr(selGroupRow.uuid, 'rotation', i, v)} onEnd={breakCoalesce} />)}
+                </div>
+                <div className="model-inline">
+                  <Toggle value={!!selGroupRow.group.mirror_uv} onChange={(v) => patchGroupUndo(selGroupRow.uuid, { mirror_uv: v })} label="mirror_uv" />
+                  <Toggle value={selGroupRow.group.visibility !== false} onChange={(v) => setGroupFlag(selGroupRow.uuid, 'visibility', v)} label="显示" />
+                  <Toggle value={!!selGroupRow.group.locked} onChange={(v) => setGroupFlag(selGroupRow.uuid, 'locked', v)} label="锁定" />
+                </div>
+                <div className="model-inline">
+                  <Toggle value={selGroupRow.group.export !== false} onChange={(v) => setGroupFlag(selGroupRow.uuid, 'export', v)} label="导出" />
+                  <span className="model-lbl" style={{ margin: 0 }}><Layers size={10} /> {selGroupRow.group.children.length} 子节点</span>
+                  <button className="btn ghost model-addsub" style={{ marginLeft: 'auto' }} title="在这个组里新建子组" onClick={() => addGroupAction(selGroupRow.uuid)}>
+                    <Plus size={10} /> 子组
+                  </button>
+                </div>
+                <div className="row model-row">
+                  <button className="btn ghost" title="复制组及整棵子树 (Ctrl+C)" onClick={() => copySelection()}><Copy size={11} /> 复制</button>
+                  <button className="btn ghost" title="原位克隆组 (Ctrl+D)" onClick={() => duplicateSelection()}><Layers size={11} /> 克隆</button>
+                  <button className="btn ghost" title="删除组及子树 (Delete)" onClick={() => deleteGroup(selGroupRow.uuid)}><Trash2 size={11} /> 删除</button>
+                </div>
+                <div className="model-tinfo">移动 / 旋转工具以组 origin 为枢轴；组没有 scale（对齐 Blockbench 的组伪变换模型）。拖到其他组行中间改父子，点箭头折叠。</div>
+              </>
+            ) : selList.length > 1 ? (
+              <>
+                <div className="struct-edhd">多选 <span>{selList.length} 个立方体</span></div>
+                <div className="model-multilist">
+                  {selList.map((u) => {
+                    const el = findCube(doc, u);
+                    return el ? <div key={u} className="model-multirow"><span>{el.name}</span><i className="mono">{el.uuid.slice(0, 6)}</i></div> : null;
+                  })}
+                </div>
+                <div className="model-tinfo">移动 / 旋转 / 缩放 / 枢轴工具对全部未锁定节点生效；旋转和缩放轴见左上工具条 X/Y/Z。</div>
+                <div className="row model-row">
+                  <button className="btn ghost model-groupbtn" title="把选中立方体收进新组 (Ctrl+G)" onClick={() => groupSelectedCubes()}><FolderTree size={11} /> 编组</button>
+                  <button className="btn ghost" title="复制选中立方体 (Ctrl+C)" onClick={() => copySelection()}><Copy size={11} /> 复制</button>
+                </div>
+                <div className="row model-row">
+                  <button className="btn ghost" title="原位克隆 (Ctrl+D)" onClick={() => duplicateSelection()}><Layers size={11} /> 克隆</button>
+                  <button className="btn ghost" title="粘贴剪贴板 (Ctrl+V)" onClick={() => pasteSelection()} disabled={!hasClip}><Copy size={11} /> 粘贴</button>
+                  <button className="btn ghost" title="删除选中 (Delete)" onClick={() => deleteSelection()}><Trash2 size={11} /> 删除</button>
+                </div>
+              </>
+            ) : selCube ? (
               <>
                 <div className="struct-edhd">立方体 <span className="mono">{selCube.uuid.slice(0, 8)}</span></div>
                 <input className="model-inp" value={selCube.name} spellCheck={false} title="立方体名字"
@@ -1354,6 +2078,11 @@ export default function ModelStudio({ node, ctx }) {
                 <div className="model-inline">
                   <Toggle value={!!selCube.box_uv} onChange={toggleCubeBoxUV} label="Box UV" />
                   <Toggle value={selCube.shade !== false} onChange={(v) => patchSelCube({ shade: v })} label="受光 shade" />
+                </div>
+                <div className="model-inline">
+                  <Toggle value={selCube.visibility !== false} onChange={(v) => patchNodeUndo(selCube.uuid, { visibility: v })} label="显示" />
+                  <Toggle value={!!selCube.locked} onChange={(v) => patchNodeUndo(selCube.uuid, { locked: v })} label="锁定" />
+                  <Toggle value={selCube.export !== false} onChange={(v) => patchNodeUndo(selCube.uuid, { export: v })} label="导出" />
                 </div>
                 <div className="row model-row">
                   <button className="btn ghost" onClick={() => dupCube(selCube.uuid)}><Copy size={11} /> 复制</button>
@@ -1432,7 +2161,7 @@ export default function ModelStudio({ node, ctx }) {
                 ) : null}
               </>
             ) : (
-              <div className="model-empty" style={{ padding: '14px 4px' }}>在画布或左轨选一个立方体<br />点左轨 <b>+</b> 新建立方体</div>
+              <div className="model-empty" style={{ padding: '14px 4px' }}>在画布或左轨选一个立方体 / 组<br />点左轨 <b>+</b> 新建立方体，或文件夹按钮新建组</div>
             )}
           </div>
         </div>

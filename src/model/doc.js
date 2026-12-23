@@ -292,20 +292,22 @@ export function normalizeModel(raw) {
 }
 
 /* 按大纲顺序列出所有立方体对象（跳过悬空引用）。渲染器/导出共用同一个顺序。 */
-export function outlinerCubes(doc) {
+export function outlinerCubes(doc, opts = {}) {
   const byUuid = new Map(doc.elements.map((el) => [el.uuid, el]));
   const out = [];
-  const visit = (list) => {
-    for (const item of list) {
+  const visit = (list, groupNoExport) => {
+    for (const item of list || []) {
       if (typeof item === 'string') {
         const el = byUuid.get(item);
-        if (el) out.push(el);
+        if (!el) continue;
+        if (opts.exportOnly && (el.export === false || groupNoExport)) continue;
+        out.push(el);
       } else if (item && Array.isArray(item.children)) {
-        visit(item.children);
+        visit(item.children, groupNoExport || item.export === false);
       }
     }
   };
-  visit(doc.outliner || []);
+  visit(doc.outliner || [], false);
   return out;
 }
 

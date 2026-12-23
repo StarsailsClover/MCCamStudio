@@ -81,7 +81,7 @@ export function toJavaBlockModel(doc, options = {}) {
   const usedTextures = new Set();
 
   const elements = [];
-  for (const el of outlinerCubes(model)) {
+  for (const el of outlinerCubes(model, { exportOnly: true })) {
     if (!el.export) continue;
     const e = {};
     if (options.cubeName !== false && el.name && el.name !== 'cube') e.name = el.name;

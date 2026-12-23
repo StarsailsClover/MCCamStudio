@@ -40,8 +40,8 @@ export function rayCubes(doc, ray) {
   let best = null;
   const origin = ray.o, dir = ray.d;
   const dlen = Math.hypot(dir[0], dir[1], dir[2]) || 1;
-  for (const { cube, matrix } of entries) {
-    if (cube.visibility === false) continue;
+  for (const { cube, matrix, hidden } of entries) {
+    if (hidden) continue;
     const inv = mat4.invert(matrix);
     if (!inv) continue;
     const lo = transformPoint(inv, origin);

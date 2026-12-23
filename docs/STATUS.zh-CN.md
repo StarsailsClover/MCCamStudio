@@ -399,7 +399,7 @@ Blockbench v5.2.4 官方仓库调研与分阶段路线写在 `docs/MODELSTUDIO.z
 （`mccs:model@1` 文档工厂 / 归一化、box UV、ZYX 旋转、rescale、角点）、`src/model/bbmodel.js`
 （`.bbmodel` 5.0 读写 + 4.x 内联组）、`src/model/javaModel.js`（`java_block` 26.4 默认，含 26.3+
 `shade_direction_override` 与 1.21.11+ 多轴旋转）；`scripts/model-doc-test.mjs` 进 `npm run test:node`（`model-doc`）。
-B1（结构工作区，附件 P0）已落盘（`alpha.66`，见 `docs/STRUCT-EDIT.zh-CN.md` 与下节）；B2（模型工作区，P1）已落盘（`alpha.67`，见文末「十四」与 `docs/MODELSTUDIO.zh-CN.md` 的 B2 落盘说明）；B3（实体骨骼与动画，P2）已落盘（`alpha.68`，见「十五」与 `docs/ENTITY-MODEL.zh-CN.md`）；B4（进阶）也已落盘（`alpha.69`，见「十六」），下一批按 B5 → Blockbench 差异补齐推进。
+B1（结构工作区，附件 P0）已落盘（`alpha.66`，见 `docs/STRUCT-EDIT.zh-CN.md` 与下节）；B2（模型工作区，P1）已落盘（`alpha.67`，见文末「十四」与 `docs/MODELSTUDIO.zh-CN.md` 的 B2 落盘说明）；B3（实体骨骼与动画，P2）已落盘（`alpha.68`，见「十五」与 `docs/ENTITY-MODEL.zh-CN.md`）；B4（进阶）也已落盘（`alpha.69`，见「十六」）；B5-1 组树与变换也已落盘（`alpha.70`，见「十七」），后续按 Blockbench 差异补齐推进。
 
 ## 十三、ModelStudio B1（结构工作区可编辑，已落盘）
 
@@ -437,3 +437,11 @@ B1（结构工作区，附件 P0）已落盘（`alpha.66`，见 `docs/STRUCT-EDI
 - UI（`src/ui/ModelStudio.jsx`）：头部样本下拉与动态分辨率选项；左轨贴图动画（帧数/单帧尺寸/frametime/插值/loop·backwards·back_and_forth·custom/播放暂停/导 mcmeta）；右栏「展示」槽位与 rotation·translation·scale·mirror·重置；立方体镜像 X + UV 也镜像（默认开，同 Blockbench `mirror_uv`）；面 tintindex 选择器与色块；display 只读模式角标与 `focusAll` 重新取景；深链首屏进「模型」并加载。
 - 差异报告：`docs/BLOCKBENCH-PARITY.zh-CN.md` 逐项对照 Blockbench v5.2.4 功能面与行为面（镜像触发/父子层级、display 场景参考与 `fit_to_frame`、mcmeta 帧数推断/插值/逐帧时间、tint 染色属扩展、贴图工具/UV 面板/动画系统差距等），并给出后续优先级。
 - 回归：`model-b4-test` 310 断言、`test:node` 47/47 组、`model:ui` 旧回归、`model:b4-ui` 真实浏览器回归（样本/镜像/tint/4 帧动画/mcmeta 文件上传/exports/display/深链）均通过；`ui:audit`、`ui:assert` 全部合规；截图 `out/model-b4.png`、`out/model-b4-display.png`、`out/model-b4-anim.png`。
+
+## 十七、ModelStudio B5-1（组树与变换，已落盘 `alpha.70`）
+
+- 纯逻辑：新增 `src/model/hierarchy.js`（outliner 树、组/子组增删改、编组、拖放改父子与同层排序防成环、删组连带子树、自包含剪贴板 uuid 重映射与唯一命名）与 `src/model/transformEdit.js`（世界空间多选/组平移、旋转、缩放、枢轴移动，父组旋转逆矩阵换算，锁定节点与锁定组子树跳过；组无 scale）。`transform.js`/`doc.js`/`mesh.js`/`pick.js`/`mirror.js`/`javaModel.js` 接入继承的 visibility/locked/export 标志、`outlinerCubes({exportOnly})`、`buildModelMeshCached`（WeakMap 按 doc 对象缓存，同 doc 多选/拖拽不重建）、`cubesOutline`/`meshBuildStats`；镜像跳过祖先组锁定的立方体。
+- UI（`src/ui/ModelStudio.jsx` + `src/styles.css`）：左轨「大纲」嵌套树（折叠、文件夹/立方体行、显隐/锁定/导出继承开关、组行拖放改父子/排序、拖回根、重命名/origin/rotation/mirror_uv 面板、子组、复制/克隆/删除子树）；互斥三元选择（单 cube / 多选 cube / 单组）；工具栏扩展 移动/旋转/缩放/枢轴工具 + X/Y/Z 轴按钮，画布拖拽旋转（水平 0.5°/px，Shift 15° 吸附）、缩放（1+dx/120，Shift 0.1 吸附，最小 0.05）；金色枢轴手柄 `.model-pivot` 相机平面拖拽；全局快捷键 `Ctrl+C/V/D/G`、Delete、Ctrl+Z/Y 改 ref 稳定监听；多选面板 编组/复制/克隆/粘贴/删除 按钮；`window.__modelHost` 增 selection/rows/selectCubes/toggleCube/selectGroup/patchNode/patchGroup/moveNode/pivotScreen/meshBuilds 等调试钩子。
+- 回归：新增 `scripts/model-b5-test.mjs` 124 断言（注册进 `test-all.mjs` 与 `model:b5-test`）；`scripts/model-b5-ui-check.mjs`（`model:b5-ui`）puppeteer 真鼠标/真键盘回归全过，截图 `out/model-b5.png`；旧 `model:ui`、`model:b4-ui` 重跑通过；`test:node` 48/48 组通过。
+- 限制：无三轴对象 gizmo（工具条选轴 + 拖拽）、无框选/多行拖拽/右键菜单/行内双击改名（右栏改名）、枢轴无点吸附；撤销仍为快照粒度。
+

@@ -101,20 +101,73 @@ export function transformNormal(m, n) {
 export function modelMatrices(doc) {
   const byUuid = new Map((doc.elements || []).map((el) => [el.uuid, el]));
   const out = [];
-  const visit = (list, parent, group, path) => {
+  /* 组与立方体的 visibility / locked / export 沿树继承，条目带有效标志：
+   *   hidden → mesh 不画、pick 不命中；locked → 编辑操作跳过；noExport → Java 导出省略 */
+  const visit = (list, parent, group, path, inh) => {
     for (const item of list || []) {
       if (typeof item === 'string') {
         const el = byUuid.get(item);
         if (!el) continue;
-        out.push({ cube: el, matrix: mat4.mul(parent, elementMatrix(el)), group, path });
+        out.push({
+          cube: el, matrix: mat4.mul(parent, elementMatrix(el)), parentMatrix: parent, group, path,
+          hidden: inh.hidden || el.visibility === false,
+          locked: inh.locked || el.locked === true,
+          noExport: inh.noExport || el.export === false,
+        });
       } else if (item && Array.isArray(item.children)) {
         const m = mat4.mul(parent, groupMatrix(item));
-        visit(item.children, m, item, [...path, item.name || 'group']);
+        const nextInh = {
+          hidden: inh.hidden || item.visibility === false,
+          locked: inh.locked || item.locked === true,
+          noExport: inh.noExport || item.export === false,
+        };
+        visit(item.children, m, item, [...path, item.name || 'group'], nextInh);
       }
     }
   };
-  visit(doc.outliner || [], mat4.ident(), null, []);
+  visit(doc.outliner || [], mat4.ident(), null, [], { hidden: false, locked: false, noExport: false });
   return out;
+}
+
+/* 节点（立方体或组）父链的累积矩阵（不含自身变换）：根节点返回单位阵。 */
+export function parentMatrixOf(doc, uuid) {
+  let found = null;
+  const visit = (list, matrix) => {
+    for (const item of list || []) {
+      if (found) return;
+      if (typeof item === 'string') {
+        if (item === uuid) { found = matrix; return; }
+      } else if (item && Array.isArray(item.children)) {
+        if (item.uuid === uuid) { found = matrix; return; }
+        visit(item.children, mat4.mul(matrix, groupMatrix(item)));
+        if (found) return;
+      }
+    }
+  };
+  visit(doc.outliner || [], mat4.ident());
+  return found || mat4.ident();
+}
+
+/* 节点枢轴点（立方体/组的 origin）在模型空间的坐标：父链矩阵 × origin。 */
+export function worldPivot(doc, { cubeUuid, groupUuid } = {}) {
+  const uuid = cubeUuid || groupUuid;
+  let origin = null;
+  if (cubeUuid) origin = (doc.elements || []).find((e) => e.uuid === cubeUuid)?.origin || null;
+  if (groupUuid) origin = findGroupOriginInList(doc.outliner || [], groupUuid);
+  if (!origin) return null;
+  return transformPoint(parentMatrixOf(doc, uuid), origin);
+}
+
+function findGroupOriginInList(list, target) {
+  for (const item of list || []) {
+    if (typeof item === 'string') continue;
+    if (item && Array.isArray(item.children)) {
+      if (item.uuid === target) return item.origin;
+      const r = findGroupOriginInList(item.children, target);
+      if (r) return r;
+    }
+  }
+  return null;
 }
 
 /* 逆矩阵（奇异返回 null），给拾取用 */
