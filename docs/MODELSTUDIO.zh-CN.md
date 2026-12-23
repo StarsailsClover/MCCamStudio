@@ -1,6 +1,6 @@
 # ModelStudio 锚点：按 Blockbench 官方仓库分阶段补齐建模能力
 
-状态：**B5-3 大纲交互补齐（行内改名 / 右键菜单 / 多选拖放）完成**（`26.2.0-alpha.72`）。写于 2026-12-23，基线 `26.2.0-alpha.65`；Blockbench 源码差异对照见 `docs/BLOCKBENCH-PARITY.zh-CN.md`。
+状态：**B5-4 旋转半圆弧 / 缩放平面手柄 / 中心手柄完成**（`26.2.0-alpha.73`）。写于 2026-12-23，基线 `26.2.0-alpha.65`；Blockbench 源码差异对照见 `docs/BLOCKBENCH-PARITY.zh-CN.md`。
 
 B0 已落地：
 
@@ -343,7 +343,7 @@ MCCamStudio 不打算模仿 Blockbench 的界面，但必须对齐它的**数据
   - 枢轴吸附：拖动金色枢轴点时，若指针投影距任一可见立方体角点 <=10px 自动吸附到该角点（`snapPointNear`），按住 Alt 关闭吸附；`moveSelectionPivot` 仍只移动 origin。
   - 提示与调试：工具栏 tooltip/底部 hint 更新；`window.__modelHost` 新增 `gizmoScreen()`（枢轴屏幕坐标 + 各轴方向/长度/轴向量/每像素世界单位）。
 - **回归**：`scripts/model-b5-test.mjs` 扩到 135 断言（screenSelect 投影/框选/隐藏/角点吸附/组旋转平移后的角点）；新增 `scripts/model-b5-2-ui-check.mjs`（`npm run model:b5-2-ui`）：真鼠标拖 X/Y/Z 手柄验证移动、旋转、缩放与撤销，枢轴角点吸附与 Alt 自由，Ctrl+拖框选实时框/2 立方体选中/不污染撤销栈/空白清空，组选中缩放隐藏手柄，截图 `out/model-b5-2.png`；旧 `model:ui`、`model:b4-ui`、`model:b5-ui` 全过；`test:node` 48/48 组通过。
-- **限制**：手柄是直线箭头而非 Blockbench 的环形旋转弧/平面中心手柄；轴拖屏幕投影近似（强透视下面元位移与指针有轻微偏差）；框选只支持 Ctrl/Cmd 空白拖拽，无套索、无框选内加法；多行拖拽/行内双击改名/右键菜单已在 B5-3 补齐；无完整对象 gizmo 的中心自由平面手柄。
+- **限制（B5-2 当时；B5-4 已补齐旋转半圆弧与缩放平面/中心手柄，见下）**：轴拖屏幕投影近似（强透视下面元位移与指针有轻微偏差）；框选只支持 Ctrl/Cmd 空白拖拽，无套索、无框选内加法；多行拖拽/行内双击改名/右键菜单已在 B5-3 补齐。
 
 ### B5-3 落盘说明（`alpha.72`）
 
@@ -355,6 +355,18 @@ MCCamStudio 不打算模仿 Blockbench 的界面，但必须对齐它的**数据
   - 调试/回归：保留 `model:b5-ui` / `model:b5-2-ui` 旧行为；新增 `model:b5-3-ui`。
 - **回归**：`scripts/model-b5-test.mjs` 扩到 139 断言（moveNodes / moveNodesRelative 批量顺序与移回根级）；新增 `scripts/model-b5-3-ui-check.mjs`（`npm run model:b5-3-ui`）：双击立方体改名 Enter/撤销、Esc 取消、右键立方体重命名、Esc 关菜单保持选择、右键组新建子组/撤销、复制组→根级菜单粘贴→撤销、组双击改名、真实 Ctrl 多选后整体拖入组保持顺序+一次撤销、整体相对排序 after 保持顺序+一次撤销、截图 `out/model-b5-3.png`；旧 `model:ui` / `model:b4-ui` / `model:b5-ui` / `model:b5-2-ui` 全过；`test:node` 48/48 组通过。
 - **限制**：多选只针对立方体（当前选择模型一次只选一个组）；拖拽悬停折叠组不会自动展开、无多行拖拽预览缩略；右键菜单不含镜像/复制为其他格式等次要项，无二级子菜单；贴图行仍是双击进入像素画笔，不支持行内改名；无跨窗口文件拖放。
+
+### B5-4 落盘说明（`alpha.73`）
+
+- **纯逻辑**（`src/model/gizmoMath.js`）：`RING_BASIS` 右手基（e1×e2=axis）、`ringPointsWorld`（传 eye 时取朝向相机一侧半圆弧，对齐 Blockbench `TransformGizmoRotate` 的 `CircleGeometry(..., arc=0.5)` 朝向逻辑；不传 eye 为整圆）、`projectRing`、`intersectRayPlane`、`ringAngleFromRay`（射线与旋转平面求交后按右手基 atan2 得角度）、`wrapAngle`（跨 ±180° 累计）、`centerScaleFactor`（dx-dy / 120，24px≈×1.2，下限 0.05）、`scaleFactorsForPlane`（世界位移沿两轴分量 / 2×baseLen 换算缩放因子）；`SCALE_PLANES` 定义 xy/xz/yz 的轴与法向。
+- **多轴缩放**（`src/model/transformEdit.js`）：新增 `scaleCubesAxes(doc, uuids, factors)`（factors 可数组或 `{x,y,z}`，只缩指定轴、每轴绕盒子中心、锁定的 cube 跳过）与 `scaleSelectionAxes(doc, sel, factors)`（组选中返回原 doc）。
+- **UI（`src/ui/ModelStudio.jsx` + `src/styles.css`）**：
+  - 旋转工具：隐藏线性轴/平面/中心手柄，显示 X/Y/Z 三条朝向相机的半圆弧（各 32 段、半径 `0.98×baseLen`，红/绿/蓝描边 + 16px 透明 hit 弧）；拖拽时每帧用射线与过枢轴、法向为轴的平面求交，累计绕轴角度（Shift 15° 吸附），一次 pointerup 入撤销栈；支持组（`rotateGroup`）与多选。
+  - 缩放工具：线性轴保留；新增 XY/XZ/YZ 三个平面手柄（偏移 0.46×baseLen、半边长 0.125×baseLen 的投影四边形，法向对应轴颜色：YZ 红 / XZ 绿 / XY 蓝）；拖拽时射线与手柄平面求交，按世界位移沿两轴分量同时缩放两轴（Shift 0.1 吸附），一次快照撤销；中心手柄 `.gizmo-center` 屏幕右/上拖拽三轴等比缩放（Shift 0.1，最小 0.05）。
+  - 移动工具：中心手柄 `.gizmo-center` 为相机朝向平面自由平移（射线与过枢轴、法向为 eye−target 的平面求交，Shift 1 单位吸附），保留 X/Y/Z 线性轴与画布 XZ/Shift Y 拖拽。
+  - 层级与调试：`.model-gizmo` z-index 提到 5（高于金色枢轴点），中心手柄可稳定命中且视觉覆盖枢轴点；枢轴点在选择/枢轴工具下仍可拖拽吸附。`__modelHost.gizmoScreen()` 增 `pivot / worldBaseLen / rings[a].points / planes[xy| xz | yz] / center`。
+- **回归**：`scripts/model-b5-test.mjs` 扩到 162 断言（环世界点/半弧朝向相机/投影/射线求交/右手角度/wrapAngle/中心等比/平面双轴因子/多轴缩放跳过锁定与组）；`scripts/model-b5-2-ui-check.mjs` 旋转段改为真实鼠标拖半圆弧（保留其余三轴移动/缩放/框选/吸附断言）；新增 `scripts/model-b5-4-ui-check.mjs`（`npm run model:b5-4-ui`）：真鼠标拖 X 半圆弧旋转/撤销、XY 平面手柄双轴缩放/撤销、中心手柄三轴等比/撤销、移动中心方框相机平面自由移/撤销、旋转/缩放截图 `out/model-b5-4-rotate.png`、`out/model-b5-4-scale.png`；旧 `model:ui` / `model:b4-ui` / `model:b5-ui` / `model:b5-3-ui` 全过；`test:node` 48/48 组通过。
+- **限制**：旋转工具未做 Blockbench 的 E 外圈屏幕空间自由旋转（当前 Euler 增量按 X/Y/Z 轴）；缩放轴手柄仍为 + 方向单箭头，未画 ± 双向；移动中心手柄是相机平面自由移而非世界 XY/XZ/YZ 三平面手柄；平面缩放用世界轴分量换算（组旋转下的立方体缩放仍按本地 from/to，与原有单轴缩放同口径）。
 
 ### B5 · 收口
 
@@ -385,7 +397,7 @@ npm run model:render-test # node scripts/model-render-test.mjs（148 断言）
 npm run model:edit-test   # node scripts/model-edit-test.mjs（124 断言）
 npm run entity:model-test # node scripts/entity-model-test.mjs（705 断言）
 npm run model:b4-test     # 310 断言
-npm run model:b5-test     # 139 断言（组树/多选变换/缓存/屏幕框选/枢轴吸附/批量排序）
+npm run model:b5-test     # 162 断言（组树/多选变换/缓存/屏幕框选/枢轴吸附/批量排序/旋转弧与平面缩放数学）
 npm run test:node         # 48 组，含 model-doc / model-render / model-edit / model-b4 / model-b5 / entity-model
 npm run build
 npm run model:ui          # puppeteer 真鼠标回归 + out/model-studio.png（需先 build）
@@ -393,5 +405,6 @@ npm run model:b4-ui       # B4 浏览器回归 + out/model-b4*.png（需先 buil
 npm run model:b5-ui       # B5 浏览器回归 + out/model-b5.png（需先 build）
 npm run model:b5-2-ui     # B5-2 三轴手柄/框选/吸附回归 + out/model-b5-2.png（需先 build）
 npm run model:b5-3-ui     # B5-3 大纲改名/右键菜单/多选拖放回归 + out/model-b5-3.png（需先 build）
+npm run model:b5-4-ui     # B5-4 旋转弧/缩放平面/中心手柄回归 + out/model-b5-4-*.png（需先 build）
 npm run entity:model-ui   # puppeteer 真鼠标回归 + out/entity-model.png（需先 build）
 ```

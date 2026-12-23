@@ -102,6 +102,34 @@ const dragGizmoAxis = async (axis, px) => {
   return true;
 };
 const cubeByName = (doc, name) => doc.elements.find((e) => e.name === name);
+const dragGizmoRing = async (axis, px) => {
+  const c = await canvasRect();
+  const g = await host('gizmoScreen');
+  const ring = g && g.rings && g.rings[axis];
+  if (!ring || !ring.points || ring.points.length < 5) return false;
+  let bestIdx = Math.floor(ring.points.length / 2), bestD = -1;
+  for (let i = 2; i < ring.points.length - 2; i++) {
+    const p = ring.points[i];
+    let md = 1e9;
+    for (const other of ['x', 'y', 'z']) {
+      if (other === axis || !g.rings[other]) continue;
+      for (const q of g.rings[other].points) md = Math.min(md, Math.hypot(p[0] - q[0], p[1] - q[1]));
+    }
+    if (md > bestD) { bestD = md; bestIdx = i; }
+  }
+  const i2 = bestIdx >= ring.points.length - 2 ? bestIdx - 2 : bestIdx + 2;
+  const p0 = ring.points[bestIdx], p1 = ring.points[i2];
+  const dl = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) || 1;
+  const tx = (p1[0] - p0[0]) / dl, ty = (p1[1] - p0[1]) / dl;
+  const cx = c.x + p0[0], cy = c.y + p0[1];
+  await page.mouse.move(cx, cy);
+  await page.mouse.down();
+  await page.mouse.move(cx + tx * px * 0.5, cy + ty * px * 0.5, { steps: 4 });
+  await page.mouse.move(cx + tx * px, cy + ty * px, { steps: 5 });
+  await page.mouse.up();
+  await sleep(190);
+  return true;
+};
 
 /* ── 0) 初始状态 ── */
 await clickTreeCube('base');
@@ -127,13 +155,15 @@ ok((await selection()).cubes.length === 1 && (await selection()).sel === baseBef
 await undoKey();
 ok(cubeByName(await docSnapshot(), 'base').from.every((v, i) => Math.abs(v - baseBeforeMove.from[i]) < 1e-6), '撤销恢复 X 轴移动');
 
-/* ── 2) 旋转工具 Y 轴手柄 ── */
+/* ── 2) 旋转工具 Y 半圆旋转弧 ── */
 await clickTool('旋转工具');
-ok(await page.$eval('.model-gizmo', (el) => getComputedStyle(el).display !== 'none'), '旋转工具下三轴手柄显示');
+ok(await page.$eval('.model-gizmo', (el) => getComputedStyle(el).display !== 'none'), '旋转工具下旋转手柄显示');
+ok(await page.$$eval('.model-gizmo .gizmo-ring', (els) => els.filter((el) => getComputedStyle(el).display !== 'none').length) === 3, '旋转工具显示 X/Y/Z 3 条半圆旋转弧');
+ok(await page.$eval('.model-gizmo [data-axis="y"]', (el) => getComputedStyle(el).display === 'none'), '旋转工具隐藏线性轴手柄');
 const rotBefore = cubeByName(await docSnapshot(), 'base').rotation.slice();
-await dragGizmoAxis('y', 32);
+await dragGizmoRing('y', 32);
 const rotAfter = cubeByName(await docSnapshot(), 'base').rotation;
-ok(Math.abs(rotAfter[1] - rotBefore[1] - 16) < 1.6, `拖 Y 轴手柄绕 Y 旋转约 16°（实际 Δ=${(rotAfter[1] - rotBefore[1]).toFixed(2)}°）`);
+ok(Math.abs(rotAfter[1] - rotBefore[1]) > 5, `拖 Y 半圆旋转弧绕 Y 旋转 >5°（实际 Δ=${(rotAfter[1] - rotBefore[1]).toFixed(2)}°）`);
 ok(Math.abs(rotAfter[0] - rotBefore[0]) < 1e-6 && Math.abs(rotAfter[2] - rotBefore[2]) < 1e-6, 'Y 轴旋转不改 X/Z 欧拉角');
 await undoKey();
 ok(cubeByName(await docSnapshot(), 'base').rotation.every((v, i) => Math.abs(v - rotBefore[i]) < 1e-6), '撤销恢复旋转');

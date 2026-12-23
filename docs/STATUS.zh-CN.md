@@ -399,7 +399,7 @@ Blockbench v5.2.4 官方仓库调研与分阶段路线写在 `docs/MODELSTUDIO.z
 （`mccs:model@1` 文档工厂 / 归一化、box UV、ZYX 旋转、rescale、角点）、`src/model/bbmodel.js`
 （`.bbmodel` 5.0 读写 + 4.x 内联组）、`src/model/javaModel.js`（`java_block` 26.4 默认，含 26.3+
 `shade_direction_override` 与 1.21.11+ 多轴旋转）；`scripts/model-doc-test.mjs` 进 `npm run test:node`（`model-doc`）。
-B1（结构工作区，附件 P0）已落盘（`alpha.66`，见 `docs/STRUCT-EDIT.zh-CN.md` 与下节）；B2（模型工作区，P1）已落盘（`alpha.67`，见文末「十四」与 `docs/MODELSTUDIO.zh-CN.md` 的 B2 落盘说明）；B3（实体骨骼与动画，P2）已落盘（`alpha.68`，见「十五」与 `docs/ENTITY-MODEL.zh-CN.md`）；B4（进阶）也已落盘（`alpha.69`，见「十六」）；B5-1 组树与变换也已落盘（`alpha.70`，见「十七」）；B5-2 三轴手柄/框选/枢轴吸附已落盘（`alpha.71`，见「十八」）；B5-3 大纲交互补齐已落盘（`alpha.72`，见「十九」），后续按 Blockbench 差异补齐推进。
+B1（结构工作区，附件 P0）已落盘（`alpha.66`，见 `docs/STRUCT-EDIT.zh-CN.md` 与下节）；B2（模型工作区，P1）已落盘（`alpha.67`，见文末「十四」与 `docs/MODELSTUDIO.zh-CN.md` 的 B2 落盘说明）；B3（实体骨骼与动画，P2）已落盘（`alpha.68`，见「十五」与 `docs/ENTITY-MODEL.zh-CN.md`）；B4（进阶）也已落盘（`alpha.69`，见「十六」）；B5-1 组树与变换也已落盘（`alpha.70`，见「十七」）；B5-2 三轴手柄/框选/枢轴吸附已落盘（`alpha.71`，见「十八」）；B5-3 大纲交互补齐已落盘（`alpha.72`，见「十九」）；B5-4 旋转半圆弧/缩放平面/中心手柄已落盘（`alpha.73`，见「二十」），后续按 Blockbench 差异补齐推进。
 
 ## 十三、ModelStudio B1（结构工作区可编辑，已落盘）
 
@@ -458,4 +458,11 @@ B1（结构工作区，附件 P0）已落盘（`alpha.66`，见 `docs/STRUCT-EDI
 - UI（`src/ui/ModelStudio.jsx` + `src/styles.css`）：大纲组/立方体名双击进入 `InlineRename`（自动聚焦全选，Enter/失焦提交、Esc 取消不冒泡、锁定守卫、可撤销）；组/立方体/根级右键菜单 `.model-ctxmenu` + 背景遮罩（重命名/新建子组/复制/克隆/折叠/删除；根级新建/粘贴；Esc 捕获关闭不清选择；菜单坐标 clamp）；多选立方体整体拖放（拖动多选任一立方体行按 outliner 顺序整批移动，进入组 / 相对 before-after / 根级一次快照撤销，禁止自身后代与锁定目标，`draggable` 用有效 locked）。
 - 回归：`model-b5-test` 139 断言；新增 `scripts/model-b5-3-ui-check.mjs`（`npm run model:b5-3-ui`）真鼠标双击/右键/多选拖放/撤销/截图 `out/model-b5-3.png` 全过；旧 `model:ui`、`model:b4-ui`、`model:b5-ui`、`model:b5-2-ui` 全过；`test:node` 48/48 通过。
 - 限制：多选只支持立方体；拖拽悬停折叠组不自动展开、无多行拖拽缩略；右键无二级子菜单；贴图行不支持行内改名。
+
+## 二十、ModelStudio B5-4（旋转半圆弧 / 缩放平面 / 中心手柄，已落盘 `alpha.73`）
+
+- 纯逻辑新增 `src/model/gizmoMath.js`：右手环基 `RING_BASIS`、朝向相机半圆弧 `ringPointsWorld(eye)`（对齐 Blockbench `TransformGizmoRotate` 的 `CircleGeometry arc=0.5` 朝向逻辑）、`projectRing`、`intersectRayPlane`、`ringAngleFromRay`、`wrapAngle`、`centerScaleFactor`、`scaleFactorsForPlane`、`SCALE_PLANES`；`transformEdit.js` 新增 `scaleCubesAxes` / `scaleSelectionAxes` 多轴缩放（只缩指定轴、锁定跳过、组不缩放）。
+- UI（`src/ui/ModelStudio.jsx` + `src/styles.css`）：旋转工具显示 X/Y/Z 3 条朝相机半圆弧（32 段、16px 透明 hit 弧），拖弧射线与旋转平面求交累计绕轴角度（Shift 15°）；缩放工具新增 XY/XZ/YZ 平面手柄（投影四边形，拖拽按射线平面交点世界位移同时缩放两轴，Shift 0.1）+ 中心手柄三轴等比；移动工具中心手柄相机朝向平面自由平移；`.model-gizmo` z-index 5 高于金色枢轴点，`__modelHost.gizmoScreen()` 增 rings/planes/center/pivot/worldBaseLen。
+- 回归：`model-b5-test` 162 断言；`model-b5-2-ui` 旋转段升级为真鼠标拖半圆弧；新增 `scripts/model-b5-4-ui-check.mjs`（`npm run model:b5-4-ui`）验证旋转弧/撤销、XY 平面双轴缩放/撤销、中心等比/撤销、移动中心平面/撤销，截图 `out/model-b5-4-rotate.png`、`out/model-b5-4-scale.png`；旧 `model:ui`、`model:b4-ui`、`model:b5-ui`、`model:b5-3-ui` 全过；`test:node` 48/48 通过。
+- 限制：无旋转 E 外圈屏幕自由旋转；缩放轴柄仍单侧 +；移动中心为相机平面非世界三平面；平面缩放按世界轴分量换算（组旋转下仍按本地 from/to，同原单轴口径）。
 

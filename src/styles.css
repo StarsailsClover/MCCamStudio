@@ -1315,7 +1315,7 @@ input[type="range"]:hover::-webkit-slider-thumb { background: #e6e6e6; }
 
 /* B5-2：三轴手柄 + 框选矩形 */
 .model-gizmo {
-  position: absolute; inset: 0; width: 100%; height: 100%; z-index: 3;
+  position: absolute; inset: 0; width: 100%; height: 100%; z-index: 5;
   pointer-events: none; overflow: visible; user-select: none;
 }
 .model-gizmo .gizmo-line { stroke-width: 2; stroke-linecap: round; pointer-events: none; filter: drop-shadow(0 0 2px #000a); }
@@ -1335,8 +1335,34 @@ input[type="range"]:hover::-webkit-slider-thumb { background: #e6e6e6; }
 .model-gizmo .gizmo-z .gizmo-line { stroke: #5b86ef; }
 .model-gizmo .gizmo-z .gizmo-head, .model-gizmo .gizmo-z .gizmo-label { fill: #789cff; }
 .model-gizmo .gizmo-axis:hover .gizmo-line { stroke-width: 3; }
+/* B5-4：旋转半圆弧 / 缩放平面手柄 / 中心手柄 */
+.model-gizmo .gizmo-ring-line {
+  fill: none; stroke-width: 2; stroke-linecap: round; pointer-events: none;
+  filter: drop-shadow(0 0 2px #000a);
+}
+.model-gizmo .gizmo-ring-hit { fill: none; stroke: transparent; stroke-width: 16; pointer-events: stroke; cursor: grab; }
+.model-gizmo .gizmo-x .gizmo-ring-line { stroke: #ff7070; }
+.model-gizmo .gizmo-y .gizmo-ring-line { stroke: #78d67d; }
+.model-gizmo .gizmo-z .gizmo-ring-line { stroke: #789cff; }
+.model-gizmo .gizmo-ring:hover .gizmo-ring-line { stroke-width: 3; }
+.model-gizmo .gizmo-plane-fill {
+  stroke-width: 1.2; pointer-events: all; cursor: grab; opacity: .9;
+  filter: drop-shadow(0 0 1.5px #0009);
+}
+.model-gizmo .gizmo-plane-yz .gizmo-plane-fill { fill: #ff707047; stroke: #ff7070; }
+.model-gizmo .gizmo-plane-xz .gizmo-plane-fill { fill: #78d67d47; stroke: #78d67d; }
+.model-gizmo .gizmo-plane-xy .gizmo-plane-fill { fill: #789cff47; stroke: #789cff; }
+.model-gizmo .gizmo-plane:hover .gizmo-plane-fill { opacity: 1; stroke-width: 2; }
+.model-gizmo .gizmo-center-hit { fill: transparent; pointer-events: all; }
+.model-gizmo .gizmo-center-move .gizmo-center-hit { cursor: move; }
+.model-gizmo .gizmo-center-scale .gizmo-center-hit { cursor: nwse-resize; }
+.model-gizmo .gizmo-center-box {
+  pointer-events: none; fill: #f5f7fa; fill-opacity: .82; stroke: #101318; stroke-width: 1.2;
+  filter: drop-shadow(0 0 2px #000a);
+}
+.model-gizmo .gizmo-center:hover .gizmo-center-box { fill: #fff; stroke-width: 2; }
 .model-marquee {
-  position: absolute; z-index: 5; pointer-events: none; border: 1px solid #7fb2ff;
+  position: absolute; z-index: 6; pointer-events: none; border: 1px solid #7fb2ff;
   background: #5f8cff33; box-shadow: 0 0 0 1px #0006;
 }
 .model-multilist {

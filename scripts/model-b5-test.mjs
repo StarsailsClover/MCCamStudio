@@ -18,7 +18,7 @@ import {
 } from '../src/model/hierarchy.js';
 import {
   translateCubes, rotateCubes, scaleCubes, moveCubesOrigin, rotateGroup, translateGroupOrigin,
-  selectionPivotWorld, translateSelection, rotateSelection, scaleSelection, moveSelectionPivot,
+  selectionPivotWorld, translateSelection, rotateSelection, scaleSelection, scaleSelectionAxes, moveSelectionPivot,
 } from '../src/model/transformEdit.js';
 import { buildModelMesh, buildModelMeshCached, meshBuildStats, cubesOutline, modelBounds } from '../src/model/mesh.js';
 import { modelMatrices as modelMatricesForTest } from '../src/model/transform.js';
@@ -27,6 +27,10 @@ import { toJavaBlockModel } from '../src/model/javaModel.js';
 import { toBBModel, parseBBModel } from '../src/model/bbmodel.js';
 import { mirrorModelCube } from '../src/model/mirror.js';
 import { projectWorld, cubeScreenRect, marqueeSelectCubes, snapPointNear, snapCornerCandidates } from '../src/model/screenSelect.js';
+import {
+  RING_BASIS, SCALE_PLANES, ringPointsWorld, projectRing, intersectRayPlane, ringAngleFromRay, wrapAngle,
+  centerScaleFactor, scaleFactorsForPlane,
+} from '../src/model/gizmoMath.js';
 
 let n = 0;
 const ok = (cond, msg) => { assert.ok(cond, msg); n++; };
@@ -406,6 +410,57 @@ function baseDoc() {
   const translated = translateSelection(rot, { groupUuid: gr.uuid }, [1, 0, 0]);
   const cs = snapCornerCandidates(translated, info, 100, 100);
   ok(cs.length === 8 && cs.some((c) => Math.abs(c.point[0] - 1) < 1e-4), '组旋转 + 平移后吸附候选角点按最终世界矩阵变化');
+}
+
+/* ── B5-4：旋转半圆弧 / 平面缩放 / 中心手柄数学 ── */
+{
+  const vpId = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  const info = { vp: vpId };
+  const rw = ringPointsWorld([0, 0, 0], 'z', 2, { segments: 64 });
+  eq(rw.length, 65, '整圆环 64 段给 65 点（首尾闭合）');
+  ok(rw.every((p) => Math.abs(Math.hypot(p[0], p[1], p[2]) - 2) < 1e-6 && Math.abs(p[2]) < 1e-6), 'Z 整圆环半径 2 且全部在 XY 平面');
+  ok(Math.hypot(rw[0][0] - 2, rw[0][1]) < 1e-6 && Math.hypot(rw[64][0] - 2, rw[64][1]) < 1e-6, '整圆首尾点重合');
+  const eye = [5, 3, 4];
+  const arcY = ringPointsWorld([0, 0, 0], 'y', 1.5, { eye, segments: 16 });
+  eq(arcY.length, 17, '朝向相机的半圆弧 16 段给 17 点');
+  ok(arcY.every((p) => Math.abs(Math.hypot(p[0], p[1], p[2]) - 1.5) < 1e-6 && Math.abs(p[1]) < 1e-6), 'Y 半圆弧半径 1.5 且在 XZ 平面');
+  const midY = arcY[8], eyeXZ = [eye[0], 0, eye[2]];
+  const cosMid = (midY[0] * eyeXZ[0] + midY[2] * eyeXZ[2]) / (1.5 * Math.hypot(eyeXZ[0], eyeXZ[2]));
+  ok(cosMid > 0.999, '半圆弧中点朝向相机在环平面上的投影（Blockbench arc=0.5）');
+  const pr = projectRing([0, 0, 0], 'z', 0.5, info, 100, 100, { segments: 64 });
+  ok(pr.front && pr.points.length === 65, 'projectRing 返回正面投影点');
+  const xs = pr.points.map((q) => q[0]);
+  ok(Math.abs(Math.min(...xs) - 25) < 0.3 && Math.abs(Math.max(...xs) - 75) < 0.3, '单位 VP 下半径 0.5 的环投影到屏幕 [25,75]');
+  const hit = intersectRayPlane({ o: [0, 0, 5], d: [0, 0, -1] }, [0, 0, 0], [0, 0, 1]);
+  ok(hit && Math.hypot(hit[0], hit[1], hit[2]) < 1e-6, '射线与平面求交命中 [0,0,0]');
+  ok(intersectRayPlane({ o: [0, 0, 5], d: [1, 0, 0] }, [0, 0, 0], [0, 0, 1]) === null, '射线平行平面返回 null');
+  const a0 = ringAngleFromRay({ o: [2, 0, 5], d: [0, 0, -1] }, [0, 0, 0], 'z');
+  const a90 = ringAngleFromRay({ o: [0, 2, 5], d: [0, 0, -1] }, [0, 0, 0], 'z');
+  ok(Math.abs(a0) < 1e-6 && Math.abs(a90 - Math.PI / 2) < 1e-6, 'ringAngleFromRay 按右手基给出 0 / 90°');
+  ok(Math.abs(wrapAngle((10 - 350) * Math.PI / 180) - 20 * Math.PI / 180) < 1e-6, 'wrapAngle 跨 0° 归一到 +20°');
+  eq(Object.keys(RING_BASIS), ['x', 'y', 'z'], '三轴环右手基齐全');
+  const axisDot = (axis) => {
+    const [e1, e2] = RING_BASIS[axis], a = axis === 'x' ? [1, 0, 0] : axis === 'y' ? [0, 1, 0] : [0, 0, 1];
+    return (e1[1] * e2[2] - e1[2] * e2[1]) * a[0] + (e1[2] * e2[0] - e1[0] * e2[2]) * a[1] + (e1[0] * e2[1] - e1[1] * e2[0]) * a[2];
+  };
+  ok(['x', 'y', 'z'].every((a) => Math.abs(axisDot(a) - 1) < 1e-6), 'RING_BASIS 满足 e1×e2=axis（右手正角度）');
+  eq(Object.keys(SCALE_PLANES).sort(), ['xy', 'xz', 'yz'], '三组缩放平面手柄齐全');
+  ok(Math.abs(centerScaleFactor(24, 0) - 1.2) < 1e-6 && Math.abs(centerScaleFactor(0, -24) - 1.2) < 1e-6, '中心等比：右/上拖 24px → ×1.2');
+  eq(centerScaleFactor(-1000, 0), 0.05, '中心等比下限 0.05');
+  const pf = scaleFactorsForPlane([3, 4, 99], ['x', 'y'], 10);
+  ok(Math.abs(pf.x - 1.15) < 1e-6 && Math.abs(pf.y - 1.2) < 1e-6 && pf.z === undefined, '平面缩放只换算该平面两轴');
+
+  /* 多轴缩放纯逻辑：只缩指定两轴、跳过锁定、组不缩放 */
+  const { doc, A, B } = baseDoc();
+  const sc = scaleSelectionAxes(doc, { cubeUuids: [A] }, { x: 2, y: 1.5 });
+  const scA = sc.elements.find((e) => e.uuid === A);
+  ok(Math.abs((scA.to[0] - scA.from[0]) - 8) < 1e-6 && Math.abs((scA.to[1] - scA.from[1]) - 6) < 1e-6, 'scaleSelectionAxes 同时缩放 X/Y 两轴尺寸');
+  ok(Math.abs((scA.to[2] - scA.from[2]) - 4) < 1e-6, 'scaleSelectionAxes 不改未指定 Z 轴');
+  eq(scaleSelectionAxes(sc, { cubeUuids: [A] }, { x: 1, y: 1, z: 1 }), sc, '全 1 因子返回原 doc');
+  const locked = patchNode(sc, B, { locked: true });
+  eq(scaleSelectionAxes(locked, { cubeUuids: [B] }, { x: 2, y: 2 }), locked, '锁定立方体多轴缩放被跳过');
+  const gr = groupCubes(doc, [A]);
+  eq(scaleSelectionAxes(gr.doc, { groupUuid: gr.uuid }, { x: 2, y: 2 }), gr.doc, '组选中多轴缩放返回原 doc（组无 scale）');
 }
 
 console.log(`model-b5-test: ${n} assertions OK`);

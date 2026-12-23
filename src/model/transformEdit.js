@@ -90,6 +90,34 @@ export function scaleCubes(doc, uuids, axis, factor) {
   return changed ? { ...doc, elements } : doc;
 }
 
+/* 多轴缩放：factors 可为 [fx,fy,fz] 或 {x,y,z}，缺省轴不变；每轴绕自身盒子中心缩放 */
+export function scaleCubesAxes(doc, uuids, factors) {
+  const raw = (a) => {
+    const v = Array.isArray(factors) ? factors[a] : factors ? factors['xyz'[a]] : undefined;
+    const n = Number(v);
+    return Number.isFinite(n) && n > 0 ? Math.max(0.05, n) : 1;
+  };
+  const fs = [raw(0), raw(1), raw(2)];
+  if (fs.every((f) => f === 1)) return doc;
+  const ids = new Set(uuids || []);
+  if (!ids.size) return doc;
+  const locked = lockedSet(doc);
+  let changed = false;
+  const elements = (doc.elements || []).map((el) => {
+    if (!ids.has(el.uuid) || locked.has(el.uuid)) return el;
+    const from = el.from.slice(), to = el.to.slice();
+    for (let a = 0; a < 3; a++) {
+      if (fs[a] === 1) continue;
+      const c = (from[a] + to[a]) / 2;
+      const h = ((to[a] - from[a]) / 2) * fs[a];
+      from[a] = r6(c - h); to[a] = r6(c + h);
+    }
+    changed = true;
+    return normalizeCube({ ...el, from, to });
+  });
+  return changed ? { ...doc, elements } : doc;
+}
+
 /* 枢轴工具：移动选中立方体的 origin */
 export function moveCubesOrigin(doc, uuids, worldDelta) {
   const ids = new Set(uuids || []);
@@ -143,6 +171,10 @@ export function rotateSelection(doc, sel, axis, deltaDeg) {
 export function scaleSelection(doc, sel, axis, factor) {
   if (sel.groupUuid) return doc; // Blockbench 组也没有 scale；组缩放不做伪变换
   return scaleCubes(doc, sel.cubeUuids || [], axis, factor);
+}
+export function scaleSelectionAxes(doc, sel, factors) {
+  if (sel.groupUuid) return doc;
+  return scaleCubesAxes(doc, sel.cubeUuids || [], factors);
 }
 export function moveSelectionPivot(doc, sel, worldDelta) {
   if (sel.groupUuid) return translateGroupOrigin(doc, sel.groupUuid, worldDelta);
