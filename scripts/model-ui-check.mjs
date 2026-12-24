@@ -82,7 +82,7 @@ await sleep(120);
 ok((await page.evaluate(() => window.__modelHost.sel())) === crystalUuid, '左键点晶体中心 → 选中 crystal');
 const faceAfterClick = await page.evaluate(() => window.__modelHost.face());
 ok(['north', 'east', 'south', 'west', 'up', 'down'].includes(faceAfterClick), `点选同时选中面（${faceAfterClick}）`);
-ok((await page.$eval('.model-edit .model-inp', (el) => el.value)) === 'crystal', '右贴面板切到 crystal 属性');
+ok((await page.$eval('.model-edit input[title="立方体名字"]', (el) => el.value)) === 'crystal', '右贴面板切到 crystal 属性');
 
 /* ── 3) 移动工具拖拽（真鼠标）+ 撤销 ── */
 await page.evaluate(() => window.__modelHost.setTool('move'));

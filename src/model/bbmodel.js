@@ -21,6 +21,7 @@ import {
   newUuid,
 } from './doc.js';
 import { exportDisplay } from './display.js';
+import { isDefaultItemDefinition } from './packConfig.js';
 
 export const BBMODEL_FORMAT_VERSION = '5.0';
 
@@ -125,6 +126,9 @@ export function parseBBModel(input) {
     ambientocclusion: json.ambientocclusion !== false,
     java_block_version: typeof json.java_block_version === 'string' ? json.java_block_version : '26.4',
     display: json.display && typeof json.display === 'object' ? json.display : {},
+    /* B8：MCCS 扩展放在顶层 mccs（Blockbench 忽略未知键；旧文件没有 → 默认空配置） */
+    blockstate: (json.mccs && typeof json.mccs === 'object' ? json.mccs.blockstate : null) ?? json.blockstate,
+    item_definition: (json.mccs && typeof json.mccs === 'object' ? json.mccs.item_definition : null) ?? json.item_definition,
     textures,
     elements,
     outliner,
@@ -275,6 +279,11 @@ export function toBBModel(doc, options = {}) {
   if (model.parent) out.parent = model.parent;
   if (model.credit) out.credit = model.credit;
   if (model.ambientocclusion === false) out.ambientocclusion = false;
+  /* B8：只有显式配置了方块状态变体或物品覆盖时才写 mccs，旧工程导出保持逐字节不变 */
+  const mccs = {};
+  if (model.blockstate && model.blockstate.variants.length) mccs.blockstate = model.blockstate;
+  if (!isDefaultItemDefinition(model.item_definition)) mccs.item_definition = model.item_definition;
+  if (Object.keys(mccs).length) out.mccs = mccs;
   return out;
 }
 

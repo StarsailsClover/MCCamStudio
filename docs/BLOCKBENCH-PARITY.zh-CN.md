@@ -15,6 +15,7 @@
 | Outliner / 组 | 组 / 嵌套组 / 组变换 / 镜像组 / 锁定 / 导出开关 | 文档与网格支持组；ModelStudio 左轨只列扁平立方体，无组树 | 数据支持，UI 缺口 |
 | Display 展示 | 10 槽位、原版预设、各槽位场景参考物（僵尸、盔甲架、展示框、书架…）、GUI 正交视图与 `fit_to_frame`、枢轴字段 | B6（`alpha.80`，UV 修复 `alpha.81`）：五套原版预设 + 当前/全部槽应用、十槽场景相机与 display_area、GUI 正交 + ±3.2001 裁切 + 16×16 框 + fit_to_frame、rotation_pivot/scale_pivot UI、按 `display_references.ts`/PreviewModel 重建的玩家/盔甲架/监视器/地面块/展示框/花盆/货架参考（含 item_frame、missing 占位） + 物品栏/HUD overlay、第一人称焦距自适应 | **预览场景基本对齐**；参考物变体（zombie/fox/armor_stand_small/alex）与 GUI front 光照/2D 参考精确位置仍缺 |
 | tintindex | 面属性 `tint`；3D 预览不按 tint 染色 | 面属性 `tint` + 8 色预设分层染色预览 | **数据对齐 + 预览扩展** |
+| 块状态与物品模型定义 | 资源包导出 blockstates variants / 26.4 item model definitions，支持多模型引用、weighted 随机变体、parent 模型 | B8（`alpha.84`）：显式 blockstate variants（多 key、weighted 数组、x/y、uvlock、self/短名/命名空间引用与告警）、parent 字段/预设/告警、item `minecraft:model` ↔ `range_dispatch` 十种 property 的专属字段与阈值项 | **数据与配置 UI 对齐**；无多模型文件编辑/几何继承，未做 condition/select/composite/special |
 | 贴图绘制 | 铅笔/笔刷/橡皮/油漆桶/渐变/模糊/抖动/选区/移动/旋转/取色 | B7（`alpha.83`）：1px 铅笔（Bresenham 连续笔触）、橡皮、4 邻接油漆桶（含橡皮桶）、吸管取任意色、任意 hex 色板、上传 PNG、原版方块图集取图、一笔一步撤销 | **核心像素工具对齐**；尺寸/不透明度/柔和笔刷、渐变/模糊/抖动/选区/图层/贴图变换仍缺 |
 | 贴图帧动画（mcmeta） | 读写 `frametime / interpolate / frames / width / height`，flipbook 预览 + 帧时间条 | 读写、自动识别竖条帧、循环/倒放/往返/自定义、播放/暂停、`index:time` 时间加权、插值混合预览、导出 `.png.mcmeta`；B7 起左轨时间条按 `steps(ticks)` 显示缩略图与播放头，可点击/拖动定位预览帧并自动暂停 | **字段对齐 + 时间条预览**；无 flipbook 帧重排/复制/删除/改尺寸编辑器（见 §3.3） |
 | 实体骨骼 / 动画 | 骨架、关键帧、动画控制器、Molang 表达式、声音/粒子/指令关键帧、贝塞尔手柄曲线编辑 | EntityStudio：组=骨骼、三通道关键帧、linear/step/catmullrom/bezier、loop 四态、时间线增删改 | 覆盖核心三通道，系统能力是子集 |
@@ -63,7 +64,7 @@
 
 - Blockbench 有开始页、模板、最近工程、多标签页、多工程并排、Merging、主题/语言/快捷键设置、插件与脚本 API。
 - MCCamStudio 是单工程工作区：没做多工程/标签页/开始页/插件系统/自定义快捷键（插件与界面壳不在本轮美术台范围，界面归 UI 线）。
-- 格式面：只支持 Java 系（`.bbmodel` / Java 方块 JSON / 资源包 / MCSE 实体包），没有 Bedrock（含 Molang/几何）、OptiFine JEM、皮肤、glTF/OBJ/FBX/STL/Collada 导入导出，也没有 item overrides、parent 模型链的 UI 管理、26.x `gui_light` / `front_gui_light` 开关（读入基本保留，未暴露编辑）。
+- 格式面：只支持 Java 系（`.bbmodel` / Java 方块 JSON / 资源包 / MCSE 实体包），没有 Bedrock（含 Molang/几何）、OptiFine JEM、皮肤、glTF/OBJ/FBX/STL/Collada 导入导出。B8（`alpha.84`）已支持 blockstate 单 key weighted variants / 旋转 / uvlock、parent 字段管理与 26.4 `range_dispatch` 物品定义；未做 `condition` / `select` / `composite` / `special` 物品模型类型、parent 几何继承、多模型文档管理，也没有 26.x `gui_light` / `front_gui_light` 开关（读入基本保留，未暴露编辑）。
 
 ## 3. 行为面差异（同一输入下的具体差别）
 
@@ -140,7 +141,7 @@
 1. **ModelStudio 组树与变换手柄**（P1，B5-1 `alpha.70` / B5-2 `alpha.71` / B5-3 `alpha.72` / B5-4 `alpha.73` / B5-5 `alpha.74` / B5-6 `alpha.75` / B5-7 `alpha.76` / B5-8 `alpha.77` / B5-9 `alpha.78` / B5-10 `alpha.79`）：组树/拖放/显隐/锁定/导出、多选变换、旋转/缩放/枢轴拖拽、复制粘贴/克隆、三轴直线箭头手柄、Ctrl+拖框选、枢轴角点吸附、行内双击改名、右键菜单、多选整体拖放、旋转半圆弧、缩放平面手柄与中心等比/移动中心平面、自由套索与框选 add/subtract、拖拽悬停折叠组 500ms 自动展开、大纲多组选择与多组变换/剪贴板/删除、旋转外圈 E 自由旋转、缩放 ± 双向轴柄、框选/套索按组选择、组+立方体混合选择（变换/剪贴板/删除/面板）均已具备；剩余：轴拖投影近似、混合选择下组无 scale（对齐 Blockbench 组伪变换模型）。
 2. **Display 预设与场景参考**（P1，B6 `alpha.80`，参考物 UV 修复 `alpha.81` **完成**）：五套原版预设（按 `display_mode.js:125-281` 精确数值）、当前/全部槽应用、十槽 Blockbench 场景相机/display_area（`display_mode.js:1040-1160`、`display_references.ts`）、GUI 正交 + ±3.2001 裁切 + fit_to_frame、rotation_pivot/scale_pivot UI 与通道重置、玩家/盔甲架/监视器/地面块/展示框/花盆/货架参考（`alpha.81` 起 `displayReferenceDefs.js` 原样移植 `display_references.ts` 元素、`displayReferences.js` 按 PreviewModel/refModel 的 pos 中心/origin 枢轴/反转 UV 端点/面旋转与 `texture.vert.glsl` 光照公式建网格；玩家/盔甲架沿用原版贴图，frame=missing 方块+item_frame，frame_invisible=missing 方块，花盆/货架用 `public/entity/ref/*`）+ GUI 物品栏/HUD overlay、焦距 45 / 第一人称最优焦距；剩余变体参考（zombie/fox/armor_stand_small/alex）与货架克隆槽。
 3. **UV 面板与贴图工具**（P1，B7 `alpha.83` **完成核心**）：UV 面板拖矩形移动/8 边角手柄缩放、反转 UV/texel 对齐/夹紧/一步撤销；橡皮、油漆桶（4 邻接 + 擦除桶）、吸管任意色、任意 hex；帧时间条按 ticks 权重显示缩略图、拖动/点击定位并暂停；剩余扩展见 §7。
-4. **块状态变体与多模型引用**（P2）：多 variants/weighted、parent 模型链、item overrides；当前 blockstate 只有 none/facing4。
+4. **块状态变体与多模型引用**（P2，B8 `alpha.84` **完成核心**）：blockstate 多 key/单 key weighted 数组、weight/x/y/uvlock、model 引用解析、default/facing4/random 预设、重复键/非法值告警；parent 字段 + 16 个原版预设 + 同包引用/自指告警；26.4 item definition 的 `minecraft:model` ↔ `range_dispatch`（damage/count/cooldown/time/compass/crossbow/pull/use_duration/use_cycle/bundle/fullness/custom_model_data 与各自专属字段、threshold 排序、scale/fallback）；剩余：多额外模型文件编辑、parent 几何继承、condition/select/composite/special 物品模型类型。
 5. **动画补齐**（P2）：时间线框选/复制粘贴/曲线视图，声音/粒子/指令关键帧，动画控制器字段透传（不解释 Molang）。
 6. **明确不做**（与 `docs/MODELSTUDIO.zh-CN.md` §6 一致）：mesh/IK/蒙皮、Molang 求值、Bedrock/OptiFine/glTF/OBJ、皮肤/PBR、插件系统、界面外壳复刻。
 
@@ -175,3 +176,12 @@
 - UI：右栏面面板新增 UV 面板：按 `uv_width×uv_height` 等比显示选中面贴图，叠加当前面 UV 矩形（含反转 UV、3px 门条等窄矩形）与 8 个边/角手柄；拖矩形整体平移、拖边/角改端点（物理 min/max 对应反转端点，texel 对齐、夹 [0,uvW]×[0,uvH]）；pointerdown 记录 startDoc，首次移动入撤销栈、移动中用 startDoc 计算并 `snapshot:false` 实时预览、松手结束；Box UV 立方体禁用并提示。绘制面板新增铅笔/橡皮/油漆桶/吸管四工具、任意 hex 输入与当前 hex 显示；铅笔/橡皮拖动用 Bresenham 补点，右键/Shift+左键作为铅笔擦除或油漆桶清除，一笔一步撤销；吸管从 canvas ImageData 取像素色（透明像素不改色）。左轨贴图动画面板在 frametime/顺序下新增帧时间条：按 `steps` 的 ticks 权重渲染逐帧缩略图格（`FrameThumb` 从竖/横排 strip 精确裁帧）、高亮当前步、`model-animline` 播放头；点击/拖动时间条按比例 seek 并暂停，播放按钮恢复；`__modelHost` 新增 `paintState/uvState/seekAnim/animView` 调试入口。
 - 回归：`scripts/model-b7-test.mjs` 55 断言（笔触/橡皮/油漆桶连通与对角不连通/吸管/UV 反转端点/移动夹紧/缩放夹紧/帧步进与 seek 回绕）；新增 `scripts/model-b7-ui-check.mjs`（`npm run model:b7-ui`）真鼠标/真指针验证门 16×32 UV 面板比例与 8 手柄、整体平移 +2/+2、反转 UV 拖 w 改 min 端点、正 UV SE 缩放 +1U/+2V、越界夹紧 [0,0,16,32]、各步单次撤销/重做、任意 hex 输入、快速拖拽补点、橡皮、油漆桶连通边界、吸管取色与透明不改色、四帧时间条缩略图颜色、62%→帧 2/12%→帧 0、自动暂停、播放头位置、画布帧变化与播放恢复；截图 `out/model-b7-uv.png` / `out/model-b7-paint.png` / `out/model-b7-frames.png`。
 - 仍未覆盖（诚实边界）：UV 面板只编辑当前选中单面（无多面 UV 同时选择/编辑、无 Box UV 偏移拖、无逐顶点 UV/UV 复制粘贴/自动展开）；画笔无尺寸/不透明度/softness/流量/渐变/模糊/抖动/选区/图层；帧时间条只做预览 scrub，不含 Blockbench flipbook 编辑器的帧重排/复制/删除/改尺寸与逐帧时间编辑。
+
+
+## 8. `alpha.84` B8：块状态变体与多模型引用
+
+- 源码口径核对：26.4 资源包用 `blockstates/<name>.json` 的 `variants` 描述方块外观（单 key 可写模型数组按 `weight` 随机，条目支持 `model` / `weight` / `x` / `y` / `uvlock`；多 key 对应属性组合）；用 `items/<name>.json` 的 `model` 描述物品模型，旧版 `overrides` 在 1.21.4+ 被 `minecraft:range_dispatch` 等模型类型替代（按 `property` 数值阈值匹配 `entries[].threshold` 与 `model`，带属性专属字段和 `fallback`）。
+- 纯逻辑：新增 `src/model/packConfig.js`，覆盖 blockstate 配置归一化/导出/预设/告警、item definition 归一化/导出/告警、model/parent 引用解析、pack 级同包引用检查；默认配置仍输出旧 `none`/`facing4` 与 `minecraft:model`，不破坏旧往返。
+- UI：右栏「工程」新增父模型输入（datalist 16 个原版父模型 + 解析提示 + 清除）、方块状态区（预设、变体键、模型条目、weight/x/y/uvlock、增删与语法告警）、物品模型区（`model` / `range_dispatch`、10 种 property 专属字段、scale/fallback、阈值条目增删排序与告警）。
+- 回归：`scripts/model-b8-test.mjs` 119 断言；`scripts/model-b8-ui-check.mjs` 真实键鼠 DOM 回归通过，截图 `out/model-b8-blockstate.png` / `out/model-b8-item.png`；`test:node` 51/51 组通过，旧 14 个 ModelStudio 浏览器回归全通过。
+- 差异仍存：Blockbench 可同时打开/编辑多个模型工程并在同一资源包里处理多模型引用与父模型继承；MCCamStudio 当前只编辑一份 ModelDoc 的配置，外部模型引用只做解析/导出/告警，不解析 parent 几何、不创建附加模型文件；物品模型只覆盖 `range_dispatch`，未实现 `condition` / `select` / `composite` / `special`。

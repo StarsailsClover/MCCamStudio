@@ -16,6 +16,12 @@ import { toJavaBlockModel } from './javaModel.js';
 import { toBBModel } from './bbmodel.js';
 import { outlinerCubes } from './doc.js';
 import { textureMcmeta } from './texAnim.js';
+import {
+  exportBlockstate, exportItemDefinition, normalizeBlockstateConfig, normalizeItemDefinition,
+  packConfigWarnings,
+} from './packConfig.js';
+
+export { exportBlockstate, exportItemDefinition };
 
 const enc = new TextEncoder();
 const PNG_SIG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
@@ -70,21 +76,7 @@ export function exportModelJson(doc, opts = {}) {
   return { model, texFiles };
 }
 
-export function exportItemDefinition(name, ns, kind) {
-  return { model: { type: 'minecraft:model', model: `${ns}:${kind}/${name}` } };
-}
-
-/* rotations: 'none' | 'facing4'（facing=north/east/south/west 配 y=0/90/180/270） */
-export function exportBlockstate(name, ns, rotations = 'none') {
-  if (rotations === 'facing4') {
-    const variants = {};
-    ['north', 'east', 'south', 'west'].forEach((dir, i) => {
-      variants[`facing=${dir}`] = { model: `${ns}:block/${name}`, y: i * 90 };
-    });
-    return { variants };
-  }
-  return { variants: { '': { model: `${ns}:block/${name}` } } };
-}
+/* B8 起 blockstate / item definition 的构建与校验移入 packConfig.js，这里重新导出保持旧调用路径。 */
 
 /* 资源包整包（同步）：返回 { zip, entries, files, warnings, name, namespace, kind } */
 export function buildModelPack(doc, opts = {}) {
@@ -95,6 +87,8 @@ export function buildModelPack(doc, opts = {}) {
   const version = opts.version || doc.java_block_version || '26.4';
   const packFormat = opts.packFormat || 104;
   const rotations = opts.rotations || 'none';
+  const blockstateCfg = opts.blockstate !== undefined ? normalizeBlockstateConfig(opts.blockstate) : normalizeBlockstateConfig(doc.blockstate);
+  const itemDefCfg = opts.item_definition !== undefined ? normalizeItemDefinition(opts.item_definition) : normalizeItemDefinition(doc.item_definition);
   const entries = [];
   const warnings = [];
   const files = [];
@@ -107,8 +101,11 @@ export function buildModelPack(doc, opts = {}) {
 
   const { model, texFiles } = exportModelJson(doc, { namespace: ns, kind, version });
   putJson(`assets/${ns}/models/${kind}/${name}.json`, model);
-  putJson(`assets/${ns}/items/${name}.json`, exportItemDefinition(name, ns, kind));
-  if (kind === 'block') putJson(`assets/${ns}/blockstates/${name}.json`, exportBlockstate(name, ns, rotations));
+  putJson(`assets/${ns}/items/${name}.json`, exportItemDefinition(name, ns, kind, itemDefCfg));
+  const bsJson = kind === 'block' ? exportBlockstate(name, ns, rotations, blockstateCfg) : null;
+  if (kind === 'block') putJson(`assets/${ns}/blockstates/${name}.json`, bsJson);
+  const explicitVariants = kind === 'block' && blockstateCfg.variants.length > 0;
+  warnings.push(...packConfigWarnings({ ...doc, blockstate: blockstateCfg, item_definition: itemDefCfg }, { ns, name, kind }));
 
   (doc.textures || []).forEach((t, i) => {
     const decoded = t.source ? dataUrlToBytes(t.source) : null;
@@ -144,9 +141,9 @@ export function buildModelPack(doc, opts = {}) {
       ? 'MCSE：把 assets/ 下文件放进 patchset 的 resources/ 对应位置，再把 patch-lines.txt 的行追加到 patches/client.patch。'
       : '安装：把本 zip 改名为 <name>.zip 放进 resourcepacks/ 启用（或解压进 patchset 的 resources/）。',
     '',
-    `物品定义：assets/${ns}/items/${name}.json（26.4 的 item_model 格式）`,
+    `物品定义：assets/${ns}/items/${name}.json（26.4 的 item_model 格式${itemDefCfg.type === 'range_dispatch' ? `；range_dispatch ${itemDefCfg.property}，${itemDefCfg.entries.length} 个阈值项` : ''}）`,
     kind === 'block'
-      ? `方块状态：assets/${ns}/blockstates/${name}.json（variants=${rotations}）`
+      ? `方块状态：assets/${ns}/blockstates/${name}.json（${explicitVariants ? `显式 variants ${Object.keys(bsJson.variants).length} 个 / 模型项 ${blockstateCfg.variants.reduce((n, v) => n + v.entries.length, 0)} 个` : `variants=${rotations}`}）`
       : `物品模型：assets/${ns}/models/item/${name}.json`,
     '贴图帧动画：帧数>1 的贴图在 PNG 旁写同名 .png.mcmeta（frametime/interpolate/frames，同 Java 资源包格式）',
     '',

@@ -531,3 +531,11 @@ B1（结构工作区，附件 P0）已落盘（`alpha.66`，见 `docs/STRUCT-EDI
 - 纯逻辑：`src/model/textureTools.js` 像素笔触（Bresenham）、橡皮、4 邻接油漆桶/擦除桶、吸管、UV 矩形拖拽/缩放（反转端点 + clamp + snap）；`texAnim.js` 的 `frameStepAtTime` / `animTimeForRatio` 供时间条。
 - UI：右栏面面板 UV 面板（等比贴图 + UV 矩形覆盖 + 8 个边角手柄，拖矩形移动/拖手柄缩放，单次拖拽一步撤销）；左轨绘制面板四工具（铅笔/橡皮/油漆桶/吸管 + 任意 hex），左轨帧时间条（按 ticks 权重缩略图格 + 播放头，点击/拖动 seek 并暂停）。
 - 回归：`model-b7-test` 55 断言；新 `scripts/model-b7-ui-check.mjs`（`npm run model:b7-ui`）覆盖 UV 门面板 16×32 比例/8 手柄/平移/反转端点/角缩放/夹紧/撤销重做、铅笔连续补点/橡皮/油漆桶连通/吸管、四帧时间条缩略图/拖动 seek/自动暂停/播放恢复，截图 `out/model-b7-{uv,paint,frames}.png`；`test:node` 50/50、14 个 ModelStudio 浏览器回归全过；version `26.2.0-alpha.83`。
+
+
+## 三十一、B8 块状态变体与多模型引用（`alpha.84`）
+
+- 纯逻辑：新增 `src/model/packConfig.js`：blockstate `variants` 显式配置（一 key 多条目 weighted 数组、model 引用解析、weight/x/y/uvlock、清洗与告警、default/facing4/random 预设）、`parent` 解析与 16 个原版预设、26.4 item definition `minecraft:model` ↔ `minecraft:range_dispatch`（10 种 property 与专属字段、threshold 排序、scale/fallback、告警）、`packConfigWarnings` 同包引用与 parent 自指检查。
+- 数据/UI：`doc.js` normalizeModel 增加 `parent` / `blockstate` / `item_definition`；`bbmodel.js` 读写顶层 `mccs` 扩展；`exportPack.js` 接入 pack 导出/告警/README 并保持旧导出兼容；`ModelStudio.jsx` 右栏新增父模型、方块状态与物品模型配置区（预设、增删、NumberField、下拉、uvlock、告警）及样式。
+- 回归：`model-b8-test` 119 断言；新增 `scripts/model-b8-ui-check.mjs`（`npm run model:b8-ui`）真实 DOM 输入/点击/下拉 + zip/bbmodel 校验全部通过，截图 `out/model-b8-blockstate.png` / `out/model-b8-item.png`；`test:node` 51/51 组通过，旧 14 个 ModelStudio 浏览器回归全过。
+- 限制：不生成/编辑附加模型文件，parent 不继承几何，item 模型只做 `range_dispatch`（未做 condition/select/composite/special）；同包未被本包导出的引用只给告警不阻断导出。

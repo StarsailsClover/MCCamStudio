@@ -1,6 +1,6 @@
 # ModelStudio 锚点：按 Blockbench 官方仓库分阶段补齐建模能力
 
-状态：**B7 UV 面板 / 像素绘制工具 / 帧时间条完成**（`26.2.0-alpha.83`；B6 Display 参考 + 橡木门原版样本/背面剔除见 §8）。写于 2026-12-23，基线 `26.2.0-alpha.65`；Blockbench 源码差异对照见 `docs/BLOCKBENCH-PARITY.zh-CN.md`。
+状态：**B8 块状态变体与多模型引用完成**（`26.2.0-alpha.84`；B7 UV 面板/贴图工具见 §9，B6 Display 参考 + 橡木门原版样本/背面剔除见 §8）。写于 2026-12-24，基线 `26.2.0-alpha.65`；Blockbench 源码差异对照见 `docs/BLOCKBENCH-PARITY.zh-CN.md`。
 
 B0 已落地：
 
@@ -231,7 +231,7 @@ MCCamStudio 不打算模仿 Blockbench 的界面，但必须对齐它的**数据
 - **贴图**：新建 16×16 / 32×32 画布（复用现有像素画笔）、上传 PNG、从 jar 取原版贴图；`source` 存 data URL。
 - **导出**：
   - Java 方块模型 `assets/<ns>/models/block/<name>.json`、物品模型 `models/item/<name>.json`（`parent` 或自带 elements）；
-  - `blockstates/<name>.json`（`variants`，`y` 旋转）与 26.4 的 `items/<name>.json`（`{"model":{"type":"minecraft:model","model":"..."}}`）；
+  - `blockstates/<name>.json`（`variants`，支持显式一 key 多变体 weighted 数组 / `model` / `weight` / `x` / `y` / `uvlock`，详见 §10）与 26.4 的 `items/<name>.json`（`{"model":{"type":"minecraft:model","model":"..."}}` 或 `range_dispatch` 阈值覆盖，详见 §10）；
   - 贴图 `textures/block|item/<name>.png`；zip 沿用 `src/item/pack.js` 的 CRC 结构；
   - `.bbmodel` 导入 / 导出（贴图 base64 内嵌）；「MCSE 导出」预设：命名空间 `sails` + `patches/client.patch` 的 `resource-copy` 行片段。
 - **验收**：`item:sheet` 能对自定义模型出图；`model-doc-test` 维持绿；导出的 zip 在 MCSE 资源包里物品栏 / 手持 / 掉落三处一致。
@@ -244,7 +244,7 @@ MCCamStudio 不打算模仿 Blockbench 的界面，但必须对齐它的**数据
   - `src/model/pick.js` —— `rayBox`（局部空间 slab）+ `rayCubes`，命中返回最近立方体、面、命中点、法线与局部坐标（含组 / 立方体旋转）。
   - `src/model/render.js` —— 相机纯函数（透视/正交、球坐标、`cameraRay`、`projectPoint`）+ `ModelRenderer`（WebGL2：贴图网格 + 线框两套 program，NEAREST 采样，棋盘格兜底贴图）。
   - `src/model/edit.js` —— 不可变编辑：`insertCube / removeCube / duplicateCube / patchCube / patchFace / setCubeBoxUV / setModelBoxUV / addTexture / patchTexture / removeTexture / bindFaceTexture / bindCubeTexture / rotateFaceUVRect`；`bindFaceTexture` 遇零矩形自动铺满整张 `tex.uv_width×tex.uv_height`。
-  - `src/model/exportPack.js` —— `exportModelJson` / `exportItemDefinition` / `exportBlockstate`（`none` / `facing4`）/ `buildModelPack`（zipStore，含 `pack.mcmeta`、`models/block|item`、`blockstates`、26.4 `items/<id>.json`、`textures/block|item`、`README.txt`）；`mcse:true` 时命名空间 `sails` 并追加 `patch-lines.txt`（每行 `resource-copy\tresources/assets/<ns>/...\tassets/<ns>/...`）；`exportBBModelText` 给 `.bbmodel` 存档（贴图 base64 内嵌、根带 `name`）。
+  - `src/model/exportPack.js` —— `exportModelJson` / 自 `packConfig.js` 重导出的 `exportItemDefinition` / `exportBlockstate`（预设 `none` / `facing4`，B8 起支持显式 weighted variants）/ `buildModelPack`（zipStore，含 `pack.mcmeta`、`models/block|item`、`blockstates`、26.4 `items/<id>.json`、`textures/block|item`、`README.txt`）；`mcse:true` 时命名空间 `sails` 并追加 `patch-lines.txt`（每行 `resource-copy\tresources/assets/<ns>/...\tassets/<ns>/...`）；`exportBBModelText` 给 `.bbmodel` 存档（贴图 base64 内嵌、根带 `name`）。
 - **UI**：`src/ui/ModelStudio.jsx`（第九工作区「模型」，`TopBar` / `layout.js` / `AreaTree` / `App` / `styles.css` 接入）。左轨立方体与贴图列表 + 新建/复制/删除；中间 WebGL2 画布（左键点选、拖空白旋转、中键/右键/Alt 旋转、Shift+中键平移、滚轮缩放；移动工具左键拖 XZ、Shift 改 Y）；右栏工程名/分辨率/全局 Box UV、立方体 from/to/origin/rotation/inflate/mirror_uv/Box UV/shade、六面切换、面贴图/启用/旋转/UV 矩形旋转/UV 四字段/铺满/六面同贴图/cullface；原版贴图选择器（`loadAssets('world')` 图集裁剪）；像素画笔（16 色 + 取色器，一笔一次撤销）；`.bbmodel` / Java JSON 导入，`.bbmodel` / 资源包 / MCSE 导出。
 - **回归**：`scripts/model-render-test.mjs`（148 断言）、`scripts/model-edit-test.mjs`（124 断言）进 `npm run test:node`；`scripts/model-ui-check.mjs`（`npm run model:ui`，puppeteer 真鼠标 + WebGL2 像素校验 + 画笔取色 + 原版贴图 + zip CRC）通过并出图 `out/model-studio.png`。`ui:audit` 与 `ui:assert` 已登记「模型」工作区。
 - **限制（留给 B4/B5）**：拖拽移动只做 XZ 平面 + Shift 的 Y 平移（旋转/缩放手柄未做）；贴图只有单层 `source`（不做 mcmeta 动画帧）；原版贴图选择器按图集裁剪到立方体整图（不含 tintindex 染色预览）；组树 UI、镜像建模与顶点吸附未做；资源包导出只带用到的贴图，不做着色/发光通道。
@@ -492,6 +492,8 @@ npm run model:b6-test     # B6 Display 预设/场景纯逻辑 684 断言
 npm run model:b6-ui       # B6 Display 预设+场景参考回归 + out/model-b6-*.png（需先 build）
 npm run model:b7-test     # B7 贴图绘制/UV 矩形/帧时间条纯逻辑 55 断言
 npm run model:b7-ui       # B7 UV 面板+贴图工具+帧时间条回归 + out/model-b7-*.png（需先 build）
+npm run model:b8-test     # B8 blockstate/item definition/parent/告警纯逻辑 119 断言
+npm run model:b8-ui       # B8 块状态与物品模型配置 UI 回归 + out/model-b8-*.png（需先 build）
 npm run entity:model-ui   # puppeteer 真鼠标回归 + out/entity-model.png（需先 build）
 ```
 
@@ -511,3 +513,16 @@ npm run entity:model-ui   # puppeteer 真鼠标回归 + out/entity-model.png（�
 - UI 左轨贴图动画：`帧时间条` 按 `animationTimeline.steps` 的 ticks 权重展示步进格（`FrameThumb` 裁出竖/横排物理帧缩略图），高亮当前步；点击/拖动按比例 seek、暂停播放并显示播放头 `model-animline`，播放按钮恢复；custom `index:time` 权重也会体现在格宽与 seek 时间中。
 - 回归：`model-b7-test` 55 断言；`model-b7-ui` 新增 56 项真实 DOM/鼠标验证（见脚本头注释），截图 `out/model-b7-uv.png` / `out/model-b7-paint.png` / `out/model-b7-frames.png`；全量 50 组 node 测试与 14 个 ModelStudio 浏览器回归通过。
 - 限制：UV 面板只编辑当前单面；无多面 UV、Box UV 偏移拖拽、逐顶点 UV、UV 复制粘贴/自动展开；画笔无尺寸/不透明度/softness/渐变/选区/图层/贴图变换；时间条只做预览 scrub，无 flipbook 帧重排/增删/改尺寸编辑器。
+
+
+## 10. B8：块状态变体与多模型引用（`26.2.0-alpha.84`）
+
+- **纯逻辑**：新增 `src/model/packConfig.js`（`normalizeBlockstateConfig` / `normalizeItemDefinition` / `resolveModelRef` / `normalizeParentRef` / `blockstatePreset` / `exportBlockstate` / `exportItemDefinition` / `blockstateWarnings` / `itemDefinitionWarnings` / `packConfigWarnings` / `blockstateSummary` / `itemDefinitionSummary`）。
+  - blockstate 配置 `{ variants: [{ key, entries: [{ model, weight, x, y, uvlock }] }] }`：单条目导出对象、多条目导出数组；`weight=1` / `x=0` / `y=0` / `uvlock=false` 省略，非法值导出时清洗（weight 归 1，旋转归 0）；预设 `default`（空键 self）、`facing4`（north/east/south/west → y 0/90/180/270）、`random`（空键 4 项等权旋转）；单 key 多条目的显式配置优先生效，空配置回退旧 `none`/`facing4` 行为。
+  - 模型引用解析：`self` / 空 / `@self` → `<ns>:<kind>/<name>`；带冒号原样；`block/...`、`item/...` → `<ns>:...`；短名 → `<ns>:<kind>/<短名>`；去 `.json`。`parent` 无命名空间按 `minecraft:` 解析，UI datalist 提供 16 个原版父模型预设。
+  - 26.4 item definition：保留 `minecraft:model` 单模型默认输出；`minecraft:range_dispatch` 支持 10 个 property（`damage`、`count`、`cooldown`、`time`、`compass`、`crossbow/pull`、`use_duration`、`use_cycle`、`bundle/fullness`、`custom_model_data`）与各自专属字段（`normalize`、`wobble`、`natural_only`、`target`、`remaining`、`period`、`index`），通用 `scale` / `fallback` / 阈值 `entries` 按 threshold 升序稳定导出；默认值不写出。
+  - 告警：重复/含空白变体键、空 entries、非法 weight/rotation、未知 property、负/非整数 index、period<=0；同命名空间未随包导出的 blockstate/item 引用或 parent、parent 自指均提示（`minecraft:` 原版引用不告警）。
+- **数据接线**：`doc.js` normalizeModel 增加 `parent` / `blockstate` / `item_definition`；`bbmodel.js` 读写顶层 `mccs.blockstate` / `mccs.item_definition`（默认工程不写 `mccs`，旧往返不变）；`exportPack.js` 接入配置、告警与 README 摘要，并继续重导出 `exportBlockstate` / `exportItemDefinition` 兼容旧调用。
+- **UI 右栏**：新增父模型输入（datalist + 解析提示 + 清除）、方块状态区（摘要、预设按钮、变体键/模型项增删、模型引用、权重 NumberField、X/Y 旋转、uvlock、语法告警）、物品模型区（类型切换 `model` ↔ `range_dispatch`，按 property 动态显示 normalize/index/target/wobble/natural_only/remaining/period，scale/fallback/阈值项增删与告警）；全部写入文档并纳入撤销合并。
+- **回归**：`scripts/model-b8-test.mjs` 119 断言；新增 `scripts/model-b8-ui-check.mjs`（`npm run model:b8-ui`）真实键盘/NumberField/下拉/按钮/输入事件验证预设、变体与阈值项增删、告警、撤销重做、zip 内容与 `.bbmodel` mccs 往返，截图 `out/model-b8-blockstate.png` / `out/model-b8-item.png`；`test:node` 51/51 组通过，旧 14 个 ModelStudio 浏览器回归全通过。
+- **诚实边界**：只编辑当前文档的配置并做 self/外部引用，不自动生成或编辑多个额外模型文件（同包被引用的模型需另行导出）；`parent` 只做字段/UI/告警/导出，不解析或继承父模型几何；item 覆盖仅实现 `range_dispatch`，未做 `condition` / `select` / `composite` / `special` 模型类型；`packConfigWarnings` 不检查 range_dispatch 空 entries。

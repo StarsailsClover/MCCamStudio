@@ -65,6 +65,10 @@ import {
 import {
   hexToRgba, rgbaToHex, paintLine, floodFill, pickPixel, normalizeUVRect, uvHandleIndices, moveUVRect, resizeUVRect, uvDeltaFromPixels,
 } from '../model/textureTools.js';
+import {
+  normalizeBlockstateConfig, normalizeItemDefinition, blockstatePreset, blockstateWarnings, itemDefinitionWarnings,
+  blockstateSummary, itemDefinitionSummary, resolveParentRef, PARENT_PRESETS, ITEM_MODEL_PROPERTIES,
+} from '../model/packConfig.js';
 import { TINT_PRESETS, tintHex, tintLabel } from '../model/tint.js';
 
 const FACE_LABEL = { north: '北', east: '东', south: '南', west: '西', up: '上', down: '下' };
@@ -2571,6 +2575,89 @@ export default function ModelStudio({ node, ctx }) {
     flash(pack.warnings.length ? `已导出 · ${pack.warnings.length} 条提示：${pack.warnings[0]}` : `已导出 ${pack.files.length} 个文件`, pack.warnings.length ? 4500 : 2200);
   };
 
+  /* ── B8：资源包定义配置（父模型 / 方块状态 variants / 物品 range_dispatch 覆盖） ── */
+  const patchParent = (value, coalesce = true) => {
+    applyDoc(patchDoc(docRef.current, { parent: value }), { snapshot: true, coalesce: coalesce ? 'model:parent' : null });
+  };
+  const applyBlockstate = (cfg, coalesce = null) => {
+    applyDoc(patchDoc(docRef.current, { blockstate: normalizeBlockstateConfig(cfg) }), { snapshot: true, coalesce });
+  };
+  const updateBlockstate = (fn, coalesce = null) => {
+    applyBlockstate(fn(normalizeBlockstateConfig(docRef.current.blockstate)), coalesce);
+  };
+  const setBlockstatePreset = (kind) => {
+    applyBlockstate(blockstatePreset(kind));
+    breakCoalesce();
+  };
+  const addBsVariant = () => {
+    updateBlockstate((cfg) => ({
+      variants: [...cfg.variants, { key: '', entries: [{ model: 'self', weight: 1, x: 0, y: 0, uvlock: false }] }],
+    }));
+    breakCoalesce();
+  };
+  const delBsVariant = (vi) => {
+    updateBlockstate((cfg) => ({ variants: cfg.variants.filter((_, i) => i !== vi) }));
+    breakCoalesce();
+  };
+  const patchBsVariant = (vi, patch, coalesce) => {
+    updateBlockstate((cfg) => ({
+      variants: cfg.variants.map((v, i) => (i === vi ? { ...v, ...patch } : v)),
+    }), coalesce);
+  };
+  const addBsEntry = (vi) => {
+    updateBlockstate((cfg) => ({
+      variants: cfg.variants.map((v, i) => (i === vi
+        ? { ...v, entries: [...v.entries, { model: 'self', weight: 1, x: 0, y: 0, uvlock: false }] }
+        : v)),
+    }));
+    breakCoalesce();
+  };
+  const delBsEntry = (vi, ei) => {
+    updateBlockstate((cfg) => ({
+      variants: cfg.variants.map((v, i) => (i === vi ? { ...v, entries: v.entries.filter((_, j) => j !== ei) } : v)),
+    }));
+    breakCoalesce();
+  };
+  const patchBsEntry = (vi, ei, patch, coalesce) => {
+    updateBlockstate((cfg) => ({
+      variants: cfg.variants.map((v, i) => (i === vi
+        ? { ...v, entries: v.entries.map((e, j) => (j === ei ? { ...e, ...patch } : e)) }
+        : v)),
+    }), coalesce);
+  };
+  const patchItemDef = (patch, coalesce = null) => {
+    const next = normalizeItemDefinition({ ...normalizeItemDefinition(docRef.current.item_definition), ...patch });
+    applyDoc(patchDoc(docRef.current, { item_definition: next }), { snapshot: true, coalesce });
+  };
+  const setItemDefType = (type) => {
+    const cur = normalizeItemDefinition(docRef.current.item_definition);
+    const entries = type === 'range_dispatch' && !cur.entries.length
+      ? [{ threshold: 0.5, model: 'self' }]
+      : cur.entries;
+    patchItemDef({ type: type === 'range_dispatch' ? 'range_dispatch' : 'model', entries });
+    breakCoalesce();
+  };
+  const patchItemEntry = (ei, patch, coalesce = null) => {
+    const cur = normalizeItemDefinition(docRef.current.item_definition);
+    patchItemDef({ entries: cur.entries.map((e, i) => (i === ei ? { ...e, ...patch } : e)) }, coalesce);
+  };
+  const addItemEntry = () => {
+    const cur = normalizeItemDefinition(docRef.current.item_definition);
+    const last = cur.entries.reduce((m, e) => Math.max(m, Number.isFinite(e.threshold) ? e.threshold : 0), 0);
+    const threshold = Math.round((last + 0.25) * 1000) / 1000;
+    patchItemDef({ entries: [...cur.entries, { threshold, model: 'self' }] });
+    breakCoalesce();
+  };
+  const delItemEntry = (ei) => {
+    const cur = normalizeItemDefinition(docRef.current.item_definition);
+    patchItemDef({ entries: cur.entries.filter((_, i) => i !== ei) });
+    breakCoalesce();
+  };
+  const itemDef = normalizeItemDefinition(doc.item_definition);
+  const itemExtras = (ITEM_MODEL_PROPERTIES.find((p) => p.id === itemDef.property) || { extras: [] }).extras;
+  const bsWarnings = blockstateWarnings(doc.blockstate);
+  const itemWarnings = itemDefinitionWarnings(itemDef);
+
   /* ── B4：样本加载 ── */
   const loadSampleModel = (id) => {
     const d = sampleModel(id);
@@ -3404,6 +3491,174 @@ export default function ModelStudio({ node, ctx }) {
               <button className="btn ghost" onClick={newEmpty}><Plus size={11} /> 新建空模型</button>
               <button className="btn ghost" onClick={resetDemo}><RefreshCw size={11} /> 示例</button>
             </div>
+
+            {/* B8：父模型 parent（Java 模型链） */}
+            <div className="model-lbl">父模型 parent <i>写入模型 JSON；同包父模型需另导出</i></div>
+            <div className="model-inline">
+              <input className="model-inp model-parentinp" list="model-parent-list" value={doc.parent} spellCheck={false}
+                placeholder="minecraft:block/cube_all 或 mccs:block/base"
+                title="Java 模型 parent；不写命名空间按 minecraft 解析；本包不会自动附带同包父模型"
+                onChange={(e) => patchParent(e.target.value)} onBlur={breakCoalesce} />
+              <button className="mc-ico model-parentclear" title="清空 parent（自带 elements 的独立模型）" disabled={!doc.parent}
+                onClick={() => { patchParent('', false); breakCoalesce(); }}><X size={10} /></button>
+            </div>
+            <datalist id="model-parent-list">
+              {PARENT_PRESETS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+            </datalist>
+            <div className="model-tinfo model-parenthint">{doc.parent ? `导出 parent → ${resolveParentRef(doc.parent)}` : '未设置 parent：模型自带 elements 独立渲染'}</div>
+
+            {/* B8：方块状态 variants / weighted 随机模型 */}
+            <div className="struct-edhd">方块状态 <span className="model-bs-summary">{blockstateSummary(doc.blockstate)}</span></div>
+            <div className="row model-row model-bs-presets">
+              <button className="btn ghost model-bs-preset-default" title="一个空键变体，引用当前模型" onClick={() => setBlockstatePreset('default')}>默认</button>
+              <button className="btn ghost model-bs-preset-facing" title="facing=north/east/south/west 各旋转 0/90/180/270" onClick={() => setBlockstatePreset('facing4')}>四向</button>
+              <button className="btn ghost model-bs-preset-random" title="空键 + 4 个 self 旋转模型，等权随机出现" onClick={() => setBlockstatePreset('random')}>随机朝向</button>
+              <button className="btn ghost model-bs-clear" title="清空显式变体，导出回退旧 none/facing4" onClick={() => setBlockstatePreset('none')}>清空</button>
+            </div>
+            {bsWarnings.length ? <div className="model-tinfo model-warn model-bs-warn">{bsWarnings.join('；')}</div> : null}
+            {doc.blockstate.variants.length === 0 ? (
+              <div className="model-tinfo">未配置显式变体：导出单模型 blockstate；随机/多模型可用上方「四向」「随机朝向」，或点下方「+ 变体」。</div>
+            ) : null}
+            {doc.blockstate.variants.map((v, vi) => (
+              <div className="model-bs-variant" data-v={vi} key={vi}>
+                <div className="model-inline">
+                  <input className="model-inp model-bs-key" value={v.key} spellCheck={false}
+                    placeholder="变体键（空 = 无属性；如 facing=north）"
+                    title="方块状态键：属性键=值，多属性用逗号连接；无属性方块用空字符串"
+                    onChange={(e) => patchBsVariant(vi, { key: e.target.value }, `bs:key:${vi}`)} onBlur={breakCoalesce} />
+                  <button className="mc-ico model-bs-delv" title="删除该变体" onClick={() => delBsVariant(vi)}><Trash2 size={10} /></button>
+                </div>
+                {v.entries.map((e, ei) => (
+                  <div className="model-bs-entry" data-v={vi} data-e={ei} key={ei}>
+                    <div className="model-inline">
+                      <input className="model-inp model-bs-model" value={e.model} spellCheck={false}
+                        placeholder="self / 短名 / ns:block/模型"
+                        title="模型引用：self（当前模型）、短名（本包同 kind）、block/x、ns:block/x 或 minecraft:block/x"
+                        onChange={(ev) => patchBsEntry(vi, ei, { model: ev.target.value }, `bs:model:${vi}:${ei}`)} onBlur={breakCoalesce} />
+                      <span className="model-bs-weightwrap" title="权重：正整数，默认 1；同一变体多项按权重占比随机">
+                        <NumberField value={e.weight} min={1} step={1} digits={0} style={{ width: 42 }}
+                          onChange={(val) => patchBsEntry(vi, ei, { weight: Math.max(1, Math.round(val || 1)) }, `bs:weight:${vi}:${ei}`)} onEnd={breakCoalesce} />
+                      </span>
+                      <button className="mc-ico model-bs-dele" title="删除该模型项" onClick={() => delBsEntry(vi, ei)}><X size={10} /></button>
+                    </div>
+                    <div className="model-inline model-bs-opts">
+                      <span className="model-lbl">X</span>
+                      <select className="sel model-bs-x" value={e.x} title="绕 X 轴旋转（90° 增量）"
+                        onChange={(ev) => patchBsEntry(vi, ei, { x: Number(ev.target.value) })}>
+                        {[0, 90, 180, 270].map((r) => <option key={r} value={r}>{r}°</option>)}
+                      </select>
+                      <span className="model-lbl">Y</span>
+                      <select className="sel model-bs-y" value={e.y} title="绕 Y 轴旋转（90° 增量）"
+                        onChange={(ev) => patchBsEntry(vi, ei, { y: Number(ev.target.value) })}>
+                        {[0, 90, 180, 270].map((r) => <option key={r} value={r}>{r}°</option>)}
+                      </select>
+                      <button className={`model-ax model-bs-uvlock ${e.uvlock ? 'on' : ''}`} title="uvlock：旋转模型但锁定贴图方向"
+                        onClick={() => patchBsEntry(vi, ei, { uvlock: !e.uvlock })}>uv</button>
+                    </div>
+                  </div>
+                ))}
+                <button className="btn ghost model-bs-adde" title="给这个变体加一个随机模型项" onClick={() => addBsEntry(vi)}><Plus size={10} /> 模型项</button>
+              </div>
+            ))}
+            <div className="row model-row">
+              <button className="btn ghost model-bs-addv" title="新增方块状态变体（默认空键 + self）" onClick={addBsVariant}><Plus size={10} /> 变体</button>
+            </div>
+
+            {/* B8：26.4 物品定义（单模型 / range_dispatch 阈值覆盖） */}
+            <div className="struct-edhd">物品模型 <span className="model-item-summary">{itemDefinitionSummary(itemDef)}</span></div>
+            <div className="model-inline">
+              <span className="model-lbl" style={{ margin: 0 }}>类型</span>
+              <select className="sel model-itemtype" style={{ flex: 1, minWidth: 0 }} value={itemDef.type}
+                title="assets/<ns>/items/<name>.json 的 model.type；26.4 用 range_dispatch 取代旧 item overrides"
+                onChange={(e) => setItemDefType(e.target.value)}>
+                <option value="model">直接模型 · minecraft:model</option>
+                <option value="range_dispatch">阈值覆盖 · minecraft:range_dispatch</option>
+              </select>
+            </div>
+            {itemDef.type === 'range_dispatch' ? (
+              <>
+                <div className="model-lbl">property <i>数值属性；旧 item overrides 的 26.4 替代</i></div>
+                <select className="sel model-itemprop" value={itemDef.property} title="range_dispatch property"
+                  onChange={(e) => { patchItemDef({ property: e.target.value }); breakCoalesce(); }}>
+                  {ITEM_MODEL_PROPERTIES.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+                  {!ITEM_MODEL_PROPERTIES.some((p) => p.id === itemDef.property) ? <option value={itemDef.property}>{itemDef.property}</option> : null}
+                </select>
+                {itemExtras.includes('normalize') ? (
+                  <div className="model-inline model-item-normrow">
+                    <span className="model-item-normalize"><Toggle value={itemDef.normalize} onChange={(v) => { patchItemDef({ normalize: !!v }); breakCoalesce(); }} label="normalize（按最大耐久/堆叠上限归一到 0..1；默认 true）" /></span>
+                  </div>
+                ) : null}
+                {itemExtras.includes('index') ? (
+                  <div className="model-inline">
+                    <span className="model-lbl" style={{ margin: 0 }}>index</span>
+                    <span className="model-item-index"><NumberField value={itemDef.index} min={0} step={1} digits={0} style={{ width: 52 }}
+                      onChange={(v) => patchItemDef({ index: Math.max(0, Math.round(v || 0)) }, 'item:index')} onEnd={breakCoalesce} /></span>
+                    <span className="model-lbl"><i>custom_model_data floats 下标</i></span>
+                  </div>
+                ) : null}
+                {itemExtras.includes('target') ? (
+                  <div className="model-inline">
+                    <span className="model-lbl" style={{ margin: 0 }}>target</span>
+                    <select className="sel model-item-target" value={itemDef.target} title="compass target"
+                      onChange={(e) => { patchItemDef({ target: e.target.value }); breakCoalesce(); }}>
+                      <option value="spawn">spawn · 世界出生点</option>
+                      <option value="lodestone">lodestone · 磁石</option>
+                    </select>
+                  </div>
+                ) : null}
+                {itemExtras.includes('wobble') ? (
+                  <div className="model-inline model-item-normrow">
+                    <span className="model-item-wobble"><Toggle value={itemDef.wobble} onChange={(v) => { patchItemDef({ wobble: !!v }); breakCoalesce(); }} label="wobble（默认 true；false 时指针不摆动）" /></span>
+                  </div>
+                ) : null}
+                {itemExtras.includes('natural_only') ? (
+                  <div className="model-inline model-item-normrow">
+                    <span className="model-item-naturalonly"><Toggle value={itemDef.natural_only} onChange={(v) => { patchItemDef({ natural_only: !!v }); breakCoalesce(); }} label="natural_only（默认 true；仅自然维度）" /></span>
+                  </div>
+                ) : null}
+                {itemExtras.includes('remaining') ? (
+                  <div className="model-inline model-item-normrow">
+                    <span className="model-item-remaining"><Toggle value={itemDef.remaining} onChange={(v) => { patchItemDef({ remaining: !!v }); breakCoalesce(); }} label="remaining（用剩余使用 tick 而非已用）" /></span>
+                  </div>
+                ) : null}
+                {itemExtras.includes('period') ? (
+                  <div className="model-inline">
+                    <span className="model-lbl" style={{ margin: 0 }}>period</span>
+                    <span className="model-item-period"><NumberField value={itemDef.period} min={0.01} step={1} digits={2} style={{ width: 52 }}
+                      onChange={(v) => patchItemDef({ period: v }, 'item:period')} onEnd={breakCoalesce} /></span>
+                  </div>
+                ) : null}
+                <div className="model-inline">
+                  <span className="model-lbl" style={{ margin: 0 }}>scale</span>
+                  <span className="model-item-scale"><NumberField value={itemDef.scale} step={0.1} digits={3} style={{ width: 56 }}
+                    onChange={(v) => patchItemDef({ scale: v }, 'item:scale')} onEnd={breakCoalesce} /></span>
+                  <span className="model-lbl"><i>属性值乘数，默认 1 省略</i></span>
+                </div>
+                <div className="model-lbl">fallback <i>没有阈值命中时渲染的模型</i></div>
+                <input className="model-inp model-item-fallback" value={itemDef.fallback} spellCheck={false}
+                  placeholder="self / 短名 / ns:item/模型 / minecraft:item/模型"
+                  onChange={(e) => patchItemDef({ fallback: e.target.value }, 'item:fallback')} onBlur={breakCoalesce} />
+                <div className="model-lbl">entries <i>threshold ≤ 属性值时命中；导出自动按阈值升序</i></div>
+                {itemDef.entries.map((e, ei) => (
+                  <div className="model-il-entry" data-e={ei} key={ei}>
+                    <span className="model-lbl">≥</span>
+                    <span className="model-item-threshold"><NumberField value={e.threshold} step={0.01} digits={3} style={{ width: 58 }}
+                      onChange={(v) => patchItemEntry(ei, { threshold: v }, `item:th:${ei}`)} onEnd={breakCoalesce} /></span>
+                    <input className="model-inp model-item-model" value={e.model} spellCheck={false} placeholder="模型引用"
+                      title="阈值命中的模型引用：self / 短名 / item/x / ns:item/x"
+                      onChange={(ev) => patchItemEntry(ei, { model: ev.target.value }, `item:model:${ei}`)} onBlur={breakCoalesce} />
+                    <button className="mc-ico model-item-dele" title="删除该阈值项" onClick={() => delItemEntry(ei)}><X size={10} /></button>
+                  </div>
+                ))}
+                {itemWarnings.length ? <div className="model-tinfo model-warn model-item-warn">{itemWarnings.join('；')}</div> : null}
+                <div className="row model-row">
+                  <button className="btn ghost model-item-addentry" title="新增阈值覆盖项（阈值递增 0.25）" onClick={addItemEntry}><Plus size={10} /> 覆盖项</button>
+                </div>
+                <div className="model-tinfo">{'导出为 26.4 item model definition：{"model":{"type":"minecraft:range_dispatch",…}}；原版/其他命名空间的模型只引用，不写入包。'}</div>
+              </>
+            ) : (
+              <div className="model-tinfo">{'导出单模型 {"model":{"type":"minecraft:model","model":"<ns>:<kind>/<name>"}}；切到「阈值覆盖」可配置耐久/堆叠等模型切换。'}</div>
+            )}
 
             {/* B4：display 展示槽位 */}
             <div className="struct-edhd">展示 <span>Java display 槽位</span></div>

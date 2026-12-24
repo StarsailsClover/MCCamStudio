@@ -19,6 +19,8 @@
  */
 //    GitHub@StarsailsClover
 
+import { normalizeBlockstateConfig, normalizeItemDefinition, normalizeParentRef } from './packConfig.js';
+
 export const MODEL_FORMAT = 'mccs:model@1';
 export const MODEL_VERSION = 1;
 
@@ -277,11 +279,13 @@ export function normalizeModel(raw) {
     model_format: typeof m.model_format === 'string' && m.model_format ? m.model_format : 'java_block',
     resolution,
     box_uv: !!m.box_uv,
-    parent: typeof m.parent === 'string' ? m.parent : '',
+    parent: normalizeParentRef(m.parent),
     credit: typeof m.credit === 'string' ? m.credit : '',
     ambientocclusion: m.ambientocclusion !== false,
     java_block_version: typeof m.java_block_version === 'string' && m.java_block_version ? m.java_block_version : '26.4',
     display: m.display && typeof m.display === 'object' && !Array.isArray(m.display) ? cloneData(m.display) : {},
+    blockstate: normalizeBlockstateConfig(m.blockstate),
+    item_definition: normalizeItemDefinition(m.item_definition),
     textures: (Array.isArray(m.textures) ? m.textures : []).map((t) => normalizeTexture(t, resolution)),
     elements: (Array.isArray(m.elements) ? m.elements : []).map(normalizeCube),
     outliner: (Array.isArray(m.outliner) ? m.outliner : []).map((c) => (
