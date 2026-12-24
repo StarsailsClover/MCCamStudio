@@ -243,3 +243,37 @@ export function parseTextureMcmeta(input) {
   }
   return out;
 }
+
+/* 任意时刻在播放时间轴上的步进状态（B7 帧时间条用）：stepIndex 对应 animationTimeline().steps，
+ * ratio 为 0..1 的播放头位置；frame 是物理帧下标，local/ticks 供插值预览。 */
+export function frameStepAtTime(tex, timeSec, resolution) {
+  const tl = animationTimeline(tex, resolution);
+  const tick = Math.max(0, (Number(timeSec) || 0) * 20);
+  const t = tl.frameCount <= 1 ? 0 : (((tick % tl.total) + tl.total) % tl.total);
+  let acc = 0, idx = 0;
+  for (let i = 0; i < tl.steps.length; i++) {
+    if (t < acc + tl.steps[i].ticks) { idx = i; break; }
+    acc += tl.steps[i].ticks;
+    idx = i + 1;
+  }
+  if (idx >= tl.steps.length) { idx = tl.steps.length - 1; acc = Math.max(0, tl.total - tl.steps[idx].ticks); }
+  const step = tl.steps[idx];
+  const local = Math.max(0, Math.min(step.ticks, t - acc));
+  return {
+    ...tl,
+    stepIndex: idx,
+    frame: step.frame,
+    localTicks: local,
+    stepTicks: step.ticks,
+    tick: t,
+    ratio: tl.total > 0 ? t / tl.total : 0,
+  };
+}
+
+/* 把时间条比例（0..1）换算为预览时间秒，并保证落在该比例对应的步进内（右端不会越到 0）。 */
+export function animTimeForRatio(tex, ratio, resolution) {
+  const tl = animationTimeline(tex, resolution);
+  const r = Math.max(0, Math.min(1, Number(ratio) || 0));
+  const tick = Math.min(Math.max(0, tl.total - 1e-6), r * tl.total);
+  return tick * 0.05;
+}

@@ -13,7 +13,7 @@ import { IconButton, NumberField, Toggle } from './widgets.jsx';
 import {
   Download, Upload, Focus, Undo2, Redo2, Plus, Trash2, Copy, Pencil, Image as ImageIcon, Search, Ruler,
   MousePointer2, Move3d, Rotate3d, Scaling, Crosshair, RotateCw, X, RefreshCw, FlipHorizontal2, Monitor, Film, Play, Pause,
-  FolderTree, ChevronRight, ChevronDown, Lock, Eye, EyeOff, Layers, Lasso,
+  FolderTree, ChevronRight, ChevronDown, Lock, Eye, EyeOff, Layers, Lasso, Eraser, PaintBucket, Pipette,
 } from './icons.jsx';
 import { loadAssets } from '../assets/blocks.js';
 import {
@@ -60,8 +60,11 @@ import {
   isDisplayCameraLocked, buildDisplayReference, fitMeshToFrame, DISPLAY_REF_LABELS, optimalFirstpersonFov,
 } from '../model/displayScene.js';
 import {
-  textureFrameInfo, frameSourceRect, parseTextureMcmeta, isAnimatedTexture,
+  textureFrameInfo, frameSourceRect, parseTextureMcmeta, isAnimatedTexture, animationTimeline, frameStepAtTime, animTimeForRatio,
 } from '../model/texAnim.js';
+import {
+  hexToRgba, rgbaToHex, paintLine, floodFill, pickPixel, normalizeUVRect, uvHandleIndices, moveUVRect, resizeUVRect, uvDeltaFromPixels,
+} from '../model/textureTools.js';
 import { TINT_PRESETS, tintHex, tintLabel } from '../model/tint.js';
 
 const FACE_LABEL = { north: '北', east: '东', south: '南', west: '西', up: '上', down: '下' };
@@ -317,6 +320,36 @@ function InlineRename({ initial, onCommit, onCancel }) {
   );
 }
 
+/* B7 帧时间条缩略图：从竖/横排帧贴图中裁出指定物理帧（等待贴图加载完成后重画）。 */
+function FrameThumb({ tex, frameIndex, info, tick }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const cv = ref.current;
+    if (!cv || !tex || !info) return undefined;
+    const fw = Math.max(1, info.frameWidth), fh = Math.max(1, info.frameHeight);
+    cv.width = fw; cv.height = fh;
+    const draw = () => {
+      const e = ensureTextureImage(tex);
+      if (!e || !e.ready || !e.img) return;
+      const g = cv.getContext('2d');
+      g.imageSmoothingEnabled = false;
+      g.clearRect(0, 0, fw, fh);
+      const cols = Math.max(1, Math.floor(info.width / fw));
+      const col = cols > 1 ? frameIndex % cols : 0;
+      const row = cols > 1 ? Math.floor(frameIndex / cols) : frameIndex;
+      g.drawImage(e.img, col * fw, row * fh, fw, fh, 0, 0, fw, fh);
+    };
+    draw();
+    const e = ensureTextureImage(tex);
+    if (e && !e.ready) {
+      e.img.addEventListener('load', draw, { once: true });
+      return () => e.img.removeEventListener('load', draw);
+    }
+    return undefined;
+  }, [tex?.uuid, tex?.source, frameIndex, info?.frameWidth, info?.frameHeight, info?.width, info?.height, tick]);
+  return <canvas ref={ref} className="model-frame-thumb" />;
+}
+
 export default function ModelStudio({ node, ctx }) {
   const canvasRef = useRef(null);
   const wheelRef = useRef(null);
@@ -351,6 +384,10 @@ export default function ModelStudio({ node, ctx }) {
   const paintRef = useRef(null);
   const paintStrokeRef = useRef(null);
   const paintColorRef = useRef('#4fd6e0');
+  const uvPanelRef = useRef(null);
+  const uvDragRef = useRef(null);
+  const animBarRef = useRef(null);
+  const animDragRef = useRef(null);
   const fileInputRef = useRef(null);
   const texInputRef = useRef(null);
   const mcmetaInputRef = useRef(null);
@@ -439,7 +476,15 @@ export default function ModelStudio({ node, ctx }) {
   animPausedRef.current = animPaused;
   const [painter, setPainter] = useState(null);
   const [paintColor, setPaintColor] = useState('#4fd6e0');
+  const [paintTool, setPaintTool] = useState('pencil');
+  const paintToolRef = useRef(paintTool);
+  paintToolRef.current = paintTool;
+  const painterInfoRef = useRef(null);
+  painterInfoRef.current = painter;
   paintColorRef.current = paintColor;
+  const [animView, setAnimView] = useState({ stepIndex: 0, frame: 0, ratio: 0, localTicks: 0, stepTicks: 1 });
+  const animViewRef = useRef(animView);
+  animViewRef.current = animView;
   const [vanillaOpen, setVanillaOpen] = useState(false);
   const [vanillaQ, setVanillaQ] = useState('');
   const [vanillaNames, setVanillaNames] = useState([]);
@@ -1055,9 +1100,81 @@ export default function ModelStudio({ node, ctx }) {
   const selFace = selCube ? selCube.faces[face] : null;
   const activeTexture = activeTex ? findTexture(doc, activeTex) : null;
   const activeTexInfo = activeTexture ? textureFrameInfo(activeTexture, doc.resolution) : null;
+  const selFaceTex = selFace?.texture ? findTexture(doc, selFace.texture) : null;
+  const selUvW = Number(selFaceTex?.uv_width) || Number(doc.resolution?.width) || 16;
+  const selUvH = Number(selFaceTex?.uv_height) || Number(doc.resolution?.height) || 16;
+  const selUvNorm = selFace ? normalizeUVRect(selFace.uv) : null;
+  const selUvBox = selUvNorm ? {
+    left: `${clamp(selUvNorm.minU, 0, selUvW) / selUvW * 100}%`,
+    top: `${clamp(selUvNorm.minV, 0, selUvH) / selUvH * 100}%`,
+    width: `${Math.max(0, clamp(selUvNorm.maxU, 0, selUvW) - clamp(selUvNorm.minU, 0, selUvW)) / selUvW * 100}%`,
+    height: `${Math.max(0, clamp(selUvNorm.maxV, 0, selUvH) - clamp(selUvNorm.minV, 0, selUvH)) / selUvH * 100}%`,
+  } : null;
+  const activeTimeline = activeTexture && activeTexInfo && activeTexInfo.frameCount > 1 ? animationTimeline(activeTexture, doc.resolution) : null;
   const dispSlot = displaySlot ? getDisplaySlot(doc, displaySlot) : null;
   const dispScene = displaySlot ? getDisplayScene(displaySlot, displayRef) : null;
   const guiOverlay = dispScene?.overlay || null;
+
+  /* B7 帧时间条：只在当前贴图已加载且为多帧时更新时间轴指针；播放中 50ms 采样，暂停时随 seek 更新。 */
+  const activeTexKey = `${activeTexture?.uuid || ''}|${activeTexture?.source?.length || 0}|${activeTexInfo?.frameCount || 0}|${activeTexture?.frame_time || 1}|${activeTexture?.frame_order_type || ''}|${activeTexture?.frame_order || ''}|${activeTexture?.frame_interpolate ? 1 : 0}|${doc.resolution?.width || 16}:${doc.resolution?.height || 16}`;
+  useEffect(() => {
+    if (!activeTexture || !activeTexInfo || activeTexInfo.frameCount <= 1) return undefined;
+    const upd = () => {
+      const st = frameStepAtTime(activeTexture, animTimeRef.current, doc.resolution);
+      setAnimView((prev) => (
+        prev.stepIndex === st.stepIndex && prev.frame === st.frame && prev.localTicks === st.localTicks
+        && Math.abs(prev.ratio - st.ratio) < 0.002 && prev.stepTicks === st.stepTicks
+          ? prev
+          : { stepIndex: st.stepIndex, frame: st.frame, ratio: st.ratio, localTicks: st.localTicks, stepTicks: st.stepTicks }
+      ));
+    };
+    upd();
+    if (animPaused) return undefined;
+    const id = setInterval(upd, 50);
+    return () => clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTexKey, animPaused]);
+
+  const seekAnimRatio = useCallback((ratio) => {
+    const u = activeTexRef.current;
+    const d = docRef.current;
+    const tex = u ? findTexture(d, u) : null;
+    if (!tex) return null;
+    const info = textureFrameInfo(tex, d.resolution);
+    if (info.frameCount <= 1) return null;
+    const t = animTimeForRatio(tex, ratio, d.resolution);
+    animPausedRef.current = true;
+    setAnimPausedState(true);
+    animOffsetRef.current = t;
+    animTimeRef.current = t;
+    animBaseRef.current = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+    const st = frameStepAtTime(tex, t, d.resolution);
+    setAnimView({ stepIndex: st.stepIndex, frame: st.frame, ratio: st.ratio, localTicks: st.localTicks, stepTicks: st.stepTicks });
+    rebuild();
+    return { time: t, stepIndex: st.stepIndex, frame: st.frame, ratio: st.ratio };
+  }, [rebuild]);
+
+  const seekAnimFromEvent = (e) => {
+    const el = animBarRef.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    seekAnimRatio(clamp((e.clientX - r.left) / Math.max(1, r.width), 0, 0.9999));
+  };
+  const animBarDown = (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault(); e.stopPropagation();
+    const el = animBarRef.current;
+    if (!el || !activeTexture || !activeTexInfo || activeTexInfo.frameCount <= 1) return;
+    try { el.setPointerCapture(e.pointerId); } catch { /* noop */ }
+    animDragRef.current = { pointerId: e.pointerId };
+    seekAnimFromEvent(e);
+  };
+  const animBarMove = (e) => { if (animDragRef.current) seekAnimFromEvent(e); };
+  const animBarUp = (e) => {
+    if (!animDragRef.current) return;
+    animDragRef.current = null;
+    try { animBarRef.current?.releasePointerCapture(e.pointerId); } catch { /* noop */ }
+  };
 
   /* ── 相机 ── */
   const focusOn = useCallback((target, radius, keepAngle = true) => {
@@ -2087,6 +2204,61 @@ export default function ModelStudio({ node, ctx }) {
     patchSelFace({ uv }, `${selCube.uuid}:${faceRef.current}:uv:${i}`);
   };
 
+  /* ── B7：UV 面板拖拽（矩形整体平移 / 8 个边角手柄缩放；一次拖拽一步撤销） ── */
+  const startUVDrag = (e, edges) => {
+    if (e.button !== 0) return;
+    e.preventDefault(); e.stopPropagation();
+    const d = docRef.current;
+    const cubeUuid = selRef.current;
+    const cube = cubeUuid ? findCube(d, cubeUuid) : null;
+    const fkey = faceRef.current;
+    const faceObj = cube?.faces?.[fkey];
+    if (!cube || !faceObj) return;
+    if (nodeIsLocked(d, cube.uuid)) { flash('节点已锁定，先解锁'); return; }
+    if (cube.box_uv) { flash('Box UV 立方体请先关闭 Box UV 再用 UV 面板拖拽'); return; }
+    const tex = faceObj.texture ? findTexture(d, faceObj.texture) : null;
+    if (!tex || !tex.source) { flash('当前面没有可编辑贴图'); return; }
+    const panel = uvPanelRef.current;
+    if (!panel) return;
+    const rect = panel.getBoundingClientRect();
+    const uvW = Number(tex.uv_width) || Number(d.resolution?.width) || 16;
+    const uvH = Number(tex.uv_height) || Number(d.resolution?.height) || 16;
+    uvDragRef.current = {
+      startDoc: d, cubeUuid: cube.uuid, face: fkey, orig: faceObj.uv.slice(),
+      edges: edges || null, indices: edges ? uvHandleIndices(faceObj.uv, edges) : { uIndex: null, vIndex: null },
+      clientX: e.clientX, clientY: e.clientY, rect, uvW, uvH, moved: false, pointerId: e.pointerId,
+    };
+    try { panel.setPointerCapture(e.pointerId); } catch { /* noop */ }
+  };
+  const uvPanelMove = (e) => {
+    const drag = uvDragRef.current;
+    if (!drag) return;
+    const { du, dv } = uvDeltaFromPixels(e.clientX - drag.clientX, e.clientY - drag.clientY, drag.rect.width, drag.rect.height, drag.uvW, drag.uvH);
+    const nextUv = drag.edges
+      ? resizeUVRect(drag.orig, du, dv, { ...drag.indices, uvWidth: drag.uvW, uvHeight: drag.uvH, snap: 1 })
+      : moveUVRect(drag.orig, du, dv, { uvWidth: drag.uvW, uvHeight: drag.uvH, snap: 1 });
+    const same = nextUv.length === drag.orig.length && nextUv.every((v, i) => v === drag.orig[i]);
+    if (same) return;
+    if (!drag.moved) {
+      drag.moved = true;
+      undoRef.current.push(drag.startDoc);
+      if (undoRef.current.length > MAX_UNDO) undoRef.current.shift();
+      redoRef.current = [];
+      breakCoalesce();
+      syncHist();
+    }
+    const next = patchFace(drag.startDoc, drag.cubeUuid, drag.face, { uv: nextUv });
+    applyDoc(next, { snapshot: false });
+  };
+  const endUVDrag = (e) => {
+    const drag = uvDragRef.current;
+    if (!drag) return;
+    uvDragRef.current = null;
+    try { uvPanelRef.current?.releasePointerCapture(e.pointerId); } catch { /* noop */ }
+    breakCoalesce();
+    if (drag.moved) flash('UV 已调整（一次拖拽一步撤销）', 1400);
+  };
+
   const toggleCubeBoxUV = (on) => {
     if (!selRef.current) return;
     applyDoc(setCubeBoxUV(docRef.current, selRef.current, on), { snapshot: true });
@@ -2291,7 +2463,7 @@ export default function ModelStudio({ node, ctx }) {
     return vanillaNames.filter((n) => n.replace(/^minecraft:/, '').includes(q)).slice(0, 48);
   }, [vanillaQ, vanillaNames]);
 
-  /* ── 像素画笔 ── */
+  /* ── 像素画笔（B7：铅笔 / 橡皮 / 油漆桶 / 吸管 + Bresenham 连续笔触） ── */
   const painterTex = painter ? findTexture(doc, painter.texUuid) : null;
   useEffect(() => {
     if (!painter || !painterTex) return;
@@ -2304,33 +2476,78 @@ export default function ModelStudio({ node, ctx }) {
     g.imageSmoothingEnabled = false;
     g.clearRect(0, 0, W, H);
     const e = ensureTextureImage(painterTex);
-    if (e && e.ready) g.drawImage(e.img, 0, 0, W, H);
-    else if (e && !e.ready) {
-      /* 等图片加载完再画一次 */
-      e.img.addEventListener('load', () => { const gg = cv.getContext('2d'); gg.imageSmoothingEnabled = false; gg.clearRect(0, 0, W, H); gg.drawImage(e.img, 0, 0, W, H); }, { once: true });
+    drawTex();
+    function drawTex() {
+      const ee = ensureTextureImage(painterTex);
+      if (ee && ee.ready && ee.img) {
+        const gg = cv.getContext('2d');
+        gg.imageSmoothingEnabled = false; gg.clearRect(0, 0, W, H); gg.drawImage(ee.img, 0, 0, W, H);
+      }
     }
+    if (e && !e.ready) e.img.addEventListener('load', drawTex, { once: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [painter?.texUuid, painterTex?.uuid, painterTex?.source]);
 
-  const paintAt = (e) => {
-    const cv = paintRef.current, stroke = paintStrokeRef.current;
-    if (!cv || !stroke) return;
+  const paintPoint = (e, clampToCanvas = false) => {
+    const cv = paintRef.current;
+    if (!cv) return null;
     const rect = cv.getBoundingClientRect();
-    const x = Math.floor(((e.clientX - rect.left) / rect.width) * cv.width);
-    const y = Math.floor(((e.clientY - rect.top) / rect.height) * cv.height);
-    if (x < 0 || y < 0 || x >= cv.width || y >= cv.height) return;
-    const g = cv.getContext('2d');
-    if (stroke.erase) g.clearRect(x, y, 1, 1);
-    else { g.fillStyle = paintColorRef.current; g.fillRect(x, y, 1, 1); }
+    let x = Math.floor(((e.clientX - rect.left) / rect.width) * cv.width);
+    let y = Math.floor(((e.clientY - rect.top) / rect.height) * cv.height);
+    if (clampToCanvas) { x = clamp(x, 0, cv.width - 1); y = clamp(y, 0, cv.height - 1); }
+    else if (x < 0 || y < 0 || x >= cv.width || y >= cv.height) return null;
+    return { x, y, cv };
   };
   const paintDown = (e) => {
     e.preventDefault();
-    if (!painterTex) return;
+    if (!painterTex || !paintRef.current) return;
+    if (e.button !== 0 && e.button !== 2) return;
+    const pt = paintPoint(e, false);
+    if (!pt) return;
+    const { x, y, cv } = pt;
+    const g = cv.getContext('2d');
+    const secondary = e.button === 2 || e.shiftKey;
+    if (paintTool === 'picker') {
+      const d = g.getImageData(x, y, 1, 1).data;
+      if (d[3] === 0) { flash('该像素透明，未改变颜色'); return; }
+      const hex = rgbaToHex({ r: d[0], g: d[1], b: d[2], a: d[3] });
+      setPaintColor(hex); paintColorRef.current = hex;
+      flash(`吸管取色 ${hex}`, 1200);
+      return;
+    }
+    if (paintTool === 'bucket') {
+      const im = g.getImageData(0, 0, cv.width, cv.height);
+      const n = floodFill(im, x, y, hexToRgba(paintColorRef.current), { erase: secondary });
+      if (!n) return;
+      g.putImageData(im, 0, 0);
+      const url = cv.toDataURL('image/png');
+      applyDoc(patchTexture(docRef.current, painter.texUuid, { source: url }), { snapshot: true });
+      flash(secondary ? `橡皮油漆桶：清除 ${n} 像素` : `油漆桶：填充 ${n} 像素`, 1200);
+      return;
+    }
     try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* noop */ }
-    paintStrokeRef.current = { erase: e.button === 2 || e.shiftKey, startDoc: docRef.current };
-    paintAt(e);
+    const erase = paintTool === 'eraser' || secondary;
+    paintStrokeRef.current = { erase, startDoc: docRef.current, last: null };
+    paintStrokeTo(x, y);
   };
-  const paintMove = (e) => { if (paintStrokeRef.current) paintAt(e); };
+  const paintStrokeTo = (x, y) => {
+    const cv = paintRef.current, stroke = paintStrokeRef.current;
+    if (!cv || !stroke) return;
+    const g = cv.getContext('2d');
+    const im = g.getImageData(0, 0, cv.width, cv.height);
+    const from = stroke.last || [x, y];
+    paintLine(im, from[0], from[1], x, y, hexToRgba(paintColorRef.current), { erase: stroke.erase });
+    g.putImageData(im, 0, 0);
+    stroke.last = [x, y];
+  };
+  const paintMove = (e) => {
+    if (!paintStrokeRef.current) return;
+    const pt = paintPoint(e, true);
+    if (!pt) return;
+    const last = paintStrokeRef.current.last;
+    if (last && last[0] === pt.x && last[1] === pt.y) return;
+    paintStrokeTo(pt.x, pt.y);
+  };
   const paintUp = () => {
     const stroke = paintStrokeRef.current;
     paintStrokeRef.current = null;
@@ -2643,6 +2860,20 @@ export default function ModelStudio({ node, ctx }) {
       loadSample: (id) => loadSampleModel(id),
       importMcmeta: (text) => applyMcmetaText(text),
       texturesReady: () => (docRef.current.textures || []).every((t) => !t.source || !String(t.source).startsWith('data:') || !!ensureTextureImage(t)?.ready),
+      paintState: () => ({ open: !!painterInfoRef.current, texUuid: painterInfoRef.current?.texUuid || null, tool: paintToolRef.current, color: paintColorRef.current }),
+      uvState: () => {
+        const cube = selRef.current ? findCube(docRef.current, selRef.current) : null;
+        const face = cube ? cube.faces[faceRef.current] : null;
+        const el = uvPanelRef.current, rectEl = el?.querySelector('.uv-rect');
+        return {
+          uv: face ? face.uv.slice() : null, face: faceRef.current,
+          panel: el ? el.getBoundingClientRect().toJSON() : null,
+          rect: rectEl ? rectEl.getBoundingClientRect().toJSON() : null,
+          dragging: !!uvDragRef.current, boxUV: !!cube?.box_uv,
+        };
+      },
+      seekAnim: (ratio) => seekAnimRatio(ratio),
+      animView: () => ({ ...animViewRef.current, time: animTimeRef.current, paused: animPausedRef.current }),
       tickAnim: (t) => { animTimeRef.current = Number(t) || 0; animOffsetRef.current = animTimeRef.current; animPausedRef.current = true; setAnimPausedState(true); rebuild(); return animTimeRef.current; },
       resumeAnim: () => { animOffsetRef.current = animTimeRef.current; animBaseRef.current = (typeof performance !== 'undefined' ? performance.now() : Date.now()); animPausedRef.current = false; setAnimPausedState(false); },
       animTime: () => animTimeRef.current,
@@ -2668,7 +2899,7 @@ export default function ModelStudio({ node, ctx }) {
       },
     };
     return () => { delete window.__modelHost; };
-  }, [addCube, deleteCube, dupCube, undo, redo, applyDoc, setTool, setAxis, setMarqueeMode, setMarqueeTarget, setSel, setSelGroup, toggleGroupSelection, selectCubes, toggleCubeSelection, currentPivotWorld, addGroupAction, groupSelectedCubes, moveNodeAction, moveNodeRelativeAction, patchGroupUndo, patchNodeUndo, toggleGroupOpen, copySelection, pasteSelection, duplicateSelection, deleteSelection, deleteGroup, setFace, focusAll]);
+  }, [addCube, deleteCube, dupCube, undo, redo, applyDoc, setTool, setAxis, setMarqueeMode, setMarqueeTarget, setSel, setSelGroup, toggleGroupSelection, selectCubes, toggleCubeSelection, currentPivotWorld, addGroupAction, groupSelectedCubes, moveNodeAction, moveNodeRelativeAction, patchGroupUndo, patchNodeUndo, toggleGroupOpen, copySelection, pasteSelection, duplicateSelection, deleteSelection, deleteGroup, setFace, focusAll, seekAnimRatio]);
 
   /* ── 渲染 ── */
   const numProps = { digits: 2, step: 0.25, style: { width: 46 } };
@@ -2909,6 +3140,42 @@ export default function ModelStudio({ node, ctx }) {
                       title="每项为帧下标，可用 index:time 覆盖该帧持续 tick 数"
                       onChange={(e) => patchActiveTex({ frame_order: e.target.value }, `tex:${activeTexture.uuid}:order`)} onBlur={breakCoalesce} />
                   ) : null}
+                  {activeTimeline ? (
+                    <div className="model-ftimeline">
+                      <div className="model-ftlhd">
+                        <span>帧时间条</span>
+                        <span className="mono">第 {animView.stepIndex + 1}/{activeTimeline.steps.length} 步 · 帧 {animView.frame}</span>
+                      </div>
+                      <div
+                        ref={animBarRef}
+                        className="model-animbar"
+                        data-frame={animView.frame}
+                        data-step={animView.stepIndex}
+                        onPointerDown={animBarDown}
+                        onPointerMove={animBarMove}
+                        onPointerUp={animBarUp}
+                        onPointerCancel={animBarUp}
+                        title="按住或拖动定位预览帧（自动暂停播放）"
+                      >
+                        <div className="model-animcells">
+                          {activeTimeline.steps.map((st, i) => (
+                            <div
+                              key={i}
+                              className={`model-animcell ${animView.stepIndex === i ? 'on' : ''}`}
+                              data-step={i}
+                              data-frame={st.frame}
+                              style={{ flexGrow: Math.max(1, st.ticks) }}
+                              title={`第 ${i + 1} 步 · 帧 ${st.frame} · ${st.ticks} tick`}
+                            >
+                              <FrameThumb tex={activeTexture} frameIndex={st.frame} info={activeTexInfo} tick={texTick} />
+                              <span>{st.frame}</span>
+                            </div>
+                          ))}
+                        </div>
+                        <div className="model-animline" style={{ left: `${clamp(animView.ratio, 0, 1) * 100}%` }} />
+                      </div>
+                    </div>
+                  ) : null}
                 </>
               ) : (
                 <div className="model-tinfo">静态贴图（竖条多帧图按比例自动识别，或用 .mcmeta 指定 width/height）</div>
@@ -3082,11 +3349,11 @@ export default function ModelStudio({ node, ctx }) {
             </div>
           ) : null}
 
-          {/* 像素画笔 */}
+          {/* 像素画笔（B7：铅笔 / 橡皮 / 油漆桶 / 吸管） */}
           {painter && painterTex ? (
             <div className="model-painter">
               <div className="mp-hd">
-                <span>画笔 · {painterTex.name}</span>
+                <span>贴图绘制 · {painterTex.name}</span>
                 <span className="mono">{painterTex.width}×{painterTex.height}</span>
                 <button className="mc-ico" onClick={() => setPainter(null)}><X size={12} /></button>
               </div>
@@ -3099,19 +3366,31 @@ export default function ModelStudio({ node, ctx }) {
                   onPointerUp={paintUp}
                   onPointerCancel={paintUp}
                   onContextMenu={(e) => e.preventDefault()}
-                  title="左键涂色 · 右键 / Shift+左键 擦除"
+                  title={paintTool === 'picker' ? '吸管：点击贴图取色' : paintTool === 'bucket' ? '油漆桶：左键填充连通同色区 · 右键/Shift+左键清除' : paintTool === 'eraser' ? '橡皮：左键擦除为透明' : '铅笔：左键涂色 · 右键/Shift+左键擦除'}
                 />
                 {painterTex.width <= 32 && painterTex.height <= 32 ? <div className="mp-grid" style={{ backgroundSize: `${100 / painterTex.width}% ${100 / painterTex.height}%` }} /> : null}
               </div>
-              <div className="mp-tools">
-                <input type="color" value={paintColor} onChange={(e) => setPaintColor(e.target.value)} title="自选颜色" />
-                <div className="mp-swatches">
-                  {PALETTE.map((c) => (
-                    <button key={c} className={`mp-sw ${paintColor === c ? 'on' : ''}`} style={{ background: c }} title={c} onClick={() => setPaintColor(c)} />
-                  ))}
+              <div className="mp-toolsrow">
+                <div className="mp-toolbar">
+                  <button className={`mp-tool ${paintTool === 'pencil' ? 'on' : ''}`} data-tool="pencil" title="铅笔 · 左键涂色，右键/Shift+左键擦除" onClick={() => setPaintTool('pencil')}><Pencil size={11} /></button>
+                  <button className={`mp-tool ${paintTool === 'eraser' ? 'on' : ''}`} data-tool="eraser" title="橡皮 · 左键擦除为透明" onClick={() => setPaintTool('eraser')}><Eraser size={11} /></button>
+                  <button className={`mp-tool ${paintTool === 'bucket' ? 'on' : ''}`} data-tool="bucket" title="油漆桶 · 左键填充连通同色区，右键/Shift+左键清除" onClick={() => setPaintTool('bucket')}><PaintBucket size={11} /></button>
+                  <button className={`mp-tool ${paintTool === 'picker' ? 'on' : ''}`} data-tool="picker" title="吸管 · 从贴图取任意色到当前颜色" onClick={() => setPaintTool('picker')}><Pipette size={11} /></button>
                 </div>
+                <input type="color" className="mp-color" value={paintColor} onChange={(e) => setPaintColor(e.target.value)} title="自选颜色（任意 hex）" />
+                <span className="mp-hex mono">{paintColor.toUpperCase()}</span>
               </div>
-              <div className="mp-hint">左键涂色 · 右键或 Shift+左键擦除 · 一笔一步撤销</div>
+              <div className="mp-swatches">
+                {PALETTE.map((c) => (
+                  <button key={c} className={`mp-sw ${paintColor === c ? 'on' : ''}`} style={{ background: c }} title={c} onClick={() => setPaintColor(c)} />
+                ))}
+              </div>
+              <div className="mp-hint">
+                {paintTool === 'pencil' ? '铅笔：左键涂色 · 右键/Shift+左键擦除 · 拖动连续补点 · 一笔一步撤销'
+                  : paintTool === 'eraser' ? '橡皮：左键擦除为透明 · 拖动连续擦除 · 一笔一步撤销'
+                  : paintTool === 'bucket' ? '油漆桶：左键填充 4 邻接同色区 · 右键/Shift+左键清除连通区'
+                  : '吸管：点击任意像素取色（透明像素不改色）'}
+              </div>
             </div>
           ) : null}
 
@@ -3378,6 +3657,44 @@ export default function ModelStudio({ node, ctx }) {
                       </select>
                       <button className="btn ghost" title="UV 矩形顺时针转 90°（宽高互换）" onClick={() => applyDoc(rotateFaceUVRect(docRef.current, selCube.uuid, face), { snapshot: true })}><RotateCw size={11} /></button>
                     </div>
+                    {selFaceTex && selFaceTex.source ? (
+                      <div className="model-uvblock">
+                        <div className="model-lbl">UV 面板 <i>拖矩形移动 · 拖边/角缩放（texel 对齐）</i></div>
+                        <div
+                          ref={uvPanelRef}
+                          className={`model-uvpanel ${selCube.box_uv ? 'disabled' : ''}`}
+                          data-uvw={selUvW}
+                          data-uvh={selUvH}
+                          style={{
+                            width: `${Math.round(196 * Math.min(1, selUvW / selUvH))}px`,
+                            height: `${Math.round(196 * Math.min(1, selUvH / selUvW))}px`,
+                          }}
+                          onPointerMove={uvPanelMove}
+                          onPointerUp={endUVDrag}
+                          onPointerCancel={endUVDrag}
+                        >
+                          <img src={selFaceTex.source} alt="" draggable={false} />
+                          {selUvW <= 64 && selUvH <= 64 ? (
+                            <div className="uv-grid" style={{ backgroundSize: `${100 / selUvW}% ${100 / selUvH}%` }} />
+                          ) : null}
+                          {selUvBox ? (
+                            <div className="uv-rect" data-uvrect="" style={selUvBox} onPointerDown={(e) => startUVDrag(e, null)} title="拖动 UV 矩形整体移动">
+                              {[
+                                ['nw', { u: 'min', v: 'min' }], ['n', { u: null, v: 'min' }], ['ne', { u: 'max', v: 'min' }],
+                                ['e', { u: 'max', v: null }], ['se', { u: 'max', v: 'max' }], ['s', { u: null, v: 'max' }],
+                                ['sw', { u: 'min', v: 'max' }], ['w', { u: 'min', v: null }],
+                              ].map(([h, edges]) => (
+                                <span key={h} className={`uv-handle uv-${h}`} data-uvhandle={h} onPointerDown={(e) => startUVDrag(e, edges)} />
+                              ))}
+                            </div>
+                          ) : null}
+                          {selCube.box_uv ? <div className="uv-panel-tip">Box UV：先关闭 Box UV 再拖拽</div> : null}
+                        </div>
+                        <div className="model-tinfo">{selFaceTex.name} · {selUvW}×{selUvH} · UV [{selFace.uv.join(', ')}]</div>
+                      </div>
+                    ) : (
+                      <div className="model-tinfo" style={{ marginBottom: 4 }}>UV 面板：当前面未绑定贴图</div>
+                    )}
                     <div className="model-lbl">UV <i>u0 v0 u1 v1（texel，撤销可合并）</i></div>
                     <div className="model-xyz">
                       {[0, 1, 2, 3].map((i) => <NumberField key={i} value={selFace.uv[i]} step={1} digits={2} style={{ width: 46 }} onChange={(v) => setUVField(i, v)} onEnd={breakCoalesce} />)}

@@ -524,3 +524,10 @@ B1（结构工作区，附件 P0）已落盘（`alpha.66`，见 `docs/STRUCT-EDI
 - 修复：从 26.4 `blocks.min.json` + `atlas.png` 解码原版 `minecraft:oak_door`（上下两块 3px 厚板，窗格/门框在 `oak_door_top` 的 alpha 镂空），样本改为 2 盒 `door_lower`/`door_upper` + 五面逐面 UV + 原版 top/bottom 合并 16×32 贴图 + `gui`（`fit_to_frame:true`）/`ground` display。
 - 渲染：`render.js` 开启 `CULL_FACE/BACK/CCW`；新增 `draw({flipWinding})`，UI 在 display 槽负 scale（奇数轴 mirror）时切 `CW` 保持正面。
 - 回归：`model-b4-test` 335 断言；`model-b4-ui-check` 适配 2 盒门/armor_stand 镜像配对/南面 tint；`model-b6-ui-check` 适配门 fit 初值；`test:node` 49/49 与 13 个 ModelStudio 浏览器回归全部通过；构建后 version `26.2.0-alpha.82`。
+
+
+## 三十、B7 UV 面板 / 贴图工具 / 帧时间条（`alpha.83`）
+
+- 纯逻辑：`src/model/textureTools.js` 像素笔触（Bresenham）、橡皮、4 邻接油漆桶/擦除桶、吸管、UV 矩形拖拽/缩放（反转端点 + clamp + snap）；`texAnim.js` 的 `frameStepAtTime` / `animTimeForRatio` 供时间条。
+- UI：右栏面面板 UV 面板（等比贴图 + UV 矩形覆盖 + 8 个边角手柄，拖矩形移动/拖手柄缩放，单次拖拽一步撤销）；左轨绘制面板四工具（铅笔/橡皮/油漆桶/吸管 + 任意 hex），左轨帧时间条（按 ticks 权重缩略图格 + 播放头，点击/拖动 seek 并暂停）。
+- 回归：`model-b7-test` 55 断言；新 `scripts/model-b7-ui-check.mjs`（`npm run model:b7-ui`）覆盖 UV 门面板 16×32 比例/8 手柄/平移/反转端点/角缩放/夹紧/撤销重做、铅笔连续补点/橡皮/油漆桶连通/吸管、四帧时间条缩略图/拖动 seek/自动暂停/播放恢复，截图 `out/model-b7-{uv,paint,frames}.png`；`test:node` 50/50、14 个 ModelStudio 浏览器回归全过；version `26.2.0-alpha.83`。

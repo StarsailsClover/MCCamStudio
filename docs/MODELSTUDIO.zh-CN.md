@@ -1,6 +1,6 @@
 # ModelStudio 锚点：按 Blockbench 官方仓库分阶段补齐建模能力
 
-状态：**B6 Display 预设与场景参考完成 + 参考物 UV 修复 + 橡木门原版样本/背面剔除**（`26.2.0-alpha.82`）。写于 2026-12-23，基线 `26.2.0-alpha.65`；Blockbench 源码差异对照见 `docs/BLOCKBENCH-PARITY.zh-CN.md`。
+状态：**B7 UV 面板 / 像素绘制工具 / 帧时间条完成**（`26.2.0-alpha.83`；B6 Display 参考 + 橡木门原版样本/背面剔除见 §8）。写于 2026-12-23，基线 `26.2.0-alpha.65`；Blockbench 源码差异对照见 `docs/BLOCKBENCH-PARITY.zh-CN.md`。
 
 B0 已落地：
 
@@ -321,7 +321,7 @@ MCCamStudio 不打算模仿 Blockbench 的界面，但必须对齐它的**数据
   - `src/model/deepLink.js`：`?model=`/`?sample=` 样本或 URL 拉取，自动识别 `.bbmodel` / Java model / `mccs:model@1`。
   - `mesh.js`/`render.js`：`buildModelMesh` 支持 `tintPalette`（按 tint 拆 `tex|tint:n` 层）与 `displaySlot`；FS 加 `uTint`；`cubeOutline/modelBounds` 透传 display。
   - `bbmodel.js`/`javaModel.js`/`exportPack.js`：写帧动画字段、`exportDisplay` 清洗、资源包写 `.png.mcmeta` 并更新 README。
-- **UI**：头部样本下拉；左轨贴图动画区（帧数/单帧尺寸/frametime/插值/顺序/播放暂停/custom 帧序/导入 mcmeta）；右栏「展示」区（槽位下拉、rotation/translation/scale、mirror X/Y/Z、重置）与顶点镜像按钮 + UV 也镜像；面面板 tintindex 数字 + 色块 + 预设下拉；深链首屏自动进模型工作区；display 模式画布只读并显示角标；动画贴图 ~30fps 刷新。
+- **UI**：头部样本下拉；左轨贴图动画区（帧数/单帧尺寸/frametime/插值/顺序/播放暂停/custom 帧序/导入 mcmeta；B7 起含帧时间条与逐帧缩略图）；右栏「展示」区（槽位下拉、rotation/translation/scale、mirror X/Y/Z、重置）与顶点镜像按钮 + UV 也镜像；面面板 tintindex 数字 + 色块 + 预设下拉；深链首屏自动进模型工作区；display 模式画布只读并显示角标；动画贴图 ~30fps 刷新。
 - **回归**：`scripts/model-b4-test.mjs`（310 断言）、`scripts/model-b4-ui-check.mjs`（`npm run model:b4-ui`，真实 DOM/文件上传/WebGL2 像素校验）全部通过；`test:node` 47/47；旧 `model:ui`、`ui:audit`、`ui:assert` 全过；出图 `out/model-b4.png` / `model-b4-display.png` / `model-b4-anim.png`。
 - **限制**：镜像只做 X 轴、显式按钮非实时、不镜像父组；display 预览无原版预设/场景参考物/GUI 正交裁切/`fit_to_frame`/枢轴字段 UI；tint 用固定 8 色近似而非生物群系 colormap；帧数推断不按贴图 UV 宽高比校正（与 Blockbench 有边界差异）；mcmeta 预览把 `interpolate` 与逐帧 `time` 按 Minecraft 语义解释（Blockbench flipbook 预览为离散帧且忽略 `index:time` 时间），详见 `docs/BLOCKBENCH-PARITY.zh-CN.md`。
 
@@ -488,8 +488,10 @@ npm run model:b5-7-ui     # B5-7 多组选择/变换/剪贴板删除回归 + out
 npm run model:b5-8-ui     # B5-8 旋转外圈 E / 缩放 ± 双向轴柄回归 + out/model-b5-8-*.png（需先 build）
 npm run model:b5-9-ui     # B5-9 框选/套索按组选择回归 + out/model-b5-9.png（需先 build）
 npm run model:b5-10-ui    # B5-10 组+立方体混合选择回归 + out/model-b5-10.png（需先 build）
-npm run model:b6-test     # B6 Display 预设/场景纯逻辑 479 断言
+npm run model:b6-test     # B6 Display 预设/场景纯逻辑 684 断言
 npm run model:b6-ui       # B6 Display 预设+场景参考回归 + out/model-b6-*.png（需先 build）
+npm run model:b7-test     # B7 贴图绘制/UV 矩形/帧时间条纯逻辑 55 断言
+npm run model:b7-ui       # B7 UV 面板+贴图工具+帧时间条回归 + out/model-b7-*.png（需先 build）
 npm run entity:model-ui   # puppeteer 真鼠标回归 + out/entity-model.png（需先 build）
 ```
 
@@ -499,3 +501,13 @@ npm run entity:model-ui   # puppeteer 真鼠标回归 + out/entity-model.png（�
 - 修复：从 26.4 烘焙数据 `public/world/blocks.min.json` + `public/world/atlas.png` 解码 `minecraft:oak_door`：原版是两块 3px 厚半板（`half=lower/upper`），门框/四格窗格/把手全在 `block/oak_door_top` 的 48px alpha 镂空里。样本改为 2 盒 `door_lower`/`door_upper`（x 0..3、各 y 0..16/16..32、z 0..16）及五面原版逐面 UV，贴图 16×32 由 atlas 精确裁剪的 top/bottom 合并内嵌；带 `gui`（含 `fit_to_frame:true`）/`ground` display 预设，label/description 同步。
 - 渲染：`src/model/render.js` 启用背面剔除（`CULL_FACE/BACK`，网格索引 `[0,2,1,2,3,1]` 为 CCW）；此前双面渲染会让斜视时对侧透明面填住窗格。`draw()` 新增 `flipWinding`，`ModelStudio.jsx` 在当前 display 槽 scale 乘积为负（mirror 奇数轴）时切 `gl.frontFace(CW)` 再恢复 CCW，避免镜像展示模型内外翻转；参考层保持 CCW。
 - 回归：`model-b4-test` 335 断言（门样本 2 盒几何/面 enable/逐面 UV/PNG alpha 解码 top 48px、bottom 0px/`fit_to_frame`）；`model-b4-ui-check` 镜像配对改用 armor_stand 左右臂、tint 选面改用默认相机可见的南面，door 2 盒；`model-b6-ui-check` 适配 32 高门 fit 初值与 GUI 断言；`test:node` 49/49，13 个 ModelStudio 浏览器回归全通过，`out/model-b4-display.png` 与 `out/model-b6-gui.png` 为原版门 + 透明四格窗孔。
+
+
+## 9. B7：UV 面板、贴图工具与帧时间条（`26.2.0-alpha.83`）
+
+- 纯逻辑：`src/model/textureTools.js`（`hexToRgba/rgbaToHex`、`paintLine` Bresenham、`floodFill` 4 邻接精确连通/擦除、`pickPixel`、`normalizeUVRect`、`uvHandleIndices`、`moveUVRect`、`resizeUVRect`、`uvDeltaFromPixels`）；`src/model/texAnim.js` 新增 `frameStepAtTime` / `animTimeForRatio` 供时间条 seek。
+- UI 右栏「面」：UV 面板按贴图 `uv_width×uv_height` 等比显示（16×32 门为 1:2），叠加当前面 UV 矩形与 8 个边/角手柄；拖矩形整体平移、拖边/角缩放，反转 UV 下物理边映射到正确端点，整数 texel 对齐并夹在 UV 域内，一次拖拽一步撤销（startDoc + 实时 `snapshot:false`）；Box UV 立方体禁用并提示。
+- UI 绘制面板：四工具 铅笔 / 橡皮 / 油漆桶 / 吸管；任意 hex `<input type=color>` + 16 色板 + 当前 hex 显示；铅笔/橡皮 Bresenham 连续补点，右键/Shift+左键次级擦除，油漆桶右键/Shift 清除连通区，吸管取任意像素色且透明像素不改色；全部一步撤销、可重做。
+- UI 左轨贴图动画：`帧时间条` 按 `animationTimeline.steps` 的 ticks 权重展示步进格（`FrameThumb` 裁出竖/横排物理帧缩略图），高亮当前步；点击/拖动按比例 seek、暂停播放并显示播放头 `model-animline`，播放按钮恢复；custom `index:time` 权重也会体现在格宽与 seek 时间中。
+- 回归：`model-b7-test` 55 断言；`model-b7-ui` 新增 56 项真实 DOM/鼠标验证（见脚本头注释），截图 `out/model-b7-uv.png` / `out/model-b7-paint.png` / `out/model-b7-frames.png`；全量 50 组 node 测试与 14 个 ModelStudio 浏览器回归通过。
+- 限制：UV 面板只编辑当前单面；无多面 UV、Box UV 偏移拖拽、逐顶点 UV、UV 复制粘贴/自动展开；画笔无尺寸/不透明度/softness/渐变/选区/图层/贴图变换；时间条只做预览 scrub，无 flipbook 帧重排/增删/改尺寸编辑器。

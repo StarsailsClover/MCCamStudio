@@ -15,8 +15,8 @@
 | Outliner / 组 | 组 / 嵌套组 / 组变换 / 镜像组 / 锁定 / 导出开关 | 文档与网格支持组；ModelStudio 左轨只列扁平立方体，无组树 | 数据支持，UI 缺口 |
 | Display 展示 | 10 槽位、原版预设、各槽位场景参考物（僵尸、盔甲架、展示框、书架…）、GUI 正交视图与 `fit_to_frame`、枢轴字段 | B6（`alpha.80`，UV 修复 `alpha.81`）：五套原版预设 + 当前/全部槽应用、十槽场景相机与 display_area、GUI 正交 + ±3.2001 裁切 + 16×16 框 + fit_to_frame、rotation_pivot/scale_pivot UI、按 `display_references.ts`/PreviewModel 重建的玩家/盔甲架/监视器/地面块/展示框/花盆/货架参考（含 item_frame、missing 占位） + 物品栏/HUD overlay、第一人称焦距自适应 | **预览场景基本对齐**；参考物变体（zombie/fox/armor_stand_small/alex）与 GUI front 光照/2D 参考精确位置仍缺 |
 | tintindex | 面属性 `tint`；3D 预览不按 tint 染色 | 面属性 `tint` + 8 色预设分层染色预览 | **数据对齐 + 预览扩展** |
-| 贴图绘制 | 铅笔/笔刷/橡皮/油漆桶/渐变/模糊/抖动/选区/移动/旋转/取色 | 单像素铅笔（16 色 + 吸管）、上传 PNG、原版方块图集取图 | 差距大 |
-| 贴图帧动画（mcmeta） | 读写 `frametime / interpolate / frames / width / height`，flipbook 预览 + 帧时间条 | 读写、自动识别竖条帧、循环/倒放/往返/自定义、播放/暂停、`index:time` 时间加权、插值混合预览、导出 `.png.mcmeta` | **字段对齐，预览语义有差异（见 §3.3）** |
+| 贴图绘制 | 铅笔/笔刷/橡皮/油漆桶/渐变/模糊/抖动/选区/移动/旋转/取色 | B7（`alpha.83`）：1px 铅笔（Bresenham 连续笔触）、橡皮、4 邻接油漆桶（含橡皮桶）、吸管取任意色、任意 hex 色板、上传 PNG、原版方块图集取图、一笔一步撤销 | **核心像素工具对齐**；尺寸/不透明度/柔和笔刷、渐变/模糊/抖动/选区/图层/贴图变换仍缺 |
+| 贴图帧动画（mcmeta） | 读写 `frametime / interpolate / frames / width / height`，flipbook 预览 + 帧时间条 | 读写、自动识别竖条帧、循环/倒放/往返/自定义、播放/暂停、`index:time` 时间加权、插值混合预览、导出 `.png.mcmeta`；B7 起左轨时间条按 `steps(ticks)` 显示缩略图与播放头，可点击/拖动定位预览帧并自动暂停 | **字段对齐 + 时间条预览**；无 flipbook 帧重排/复制/删除/改尺寸编辑器（见 §3.3） |
 | 实体骨骼 / 动画 | 骨架、关键帧、动画控制器、Molang 表达式、声音/粒子/指令关键帧、贝塞尔手柄曲线编辑 | EntityStudio：组=骨骼、三通道关键帧、linear/step/catmullrom/bezier、loop 四态、时间线增删改 | 覆盖核心三通道，系统能力是子集 |
 | 多工程 / 标签页 / 开始页 / 插件 API / 主题快捷键 | 有 | 无（单工程工作区，壳与布局归 UI 线） | 未做，见 §2-F |
 | 样本库与深链 | 非 Blockbench 对应功能（Web 版用 `?loadtype=` / `?loaddata=`） | `?model=door` / `?sample=armor_stand` 深链 + 4 个内置样本（`alpha.82` 起橡木门为 26.4 原版 2 半板 + alpha 窗格贴图） | **自有扩展** |
@@ -28,7 +28,7 @@
 - **变换手柄**：Blockbench `main_tools.ts` 有 move / resize / rotate / pivot / vertex_snap / stretch；MCCamStudio 只有数值字段与移动拖拽（XZ 平面 + Shift Y），没有旋转/缩放手柄、没有 pivot 工具条（EntityStudio 有枢轴手柄，ModelStudio 没有）、没有顶点吸附（`vertex_snap`）。
 - **网格 / 蒙皮 / 其他节点类型**：Blockbench 支持 `mesh`、`armature_bone`（IK/蒙皮）、`locator`、`billboard`、`bounding_box`、`spline_mesh`、`texture_mesh`；MCCamStudio 按 `MODELSTUDIO` §6 明确只做 cube + group（实体为 group=骨骼）。
 - **组与 Outliner**：ModelDoc 的 outliner / group 变换 / 嵌套在网格与拾取里生效，但 ModelStudio 左侧是扁平立方体列表，没有新建组、拖放改父子、组显隐/锁定/导出开关、多选。
-- **UV 编辑**：有逐面 UV 数字字段、旋转 90°、铺满、六面同贴图；没有 Blockbench `uv/uv.js` 的 UV 面板拖拽、纹理偏移/缩放平移工具、逐顶点 UV、UV 复制粘贴、自动 UV 重新展开。
+- **UV 编辑**：B7（`alpha.83`）有逐面 UV 数字字段、旋转 90°、铺满、六面同贴图、UV 面板矩形显示/整体拖动/8 个边角手柄缩放（texel 对齐、边界夹紧、一次拖拽一步撤销，反转 UV 保持端点）。尚无 Blockbench `uv/uv.js` 的多面同时编辑、逐顶点 UV、纹理随 UV 平移工具、UV 复制粘贴、自动 UV 重新展开与 Box UV 偏移拖拽。
 - **尺寸约束**：没有 `cube_size_limiter`（java_block 坐标 [-16, 32] 提示/夹紧）与 `rotate_cubes` 限制提示，字段可越界写。
 
 ### B. 镜像建模
@@ -49,7 +49,7 @@
 
 ### D. 贴图与绘画
 
-- Blockbench 贴图绘制工具齐全（`painter.js`：画笔尺寸/不透明度/softness/流量、橡皮、油漆桶、渐变、模糊、抖动、选区、复制粘贴、贴图移动/旋转、色板）；MCCamStudio 只有 1px 铅笔 + 16 色 + 吸管，一笔一次撤销。
+- Blockbench 贴图绘制工具齐全（`painter.js`：画笔尺寸/不透明度/softness/流量、橡皮、油漆桶、渐变、模糊、抖动、选区、复制粘贴、贴图移动/旋转、色板）；MCCamStudio B7 起有 1px 铅笔（连续补点）、橡皮、4 邻接油漆桶、吸管、任意 hex + 16 色板、右键/Shift 次级擦除/清除、一笔一步撤销；缺画笔尺寸/不透明度/softness/流量、渐变/模糊/抖动、选区/复制粘贴、贴图整体移动旋转、贴图组/图层。
 - Blockbench 支持贴图组 / 多层、PBR 通道、贴图旋转/偏移、颜色选择器任意 hex；MCCamStudio 单层 `source`（data URL），只有 PNG 上传、原版方块图集裁剪、导出 PNG。
 - Blockbench 有动画贴图帧滑条（`flipbook_frame_timeline`）与逐帧拖动；MCCamStudio 有播放/暂停、frametime、顺序与 custom 帧序，但没有逐帧时间条拖动。
 
@@ -139,7 +139,7 @@
 
 1. **ModelStudio 组树与变换手柄**（P1，B5-1 `alpha.70` / B5-2 `alpha.71` / B5-3 `alpha.72` / B5-4 `alpha.73` / B5-5 `alpha.74` / B5-6 `alpha.75` / B5-7 `alpha.76` / B5-8 `alpha.77` / B5-9 `alpha.78` / B5-10 `alpha.79`）：组树/拖放/显隐/锁定/导出、多选变换、旋转/缩放/枢轴拖拽、复制粘贴/克隆、三轴直线箭头手柄、Ctrl+拖框选、枢轴角点吸附、行内双击改名、右键菜单、多选整体拖放、旋转半圆弧、缩放平面手柄与中心等比/移动中心平面、自由套索与框选 add/subtract、拖拽悬停折叠组 500ms 自动展开、大纲多组选择与多组变换/剪贴板/删除、旋转外圈 E 自由旋转、缩放 ± 双向轴柄、框选/套索按组选择、组+立方体混合选择（变换/剪贴板/删除/面板）均已具备；剩余：轴拖投影近似、混合选择下组无 scale（对齐 Blockbench 组伪变换模型）。
 2. **Display 预设与场景参考**（P1，B6 `alpha.80`，参考物 UV 修复 `alpha.81` **完成**）：五套原版预设（按 `display_mode.js:125-281` 精确数值）、当前/全部槽应用、十槽 Blockbench 场景相机/display_area（`display_mode.js:1040-1160`、`display_references.ts`）、GUI 正交 + ±3.2001 裁切 + fit_to_frame、rotation_pivot/scale_pivot UI 与通道重置、玩家/盔甲架/监视器/地面块/展示框/花盆/货架参考（`alpha.81` 起 `displayReferenceDefs.js` 原样移植 `display_references.ts` 元素、`displayReferences.js` 按 PreviewModel/refModel 的 pos 中心/origin 枢轴/反转 UV 端点/面旋转与 `texture.vert.glsl` 光照公式建网格；玩家/盔甲架沿用原版贴图，frame=missing 方块+item_frame，frame_invisible=missing 方块，花盆/货架用 `public/entity/ref/*`）+ GUI 物品栏/HUD overlay、焦距 45 / 第一人称最优焦距；剩余变体参考（zombie/fox/armor_stand_small/alex）与货架克隆槽。
-3. **UV 面板与贴图工具**（P1）：UV 面板拖拽/缩放框选、橡皮/油漆桶/取色任意色，再把帧时间条加上；否则复杂贴图仍要回 Blockbench。
+3. **UV 面板与贴图工具**（P1，B7 `alpha.83` **完成核心**）：UV 面板拖矩形移动/8 边角手柄缩放、反转 UV/texel 对齐/夹紧/一步撤销；橡皮、油漆桶（4 邻接 + 擦除桶）、吸管任意色、任意 hex；帧时间条按 ticks 权重显示缩略图、拖动/点击定位并暂停；剩余扩展见 §7。
 4. **块状态变体与多模型引用**（P2）：多 variants/weighted、parent 模型链、item overrides；当前 blockstate 只有 none/facing4。
 5. **动画补齐**（P2）：时间线框选/复制粘贴/曲线视图，声音/粒子/指令关键帧，动画控制器字段透传（不解释 Molang）。
 6. **明确不做**（与 `docs/MODELSTUDIO.zh-CN.md` §6 一致）：mesh/IK/蒙皮、Molang 求值、Bedrock/OptiFine/glTF/OBJ、皮肤/PBR、插件系统、界面外壳复刻。
@@ -167,3 +167,11 @@
 ## 6. `alpha.82` 渲染口径补充
 
 - 背面剔除对齐原版/Blockbench 单面材质：`render.js` 开启 `CULL_FACE`；此前双面渲染会让 alpha 镂空门窗横向看到内侧表面。display 槽负 scale（mirror）在 UI 侧传 `flipWinding`，渲染器切 `frontFace(CW)` 保持正面。仅此行为变化，不新增 Blockbench 功能面。
+
+
+## 7. `alpha.83` B7：UV 面板、像素工具与帧时间条
+
+- 纯逻辑：新增 `src/model/textureTools.js`（hex↔rgba、`paintLine` Bresenham、`floodFill` 4 邻接精确连通/擦除桶、`pickPixel`、`normalizeUVRect`/`uvHandleIndices`/`moveUVRect`/`resizeUVRect`/`uvDeltaFromPixels`，全部直接操作 ImageData 同构数据）；`texAnim.js` 新增 `frameStepAtTime` 与 `animTimeForRatio`（按 `animationTimeline` 步进/ticks 权重回算播放头与预览时间）。
+- UI：右栏面面板新增 UV 面板：按 `uv_width×uv_height` 等比显示选中面贴图，叠加当前面 UV 矩形（含反转 UV、3px 门条等窄矩形）与 8 个边/角手柄；拖矩形整体平移、拖边/角改端点（物理 min/max 对应反转端点，texel 对齐、夹 [0,uvW]×[0,uvH]）；pointerdown 记录 startDoc，首次移动入撤销栈、移动中用 startDoc 计算并 `snapshot:false` 实时预览、松手结束；Box UV 立方体禁用并提示。绘制面板新增铅笔/橡皮/油漆桶/吸管四工具、任意 hex 输入与当前 hex 显示；铅笔/橡皮拖动用 Bresenham 补点，右键/Shift+左键作为铅笔擦除或油漆桶清除，一笔一步撤销；吸管从 canvas ImageData 取像素色（透明像素不改色）。左轨贴图动画面板在 frametime/顺序下新增帧时间条：按 `steps` 的 ticks 权重渲染逐帧缩略图格（`FrameThumb` 从竖/横排 strip 精确裁帧）、高亮当前步、`model-animline` 播放头；点击/拖动时间条按比例 seek 并暂停，播放按钮恢复；`__modelHost` 新增 `paintState/uvState/seekAnim/animView` 调试入口。
+- 回归：`scripts/model-b7-test.mjs` 55 断言（笔触/橡皮/油漆桶连通与对角不连通/吸管/UV 反转端点/移动夹紧/缩放夹紧/帧步进与 seek 回绕）；新增 `scripts/model-b7-ui-check.mjs`（`npm run model:b7-ui`）真鼠标/真指针验证门 16×32 UV 面板比例与 8 手柄、整体平移 +2/+2、反转 UV 拖 w 改 min 端点、正 UV SE 缩放 +1U/+2V、越界夹紧 [0,0,16,32]、各步单次撤销/重做、任意 hex 输入、快速拖拽补点、橡皮、油漆桶连通边界、吸管取色与透明不改色、四帧时间条缩略图颜色、62%→帧 2/12%→帧 0、自动暂停、播放头位置、画布帧变化与播放恢复；截图 `out/model-b7-uv.png` / `out/model-b7-paint.png` / `out/model-b7-frames.png`。
+- 仍未覆盖（诚实边界）：UV 面板只编辑当前选中单面（无多面 UV 同时选择/编辑、无 Box UV 偏移拖、无逐顶点 UV/UV 复制粘贴/自动展开）；画笔无尺寸/不透明度/softness/流量/渐变/模糊/抖动/选区/图层；帧时间条只做预览 scrub，不含 Blockbench flipbook 编辑器的帧重排/复制/删除/改尺寸与逐帧时间编辑。
