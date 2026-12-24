@@ -1,6 +1,6 @@
 # ModelStudio 锚点：按 Blockbench 官方仓库分阶段补齐建模能力
 
-状态：**B6 Display 预设与场景参考完成 + 参考物 UV 修复**（`26.2.0-alpha.81`）。写于 2026-12-23，基线 `26.2.0-alpha.65`；Blockbench 源码差异对照见 `docs/BLOCKBENCH-PARITY.zh-CN.md`。
+状态：**B6 Display 预设与场景参考完成 + 参考物 UV 修复 + 橡木门原版样本/背面剔除**（`26.2.0-alpha.82`）。写于 2026-12-23，基线 `26.2.0-alpha.65`；Blockbench 源码差异对照见 `docs/BLOCKBENCH-PARITY.zh-CN.md`。
 
 B0 已落地：
 
@@ -317,7 +317,7 @@ MCCamStudio 不打算模仿 Blockbench 的界面，但必须对齐它的**数据
   - `src/model/texAnim.js`：按 Blockbench `frameCount` 公式现算帧数（显式 `frame_width/height` 优先）、`textureFrameInfo/isAnimatedTexture`、帧顺序解析、`animationTimeline/frameAtTime/frameSourceRect/exportFrameIndices`、mcmeta 生成/解析（支持 `index:time` 帧时长覆盖与 `interpolate`）。
   - `src/model/display.js`：10 槽位 `DISPLAY_SLOTS`、`normalizeDisplaySlot`（负 scale→mirror+abs）、`exportDisplay`（默认省略/负 scale 写回/枢轴非零写出/未知槽清洗）、`rotationMatrixXYZ`、左右手预览变换（左槽 rotation.y/z 与 translation.x 取反）。
   - `src/model/mirror.js`：Blockbench `Cube.flip`/`flipNameOnAxis`/`getMirroredElement` 语义的 `flipCube/findMirrorCube/findCounterpartForMirror/mirrorModelCube`；显式镜像按钮、UV 也镜像（默认开，关时 counterpart 沿用自己 UV）、左右名字兜底、居中 cube 有 counterpart 时删除。
-  - `src/model/samples.js`：4 个内置样本（橡木门 6 盒 16×32、路灯 4 盒、栅栏柱 3 盒、盔甲架 11 盒），贴图用 `png.js` 现生成。
+  - `src/model/samples.js`：4 个内置样本（橡木门 26.4 原版双半板 2 盒 3px 厚 + alpha 镂空 16×32 贴图、路灯 4 盒、栅栏柱 3 盒、盔甲架 11 盒），贴图用 `png.js` 现生成。
   - `src/model/deepLink.js`：`?model=`/`?sample=` 样本或 URL 拉取，自动识别 `.bbmodel` / Java model / `mccs:model@1`。
   - `mesh.js`/`render.js`：`buildModelMesh` 支持 `tintPalette`（按 tint 拆 `tex|tint:n` 层）与 `displaySlot`；FS 加 `uTint`；`cubeOutline/modelBounds` 透传 display。
   - `bbmodel.js`/`javaModel.js`/`exportPack.js`：写帧动画字段、`exportDisplay` 清洗、资源包写 `.png.mcmeta` 并更新 README。
@@ -472,7 +472,7 @@ npm run model:test        # node scripts/model-doc-test.mjs
 npm run model:render-test # node scripts/model-render-test.mjs（148 断言）
 npm run model:edit-test   # node scripts/model-edit-test.mjs（124 断言）
 npm run entity:model-test # node scripts/entity-model-test.mjs（705 断言）
-npm run model:b4-test     # 310 断言
+npm run model:b4-test     # 335 断言
 npm run model:b5-test     # 237 断言（组树/多选变换/缓存/屏幕框选/枢轴吸附/批量排序/旋转弧与平面缩放数学/套索与集合合并/多组变换/世界轴旋转/按组映射/混合选择）
 npm run test:node         # 49 组，含 model-doc / model-render / model-edit / model-b4 / model-b5 / model-b6 / entity-model
 npm run build
@@ -492,3 +492,10 @@ npm run model:b6-test     # B6 Display 预设/场景纯逻辑 479 断言
 npm run model:b6-ui       # B6 Display 预设+场景参考回归 + out/model-b6-*.png（需先 build）
 npm run entity:model-ui   # puppeteer 真鼠标回归 + out/entity-model.png（需先 build）
 ```
+
+## 8. B6 之后：橡木门样本修复（`26.2.0-alpha.82`）
+
+- 问题：旧 `sampleDoor` 是自造 5 盒门框/把手 + 16×32 手绘贴图，UV `[0,0,16,16]` 只采样上半且门框不是原版几何，窗格与贴图都失真。
+- 修复：从 26.4 烘焙数据 `public/world/blocks.min.json` + `public/world/atlas.png` 解码 `minecraft:oak_door`：原版是两块 3px 厚半板（`half=lower/upper`），门框/四格窗格/把手全在 `block/oak_door_top` 的 48px alpha 镂空里。样本改为 2 盒 `door_lower`/`door_upper`（x 0..3、各 y 0..16/16..32、z 0..16）及五面原版逐面 UV，贴图 16×32 由 atlas 精确裁剪的 top/bottom 合并内嵌；带 `gui`（含 `fit_to_frame:true`）/`ground` display 预设，label/description 同步。
+- 渲染：`src/model/render.js` 启用背面剔除（`CULL_FACE/BACK`，网格索引 `[0,2,1,2,3,1]` 为 CCW）；此前双面渲染会让斜视时对侧透明面填住窗格。`draw()` 新增 `flipWinding`，`ModelStudio.jsx` 在当前 display 槽 scale 乘积为负（mirror 奇数轴）时切 `gl.frontFace(CW)` 再恢复 CCW，避免镜像展示模型内外翻转；参考层保持 CCW。
+- 回归：`model-b4-test` 335 断言（门样本 2 盒几何/面 enable/逐面 UV/PNG alpha 解码 top 48px、bottom 0px/`fit_to_frame`）；`model-b4-ui-check` 镜像配对改用 armor_stand 左右臂、tint 选面改用默认相机可见的南面，door 2 盒；`model-b6-ui-check` 适配 32 高门 fit 初值与 GUI 断言；`test:node` 49/49，13 个 ModelStudio 浏览器回归全通过，`out/model-b4-display.png` 与 `out/model-b6-gui.png` 为原版门 + 透明四格窗孔。

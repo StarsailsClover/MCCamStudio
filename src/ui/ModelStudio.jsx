@@ -916,7 +916,9 @@ export default function ModelStudio({ node, ctx }) {
         SESSION.cam = { ...camRef.current, target: camRef.current.target?.slice?.() || camRef.current.target };
       }
     }
-    const info = r.draw({ width: w, height: h, cam: camRef.current, clip: scene?.clip || null });
+    const dispNow = slot ? getDisplaySlot(docRef.current, slot) : null;
+    const flipWinding = !!dispNow && (dispNow.scale[0] * dispNow.scale[1] * dispNow.scale[2] < 0);
+    const info = r.draw({ width: w, height: h, cam: camRef.current, clip: scene?.clip || null, flipWinding });
     /* GUI 16×16 裁切框 overlay：按实际投影定位（正交固定，窗口缩放也跟着走） */
     const cropEl = guiCropRef.current;
     if (cropEl) {

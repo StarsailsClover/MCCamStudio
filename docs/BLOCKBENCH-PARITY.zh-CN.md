@@ -19,7 +19,7 @@
 | 贴图帧动画（mcmeta） | 读写 `frametime / interpolate / frames / width / height`，flipbook 预览 + 帧时间条 | 读写、自动识别竖条帧、循环/倒放/往返/自定义、播放/暂停、`index:time` 时间加权、插值混合预览、导出 `.png.mcmeta` | **字段对齐，预览语义有差异（见 §3.3）** |
 | 实体骨骼 / 动画 | 骨架、关键帧、动画控制器、Molang 表达式、声音/粒子/指令关键帧、贝塞尔手柄曲线编辑 | EntityStudio：组=骨骼、三通道关键帧、linear/step/catmullrom/bezier、loop 四态、时间线增删改 | 覆盖核心三通道，系统能力是子集 |
 | 多工程 / 标签页 / 开始页 / 插件 API / 主题快捷键 | 有 | 无（单工程工作区，壳与布局归 UI 线） | 未做，见 §2-F |
-| 样本库与深链 | 非 Blockbench 对应功能（Web 版用 `?loadtype=` / `?loaddata=`） | `?model=door` / `?sample=armor_stand` 深链 + 4 个内置样本 | **自有扩展** |
+| 样本库与深链 | 非 Blockbench 对应功能（Web 版用 `?loadtype=` / `?loaddata=`） | `?model=door` / `?sample=armor_stand` 深链 + 4 个内置样本（`alpha.82` 起橡木门为 26.4 原版 2 半板 + alpha 窗格贴图） | **自有扩展** |
 
 ## 2. 功能面差异
 
@@ -162,3 +162,8 @@
 - **B5-10（`alpha.79`）**：`node scripts/model-b5-test.mjs` 237 断言全过；`node scripts/test-all.mjs --node` 48/48 组通过；`node scripts/model-b5-10-ui-check.mjs`（`model:b5-10-ui`）真鼠标验证 Ctrl 点立方体/组混合与互保、Ctrl+Shift 框选加混合、混合 X 轴平移与 Y 弧旋转并避免组内 base 双重变换、一次撤销、混合复制粘贴/克隆/删除与撤销、含组缩放隐藏，截图 `out/model-b5-10.png`；旧 11 个 ModelStudio 浏览器回归全过。
 - **B6（`alpha.80`）**：`node scripts/model-b6-test.mjs` 479 断言全过；`node scripts/test-all.mjs --node` 49/49 组通过；`node scripts/model-b6-ui-check.mjs`（`model:b6-ui`）真实 DOM 下拉/按钮/输入框/鼠标拖拽/滚轮 + 画布像素验证：五套预设当前槽与全部槽（含 block/head 默认槽不写出、缺槽提示）、GUI 正交 span=8/±3.2001 裁切框居中/画布越界像素=0、GUI 与第一人称相机锁定、物品栏九格/完整/HUD overlay、rotation_pivot/scale_pivot 输入与 ↺、fit_to_frame 开关与 bbmodel 不导出、玩家/盔甲架参考贴图加载、十槽相机/area/参考物、Home 回正与退出恢复编辑相机，截图 `out/model-b6-gui.png` / `out/model-b6-gui-fit.png` / `out/model-b6-third-player.png` / `out/model-b6-third.png` / `out/model-b6-first.png`；旧 12 个 ModelStudio 浏览器回归全过。
 - **B6 修复（`alpha.81`）**：`node scripts/model-b6-test.mjs` 684 断言全过；`node scripts/model-b6-ui-check.mjs`（`model:b6-ui`）新增 frame 双纹理 / flower_pot / shelf 贴图加载断言与 `out/model-b6-fixed.png`、`out/model-b6-pot.png`、`out/model-b6-shelf.png` 截图，全部通过；玩家参考截图 `out/model-b6-third-player.png` 中袖口在肩部、皮肤在臂端、裤腰在上、鞋在下（修复了旧版 y 向下实体经通用网格翻转后躯干/四肢 UV 上下颠倒的问题），盔甲架/展示框/花盆/货架按 Blockbench 定义与贴图渲染。
+
+
+## 6. `alpha.82` 渲染口径补充
+
+- 背面剔除对齐原版/Blockbench 单面材质：`render.js` 开启 `CULL_FACE`；此前双面渲染会让 alpha 镂空门窗横向看到内侧表面。display 槽负 scale（mirror）在 UI 侧传 `flipWinding`，渲染器切 `frontFace(CW)` 保持正面。仅此行为变化，不新增 Blockbench 功能面。

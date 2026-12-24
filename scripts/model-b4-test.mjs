@@ -9,6 +9,7 @@
  *   - deepLink.js：?model= 样本/URL/格式识别。 */
 //    GitHub@StarsailsClover
 import assert from 'node:assert/strict';
+import zlib from 'node:zlib';
 import { createModel, createCube, createFace, FACE_NAMES, normalizeModel, MODEL_FORMAT } from '../src/model/doc.js';
 import { makePngBytes, makePngDataUrl, encodePngRGBA } from '../src/model/png.js';
 import { listSamples, sampleModel } from '../src/model/samples.js';
@@ -59,7 +60,7 @@ const nearAll = (a, b, eps = 1e-6, msg = '') => { assert.equal(a.length, b.lengt
     ok(doc && doc.format === MODEL_FORMAT, `${s.id} doc`);
     eq(doc.name, s.name);
     ok(doc.textures.length === 1 && /^data:image\/png;base64,/.test(doc.textures[0].source), `${s.id} png`);
-    ok(doc.elements.length >= 3 && doc.outliner.length === doc.elements.length, `${s.id} 元素/大纲`);
+    ok(doc.elements.length >= (s.id === 'door' ? 2 : 3) && doc.outliner.length === doc.elements.length, `${s.id} 元素/大纲`);
     const back = normalizeModel(JSON.parse(JSON.stringify(doc)));
     eq(back.elements.length, doc.elements.length);
   }
@@ -67,12 +68,53 @@ const nearAll = (a, b, eps = 1e-6, msg = '') => { assert.equal(a.length, b.lengt
   eq(sampleModel('fence_post').elements.length, 3);
   eq(sampleModel('nope'), null);
   const door = sampleModel('door');
-  ok(door.elements.length >= 5, '门至少 5 盒');
+  eq(door.elements.length, 2, '26.4 原版门 = 上下两块 3px 厚半板（门框/窗格/把手全在贴图）');
   eq(door.resolution, { width: 16, height: 32 });
   eq(door.display.gui.rotation, [30, 45, 0]);
-  /* 门有开口（窗孔）：上横梁与中横梁之间中点 [8,10,3] 不落在任何盒内 */
-  const solid = door.elements.some((e) => e.from[0] <= 8 && e.to[0] >= 8 && e.from[1] <= 10 && e.to[1] >= 10 && e.from[2] <= 3 && e.to[2] >= 3 && e.name !== 'door_handle');
-  ok(!solid, '门框窗孔镂空（无整面填充盒）');
+  eq(door.display.gui.fit_to_frame, true, '32 高门样本在 GUI 槽开启 fit_to_frame 以完整入框');
+  const dl = door.elements.find((e) => e.name === 'door_lower');
+  const du = door.elements.find((e) => e.name === 'door_upper');
+  eq(dl.from, [0, 0, 0]); eq(dl.to, [3, 16, 16]);
+  eq(du.from, [0, 16, 0]); eq(du.to, [3, 32, 16]);
+  eq(dl.faces.up.enabled, false); eq(dl.faces.down.enabled, true);
+  eq(du.faces.down.enabled, false); eq(du.faces.up.enabled, true);
+  eq(dl.faces.north.uv, [3, 16, 0, 32]);
+  eq(du.faces.north.uv, [3, 0, 0, 16]);
+  eq(dl.faces.south.uv, [0, 16, 3, 32]);
+  eq(du.faces.south.uv, [0, 0, 3, 16]);
+  eq(du.faces.up.uv, [0, 3, 16, 0]);
+  eq(dl.faces.down.uv, [16, 29, 0, 32]);
+  for (const el of [dl, du]) for (const dir of ['north', 'south', 'west', 'east']) eq(el.faces[dir].texture, 'sample-door-tex', '门侧面包围同一贴图');
+  /* 原版贴图：16×32，上部 oak_door_top 含 48 个透明像素（窗格 alpha 镂空），底部全不透明 */
+  {
+    const bytes = Buffer.from(door.textures[0].source.split(',')[1], 'base64');
+    let p = 8, idat = [], w = 0, h = 0;
+    while (p < bytes.length) {
+      const len = bytes.readUInt32BE(p); const type = bytes.toString('ascii', p + 4, p + 8); const dat = bytes.subarray(p + 8, p + 8 + len);
+      if (type === 'IHDR') { w = dat.readUInt32BE(0); h = dat.readUInt32BE(4); }
+      if (type === 'IDAT') idat.push(dat);
+      p += 12 + len;
+    }
+    eq([w, h], [16, 32], '门贴图 16×32');
+    const raw = zlib.inflateSync(Buffer.concat(idat));
+    const stride = w * 4, pix = Buffer.alloc(h * stride);
+    for (let y = 0; y < h; y++) {
+      const ft = raw[y * (stride + 1)]; const src = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
+      for (let x = 0; x < stride; x++) {
+        const a = x >= 4 ? pix[y * stride + x - 4] : 0;
+        const b = y > 0 ? pix[(y - 1) * stride + x] : 0;
+        const c = x >= 4 && y > 0 ? pix[(y - 1) * stride + x - 4] : 0;
+        let v = src[x];
+        if (ft === 1) v += a; else if (ft === 2) v += b; else if (ft === 3) v += (a + b) >> 1;
+        else if (ft === 4) { const pa = Math.abs(b - c), pb = Math.abs(a - c), pc = Math.abs(a + b - 2 * c); v += pa <= pb && pa <= pc ? a : pb <= pc ? b : c; }
+        pix[y * stride + x] = v & 255;
+      }
+    }
+    let alpha0Top = 0, alpha0Bottom = 0;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (pix[y * stride + x * 4 + 3] === 0) { if (y < 16) alpha0Top++; else alpha0Bottom++; }
+    eq(alpha0Top, 48, 'oak_door_top（上半）48 个透明窗格像素');
+    eq(alpha0Bottom, 0, 'oak_door_bottom（下半）全不透明');
+  }
   const lamp = sampleModel('lamp');
   const shade = lamp.elements.find((e) => e.name === 'lamp_shade');
   eq(shade.shade, false); eq(shade.light_emission, 15);

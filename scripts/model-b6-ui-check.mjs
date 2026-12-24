@@ -218,7 +218,7 @@ ok(hostPreset.ok && hostPreset.applied === 4 && hostPreset.slots.length === 4, '
 
 /* ── 3) 回 GUI 测枢轴输入 + 通道重置 + fit_to_frame ── */
 await selectSlot('gui');
-await page.evaluate(() => window.__modelHost.setDisplay('gui', { rotation: [0, 0, 0], translation: [0, 0, 0], scale: [1, 1, 1], rotation_pivot: [0.5, 0.25, 0], scale_pivot: [0, 0.1, 0] }));
+await page.evaluate(() => window.__modelHost.setDisplay('gui', { rotation: [0, 0, 0], translation: [0, 0, 0], scale: [1, 1, 1], rotation_pivot: [0.5, 0.25, 0], scale_pivot: [0, 0.1, 0], fit_to_frame: false }));
 await sleep(220);
 const pivotVal = await page.evaluate(() => {
   const lbl = [...document.querySelectorAll('.model-edit .model-lbl')].find((e) => e.textContent.includes('rotation_pivot'));
@@ -262,7 +262,9 @@ await waitDoc('d.display.gui.fit_to_frame === true');
 const fitInfo = await host('meshInfo');
 ok(fitInfo.fitted === true, '开启 fit_to_frame 后网格标记 fitted');
 ok(fitInfo.bounds.max[0] <= 3.2002 && fitInfo.bounds.min[0] >= -3.2002 && fitInfo.bounds.max[1] <= 3.2002 && fitInfo.bounds.min[1] >= -3.2002, 'fit_to_frame 后网格落在 ±3.2001 GUI 框内');
-ok(Math.max(...fitInfo.bounds.max.map((v, i) => v - fitInfo.bounds.min[i]).slice(0, 2)) > Math.max(...boundsNoFit.max.map((v, i) => v - boundsNoFit.min[i]).slice(0, 2)) - 1e-6, 'fit_to_frame 放大/适配到框');
+const noFitSpan = Math.max(...boundsNoFit.max.map((v, i) => v - boundsNoFit.min[i]).slice(0, 2));
+const fitSpan = Math.max(...fitInfo.bounds.max.map((v, i) => v - fitInfo.bounds.min[i]).slice(0, 2));
+ok(Math.abs(fitSpan - 6.4002) < 0.02 && fitSpan < noFitSpan, `fit_to_frame 按最大边适配到 ±3.2001 框（span ${noFitSpan.toFixed(2)}→${fitSpan.toFixed(2)}）`);
 const exportText = await host('exportBbText');
 ok(typeof exportText === 'string' && exportText.length > 0, '导出 bbmodel 文本存在');
 ok(!exportText.includes('fit_to_frame'), 'Java/bbmodel 导出不写 fit_to_frame（Blockbench DisplaySlot.export 口径）');

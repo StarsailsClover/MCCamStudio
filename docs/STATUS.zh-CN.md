@@ -516,3 +516,11 @@ B1（结构工作区，附件 P0）已落盘（`alpha.66`，见 `docs/STRUCT-EDI
 - 根因：B6 初版把 `presetToDoc()` 的实体 ModelDoc（y 向下）直接喂给 `buildModelMesh()`（y 向上）；`facePositions` 把贴图 v=0 映射到局部 `to.y`，随后参考构建又把顶点 `y=24-y`，导致所有不跨 y=0 的盒子（躯干、双臂、双腿）UV 上下颠倒，头因跨 y=0 巧合正常；同时旧版并非 Blockbench 真实参考定义（只抬单臂、无外层、monitor/展示框/花盆/货架为自造色盒）。
 - 修复：新增 `src/model/displayReferenceDefs.js`（从 Blockbench v5.2.4 `js/display_mode/display_references.ts` 原样提取 player steve / armor_stand / monitor / block / frame_block / frame / flower_pot / shelf）与 `src/model/displayReferences.js`（按 PreviewModel/refModel：`pos` 为盒中心、`origin` 枢轴、面 UV 端点直接取角并支持反转端点、face.rotation 同 updateUV、场景坐标 y 向上、`texture.vert.glsl` 光照公式、monitor unlit #101013）；参考物不套 display_area（对齐 `refModel.load`）；玩家/盔甲架沿用 `public/entity/player_steve.png`、`public/entity/armorstand.png`，frame 使用 missing+item_frame 双纹理、frame_invisible 保留 missing 占位，花盆/货架用 `public/entity/ref/*`；`render.js` 参考层开启 alpha 混合；`ModelStudio.jsx` 支持参考物多贴图加载；`displayScene.js` 删除 y 翻转/实体 preset 参考路径。
 - 回归：`model-b6-test` 扩到 684 断言（新增玩家右/左臂、躯干、头部 UV 上下方向断言、头顶反转端点 `[16,8,8,0]` 顶点坐标、盔甲架立柱 UV 方向、Blockbench 元素 bounds、双纹理 frame、frame_invisible 占位）；`model-b6-ui` 全部通过并新增 `out/model-b6-fixed.png`、`out/model-b6-pot.png`、`out/model-b6-shelf.png`；`test:node` 49/49 组通过；旧 12 个 ModelStudio 浏览器回归全过。
+
+
+## 二十九、橡木门样本修复与背面剔除（`alpha.82`）
+
+- 问题：内置 `oak_door` 样本是自造 5 盒门框/把手 + 16×32 手绘贴图，UV 只采样上半；且渲染器关闭背面剔除，透明窗格后能看到对侧内面导致窗格被填满。
+- 修复：从 26.4 `blocks.min.json` + `atlas.png` 解码原版 `minecraft:oak_door`（上下两块 3px 厚板，窗格/门框在 `oak_door_top` 的 alpha 镂空），样本改为 2 盒 `door_lower`/`door_upper` + 五面逐面 UV + 原版 top/bottom 合并 16×32 贴图 + `gui`（`fit_to_frame:true`）/`ground` display。
+- 渲染：`render.js` 开启 `CULL_FACE/BACK/CCW`；新增 `draw({flipWinding})`，UI 在 display 槽负 scale（奇数轴 mirror）时切 `CW` 保持正面。
+- 回归：`model-b4-test` 335 断言；`model-b4-ui-check` 适配 2 盒门/armor_stand 镜像配对/南面 tint；`model-b6-ui-check` 适配门 fit 初值；`test:node` 49/49 与 13 个 ModelStudio 浏览器回归全部通过；构建后 version `26.2.0-alpha.82`。

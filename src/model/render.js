@@ -243,7 +243,7 @@ export class ModelRenderer {
   }
 
   /* width/height 为画布像素尺寸；cam 同 modelCamera 的 cam；clip=[minX,minY,maxX,maxY] 世界裁剪（GUI 16×16） */
-  draw({ width, height, cam, lineColor = [1, 0.82, 0.35, 0.95], bg = null, clip = null }) {
+  draw({ width, height, cam, lineColor = [1, 0.82, 0.35, 0.95], bg = null, clip = null, flipWinding = false }) {
     const gl = this.gl;
     if (this.canvas.width !== width) this.canvas.width = width;
     if (this.canvas.height !== height) this.canvas.height = height;
@@ -252,7 +252,9 @@ export class ModelRenderer {
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);
-    gl.disable(gl.CULL_FACE);
+    gl.enable(gl.CULL_FACE);
+    gl.cullFace(gl.BACK);
+    gl.frontFace(gl.CCW);
     const info = modelCamera(cam, width / Math.max(1, height));
     gl.useProgram(this.progMesh);
     gl.uniformMatrix4fv(this.uMesh.vp, false, info.vp);
@@ -276,12 +278,15 @@ export class ModelRenderer {
       gl.uniform1f(this.uMesh.clipOn, 1);
       gl.uniform4f(this.uMesh.clip, clip[0], clip[1], clip[2], clip[3]);
     }
+    /* display mirror 用负 scale 在 JS 里翻顶点，会反转三角形绕序；负行列式时切到 CW 保持正面 */
+    if (flipWinding) gl.frontFace(gl.CW);
     for (const l of this.layers) {
       gl.uniform3fv(this.uMesh.tint, l.tint);
       gl.bindTexture(gl.TEXTURE_2D, l.tex);
       gl.bindVertexArray(l.vao);
       gl.drawArrays(gl.TRIANGLES, 0, l.count);
     }
+    if (flipWinding) gl.frontFace(gl.CCW);
     gl.uniform1f(this.uMesh.clipOn, 0);
     if (this.lineCount) {
       gl.useProgram(this.progLine);

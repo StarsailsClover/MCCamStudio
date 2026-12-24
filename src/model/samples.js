@@ -1,5 +1,5 @@
 /* ModelStudio B4 · 内置样本模型（不依赖外部文件，直接生成 ModelDoc）
- * 样本覆盖：多盒/嵌套层着色（门框）、shade:false + light_emission（灯罩）、
+ * 样本覆盖：26.4 原版 oak_door 双半板 + alpha 窗格、shade:false + light_emission（灯罩）、
  * 薄盒与 tintindex（草丛栅栏）、10+ 盒多层架（盔甲架，同时给性能/截图用）。
  * 贴图用 src/model/png.js 的纯 JS 编码器现画，不占资源包体积。 */
 //    GitHub@StarsailsClover
@@ -18,16 +18,10 @@ function fillBoxUV(cube, texUuid, extra = {}) {
   return cube;
 }
 
-/* 木纹（16×32）：竖向板条 + 深色缝，门口样板 */
-function woodDoorTexture() {
-  return makePngDataUrl(16, 32, (x, y) => {
-    const border = x === 0 || x === 15 || y === 0 || y === 31;
-    if (border) return [94, 65, 34, 255];
-    const plank = (y % 8 === 0) ? [92, 62, 31, 255] : [(150 + ((x * 13 + y * 7) % 26)) | 0, (104 + ((x * 5) % 18)) | 0, (52 + ((y * 3) % 10)) | 0, 255];
-    if (x === 3 || x === 7 || x === 11) return [plank[0] - 24, plank[1] - 20, plank[2] - 12, 255];
-    return plank;
-  });
-}
+/* 原版 26.4 oak_door 贴图（16×32：上半 = oak_door_top 含 alpha 窗格，下半 = oak_door_bottom）
+ * 直接从 public/world/atlas.png 的 block/oak_door_top、block/oak_door_bottom 区域烘焙合并，
+ * 与 public/world/blocks.min.json 的 oak_door 形状同源。 */
+const OAK_DOOR_TEXTURE = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAgCAYAAAAbifjMAAACB0lEQVR42qWVMW/TQBiGn7hGCk3UVLZw24kgESlSiZAYytCBlaVSB3YWJP5H/wALC3+gAyyICalipixIUUBUJUKhJBDb8uEaO82CwhCd60t8DoRv8enR+Xx63/f7XHr99OFECAGAZVlkSwhRyL70zjCFEIRRDJA+s1XE2l0f07Iswijm6N03HLusbLx985qWyzLlwrHLPHv5oZTdeHiwN9HxMIrxgjHG8cUOuqpVVgp5q2Fj/Oyfag84T34XclcklOR1hmJEs+6kp8tNJz0vl4dRrIrY+RzgimROLB0H8ILx/4nYatgYMkTLiOiKBGM2af8iopKDDavC4cHeZFYsHZ/ToFl30g3SlSK+aa3SatiXB7w4+pQbWR2XGphSRMcuKxkHWF+rKtzbeADAx/6A7StvATBOr97PFUpeNVt+f0D71RPsX29SDQy/P9C+PGvj9/fPAbi7vZX2grlrdwijqdrra1VqlRWub9VS4bL80X5trhfmXPj641y5xaa1ShjFhJHK0hzIXtCpnTdQmnUHOQ+UXljkwmy1GjaGLsZDMcrthSx3RZJ/QJ6FOq70wiIXsnwoRlMNZBKLMp/H0xwscmEoRrS7vsLv3blxOdKOL3ZwONO60O76WheA/Cj/rQteMMbYtTtLu6DMg2VccEUyFfGk52V+mtV0Lb+o4wClx/u3Jl4wZtn6A1o6ef1sF0bNAAAAAElFTkSuQmCC';
 
 /* 灯：铁框 + 暖黄灯罩（32×32，四象限贴到不同盒） */
 function lampTexture() {
@@ -66,19 +60,34 @@ function box(list, uuid, name, from, to, texUuid, opts = {}) {
 }
 
 function sampleDoor() {
-  const tex = { uuid: 'sample-door-tex', name: 'oak_door.png', source: woodDoorTexture(), width: 16, height: 32 };
-  const els = [];
+  /* 26.4 原版 oak_door（half=lower/upper, hinge=left, open=false）拆成两半：
+   * 每半只有一块 3px 厚、16×16 的门板（x 0..3, z 0..16）；门框、窗格、把手全部是
+   * 贴图 alpha 镂空，不是实体盒。下/上半各 5 个面（拼接面 up/down 在方块状态里被省略）。
+   * 坐标把上、下半叠成 32 高的物品模型，UV v 上半 0..16、下半 16..32；
+   * 各侧面的 uv 直接来自 blocks.min.json 烘焙结果（north 背面 u 反向等原样保留）。 */
+  const tex = { uuid: 'sample-door-tex', name: 'oak_door.png', source: OAK_DOOR_TEXTURE, width: 16, height: 32 };
   const t = tex.uuid;
-  box(els, 'door-stile-l', 'door_stile_left', [0, 0, 2], [2, 16, 4], t);
-  box(els, 'door-stile-r', 'door_stile_right', [14, 0, 2], [16, 16, 4], t);
-  box(els, 'door-rail-top', 'door_rail_top', [2, 14, 2], [14, 16, 4], t);
-  box(els, 'door-rail-mid', 'door_rail_mid', [2, 6, 2], [14, 8, 4], t);
-  box(els, 'door-panel-low', 'door_panel_lower', [2, 0, 2], [14, 6, 4], t);
-  box(els, 'door-handle', 'door_handle', [11, 7, 1], [13, 9, 2], t, { cube: { color: 2 } });
+  const f = (uv, extra = {}) => createFace({ uv, texture: t, ...extra });
+  const off = { enabled: false };
+  const bottom = createCube({
+    uuid: 'door-lower', name: 'door_lower', from: [0, 0, 0], to: [3, 16, 16], origin: [0, 0, 0],
+    faces: {
+      north: f([3, 16, 0, 32]), south: f([0, 16, 3, 32]), west: f([0, 16, 16, 32]), east: f([16, 16, 0, 32]),
+      down: f([16, 29, 0, 32]), up: off,
+    },
+  });
+  const top = createCube({
+    uuid: 'door-upper', name: 'door_upper', from: [0, 16, 0], to: [3, 32, 16], origin: [0, 16, 0],
+    faces: {
+      north: f([3, 0, 0, 16]), south: f([0, 0, 3, 16]), west: f([0, 0, 16, 16]), east: f([16, 0, 0, 16]),
+      up: f([0, 3, 16, 0]), down: off,
+    },
+  });
+  const els = [bottom, top];
   return createModel({
     name: 'oak_door', model_format: 'java_block', resolution: { width: 16, height: 32 }, box_uv: false,
     textures: [tex], elements: els, outliner: els.map((e) => e.uuid),
-    display: { gui: { rotation: [30, 45, 0], scale: [0.625, 0.625, 0.625] }, ground: { translation: [0, 3, 0] } },
+    display: { gui: { rotation: [30, 45, 0], scale: [0.625, 0.625, 0.625], fit_to_frame: true }, ground: { translation: [0, 3, 0] } },
   });
 }
 
@@ -134,7 +143,7 @@ function sampleArmorStand() {
 }
 
 const SAMPLES = [
-  { id: 'door', name: 'oak_door', label: '橡木门（开口窗框 + display）', description: '5 盒开口门框、窗孔镂空、gui/ground display 预设', build: sampleDoor },
+  { id: 'door', name: 'oak_door', label: '橡木门（26.4 原版双半板 + alpha 窗格）', description: '2 盒 3px 厚半门板、原版 oak_door 贴图 alpha 镂空窗格、gui/ground display 预设', build: sampleDoor },
   { id: 'lamp', name: 'street_lamp', label: '路灯（shade:false + 自发光灯罩）', description: '4 盒路灯，灯罩 light_emission=15、shade:false', build: sampleLamp },
   { id: 'fence_post', name: 'fence_post', label: '栅栏柱（tintindex 树叶染色）', description: '3 盒木栅栏柱，立柱带 tint=1 预览色', build: sampleFencePost },
   { id: 'armor_stand', name: 'armor_stand', label: '盔甲架（11 盒多层架）', description: '11 盒木质盔甲架，供性能与视觉检查', build: sampleArmorStand },
