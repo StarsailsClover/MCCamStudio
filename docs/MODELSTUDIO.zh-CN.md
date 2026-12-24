@@ -1,6 +1,6 @@
 # ModelStudio 锚点：按 Blockbench 官方仓库分阶段补齐建模能力
 
-状态：**B6 Display 预设与场景参考完成**（`26.2.0-alpha.80`）。写于 2026-12-23，基线 `26.2.0-alpha.65`；Blockbench 源码差异对照见 `docs/BLOCKBENCH-PARITY.zh-CN.md`。
+状态：**B6 Display 预设与场景参考完成 + 参考物 UV 修复**（`26.2.0-alpha.81`）。写于 2026-12-23，基线 `26.2.0-alpha.65`；Blockbench 源码差异对照见 `docs/BLOCKBENCH-PARITY.zh-CN.md`。
 
 B0 已落地：
 
@@ -20,10 +20,10 @@ B4 已落地（`alpha.69`）：`src/model/{png,tint,texAnim,display,mirror,sampl
 `model-b4`（310 断言）进 `test:node`，`npm run model:b4-ui` 浏览器回归并出 `out/model-b4*.png`；
 功能面与行为面的 Blockbench v5.2.4 差异对照见 `docs/BLOCKBENCH-PARITY.zh-CN.md`。
 
-B6 已落地（`alpha.80`）：`src/model/{displayPresets,displayScene}.js` + `display.js`/`mesh.js`/`render.js`/`ModelStudio.jsx` 展示场景升级：
+B6 已落地（`alpha.80` / 参考物修复 `alpha.81`）：`src/model/{displayPresets,displayScene,displayReferences,displayReferenceDefs}.js` + `display.js`/`mesh.js`/`render.js`/`ModelStudio.jsx` 展示场景升级：
 五套原版 display 预设（item/block/handheld/rod/armor_stand）、当前槽/全部槽应用、`rotation_pivot`/`scale_pivot` UI 与通道重置、
 GUI 正交相机 + ±3.2001 裁切 + 16×16 裁切框 + `fit_to_frame` + 物品栏九格/完整物品栏/HUD 参考 overlay、
-十槽 Blockbench 场景相机与 display_area、玩家/盔甲架/监视器/地面块/展示框/花盆/货架参考物、第一人称焦距自适应；
+十槽 Blockbench 场景相机与 display_area、玩家/盔甲架/监视器/地面块/展示框/花盆/货架参考物（`alpha.81` 起按 `display_references.ts` 元素定义与 PreviewModel/refModel UV 规则重建）、第一人称焦距自适应；
 `model-b6`（479 断言）进 `test:node`，`npm run model:b6-ui` 浏览器回归并出 `out/model-b6-{gui,third-player,third,first}.png`。
 
 ModelStudio 是把 MCCamStudio 从「看模型 / 摆方块」推进到「做模型」的建模线：自定义方块与物品模型、
@@ -204,7 +204,7 @@ MCCamStudio 不打算模仿 Blockbench 的界面，但必须对齐它的**数据
 | B3 | 实体骨骼与动画：`presetToDoc`、通用骨架网格、Outliner 树 / pivot 编辑、时间线关键帧、MCSE Java 模型类与动画表导出（display 模式留 B4） | P2 | **完成**（`alpha.68`） |
 | B4 | 进阶：多档分辨率、tintindex 预览、镜像建模、display 展示槽、贴图动画（mcmeta）、样本库、深链 `?model=` | P3 | **完成**（`alpha.69`） |
 | B5 | 收口：文档双语、性能（大模型网格缓存）、与 ItemStudio/CubeStudio/EntityStudio 的入口合并 | P3 | 进行中（B5-1…B5-10 完成，`alpha.70–79`） |
-| B6 | Display 预设与场景参考：五套原版预设、GUI 正交裁切与 fit_to_frame、pivot 字段、十槽相机/参考物 | P1 | **完成**（`alpha.80`） |
+| B6 | Display 预设与场景参考：五套原版预设、GUI 正交裁切与 fit_to_frame、pivot 字段、十槽相机/参考物 | P1 | **完成**（`alpha.80`，参考物 UV 修复 `alpha.81`） |
 
 ### B1 · 结构工作区（P0，已完成，`alpha.66`）
 
@@ -433,16 +433,16 @@ MCCamStudio 不打算模仿 Blockbench 的界面，但必须对齐它的**数据
 - **限制**：混合选择仍不显示任何组的 scale（只对组外立方体应用缩放 API，UI 直接隐藏缩放工具）；混合粘贴仍优先进入主选组；框选/套索按组目标只产组、按立方体目标只产立方体（通过 Ctrl 点击或 add 保留混合）。
 
 
-### B6 落盘说明（`alpha.80`）
+### B6 落盘说明（`alpha.80`；参考物 UV 修复 `alpha.81`）
 
 - **纯逻辑**：
   - `src/model/display.js`：`fit_to_frame` 归一化/内部 `patchDisplay` 保留/`exportDisplaySlot` 默认不写（`includeFitToFrame` 可选，对齐 Blockbench `DisplaySlot.export` 不写、Bedrock 才写）；`resetDisplayChannel`；`on_shelf` 默认忽略 `translation.y`（`shelfAlignBottom` 可选）；`displayAreaPoint` 实现 `T(pos)·R(rot)·S(scale)` 场景变换；`patchDisplay` 负 scale 自动转 mirror+abs。
   - `src/model/displayPresets.js`：逐项抄 Blockbench v5.2.4 `display_mode.js:125-281` 的 `item / block / handheld / rod / armor_stand` 五套预设；`applyDisplayPreset(display,id,{slotId,all})` 对齐 `applyPreset`：未覆盖槽返回 `no_slot` 不动文档、`all` 只应用覆盖槽、缺省枢轴重置为 0、其余字段 extend 合并并保留 mirror/fit。
-  - `src/model/displayScene.js`：10 槽 Blockbench 场景相机（第三/第一/头/GUI/地面/固定/嵌入/货架）、`displayAreaFor`（player/armor_stand/monitor/block/frame/frame_invisible/flower_pot/shelf 左中右）、GUI 正交 [0,0,32]→[0,0,0] span=8 与 ±3.2001 裁切、`fitMeshToFrame` 等比居中装入 GUI 方框、焦距 45 换算普通槽 FOV 与第一人称 `getOptimalFocalLength(aspect)` 自适应 FOV；参考物网格：玩家/盔甲架复用 entity preset 与 `player_steve.png`/`armorstand.png`（第三人称参考玩家右/左臂绕 X 抬 22.5°），monitor/block/frame/flower_pot/shelf 用实心盒，GUI 物品栏九格/完整物品栏/HUD 走 DOM overlay。
+  - `src/model/displayScene.js`：10 槽 Blockbench 场景相机（第三/第一/头/GUI/地面/固定/嵌入/货架）、`displayAreaFor`（player/armor_stand/monitor/block/frame/frame_invisible/flower_pot/shelf 左中右）、GUI 正交 [0,0,32]→[0,0,0] span=8 与 ±3.2001 裁切、`fitMeshToFrame` 等比居中装入 GUI 方框、焦距 45 换算普通槽 FOV 与第一人称 `getOptimalFocalLength(aspect)` 自适应 FOV；参考物网格（`alpha.81` 修复）：`displayReferenceDefs.js` 原样移植 `js/display_mode/display_references.ts` 的 player(steve)/armor_stand/monitor/block/frame_block/frame/flower_pot/shelf 元素，`displayReferences.js` 按 PreviewModel/refModel 重建：`pos` 是盒子中心、`origin` 为旋转枢轴、面 UV 端点直接取四角（含 up/down 反转端点）并按 updateUV 旋转、贴图 v 向下与 unflipped 上传对应；`player` 直接使用定义里的 12 个元素（含 9×9 头部外层，双臂 22.5°），贴图沿用仓库原版 `player_steve.png`/`armorstand.png` 及其余 `public/entity/ref/*` 资产；参考物不套 display_area（对齐 `refModel.load` 直接挂 scene），光照用 `texture.vert.glsl` 的 LIGHTSIDE=0 公式，monitor 为 unlit #101013；GUI 物品栏九格/完整物品栏/HUD 走 DOM overlay。旧实现把 y 向下实体 ModelDoc 直接喂 y 向上通用网格再翻转 y，导致玩家躯干/四肢 UV 上下颠倒（头部因跨 y=0 巧合正常）且只抬单臂，已移除。
   - `src/model/mesh.js` / `render.js`：`buildModelMesh`/`cubeOutline` 支持可选 `displayArea`（缺省保持旧 0..16 预览行为；无显式 display 数据时也按默认槽变换后套 area），缓存 key 区分 area；`ModelRenderer` 增加参考图层 `setReference`（先画参考物再画主模型）、FS `vWorld`/`uClip`/`uClipOn` 实现 GUI 裁切、缺贴图参考白色剪影 + tint。
 - **UI（`src/ui/ModelStudio.jsx` + `src/styles.css`）**：展示区新增预设下拉 + 当前槽/全部槽按钮、场景参考下拉、`rotation_pivot`/`scale_pivot` 三轴输入与 ↺ 通道重置、GUI `fit_to_frame` 开关；切槽自动套用 Blockbench 场景相机并缓存/恢复进入前编辑相机，GUI 与第一人称相机锁定拖拽/滚轮（Home 恢复该槽场景相机）；画布新增 `.model-guicrop` 16×16 裁切框与物品栏/HUD/准星参考 overlay；`__modelHost` 新增 `displayRef/setDisplayRef/displayScene/applyPreset/resetDisplayChannel/setDisplayFit/overlayRect/refLayers/refReady/refImageLoaded`，`meshInfo()` 在展示槽返回场景 area/clip/fitted。
-- **回归**：`scripts/model-b6-test.mjs` 479 断言（预设五套数值/单槽/all/缺槽/枢轴重置/不可变、fit 导出口径、通道重置、on_shelf、displayAreaPoint、10 槽相机/FOV/GUI 裁剪、参考物几何与玩家抬臂、场景网格/fit_to_frame/缓存 key）；新增 `scripts/model-b6-ui-check.mjs`（`npm run model:b6-ui`）：真实 DOM 下拉/按钮/鼠标拖拽/滚轮/输入框 + 画布像素，覆盖五套预设当前槽/全部槽/缺槽提示、GUI 正交与裁切框居中/像素全部在裁切框内、GUI 与第一人称相机锁定、参考 overlay 切换、枢轴真实输入与 ↺、fit_to_frame 真实开关与导出不写、玩家/盔甲架参考贴图加载、头盔/第一人称/地面/展示框/花盆/货架相机与 area、Home 回正、退回编辑恢复相机；截图 `out/model-b6-gui.png`、`out/model-b6-gui-fit.png`、`out/model-b6-third-player.png`、`out/model-b6-third.png`、`out/model-b6-first.png`；旧 12 个 ModelStudio 浏览器回归全过；`test:node` 49/49 组通过。
-- **限制**：`fit_to_frame` 仅预览生效，Java/bbmodel 导出按 Blockbench 口径不写（无 Bedrock 导出）；参考物未覆盖 zombie/baby_zombie/armor_stand_small/fox 等变体；GUI 参考 `inventory_nine/full/hud` 为 DOM 简化对齐而非 Blockbench 2D ReferenceImage 精确像素位置；货架两侧克隆槽与 GUI 前置光照（front_gui_light）未做；玩家参考手臂姿态只实现第三槽 22.5°，未含僵尸/皮肤切换。
+- **回归**：`scripts/model-b6-test.mjs` 684 断言（预设五套数值/单槽/all/缺槽/枢轴重置/不可变、fit 导出口径、通道重置、on_shelf、displayAreaPoint、10 槽相机/FOV/GUI 裁剪、Blockbench 参考物元素几何/层/贴图路径、玩家右/左臂与躯干/头部 UV 上下方向、头顶反转端点 `[16,8,8,0]`、盔甲架立柱 UV 方向、frame 双纹理层、场景网格/fit_to_frame/缓存 key）；`scripts/model-b6-ui-check.mjs`（`npm run model:b6-ui`）：真实 DOM 下拉/按钮/鼠标拖拽/滚轮/输入框 + 画布像素，覆盖五套预设当前槽/全部槽/缺槽提示、GUI 正交与裁切框居中/像素全部在裁切框内、GUI 与第一人称相机锁定、参考 overlay 切换、枢轴真实输入与 ↺、fit_to_frame 真实开关与导出不写、player/armor_stand/frame/flower_pot/shelf 多贴图加载与参考层切换、头盔/第一人称/地面/展示框/花盆/货架相机与 area、Home 回正、退回编辑恢复相机；截图 `out/model-b6-gui.png`、`out/model-b6-gui-fit.png`、`out/model-b6-third-player.png`、`out/model-b6-third.png`、`out/model-b6-first.png`、`out/model-b6-fixed.png`、`out/model-b6-pot.png`、`out/model-b6-shelf.png`；旧 12 个 ModelStudio 浏览器回归全过；`test:node` 49/49 组通过。
+- **限制**：`fit_to_frame` 仅预览生效，Java/bbmodel 导出按 Blockbench 口径不写（无 Bedrock 导出）；参考物未覆盖 zombie/baby_zombie/armor_stand_small/fox/player alex 变体；GUI 参考 `inventory_nine/full/hud` 为 DOM 简化对齐而非 Blockbench 2D ReferenceImage 精确像素位置；货架两侧克隆槽与 GUI 前置光照（front_gui_light）未做；玩家参考皮肤固定为原版 Steve（未做 Blockbench 蓝白参考皮肤/Alex 变体）。
 
 ### B5 · 收口
 

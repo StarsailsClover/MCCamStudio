@@ -6,14 +6,14 @@
  *     通过 display_area 的 T(pos)·R(rot)·S(scale) 放进场景坐标（参考物同场景，坐标与 Blockbench 一致）；
  *   - GUI：loadGUI 的 display_area scale=0.4、相机 [0,0,32]→[0,0,0] 正交，配合
  *     updateGUISlotCrop 的 ±3.2001 世界裁剪平面；
- *   - 参考物：玩家/盔甲架用仓库已有 entity preset 贴图，其余方块/展示框/花盆/货架/监视器用实体色盒；
- *     GUI 的物品栏九格/完整物品栏/HUD 走 HTML 叠加层（对应 Blockbench canvas_scenes ReferenceImage）。
+ *   - 参考物：displayReferenceDefs.js 逐项移植 Blockbench display_references.ts 的元素/UV，
+ *     displayReferences.js 按 PreviewModel/refModel 规则建网格；GUI 的物品栏九格/完整物品栏/HUD 走 HTML 叠加层。
  */
 //    GitHub@StarsailsClover
 
 import { DISPLAY_SLOTS, normalizeDisplaySlot } from './display.js';
-import { buildModelMesh, facePositions, FACE_SHADE, FACE_NORMALS } from './mesh.js';
-import { presetToDoc } from '../entity/presetToDoc.js';
+import { buildModelMesh } from './mesh.js';
+import { buildDisplayReferenceModels } from './displayReferences.js';
 
 const DEG = Math.PI / 180;
 const round = (v) => Math.round(v * 1e6) / 1e6;
@@ -185,164 +185,18 @@ export function getDisplayScene(slotId, refId) {
     area: displayAreaFor(slotId, ref),
     clip: slotId === 'gui' ? GUI_CLIP_RECT.slice() : null,
     overlay: slotId === 'gui' ? ref : (slotId.startsWith('firstperson') ? 'crosshair' : null),
-    has3dRef: !['inventory_nine', 'inventory_full', 'hud', 'frame_invisible'].includes(ref),
+    has3dRef: !['inventory_nine', 'inventory_full', 'hud'].includes(ref),
   };
 }
 function DISPLAY_SCENES_HAS(slotId) { return DISPLAY_SLOTS.includes(slotId); }
 
-/* ── 纯色参考盒 → 与 buildModelMesh 相同顶点格式的网格 ── */
-function solidBoxesMesh(boxes) {
-  const layers = new Map();
-  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
-  let quads = 0;
-  const push = (arr, p, shade) => {
-    arr.push(p[0], p[1], p[2], 0.5, 0.5, shade);
-    for (let i = 0; i < 3; i++) { if (p[i] < min[i]) min[i] = p[i]; if (p[i] > max[i]) max[i] = p[i]; }
-  };
-  for (const box of boxes) {
-    const col = box.color || [0.5, 0.5, 0.5];
-    const key = `solid:${col.map((v) => Math.round(v * 255)).join(',')}`;
-    if (!layers.has(key)) layers.set(key, { key, texKey: '', tint: col.slice(), solid: true, data: [] });
-    const arr = layers.get(key).data;
-    const dirs = box.faces || ['north', 'east', 'south', 'west', 'up', 'down'];
-    for (const dir of dirs) {
-      const pts = facePositions(dir, box.from, box.to);
-      if (!pts) continue;
-      const shade = (box.shade === false ? 1 : FACE_SHADE[dir]) * (box.brightness ?? 0.82);
-      /* 与 mesh.js 相同的三角索引 (v0,v2,v1)(v2,v3,v1)，并保证法线朝外 */
-      const normal = FACE_NORMALS[dir];
-      const a = pts[0], b = pts[1], c = pts[2];
-      const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
-      const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
-      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-      const flip = (nx * normal[0] + ny * normal[1] + nz * normal[2]) < 0;
-      const order = flip ? [0, 1, 2, 1, 3, 2] : [0, 2, 1, 2, 3, 1];
-      for (const i of order) push(arr, pts[i], shade);
-      quads++;
-    }
-  }
-  const outLayers = [];
-  for (const [, obj] of layers) {
-    if (obj.data.length) outLayers.push({ ...obj, data: new Float32Array(obj.data) });
-  }
-  return { layers: outLayers, bounds: { min, max }, quads, solid: true };
-}
-
-const REF_ENTITY_CACHE = new Map();
-function entityRefMesh(kind, slotId = '') {
-  /* Blockbench updateBasePosition：玩家参考模型在第三右/左手槽把对应手臂绕 X 抬 22.5° */
-  const armPose = kind === 'player' && ['thirdperson_righthand', 'thirdperson_lefthand'].includes(slotId) ? slotId : '';
-  const cacheKey = `${kind}|${armPose}`;
-  if (REF_ENTITY_CACHE.has(cacheKey)) return REF_ENTITY_CACHE.get(cacheKey);
-  const doc = presetToDoc(kind, { clipNames: [] });
-  if (armPose) {
-    const armName = armPose === 'thirdperson_lefthand' ? 'left_arm' : 'right_arm';
-    const grp = (doc.outliner || []).find((n) => n && n.type === 'group' && n.name === armName);
-    /* entity 文档 y 向下（随后 mesh y=24-y 翻到场景 y 向上），故旋转角取负与 Blockbench +22.5° 同向 */
-    if (grp) grp.rotation = [-22.5, 0, 0];
-  }
-  const mesh = buildModelMesh(doc, { hideUnbound: false, tintPalette: false });
-  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
-  const layers = mesh.layers.map((layer) => {
-    const data = new Float32Array(layer.data);
-    /* 实体模型坐标 y 向下（头 -8、脚 24）→ 参考物世界坐标 y 向上（脚 0、头 32） */
-    for (let i = 0; i < data.length; i += 6) {
-      data[i + 1] = 24 - data[i + 1];
-      const x = data[i], y = data[i + 1], z = data[i + 2];
-      if (x < min[0]) min[0] = x; if (x > max[0]) max[0] = x;
-      if (y < min[1]) min[1] = y; if (y > max[1]) max[1] = y;
-      if (z < min[2]) min[2] = z; if (z > max[2]) max[2] = z;
-    }
-    const key = `ref:${kind}`;
-    return { key, texKey: key, tint: kind === 'player' ? [0.88, 0.92, 0.96] : [0.92, 0.9, 0.86], data };
-  });
-  const out = {
-    mesh: { layers, bounds: { min, max }, quads: mesh.quads, cubes: mesh.cubes, displaySlot: null },
-    imageKey: `ref:${kind}`,
-    texturePath: kind === 'armor_stand' ? '/entity/armorstand.png' : '/entity/player_steve.png',
-  };
-  REF_ENTITY_CACHE.set(cacheKey, out);
-  return out;
-}
-
-const REF_MESH_CACHE = new Map();
-function solidRef(id, boxes) {
-  if (REF_MESH_CACHE.has(id)) return REF_MESH_CACHE.get(id);
-  const out = { mesh: solidBoxesMesh(boxes), imageKey: null, texturePath: null };
-  REF_MESH_CACHE.set(id, out);
-  return out;
-}
-
-function buildMonitorRef() {
-  const dark = [0.065, 0.065, 0.085];
-  return solidRef('monitor', [
-    { from: [-4, 24.93, 31.14], to: [4, 32.93, 31.26], color: dark, shade: false },
-    { from: [-4, 15.07, 31.14], to: [4, 23.07, 31.26], color: dark, shade: false },
-    { from: [1.65, 20, 31.14], to: [9.65, 28, 31.26], color: dark, shade: false },
-    { from: [-9.65, 20, 31.14], to: [-1.65, 28, 31.26], color: dark, shade: false },
-  ]);
-}
-function buildBlockRef() {
-  return solidRef('block', [
-    { from: [0, -15.98, 0], to: [16, 0.02, 16], color: [0.40, 0.43, 0.38] },
-  ]);
-}
-function buildFrameRef() {
-  const leather = [0.56, 0.40, 0.23], rim = [0.72, 0.56, 0.34];
-  return solidRef('frame', [
-    { from: [2, 2, -0.8], to: [3, 14, -0.1], color: leather },
-    { from: [13, 2, -0.8], to: [14, 14, -0.1], color: leather },
-    { from: [2, 13, -0.8], to: [14, 14, -0.1], color: leather },
-    { from: [2, 2, -0.8], to: [14, 3, -0.1], color: leather },
-    { from: [2.4, 2.4, -0.9], to: [2.7, 13.6, -0.1], color: rim, shade: false },
-    { from: [13.3, 2.4, -0.9], to: [13.6, 13.6, -0.1], color: rim, shade: false },
-  ]);
-}
-function buildFlowerPotRef() {
-  const pot = [0.56, 0.30, 0.20], dark = [0.42, 0.21, 0.14];
-  return solidRef('flower_pot', [
-    { from: [-3, 0, -3], to: [3, 1, 3], color: dark },
-    { from: [-3, 1, -3], to: [-2.3, 5, 3], color: pot },
-    { from: [2.3, 1, -3], to: [3, 5, 3], color: pot },
-    { from: [-2.3, 1, -3], to: [2.3, 5, -2.3], color: pot },
-    { from: [-2.3, 1, 2.3], to: [2.3, 5, 3], color: pot },
-    { from: [-3, 5, -3], to: [3, 6, -2.2], color: dark },
-    { from: [-3, 5, 2.2], to: [3, 6, 3], color: dark },
-    { from: [-3, 5, -2.2], to: [-2.2, 6, 2.2], color: dark },
-    { from: [2.2, 5, -2.2], to: [3, 6, 2.2], color: dark },
-  ]);
-}
-function buildShelfRef() {
-  const oak = [0.60, 0.46, 0.29], dark = [0.46, 0.34, 0.20];
-  return solidRef('shelf', [
-    { from: [0, 0, 13], to: [16, 16, 16], color: dark },
-    { from: [0, 12, 11], to: [16, 16, 13], color: oak },
-    { from: [0, 0, 11], to: [16, 4, 13], color: oak },
-  ]);
-}
-
+/* 参考物网格：直接使用 Blockbench display_references.ts 的元素定义 + PreviewModel/refModel 的 UV 规则
+ * （displayReferences.js）。参考物不套 display_area：Blockbench refModel.load 把 model 直接挂到 scene。 */
 export function buildDisplayReference(refId, slotId) {
-  switch (refId) {
-    case 'player':
-    case 'armor_stand':
-      return entityRefMesh(refId, slotId);
-    case 'monitor': return buildMonitorRef();
-    case 'block': return buildBlockRef();
-    case 'frame': return buildFrameRef();
-    case 'frame_invisible': return { mesh: null, imageKey: null, texturePath: null };
-    case 'flower_pot': return buildFlowerPotRef();
-    case 'shelf':
-    case 'shelf_left':
-    case 'shelf_center':
-    case 'shelf_right':
-      return buildShelfRef();
-    case 'inventory_nine':
-    case 'inventory_full':
-    case 'hud':
-      return { mesh: null, imageKey: null, texturePath: null };
-    default:
-      return { mesh: null, imageKey: null, texturePath: null };
-  }
+  void slotId;
+  const built = buildDisplayReferenceModels(refId);
+  if (!built) return { mesh: null, textures: [], imageKey: null, texturePath: null };
+  return built;
 }
 
 /* fit_to_frame（GUI）：把已处于场景空间的网格按 XY 等比缩放并居中到 ±3.2001 的 GUI 方框内（不改原缓存网格） */

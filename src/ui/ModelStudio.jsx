@@ -114,11 +114,20 @@ function ensureRefImage(key, path) {
   }
   return entry;
 }
+function refTextureList(ref) {
+  if (!ref) return [];
+  if (Array.isArray(ref.textures) && ref.textures.length) return ref.textures;
+  return ref.imageKey && ref.texturePath ? [{ key: ref.imageKey, path: ref.texturePath }] : [];
+}
 function refImageMap(ref) {
-  if (!ref || !ref.imageKey || !ref.texturePath) return null;
-  const entry = REF_IMG_CACHE.get(ref.imageKey);
-  if (!entry || !entry.ready || entry.error) return null;
-  return new Map([[ref.imageKey, entry.img]]);
+  const list = refTextureList(ref);
+  if (!list.length) return null;
+  const map = new Map();
+  for (const t of list) {
+    const entry = REF_IMG_CACHE.get(t.key);
+    if (entry && entry.ready && !entry.error) map.set(t.key, entry.img);
+  }
+  return map.size ? map : null;
 }
 function displayPreviewMesh(d, slot) {
   const sc = SESSION.displayRefs || {};
@@ -944,7 +953,7 @@ export default function ModelStudio({ node, ctx }) {
     if (slot) {
       const preview = displayPreviewMesh(d, slot);
       const ref = preview.scene ? buildDisplayReference(preview.scene.refId, slot) : null;
-      if (ref?.texturePath) ensureRefImage(ref.imageKey, ref.texturePath);
+      for (const t of refTextureList(ref)) ensureRefImage(t.key, t.path);
       r.setReference(ref?.mesh || null, refImageMap(ref));
     } else {
       r.setReference(null, null);
@@ -2609,17 +2618,23 @@ export default function ModelStudio({ node, ctx }) {
         if (!slot) return true;
         const refId = displayRefRef.current || defaultDisplayRef(slot);
         const ref = buildDisplayReference(refId, slot);
-        if (!ref?.texturePath) return true;
-        const e = REF_IMG_CACHE.get(ref.imageKey);
-        return !!(e && e.ready && !e.error);
+        const list = refTextureList(ref);
+        return list.every((t) => {
+          const e = REF_IMG_CACHE.get(t.key);
+          return !!(e && e.ready && !e.error);
+        });
       },
       refImageLoaded: () => {
         const slot = displaySlotRef.current;
         if (!slot) return false;
         const refId = displayRefRef.current || defaultDisplayRef(slot);
         const ref = buildDisplayReference(refId, slot);
-        if (!ref?.texturePath) return true;
-        return !!refImageMap(ref);
+        const list = refTextureList(ref);
+        if (!list.length) return true;
+        return list.every((t) => {
+          const e = REF_IMG_CACHE.get(t.key);
+          return !!(e && e.ready && !e.error);
+        });
       },
       mirror: (opts) => { const r = mirrorSel(opts || {}); return r ? { changed: !!r.changed, uuid: r.uuid, created: !!r.created, updated: !!r.updated, removed: r.removed || null, centered: !!r.centered } : null; },
       samples: () => listSamples(),

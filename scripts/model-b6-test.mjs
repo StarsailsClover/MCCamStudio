@@ -257,40 +257,87 @@ function cubeDoc(display = {}) {
 /* ── 5. 参考物网格与场景主网格 ── */
 {
   const player = buildDisplayReference('player', 'thirdperson_righthand');
-  ok(player.mesh && player.mesh.layers.length >= 1, 'player 参考网格');
-  eq(player.imageKey, 'ref:player');
+  ok(player.mesh && player.mesh.layers.length === 1, 'player 参考网格（单贴图层）');
+  eq(player.imageKey, 'ref:player_steve');
   eq(player.texturePath, '/entity/player_steve.png');
+  eq(player.textures.map((t) => t.key).join(','), 'ref:player_steve');
   const b = player.mesh.bounds;
-  near(b.min[1], 0, 0.01, '玩家参考脚底 y=0'); near(b.max[1], 32, 0.01, '玩家参考头顶 y=32');
-  ok(b.min[0] < -4 && b.max[0] > 4 && b.min[2] <= -4 && b.max[2] >= 4, '玩家参考 x/z 以 0 居中');
-  ok(b.min[2] < -4.8, '第三人称玩家右臂绕 X 抬 22.5°（向前伸出 z 超出 -4）');
-  near(buildDisplayReference('player', 'head').mesh.bounds.min[2], -4, 0.01, 'head 槽不抬手臂');
-  ok(JSON.stringify(buildDisplayReference('player', 'head').mesh.bounds) !== JSON.stringify(b), '玩家参考姿态按槽位区分缓存');
-  eq(player.mesh.layers[0].texKey, 'ref:player');
+  near(b.min[1], -0.287402, 0.01, '玩家参考脚底含 1° 腿摆角（Blockbench 定义）');
+  near(b.max[1], 32.5, 0.01, '玩家参考头顶含 9×9 头部外层');
+  ok(b.min[0] < -8 && b.max[0] > 8 && b.min[2] <= -6 && b.max[2] >= 4.4, '玩家参考 x/z 包围盒与 Blockbench 参考定义一致');
+  ok(b.min[2] < -4.8, '玩家参考双臂绕 X 抬 22.5°（向前伸出 z 超出 -4）');
+  eq(player.mesh.layers[0].key, 'ref:player_steve');
+  eq(player.mesh.layers[0].texKey, 'ref:player_steve');
+  eq(player.mesh.layers[0].tint.join(','), '1,1,1', '玩家参考贴图不染色（Blockbench 白材质）');
+  eq(player.mesh.quads, 72, '玩家参考 12 个元素 × 6 面');
   for (let i = 0; i < player.mesh.layers[0].data.length; i += 6) {
-    ok(player.mesh.layers[0].data[i + 1] >= -1e-5 && player.mesh.layers[0].data[i + 1] <= 32.001, 'y 已翻转');
+    ok(player.mesh.layers[0].data[i + 1] >= -0.31 && player.mesh.layers[0].data[i + 1] <= 32.501, '玩家参考 y 直接是场景坐标（不再翻转）');
   }
+  /* UV 回归：贴图 v 小（顶部）必须落在几何顶部；旧实现把 y 向下实体再翻 y 导致除头部外全部上下颠倒 */
+  const pdata = player.mesh.layers[0].data;
+  const avgYAtUV = (arr, u, v) => {
+    let sum = 0, n = 0;
+    for (let i = 0; i < arr.length; i += 6) {
+      if (Math.abs(arr[i + 3] - u) < 1e-6 && Math.abs(arr[i + 4] - v) < 1e-6) { sum += arr[i + 1]; n++; }
+    }
+    return n ? sum / n : NaN;
+  };
+  ok(avgYAtUV(pdata, 44 / 64, 20 / 64) > avgYAtUV(pdata, 44 / 64, 32 / 64),
+    '玩家右臂正面：袖口(uv v=20) 在几何上方，皮肤(uv v=32) 在下方');
+  ok(avgYAtUV(pdata, 36 / 64, 52 / 64) > avgYAtUV(pdata, 36 / 64, 64 / 64),
+    '玩家左臂正面：袖口(uv v=52) 在几何上方，皮肤(uv v=64) 在下方');
+  ok(avgYAtUV(pdata, 20 / 64, 20 / 64) > avgYAtUV(pdata, 20 / 64, 32 / 64),
+    '玩家躯干正面：领口(v=20) 在上，下摆(v=32) 在下');
+  ok(avgYAtUV(pdata, 8 / 64, 8 / 64) > avgYAtUV(pdata, 8 / 64, 16 / 64),
+    '玩家头部正面：额头(v=8) 在上，下巴(v=16) 在下');
+  let hasHeadTopReversed = false;
+  for (let i = 0; i < pdata.length; i += 6) {
+    if (Math.abs(pdata[i + 3] - 16 / 64) < 1e-6 && Math.abs(pdata[i + 4] - 8 / 64) < 1e-6) {
+      if (pdata[i + 1] > 31.99 && Math.abs(pdata[i + 2] + 4) < 1e-4) hasHeadTopReversed = true;
+    }
+  }
+  ok(hasHeadTopReversed, '头顶反转 UV [16,8,8,0]：顶点 (x=-4,z=-4,y=32) 取 [16,8] 角（Blockbench 原值）');
+  const pHead = buildDisplayReference('player', 'head');
+  ok(JSON.stringify(pHead.mesh.bounds) === JSON.stringify(b), '玩家参考为 Blockbench 静态姿态：头槽与第三人称槽同一网格（双臂数据本身 22.5°）');
 
   const stand = buildDisplayReference('armor_stand', 'head');
-  eq(stand.imageKey, 'ref:armor_stand');
+  eq(stand.imageKey, 'ref:armorstand');
   eq(stand.texturePath, '/entity/armorstand.png');
-  ok(stand.mesh && stand.mesh.bounds.min[1] >= -0.01, '盔甲架参考脚底在地面');
+  eq(stand.mesh.layers[0].key, 'ref:armorstand');
+  ok(stand.mesh && stand.mesh.bounds.min[1] === 0 && stand.mesh.bounds.max[1] === 30, '盔甲架参考 0..30（Blockbench 10 个元素）');
+  near(stand.mesh.bounds.min[0], -7, 1e-6); near(stand.mesh.bounds.max[0], 7, 1e-6);
+  ok(avgYAtUV(stand.mesh.layers[0].data, 2 / 64, 2 / 64) > avgYAtUV(stand.mesh.layers[0].data, 2 / 64, 9 / 64),
+    '盔甲架立柱正面 UV v 从上到下（v=2 在 v=9 上方）');
+  eq(stand.mesh.quads, 60, '盔甲架参考 10 个元素 × 6 面');
 
   const monitor = buildDisplayReference('monitor', 'firstperson_righthand');
-  ok(monitor.mesh && monitor.mesh.quads >= 24, '监视器 4 块实心板');
+  ok(monitor.mesh && monitor.mesh.quads === 24, '监视器 4 块实心板');
+  eq(monitor.mesh.layers[0].key, 'solid:monitor');
+  ok(monitor.mesh.bounds.min[1] === 15.07 && monitor.mesh.bounds.max[1] === 32.93, '监视器参考 y 15.07..32.93（Blockbench 中心点定义）');
   const block = buildDisplayReference('block', 'ground');
   near(block.mesh.bounds.max[1], 0.02, 0.01);
   near(block.mesh.bounds.min[1], -15.98, 0.01, '地面块顶面 y≈0');
+  eq(block.mesh.layers[0].key, 'ref:missing');
+  eq(block.texturePath, '/entity/ref/missing.png');
   const frame = buildDisplayReference('frame', 'fixed');
-  ok(frame.mesh && frame.mesh.quads >= 24, '展示框边框');
-  eq(buildDisplayReference('frame_invisible', 'fixed').mesh, null, '隐藏展示框无参考网格');
+  ok(frame.mesh && frame.mesh.quads === 36, '展示框 = missing 方块 6 面 + 边框 30 面');
+  eq(frame.mesh.layers.map((l) => l.key).join(','), 'ref:missing,ref:item_frame');
+  eq(frame.textures.map((t) => t.path).join(','), '/entity/ref/missing.png,/entity/ref/item_frame.png');
+  ok(frame.mesh.bounds.min[0] === 0 && frame.mesh.bounds.max[0] === 16 && frame.mesh.bounds.max[2] === 16, '展示框参考 bounds 0..16');
+  const fi = buildDisplayReference('frame_invisible', 'fixed');
+  ok(fi.mesh && fi.mesh.quads === 6 && fi.mesh.layers[0].key === 'ref:missing', 'frame_invisible 与 Blockbench 一样只保留 missing 占位方块');
   const pot = buildDisplayReference('flower_pot', 'embedded');
   ok(pot.mesh && pot.mesh.bounds.min[1] === 0 && pot.mesh.bounds.max[1] === 6, '花盆 0..6');
   ok(pot.mesh.bounds.min[0] === -3 && pot.mesh.bounds.max[0] === 3, '花盆宽 6');
+  eq(pot.mesh.layers[0].key, 'ref:flower_pot');
+  eq(pot.texturePath, '/entity/ref/flower_pot.png');
   const shelf = buildDisplayReference('shelf', 'on_shelf');
   ok(shelf.mesh && shelf.mesh.bounds.max[2] === 16 && shelf.mesh.bounds.min[2] === 11, '货架 z 11..16');
+  eq(shelf.mesh.layers[0].key, 'ref:oak_shelf');
+  eq(shelf.texturePath, '/entity/ref/oak_shelf.png');
   eq(buildDisplayReference('inventory_nine', 'gui').mesh, null);
   eq(buildDisplayReference('hud', 'gui').mesh, null);
+  eq(getDisplayScene('fixed', 'frame_invisible').has3dRef, true, 'frame_invisible 有 3D 占位方块参考');
 
   /* 主网格带 displayArea：单立方体 [4..12] 中心 [8,8,8]；GUI area scale .4 → 场景 [-1.6,1.6] */
   const doc = cubeDoc({ gui: { rotation: [0, 0, 0], translation: [0, 0, 0], scale: [1, 1, 1] } });

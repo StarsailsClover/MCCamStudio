@@ -259,13 +259,19 @@ export class ModelRenderer {
     gl.uniform1i(this.uMesh.tex, 0);
     gl.activeTexture(gl.TEXTURE0);
     gl.uniform1f(this.uMesh.clipOn, 0);
-    /* 参考物先画（深度测试保留，主模型仍按深度遮挡/被遮挡） */
+    /* 参考物先画（深度测试保留，主模型仍按深度遮挡/被遮挡）
+     * Blockbench refModel 的材质是 transparent:true：皮肤外层（帽子/外套/袖子）的透明像素要混合。 */
+    if (this.refLayers.length) {
+      gl.enable(gl.BLEND);
+      gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    }
     for (const l of this.refLayers) {
       gl.uniform3fv(this.uMesh.tint, l.tint);
       gl.bindTexture(gl.TEXTURE_2D, l.tex);
       gl.bindVertexArray(l.vao);
       gl.drawArrays(gl.TRIANGLES, 0, l.count);
     }
+    if (this.refLayers.length) gl.disable(gl.BLEND);
     if (clip && clip.length === 4) {
       gl.uniform1f(this.uMesh.clipOn, 1);
       gl.uniform4f(this.uMesh.clip, clip[0], clip[1], clip[2], clip[3]);
