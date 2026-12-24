@@ -243,7 +243,24 @@ export function exportAnimationTable(doc, options = {}) {
   const name = safeName(options.name || doc.name || 'entity');
   const animations = (doc.animations || []).map((a) => {
     const bones = {};
+    const effects = {};
     for (const bone of Object.keys(a.animators || {})) {
+      const isEffects = bone === 'effects' || a.animators[bone].type === 'effect';
+      if (isEffects) {
+        for (const k of [...(a.animators[bone].keyframes || [])].sort((x, y) => x.time - y.time)) {
+          if (!['sound', 'particle', 'timeline'].includes(k.channel)) continue;
+          const p = k.data_points?.[0] || {};
+          const kf = { time: r5(k.time), interpolation: k.interpolation || 'linear' };
+          if (typeof p.effect === 'string' && p.effect) kf.effect = p.effect;
+          if (typeof p.locator === 'string' && p.locator) kf.locator = p.locator;
+          if (typeof p.script === 'string' && p.script) kf.script = p.script;
+          if (typeof p.file === 'string' && p.file) kf.file = p.file;
+          if (k.channel === 'particle') kf.bind_to_actor = p.bind_to_actor !== false;
+          if (!effects[k.channel]) effects[k.channel] = [];
+          effects[k.channel].push(kf);
+        }
+        continue;
+      }
       const byCh = { rotation: [], position: [], scale: [] };
       for (const k of [...(a.animators[bone].keyframes || [])].sort((x, y) => x.time - y.time)) {
         if (!byCh[k.channel]) byCh[k.channel] = [];
@@ -262,9 +279,14 @@ export function exportAnimationTable(doc, options = {}) {
       for (const ch of ['rotation', 'position', 'scale']) if (byCh[ch].length) clean[ch] = byCh[ch];
       if (Object.keys(clean).length) bones[bone] = clean;
     }
-    return { name: a.name, loop: a.loop || 'once', length: r5(a.length), snapping: NUM(a.snapping, 24), bones };
+    const out = { name: a.name, loop: a.loop || 'once', length: r5(a.length), snapping: NUM(a.snapping, 24), bones };
+    for (const key of ['anim_time_update', 'blend_weight', 'start_delay', 'loop_delay']) {
+      if (typeof a[key] === 'string' && a[key]) out[key] = a[key];
+    }
+    if (Object.keys(effects).length) out.effects = effects;
+    return out;
   });
-  return {
+  const table = {
     format: 'sails:entity_animation@1',
     entity: name,
     namespace,
@@ -272,6 +294,29 @@ export function exportAnimationTable(doc, options = {}) {
     coordinateSpace: 'java_modelpart_y_down',
     animations,
   };
+  const controllers = (doc.animation_controllers || []).map((c) => {
+    const stateName = (ref) => c.states.find((s) => s.uuid === ref)?.name || ref || '';
+    return {
+      name: c.name,
+      initial_state: stateName(c.initial_state),
+      states: c.states.map((s) => ({
+        name: s.name,
+        animations: s.animations.map((a) => ({ key: a.key, animation: a.animation, blend_value: a.blend_value })),
+        transitions: s.transitions.map((t) => ({ target: stateName(t.target), condition: t.condition })),
+        sounds: s.sounds.map((x) => ({ effect: x.effect })),
+        particles: s.particles.map((x) => ({
+          effect: x.effect, locator: x.locator, bind_to_actor: x.bind_to_actor !== false, pre_effect_script: x.pre_effect_script,
+        })),
+        on_entry: s.on_entry,
+        on_exit: s.on_exit,
+        blend_transition: s.blend_transition,
+        blend_transition_curve: s.blend_transition_curve,
+        blend_via_shortest_path: s.blend_via_shortest_path,
+      })),
+    };
+  });
+  if (controllers.length) table.controllers = controllers;
+  return table;
 }
 
 export { exportBBModelText };

@@ -2,6 +2,8 @@
 
 > ModelStudio 分阶段路线的 P2 落点（见 `docs/MODELSTUDIO.zh-CN.md`）：把 EntityStudio 从硬编码 `parts` + `buildRig`
 > 迁到 ModelDoc，补上骨骼树、pivot / rotation 编辑、时间线关键帧与 MCSE 出口。基线 `26.2.0-alpha.68`。
+>
+> **B9 追加（`26.2.0-alpha.85`，见 §10）**：时间线框选 / 复制粘贴 / 批量插值 / 三轴曲线视图、sound / particle / timeline（指令）特效关键帧、动画控制器与 Molang 字段原样透传（不解释 Molang）。
 
 ## 1. 数据流
 
@@ -104,3 +106,12 @@ README.txt                                          接入说明
 - 盔甲、流浪者/溺尸外层、村民职业层、马铠/披风仍走 legacy `buildRig`，不跟随骨骼编辑后的新骨架。
 - pivot 拖拽在相机平面；时间线只编辑关键帧点/值/插值，不含曲线图手柄拖拽；未做镜像建模与顶点吸附。
 - 新建的立方体不会随 `from/to` 改动自动重算已存的逐面 UV（需要手动调整或重新调用 boxUV 辅助）。
+
+
+## 10. B9 动画补齐（`26.2.0-alpha.85`）
+
+- **数据层**：`doc.js` 新增 `EFFECT_KEYFRAME_CHANNELS`（sound / particle / timeline=指令）、`ALL_KEYFRAME_CHANNELS`、`ANIMATION_MOLANG_FIELDS`；`normalizeKeyframe` 对特效通道保留 `data_points` 的 `effect / locator / script / file / bind_to_actor`；`normalizeAnimation` 为 `effects` animator 保留 `type:'effect'` 并透传 `anim_time_update / blend_weight / start_delay / loop_delay` 原文；新增 `normalizeAnimationController` / `normalizeControllerState` / `createAnimationController` / `createAnimationControllerState`，`normalizeModel` 保留 `animation_controllers`。`sampleDocPose` 跳过 effects animator，新增 `sampleTrackCurve` 供曲线视图；`bbmodel.js` 读写上述字段与 `animation_controllers`（空值不写，旧工程往返保持）；`exportMcse.js` 动画表追加 `effects`、Molang 字段与 `controllers`（状态 uuid 映射为名称）。
+- **编辑纯函数**：`docEdit.js` 新增 `setEffectKeyframe`（按通道+时间覆盖排序）、`patchKeyframe` 支持特效 point 字段、`patchAnimation` 支持 Molang 字段、动画控制器/状态增删改（自动重名后缀、initial_state 维护、数值清洗）；新增 `src/entity/animTimeline.js`：`copyKeyframes` / `pasteKeyframes` / `deleteKeyframes` / `setInterpolationMany` / `isKeyframeSelected`（跨骨骼/特效通道，复制剥离 uuid、粘贴生成新 uuid、同时间覆盖、超时长自动扩 length）。
+- **UI**：时间线顶栏新增「特效 / 曲线 / 控制器」开关与复制/粘贴按钮；开关「特效」追加 sound/particle/timeline 三条轨道（无骨骼也可加帧），加帧后字段编辑条按通道显示 effect/locator/script/bind_to_actor；轨道空白处拖拽矩形框选，Shift/Ctrl 点击多选，多选条支持批量插值与批量删除；「曲线」显示当前骨骼/通道三轴 SVG 曲线、网格、播放头与可点选关键帧标记；「控制器」面板含四个动画 Molang 输入、控制器/状态结构化字段与状态 JSON 透传（应用后保持其余字段，不求值 Molang）。
+- **回归**：`scripts/entity-animation-b9-test.mjs` 125 断言（`npm run entity:b9-test`）；新增 `scripts/entity-animation-b9-ui-check.mjs`（`npm run entity:b9-ui`）真实鼠标框选/输入/下拉/状态 JSON/bbmodel 导出全部通过，截图 `out/entity-b9-curve.png` / `out/entity-b9-controllers.png`；`test:node` 52/52，旧 `entity:model-ui` 回归通过。
+- **限制**：特效关键帧每帧只编辑第一个 data_point；不支持关键帧直接拖拽时间/数值、曲线贝塞尔手柄拖动、Molang 求值、洋葱皮、多动画混合层；MCSE 动画表导出含 effects/controllers，但游戏侧消费属 MCSE 运行时代码。

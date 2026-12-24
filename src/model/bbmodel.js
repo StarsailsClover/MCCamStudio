@@ -99,22 +99,10 @@ export function parseBBModel(input) {
   /* 大纲里没挂到的立方体：补到根上，不丢数据 */
   for (const el of elements) if (!seen.has(el.uuid)) outliner.push(el.uuid);
 
-  /* 4. 动画 */
+  /* 4. 动画（含 effects animator 与 Molang 字段透传） */
   const animations = (Array.isArray(json.animations) ? json.animations : [])
     .filter((a) => a && typeof a === 'object')
-    .map((a) => {
-      const animators = {};
-      if (a.animators && typeof a.animators === 'object') {
-        for (const bone of Object.keys(a.animators)) {
-          const an = a.animators[bone] && typeof a.animators[bone] === 'object' ? a.animators[bone] : {};
-          animators[bone] = {
-            name: typeof an.name === 'string' ? an.name : '',
-            keyframes: Array.isArray(an.keyframes) ? an.keyframes : [],
-          };
-        }
-      }
-      return normalizeAnimation({ ...a, animators });
-    });
+    .map((a) => normalizeAnimation(a));
 
   return normalizeModel({
     name: typeof json.name === 'string' && json.name ? json.name : 'model',
@@ -133,6 +121,7 @@ export function parseBBModel(input) {
     elements,
     outliner,
     animations,
+    animation_controllers: (Array.isArray(json.animation_controllers) ? json.animation_controllers : []),
   });
 }
 
@@ -200,14 +189,24 @@ function bbKeyframe(k) {
     interpolation: k.interpolation,
   };
   if (k.channel === 'scale') o.uniform = k.uniform;
-  if (k.interpolation === 'bezier') {
+  if (k.interpolation === 'bezier' && k.channel !== 'sound' && k.channel !== 'particle' && k.channel !== 'timeline') {
     o.bezier_linked = k.bezier_linked;
     o.bezier_left_time = k.bezier_left_time.slice();
     o.bezier_left_value = k.bezier_left_value.slice();
     o.bezier_right_time = k.bezier_right_time.slice();
     o.bezier_right_value = k.bezier_right_value.slice();
   }
-  o.data_points = k.data_points.map((p) => ({ x: p.x, y: p.y, z: p.z }));
+  const effect = k.channel === 'sound' || k.channel === 'particle' || k.channel === 'timeline';
+  o.data_points = k.data_points.map((p) => {
+    if (!effect) return { x: p.x, y: p.y, z: p.z };
+    const pt = {};
+    if (p.effect) pt.effect = p.effect;
+    if (p.locator) pt.locator = p.locator;
+    if (p.script) pt.script = p.script;
+    if (p.file) pt.file = p.file;
+    if (k.channel === 'particle') pt.bind_to_actor = p.bind_to_actor !== false;
+    return pt;
+  });
   return o;
 }
 
@@ -247,18 +246,26 @@ export function toBBModel(doc, options = {}) {
     return o;
   });
 
-  const animations = model.animations.map((a) => ({
-    uuid: a.uuid,
-    name: a.name,
-    loop: a.loop,
-    override: a.override,
-    length: a.length,
-    snapping: a.snapping,
-    animators: Object.fromEntries(Object.keys(a.animators).map((bone) => [bone, {
-      name: a.animators[bone].name,
-      keyframes: a.animators[bone].keyframes.map(bbKeyframe),
-    }])),
-  }));
+  const animations = model.animations.map((a) => {
+    const outAnim = {
+      uuid: a.uuid,
+      name: a.name,
+      loop: a.loop,
+      override: a.override,
+      length: a.length,
+      snapping: a.snapping,
+      animators: Object.fromEntries(Object.keys(a.animators).map((bone) => {
+        const an = a.animators[bone];
+        const outAn = { name: an.name, keyframes: an.keyframes.map(bbKeyframe) };
+        if (an.type === 'effect' || bone === 'effects') outAn.type = 'effect';
+        return [bone, outAn];
+      })),
+    };
+    for (const key of ['anim_time_update', 'blend_weight', 'start_delay', 'loop_delay']) {
+      if (a[key]) outAnim[key] = a[key];
+    }
+    return outAnim;
+  });
 
   const out = {
     meta: {
@@ -274,6 +281,17 @@ export function toBBModel(doc, options = {}) {
     textures,
   };
   if (animations.length) out.animations = animations;
+  if (model.animation_controllers.length) {
+    out.animation_controllers = model.animation_controllers.map((c) => ({
+      uuid: c.uuid, type: 'animation_controller', name: c.name, initial_state: c.initial_state,
+      states: c.states.map((s) => ({
+        uuid: s.uuid, name: s.name, animations: s.animations, transitions: s.transitions,
+        sounds: s.sounds, particles: s.particles, on_entry: s.on_entry, on_exit: s.on_exit,
+        blend_transition: s.blend_transition, blend_transition_curve: s.blend_transition_curve,
+        blend_via_shortest_path: s.blend_via_shortest_path,
+      })),
+    }));
+  }
   const display = exportDisplay(model.display);
   if (Object.keys(display).length) out.display = display;
   if (model.parent) out.parent = model.parent;

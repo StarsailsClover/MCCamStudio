@@ -18,7 +18,7 @@
 | 块状态与物品模型定义 | 资源包导出 blockstates variants / 26.4 item model definitions，支持多模型引用、weighted 随机变体、parent 模型 | B8（`alpha.84`）：显式 blockstate variants（多 key、weighted 数组、x/y、uvlock、self/短名/命名空间引用与告警）、parent 字段/预设/告警、item `minecraft:model` ↔ `range_dispatch` 十种 property 的专属字段与阈值项 | **数据与配置 UI 对齐**；无多模型文件编辑/几何继承，未做 condition/select/composite/special |
 | 贴图绘制 | 铅笔/笔刷/橡皮/油漆桶/渐变/模糊/抖动/选区/移动/旋转/取色 | B7（`alpha.83`）：1px 铅笔（Bresenham 连续笔触）、橡皮、4 邻接油漆桶（含橡皮桶）、吸管取任意色、任意 hex 色板、上传 PNG、原版方块图集取图、一笔一步撤销 | **核心像素工具对齐**；尺寸/不透明度/柔和笔刷、渐变/模糊/抖动/选区/图层/贴图变换仍缺 |
 | 贴图帧动画（mcmeta） | 读写 `frametime / interpolate / frames / width / height`，flipbook 预览 + 帧时间条 | 读写、自动识别竖条帧、循环/倒放/往返/自定义、播放/暂停、`index:time` 时间加权、插值混合预览、导出 `.png.mcmeta`；B7 起左轨时间条按 `steps(ticks)` 显示缩略图与播放头，可点击/拖动定位预览帧并自动暂停 | **字段对齐 + 时间条预览**；无 flipbook 帧重排/复制/删除/改尺寸编辑器（见 §3.3） |
-| 实体骨骼 / 动画 | 骨架、关键帧、动画控制器、Molang 表达式、声音/粒子/指令关键帧、贝塞尔手柄曲线编辑 | EntityStudio：组=骨骼、三通道关键帧、linear/step/catmullrom/bezier、loop 四态、时间线增删改 | 覆盖核心三通道，系统能力是子集 |
+| 实体骨骼 / 动画 | 骨架、关键帧、动画控制器、Molang 表达式、声音/粒子/指令关键帧、贝塞尔手柄曲线编辑 | EntityStudio：组=骨骼、三通道关键帧、linear/step/catmullrom/bezier、loop 四态；B9（`alpha.85`）起时间线框选/复制粘贴/批量插值/三轴曲线视图、sound/particle/timeline 特效关键帧、动画控制器与 Molang 字段透传（不解释 Molang） | **核心编辑与字段对齐**；无 Molang 求值、洋葱皮、多动画混合层、关键帧直接拖拽/曲线手柄拖动 |
 | 多工程 / 标签页 / 开始页 / 插件 API / 主题快捷键 | 有 | 无（单工程工作区，壳与布局归 UI 线） | 未做，见 §2-F |
 | 样本库与深链 | 非 Blockbench 对应功能（Web 版用 `?loadtype=` / `?loaddata=`） | `?model=door` / `?sample=armor_stand` 深链 + 4 个内置样本（`alpha.82` 起橡木门为 26.4 原版 2 半板 + alpha 窗格贴图） | **自有扩展** |
 
@@ -57,7 +57,8 @@
 ### E. 动画
 
 - EntityStudio 已覆盖 rotation / position / scale 三通道、linear / step / catmullrom / bezier、loop 四态、关键帧增删改与时间线播放；这与 Blockbench `animate` 模式的基础骨架动画对齐。
-- 仍缺：动画控制器与 Molang 表达式、sound / particle / instruction / effect 关键帧、locator、时间线复制粘贴/框选/多选缩放、曲线编辑器（MCCamStudio 可通过数值/插值选择改 bezier，无曲线视图）、洋葱皮、动画长度/循环高级预设、多动画混合层。
+- B9（`alpha.85`）已覆盖：动画控制器及状态字段（animations / transitions / sounds / particles / on_entry / on_exit / blend_transition / blend_transition_curve / blend_via_shortest_path）原样透传，动画 Molang 字段（anim_time_update / blend_weight / start_delay / loop_delay）保存原文不解释；sound / particle / timeline（指令）关键帧与 data_points 字段（effect / locator / script / file / bind_to_actor）；时间线框选、Shift/Ctrl 多选、复制/粘贴、批量删除、批量插值、三轴曲线视图。
+- 仍缺：Molang 表达式求值与语法校验、洋葱皮、多动画混合层、关键帧点直接拖动时间/数值、曲线视图贝塞尔手柄拖动、特效关键帧多 data_points UI（数据层支持多个，编辑 UI 用第一个）、locator 等 effect 在 MCSE 运行时的实际消费。
 - 实体外层（盔甲/马铠/披风）仍是独立 legacy 层，不随编辑后的骨骼走——这是产品集成层的已知限制，不是 Blockbench 能力差异。
 
 ### F. 工程 / 平台
@@ -142,7 +143,7 @@
 2. **Display 预设与场景参考**（P1，B6 `alpha.80`，参考物 UV 修复 `alpha.81` **完成**）：五套原版预设（按 `display_mode.js:125-281` 精确数值）、当前/全部槽应用、十槽 Blockbench 场景相机/display_area（`display_mode.js:1040-1160`、`display_references.ts`）、GUI 正交 + ±3.2001 裁切 + fit_to_frame、rotation_pivot/scale_pivot UI 与通道重置、玩家/盔甲架/监视器/地面块/展示框/花盆/货架参考（`alpha.81` 起 `displayReferenceDefs.js` 原样移植 `display_references.ts` 元素、`displayReferences.js` 按 PreviewModel/refModel 的 pos 中心/origin 枢轴/反转 UV 端点/面旋转与 `texture.vert.glsl` 光照公式建网格；玩家/盔甲架沿用原版贴图，frame=missing 方块+item_frame，frame_invisible=missing 方块，花盆/货架用 `public/entity/ref/*`）+ GUI 物品栏/HUD overlay、焦距 45 / 第一人称最优焦距；剩余变体参考（zombie/fox/armor_stand_small/alex）与货架克隆槽。
 3. **UV 面板与贴图工具**（P1，B7 `alpha.83` **完成核心**）：UV 面板拖矩形移动/8 边角手柄缩放、反转 UV/texel 对齐/夹紧/一步撤销；橡皮、油漆桶（4 邻接 + 擦除桶）、吸管任意色、任意 hex；帧时间条按 ticks 权重显示缩略图、拖动/点击定位并暂停；剩余扩展见 §7。
 4. **块状态变体与多模型引用**（P2，B8 `alpha.84` **完成核心**）：blockstate 多 key/单 key weighted 数组、weight/x/y/uvlock、model 引用解析、default/facing4/random 预设、重复键/非法值告警；parent 字段 + 16 个原版预设 + 同包引用/自指告警；26.4 item definition 的 `minecraft:model` ↔ `range_dispatch`（damage/count/cooldown/time/compass/crossbow/pull/use_duration/use_cycle/bundle/fullness/custom_model_data 与各自专属字段、threshold 排序、scale/fallback）；剩余：多额外模型文件编辑、parent 几何继承、condition/select/composite/special 物品模型类型。
-5. **动画补齐**（P2）：时间线框选/复制粘贴/曲线视图，声音/粒子/指令关键帧，动画控制器字段透传（不解释 Molang）。
+5. **动画补齐**（P2，B9 `alpha.85` **完成核心**）：时间线框选（拖拽矩形、Shift/Ctrl 加选）、Shift/Ctrl 点选、复制/粘贴（相对时间、覆盖同时间帧、超时长自动扩 length、新 uuid）、批量插值/删除；三轴曲线视图（按通道采样、播放头、关键帧标记可点选）；sound / particle / timeline（指令）特效关键帧轨道与 data_points 字段编辑；动画控制器与状态字段通过结构化 UI + 状态 JSON 透传，动画 Molang 字段透传不解释；`.bbmodel` 与 MCSE 动画表往返；剩余：Molang 求值、洋葱皮、多动画混合层、关键帧/曲线手柄拖拽、多 data_points 编辑 UI。
 6. **明确不做**（与 `docs/MODELSTUDIO.zh-CN.md` §6 一致）：mesh/IK/蒙皮、Molang 求值、Bedrock/OptiFine/glTF/OBJ、皮肤/PBR、插件系统、界面外壳复刻。
 
 ## 5. 本次 B4 验证与证据
@@ -185,3 +186,13 @@
 - UI：右栏「工程」新增父模型输入（datalist 16 个原版父模型 + 解析提示 + 清除）、方块状态区（预设、变体键、模型条目、weight/x/y/uvlock、增删与语法告警）、物品模型区（`model` / `range_dispatch`、10 种 property 专属字段、scale/fallback、阈值条目增删排序与告警）。
 - 回归：`scripts/model-b8-test.mjs` 119 断言；`scripts/model-b8-ui-check.mjs` 真实键鼠 DOM 回归通过，截图 `out/model-b8-blockstate.png` / `out/model-b8-item.png`；`test:node` 51/51 组通过，旧 14 个 ModelStudio 浏览器回归全通过。
 - 差异仍存：Blockbench 可同时打开/编辑多个模型工程并在同一资源包里处理多模型引用与父模型继承；MCCamStudio 当前只编辑一份 ModelDoc 的配置，外部模型引用只做解析/导出/告警，不解析 parent 几何、不创建附加模型文件；物品模型只覆盖 `range_dispatch`，未实现 `condition` / `select` / `composite` / `special`。
+
+
+## 9. `alpha.85` B9：动画补齐（时间线编辑 / 特效关键帧 / 控制器透传）
+
+- 源码口径核对：Blockbench v5.2.4 `js/animations/keyframe.js` 中 `KeyframeDataPoint` 对 `sound` / `particle` / `timeline`（指令）通道保留 `effect` / `locator` / `script` / `file` / `bind_to_actor`（x/y/z 仅 `transform` 通道生效），特效关键帧挂在 `animations[].animators.effects` 且 `type:'effect'`；`Animation.properties` 含 `anim_time_update` / `blend_weight` / `start_delay` / `loop_delay`；`AnimationController` / `AnimationControllerState` 见 `animation_controllers.js`，状态含 `animations` / `transitions` / `sounds` / `particles` / `on_entry` / `on_exit` / `blend_transition` / `blend_transition_curve` / `blend_via_shortest_path`。
+- 数据层：`doc.js` 扩展 `EFFECT_KEYFRAME_CHANNELS` / `ALL_KEYFRAME_CHANNELS` / `ANIMATION_MOLANG_FIELDS`，`normalizeKeyframe` 支持特效通道与 point 字段，`normalizeAnimation` 保留 `effects` animator type 与 Molang 字段，新增 `normalizeAnimationController` / `normalizeControllerState` / `createAnimationController` / `createAnimationControllerState`，`normalizeModel` 保留 `animation_controllers`；`bbmodel.js` 读写 `animation_controllers`、effects 帧与 Molang 字段，默认空值不写；`docAnim.js` 跳过 effects animator 并新增 `sampleTrackCurve`；`exportMcse.js` 动画表追加 `effects`、Molang 字段与 `controllers`（uuid→状态名映射），旧表无扩展时不写可选键。
+- 纯操作：新增 `src/entity/animTimeline.js`（`copyKeyframes` / `pasteKeyframes` / `deleteKeyframes` / `setInterpolationMany` / `isKeyframeSelected`），复制深拷贝负载并剥离 uuid，粘贴生成新 uuid、同时间覆盖、超时长自动扩展 length，特效通道固定回 `effects`；`docEdit.js` 新增 `setEffectKeyframe`、`patchKeyframe` 特效字段支持、`patchAnimation` Molang 字段、`addAnimationController` / `removeAnimationController` / `patchAnimationController` / `addControllerState` / `removeControllerState` / `patchControllerState`。
+- UI：`Entity.jsx` 时间线新增「特效 / 曲线 / 控制器」开关、复制/粘贴按钮；特效轨道按 sound/particle/timeline 分别增删与字段编辑（effect / locator / script / bind_to_actor）；轨道空白拖拽框选、Shift/Ctrl 点选、多选批量插值/删除；曲线视图按选中骨骼与通道采样 X/Y/Z 三轴 SVG 曲线，显示播放头与可选关键帧标记；控制器面板含四个动画 Molang 字段、控制器名称/初始状态、状态增删/名称/on_entry/on_exit/blend_transition/最短路径/状态 JSON 透传。所有写入走 `commitDoc` 撤销栈。
+- 回归：`scripts/entity-animation-b9-test.mjs` 125 断言；新增 `scripts/entity-animation-b9-ui-check.mjs`（`npm run entity:b9-ui`）真实鼠标拖拽框选/键盘输入/下拉/按钮/JSON 应用/bbmodel 导出全部通过，截图 `out/entity-b9-curve.png` / `out/entity-b9-controllers.png`；`test:node` 52/52 组通过，旧 `entity:model-ui` 浏览器回归保持通过。
+- 仍未覆盖：Molang 求值/表达式编辑器、洋葱皮、多动画混合层、关键帧点时间/数值直接拖拽、曲线贝塞尔手柄拖动、特效关键帧多 data_points 编辑 UI、MCSE 运行时消费 effects/controllers（当前只导出数据表）。

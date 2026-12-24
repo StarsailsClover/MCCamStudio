@@ -539,3 +539,11 @@ B1（结构工作区，附件 P0）已落盘（`alpha.66`，见 `docs/STRUCT-EDI
 - 数据/UI：`doc.js` normalizeModel 增加 `parent` / `blockstate` / `item_definition`；`bbmodel.js` 读写顶层 `mccs` 扩展；`exportPack.js` 接入 pack 导出/告警/README 并保持旧导出兼容；`ModelStudio.jsx` 右栏新增父模型、方块状态与物品模型配置区（预设、增删、NumberField、下拉、uvlock、告警）及样式。
 - 回归：`model-b8-test` 119 断言；新增 `scripts/model-b8-ui-check.mjs`（`npm run model:b8-ui`）真实 DOM 输入/点击/下拉 + zip/bbmodel 校验全部通过，截图 `out/model-b8-blockstate.png` / `out/model-b8-item.png`；`test:node` 51/51 组通过，旧 14 个 ModelStudio 浏览器回归全过。
 - 限制：不生成/编辑附加模型文件，parent 不继承几何，item 模型只做 `range_dispatch`（未做 condition/select/composite/special）；同包未被本包导出的引用只给告警不阻断导出。
+
+
+## 三十二、B9 动画补齐：时间线编辑 / 特效关键帧 / 控制器透传（`alpha.85`）
+
+- 纯逻辑：`doc.js` 扩展特效关键帧通道（sound/particle/timeline）与动画控制器/状态 schema、动画 Molang 字段；`bbmodel.js` 实现解析/导出往返（`animation_controllers`、effects 帧、Molang 字段，默认不写扩展键）；`exportMcse.js` 动画表追加 effects、Molang 字段与 controllers；`docEdit.js` 新增特效帧/控制器编辑函数；新增 `src/entity/animTimeline.js` 实现跨骨骼复制/粘贴/批量删除/批量插值。
+- UI：`Entity.jsx` 时间线新增特效/曲线/控制器开关、复制粘贴、拖拽框选多选、多选批量条、三轴 SVG 曲线视图（播放头与关键帧标记可点选）、sound/particle/timeline 轨道字段编辑、控制器结构化字段 + 状态 JSON 透传、动画 Molang 字段输入；新增样式并保持旧回归选择器兼容。
+- 回归：`scripts/entity-animation-b9-test.mjs` 125 断言；新增 `scripts/entity-animation-b9-ui-check.mjs`（`npm run entity:b9-ui`）真实 DOM 交互与 bbmodel 导出校验全部通过，截图 `out/entity-b9-curve.png` / `out/entity-b9-controllers.png`；`test:node` 52/52 组通过，旧 `entity:model-ui` 回归通过。
+- 限制：特效帧多 data_points UI 未做，关键帧/曲线手柄不可直接拖拽，无 Molang 求值、洋葱皮、多动画混合层；MCSE 动画表含 effects/controllers，运行时消费在 MCSE 侧。

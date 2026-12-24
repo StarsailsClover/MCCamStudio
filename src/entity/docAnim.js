@@ -26,6 +26,9 @@ const NEUTRAL = {
   scale: [1, 1, 1],
 };
 
+/* Blockbench effects animator 的三个非变换通道（sound / particle / timeline=指令） */
+export const EFFECT_CHANNELS = Object.freeze(['sound', 'particle', 'timeline']);
+
 function hermite(v0, v1, m0, m1, dt, u) {
   const u2 = u * u, u3 = u2 * u;
   const h00 = 2 * u3 - 3 * u2 + 1;
@@ -122,19 +125,26 @@ export function sampleDocPose(doc, ref, time, options = {}) {
   const channels = options.channels || ['rotation', 'position', 'scale'];
   const out = {};
   for (const bone of Object.keys(anim.animators || {})) {
-    const kfs = anim.animators[bone].keyframes || [];
+    const an = anim.animators[bone];
+    if (an?.type === 'effect' || bone === 'effects') continue;
+    const kfs = an?.keyframes || [];
     const pose = {};
     for (const ch of channels) {
       const list = kfs.filter((k) => k.channel === ch);
-      pose[ch] = sampleChannel(list, t, NEUTRAL[ch]);
+      pose[ch] = sampleChannel(list, t, NEUTRAL[ch] || [0, 0, 0]);
     }
     out[bone] = pose;
   }
   return out;
 }
 
-/* 一个骨骼某通道的轨道（排好序的拷贝） */
+/* 一个骨骼某通道的轨道（排好序的拷贝）；effects animator 用 bone='effects' */
 export function boneTrack(anim, bone, channel) {
   const kfs = anim?.animators?.[bone]?.keyframes || [];
   return kfs.filter((k) => k.channel === channel).sort((a, b) => a.time - b.time);
+}
+
+/* 任意时刻取某骨骼通道三轴值（不按 loop 回卷，供曲线视图直接画 0..length） */
+export function sampleTrackCurve(kfs, channel, t) {
+  return sampleChannel(kfs || [], t, NEUTRAL[channel] || [0, 0, 0]);
 }

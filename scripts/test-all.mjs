@@ -75,6 +75,7 @@ const TESTS = [
   { name: 'model-b7', kind: 'node', file: 'scripts/model-b7-test.mjs' },
   { name: 'model-b8', kind: 'node', file: 'scripts/model-b8-test.mjs' },
   { name: 'entity-model', kind: 'node', file: 'scripts/entity-model-test.mjs' },
+  { name: 'entity-anim-b9', kind: 'node', file: 'scripts/entity-animation-b9-test.mjs' },
   { name: 'struct-edit', kind: 'node', file: 'scripts/struct-edit-test.mjs' },
   { name: 'firstpaint', kind: 'gpu', file: 'scripts/firstpaint.mjs' },
   { name: 'shell-anim', kind: 'gpu', file: 'scripts/shell-anim.mjs' },

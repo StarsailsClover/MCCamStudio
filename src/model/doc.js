@@ -27,7 +27,11 @@ export const MODEL_VERSION = 1;
 /* 面顺序沿用 Minecraft / Blockbench：北东南西上下 */
 export const FACE_NAMES = Object.freeze(['north', 'east', 'south', 'west', 'up', 'down']);
 export const ANIMATION_CHANNELS = Object.freeze(['rotation', 'position', 'scale']);
+/* Blockbench v5.2.4 的 effects animator 通道：sound / particle / timeline（指令） */
+export const EFFECT_KEYFRAME_CHANNELS = Object.freeze(['sound', 'particle', 'timeline']);
+export const ALL_KEYFRAME_CHANNELS = Object.freeze([...ANIMATION_CHANNELS, ...EFFECT_KEYFRAME_CHANNELS]);
 export const KEYFRAME_INTERPOLATIONS = Object.freeze(['linear', 'catmullrom', 'bezier', 'step']);
+export const ANIMATION_MOLANG_FIELDS = Object.freeze(['anim_time_update', 'blend_weight', 'start_delay', 'loop_delay']);
 export const EULER_ORDER = 'ZYX';
 
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -211,12 +215,15 @@ export function normalizeAnimation(raw) {
   const src = a.animators && typeof a.animators === 'object' ? a.animators : {};
   for (const bone of Object.keys(src)) {
     const an = src[bone] && typeof src[bone] === 'object' ? src[bone] : {};
-    animators[bone] = {
+    const entry = {
       name: typeof an.name === 'string' ? an.name : '',
       keyframes: (Array.isArray(an.keyframes) ? an.keyframes : []).map(normalizeKeyframe),
     };
+    /* Blockbench 把 sound/particle/timeline 关键帧挂在 animators.effects（type: 'effect'） */
+    if (an.type === 'effect' || bone === 'effects') entry.type = 'effect';
+    animators[bone] = entry;
   }
-  return {
+  const out = {
     uuid: typeof a.uuid === 'string' && a.uuid ? a.uuid : newUuid(),
     name: typeof a.name === 'string' && a.name ? a.name : 'animation',
     loop: ['once', 'loop', 'hold', 'hold_on_last_frame'].includes(a.loop) ? a.loop : 'once',
@@ -225,6 +232,69 @@ export function normalizeAnimation(raw) {
     snapping: num(a.snapping, 24),
     animators,
   };
+  /* Molang 字段只透传原字符串，不解释/求值（Blockbench Animation.properties 同名） */
+  for (const key of ANIMATION_MOLANG_FIELDS) out[key] = typeof a[key] === 'string' ? a[key] : '';
+  return out;
+}
+
+/* Blockbench AnimationControllerState：动画控制器状态与字段透传（Molang 条件/脚本保持原文） */
+export function normalizeControllerState(raw) {
+  const s = raw && typeof raw === 'object' ? raw : {};
+  const arr = (v) => (Array.isArray(v) ? v : []);
+  const str = (v) => (typeof v === 'string' ? v : '');
+  const uid = (v) => (typeof v === 'string' && v ? v : newUuid());
+  const blendCurve = {};
+  if (s.blend_transition_curve && typeof s.blend_transition_curve === 'object' && !Array.isArray(s.blend_transition_curve)) {
+    for (const k of Object.keys(s.blend_transition_curve)) {
+      const n = Number(s.blend_transition_curve[k]);
+      if (Number.isFinite(n)) blendCurve[k] = n;
+    }
+  }
+  return {
+    uuid: uid(s.uuid),
+    name: str(s.name) || 'default',
+    animations: arr(s.animations).map((a) => ({
+      uuid: uid(a?.uuid), key: str(a?.key), animation: str(a?.animation), blend_value: str(a?.blend_value),
+    })),
+    transitions: arr(s.transitions).map((t) => ({
+      uuid: uid(t?.uuid), target: str(t?.target), condition: str(t?.condition),
+    })),
+    sounds: arr(s.sounds).map((snd) => ({
+      uuid: uid(snd?.uuid), effect: str(snd?.effect), file: str(snd?.file),
+    })),
+    particles: arr(s.particles).map((p) => ({
+      uuid: uid(p?.uuid), effect: str(p?.effect), locator: str(p?.locator),
+      bind_to_actor: p?.bind_to_actor !== false, pre_effect_script: str(p?.pre_effect_script), file: str(p?.file),
+    })),
+    on_entry: str(s.on_entry),
+    on_exit: str(s.on_exit),
+    blend_transition: Math.max(0, num(s.blend_transition, 0)),
+    blend_transition_curve: blendCurve,
+    blend_via_shortest_path: !!s.blend_via_shortest_path,
+  };
+}
+
+export function normalizeAnimationController(raw) {
+  const c = raw && typeof raw === 'object' ? raw : {};
+  const states = (Array.isArray(c.states) ? c.states : []).map(normalizeControllerState);
+  return {
+    uuid: typeof c.uuid === 'string' && c.uuid ? c.uuid : newUuid(),
+    type: 'animation_controller',
+    name: typeof c.name === 'string' && c.name ? c.name : 'controller',
+    initial_state: typeof c.initial_state === 'string' ? c.initial_state : '',
+    states,
+  };
+}
+
+export function createAnimationController(init = {}) {
+  const c = normalizeAnimationController({ type: 'animation_controller', name: 'controller', ...init });
+  if (!c.states.length) c.states = [normalizeControllerState({ name: 'default' })];
+  if (!c.initial_state) c.initial_state = c.states[0].uuid;
+  return c;
+}
+
+export function createAnimationControllerState(init = {}) {
+  return normalizeControllerState({ name: 'state', ...init });
 }
 
 export function createKeyframe(init = {}) {
@@ -233,10 +303,20 @@ export function createKeyframe(init = {}) {
 
 export function normalizeKeyframe(raw) {
   const k = raw && typeof raw === 'object' ? raw : {};
-  const channel = ANIMATION_CHANNELS.includes(k.channel) ? k.channel : 'rotation';
+  const channel = ALL_KEYFRAME_CHANNELS.includes(k.channel) ? k.channel : 'rotation';
   const interpolation = KEYFRAME_INTERPOLATIONS.includes(k.interpolation) ? k.interpolation : 'linear';
-  const points = (Array.isArray(k.data_points) && k.data_points.length ? k.data_points : [{ x: 0, y: 0, z: 0 }])
-    .map((p) => ({ x: p?.x ?? 0, y: p?.y ?? 0, z: p?.z ?? 0 }));
+  const isEffect = EFFECT_KEYFRAME_CHANNELS.includes(channel);
+  const points = isEffect
+    ? (Array.isArray(k.data_points) && k.data_points.length ? k.data_points : [{ effect: '', locator: '', script: '', file: '', bind_to_actor: true }])
+      .map((p) => ({
+        effect: typeof p?.effect === 'string' ? p.effect : '',
+        locator: typeof p?.locator === 'string' ? p.locator : '',
+        script: typeof p?.script === 'string' ? p.script : '',
+        file: typeof p?.file === 'string' ? p.file : '',
+        bind_to_actor: p?.bind_to_actor !== false,
+      }))
+    : (Array.isArray(k.data_points) && k.data_points.length ? k.data_points : [{ x: 0, y: 0, z: 0 }])
+      .map((p) => ({ x: p?.x ?? 0, y: p?.y ?? 0, z: p?.z ?? 0 }));
   const kf = {
     uuid: typeof k.uuid === 'string' && k.uuid ? k.uuid : newUuid(),
     channel,
@@ -246,7 +326,7 @@ export function normalizeKeyframe(raw) {
     uniform: !!k.uniform,
     data_points: points,
   };
-  if (interpolation === 'bezier') {
+  if (!isEffect && interpolation === 'bezier') {
     kf.bezier_linked = k.bezier_linked !== false;
     kf.bezier_left_time = vec3(k.bezier_left_time, [-0.1, -0.1, -0.1]);
     kf.bezier_left_value = vec3(k.bezier_left_value, [0, 0, 0]);
@@ -292,6 +372,7 @@ export function normalizeModel(raw) {
       typeof c === 'string' ? c : normalizeGroup(c)
     )),
     animations: (Array.isArray(m.animations) ? m.animations : []).map(normalizeAnimation),
+    animation_controllers: (Array.isArray(m.animation_controllers) ? m.animation_controllers : []).map(normalizeAnimationController),
   };
 }
 

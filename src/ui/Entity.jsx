@@ -7,23 +7,30 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AreaHeader } from './AreaTree.jsx';
 import { IconButton, NumberField } from './widgets.jsx';
-import { Bone, Image as ImageIcon, PersonStanding, Play, Pause, RotateCw, Palette, Shapes, Layers, Square, Plus, Trash2, Undo2, Redo2, Download, Eye, EyeOff, Lock, GripVertical } from './icons.jsx';
+import { Bone, Image as ImageIcon, PersonStanding, Play, Pause, RotateCw, Palette, Shapes, Layers, Square, Plus, Trash2, Undo2, Redo2, Download, Eye, EyeOff, Lock, GripVertical, Copy, ClipboardPaste, Activity, SlidersHorizontal } from './icons.jsx';
 import { EntityView, ENTITY_MOBS, ENTITY_TEXTURES, ARMOR_MATS, ARMOR_MOBS, HORSE_ARMOR_MATS, AI_MOBS } from '../entity/EntityView.js';
 import { BACK_ITEMS, CAPE_STYLES, isPlayer } from '../entity/back.js';
 import { CLIPS } from '../entity/clips.js';
 import { TRIM_HEX, TRIM_PATTERNS } from '../shared/trim.js';
 import { VILLAGER_TYPES, VILLAGER_PROFESSIONS, VILLAGER_LEVELS, VILLAGER_DEFAULT } from '../entity/villager.js';
 import * as DE from '../entity/docEdit.js';
-import { sampleDocPose, boneTrack, findAnimation } from '../entity/docAnim.js';
+import { sampleDocPose, sampleTrackCurve, boneTrack, findAnimation, EFFECT_CHANNELS } from '../entity/docAnim.js';
+import * as AT from '../entity/animTimeline.js';
 import { buildEntityMesh } from '../entity/modelMesh.js';
 import { exportBBModelText } from '../model/exportPack.js';
 import { buildEntityMcsePack } from '../entity/exportMcse.js';
 import { normalizeModel, outlinerGroups } from '../model/doc.js';
 
-const CH_NAMES = { rotation: '旋转', position: '位移', scale: '缩放' };
+const CH_NAMES = { rotation: '旋转', position: '位移', scale: '缩放', sound: '声音', particle: '粒子', timeline: '指令' };
 const CH_NEUTRAL = { rotation: [0, 0, 0], position: [0, 0, 0], scale: [1, 1, 1] };
 const LOOP_NAMES = { loop: '循环', once: '一次', hold: '保持末帧', hold_on_last_frame: '末帧停顿' };
 const INTERP_NAMES = { linear: '线性', catmullrom: 'Catmull-Rom', bezier: '贝塞尔', step: '阶梯' };
+const FX_CH_NAMES = { sound: '声音', particle: '粒子', timeline: '指令' };
+const ANIM_MOLANG_FIELDS = [
+  ['anim_time_update', 'anim_time_update'], ['blend_weight', 'blend_weight'],
+  ['start_delay', 'start_delay'], ['loop_delay', 'loop_delay'],
+];
+const fxDefaults = (ch) => ({ effect: '', locator: '', script: '', file: '', bind_to_actor: true });
 const r3 = (v) => Math.round(v * 1000) / 1000;
 const bytesToB64 = (bytes) => {
   let s = '';
@@ -139,12 +146,23 @@ export default function Entity({ node, ctx }) {
   const [docTick, setDocTick] = useState(0);
   const [selNode, setSelNode] = useState(null);
   const [selKf, setSelKf] = useState(null);
+  const [selKfs, setSelKfs] = useState([]);
+  const [showFx, setShowFx] = useState(false);
+  const [showCurve, setShowCurve] = useState(false);
+  const [curveCh, setCurveCh] = useState('rotation');
+  const [showCtrl, setShowCtrl] = useState(false);
+  const [selCtrl, setSelCtrl] = useState(null);
+  const [selCtrlState, setSelCtrlState] = useState(null);
+  const [kbClip, setKbClip] = useState(null);
+  const [marquee, setMarquee] = useState(null);
   const [hist, setHist] = useState({ undo: 0, redo: 0 });
   const [editMsg, setEditMsg] = useState('');
   const [nameDraft, setNameDraft] = useState('');
   const docRef = useRef(null);
   const selRef = useRef(null); selRef.current = selNode;
   const selKfRef = useRef(null); selKfRef.current = selKf;
+  const selKfsRef = useRef([]); selKfsRef.current = selKfs;
+  const kbClipRef = useRef(null); kbClipRef.current = kbClip;
   const editOnRef = useRef(false); editOnRef.current = editOn;
   const clipRef = useRef(clip); clipRef.current = clip;
   const playingRef = useRef(true); playingRef.current = playing;
@@ -154,6 +172,14 @@ export default function Entity({ node, ctx }) {
   const doc = docRef.current;
 
   const syncHist = () => setHist({ undo: undoRef.current.length, redo: redoRef.current.length });
+
+  /* B9：多选关键帧集合与单帧焦点保持一致（selKf 仍保留给既有单帧编辑条 / 测试） */
+  const clearKfSel = () => { setSelKf(null); setSelKfs([]); };
+  const applyKfSel = (list) => {
+    const clean = Array.isArray(list) ? list : [];
+    setSelKfs(clean);
+    setSelKf(clean.length ? { channel: clean[0].channel, time: clean[0].time, bone: clean[0].bone } : null);
+  };
 
   const commitDoc = (next, { push = true } = {}) => {
     const prev = docRef.current;
@@ -176,7 +202,7 @@ export default function Entity({ node, ctx }) {
     if (docRef.current) redoRef.current.push(docRef.current);
     docRef.current = prev;
     viewRef.current?.setDoc(prev);
-    syncHist(); setSelKf(null); setDocTick((t) => t + 1);
+    syncHist(); clearKfSel(); setDocTick((t) => t + 1);
     setEditMsg('已撤销');
   };
   const redo = () => {
@@ -185,7 +211,7 @@ export default function Entity({ node, ctx }) {
     if (docRef.current) undoRef.current.push(docRef.current);
     docRef.current = next;
     viewRef.current?.setDoc(next);
-    syncHist(); setSelKf(null); setDocTick((t) => t + 1);
+    syncHist(); clearKfSel(); setDocTick((t) => t + 1);
     setEditMsg('已重做');
   };
 
@@ -195,7 +221,7 @@ export default function Entity({ node, ctx }) {
     docRef.current = v.doc;
     undoRef.current = []; redoRef.current = [];
     syncHist();
-    setSelKf(null);
+    clearKfSel();
     setDocTick((t) => t + 1);
   };
 
@@ -209,7 +235,7 @@ export default function Entity({ node, ctx }) {
     setEditOn(next);
     if (next && ai) { setAi(false); viewRef.current?.setAi(false); }
     viewRef.current?.setEditMode(next, next ? selRef.current : null);
-    if (!next) setSelKf(null);
+    if (!next) clearKfSel();
   };
 
   useEffect(() => {
@@ -275,14 +301,14 @@ export default function Entity({ node, ctx }) {
     v?.setEditMode(editOn, null);
     if (!AI_MOBS.has(id)) { setAi(false); v?.setAi(false); }
     if (id === 'horse') v?.setHorseArmor(horseArmor, horseDye);
-    setSelNode(null); setSelKf(null);
+    setSelNode(null); clearKfSel();
     setTime(0);
     syncViewDoc();
   };
   const chooseClip = (name) => {
     setClip(name);
     viewRef.current?.setClip(name);
-    setSelKf(null);
+    clearKfSel();
     setTime(0);
     viewRef.current?.setTime(0);
   };
@@ -329,8 +355,11 @@ export default function Entity({ node, ctx }) {
   const activeBone = activeGroup?.name || null;
   const animNow = dnow ? (findAnimation(dnow, clip) || dnow.animations?.[0] || null) : null;
   const animNameShown = animNow?.name || clip;
+  const controllers = dnow?.animation_controllers || [];
+  const activeCtrl = controllers.find((c) => c.uuid === selCtrl) || controllers[0] || null;
+  const activeState = activeCtrl?.states?.find((s) => s.uuid === selCtrlState) || activeCtrl?.states?.[0] || null;
 
-  const handleSelect = (uuid) => { setSelNode(uuid); setSelKf(null); };
+  const handleSelect = (uuid) => { setSelNode(uuid); clearKfSel(); };
   const handleDrop = (src, target) => {
     if (!src) return;
     const d = docRef.current;
@@ -345,18 +374,18 @@ export default function Entity({ node, ctx }) {
   const doAddBone = (parentUuid = null) => {
     const r = DE.addBone(docRef.current, { name: 'bone', parentUuid });
     commitDoc(r.doc);
-    setSelNode(r.uuid); setSelKf(null);
+    setSelNode(r.uuid); clearKfSel();
     setEditMsg(`新增骨骼 ${r.name}`);
   };
   const doAddCube = () => {
     if (!activeGroup) return;
     const r = DE.addCubeToGroup(docRef.current, activeGroup.uuid);
-    if (r.uuid) { commitDoc(r.doc); setSelNode(r.uuid); setSelKf(null); setEditMsg(`新增立方体 ${r.name}`); }
+    if (r.uuid) { commitDoc(r.doc); setSelNode(r.uuid); clearKfSel(); setEditMsg(`新增立方体 ${r.name}`); }
   };
   const doDeleteSel = () => {
     if (!selNode) return;
     const next = DE.removeNode(docRef.current, selNode);
-    if (next !== docRef.current) { commitDoc(next); setSelNode(null); setSelKf(null); setEditMsg('已删除节点'); }
+    if (next !== docRef.current) { commitDoc(next); setSelNode(null); clearKfSel(); setEditMsg('已删除节点'); }
   };
   const patchSelected = (patch) => {
     if (!selInfo) return;
@@ -375,38 +404,93 @@ export default function Entity({ node, ctx }) {
       commitDoc(DE.patchEntityCube(d, selNode, { name: nm }));
     }
   };
-  const addKey = (ch) => {
+  const addKey = (ch, forcedBone = null) => {
     const d = docRef.current;
-    if (!d || !animNow || !activeBone) return;
+    if (!d || !animNow) return;
+    const isFx = EFFECT_CHANNELS.includes(ch);
+    const bone = isFx ? 'effects' : (forcedBone || activeBone);
+    if (!bone) return;
     const v = viewRef.current;
     const rawT = v?.state.time ?? time;
     const snap = animNow.snapping || 24;
     let t = Math.round(rawT * snap) / snap;
     t = Math.max(0, Math.min(animNow.length, Math.round(t * 10000) / 10000));
-    const sampled = sampleDocPose(d, animNow.uuid, t, { channels: [ch] });
-    const val = sampled?.[activeBone]?.[ch] || CH_NEUTRAL[ch];
-    const next = DE.setKeyframe(d, animNow.uuid, activeBone, ch, t, val, 'linear');
+    let next;
+    if (isFx) {
+      next = DE.setEffectKeyframe(d, animNow.uuid, ch, t, fxDefaults(ch), 'linear');
+    } else {
+      const sampled = sampleDocPose(d, animNow.uuid, t, { channels: [ch] });
+      const val = sampled?.[activeBone]?.[ch] || CH_NEUTRAL[ch];
+      next = DE.setKeyframe(d, animNow.uuid, activeBone, ch, t, val, 'linear');
+    }
     commitDoc(next);
-    setSelKf({ channel: ch, time: t });
+    applyKfSel([{ bone, channel: ch, time: t }]);
     setPlay(false);
     scrub(t);
     setEditMsg(`${CH_NAMES[ch]}关键帧 @ ${fmt(t, 2)}s`);
   };
-  const selectKeyframe = (ch, k) => {
-    setSelKf({ channel: ch, time: k.time });
-    setPlay(false);
-    scrub(k.time);
+  const selectKeyframe = (ch, k, bone = null, e = null) => {
+    const b = bone || (EFFECT_CHANNELS.includes(ch) ? 'effects' : activeBone);
+    const additive = !!(e && (e.ctrlKey || e.metaKey || e.shiftKey));
+    const cur = selKfsRef.current || [];
+    const same = (s) => s.channel === ch && s.bone === b && Math.abs(s.time - k.time) < 1e-4;
+    const exists = cur.some(same);
+    if (additive) {
+      const next = exists ? cur.filter((s) => !same(s)) : [...cur, { bone: b, channel: ch, time: k.time }];
+      applyKfSel(next);
+    } else {
+      applyKfSel([{ bone: b, channel: ch, time: k.time }]);
+      setPlay(false);
+      scrub(k.time);
+    }
+    if (!EFFECT_CHANNELS.includes(ch)) setCurveCh(ch);
   };
+  const selBoneFor = () => selKf?.bone || (selKf && EFFECT_CHANNELS.includes(selKf.channel) ? 'effects' : activeBone);
   const patchSelKeyframe = (patch) => {
     const d = docRef.current;
-    if (!d || !animNow || !activeBone || !selKf) return;
-    commitDoc(DE.patchKeyframe(d, animNow.uuid, activeBone, selKf.channel, selKf.time, patch));
+    if (!d || !animNow || !selKf) return;
+    const bone = selBoneFor();
+    if (!bone) return;
+    commitDoc(DE.patchKeyframe(d, animNow.uuid, bone, selKf.channel, selKf.time, patch));
   };
   const deleteSelKeyframe = () => {
     const d = docRef.current;
-    if (!d || !animNow || !activeBone || !selKf) return;
-    commitDoc(DE.removeKeyframe(d, animNow.uuid, activeBone, selKf.channel, selKf.time));
-    setSelKf(null); setEditMsg('已删除关键帧');
+    if (!d || !animNow) return;
+    const list = (selKfsRef.current && selKfsRef.current.length) ? selKfsRef.current : (selKf ? [{ ...selKf, bone: selBoneFor() }] : []);
+    if (!list.length) return;
+    const next = AT.deleteKeyframes(d, animNow.uuid, list, activeBone);
+    if (next === d) return;
+    commitDoc(next);
+    clearKfSel(); setEditMsg(`已删除 ${list.length} 个关键帧`);
+  };
+  const copySelKeys = () => {
+    const d = docRef.current;
+    if (!d || !animNow || !selKfsRef.current.length) return null;
+    const payload = AT.copyKeyframes(d, animNow.uuid, selKfsRef.current, activeBone);
+    if (payload) {
+      kbClipRef.current = payload; setKbClip(payload);
+      setEditMsg(`已复制 ${payload.items.length} 个关键帧`);
+    }
+    return payload;
+  };
+  const pasteKeys = () => {
+    const d = docRef.current;
+    if (!d || !animNow || !kbClipRef.current) return;
+    const rawT = viewRef.current?.state.time ?? time;
+    const snap = animNow.snapping || 24;
+    const at = Math.max(0, Math.round(rawT * snap) / snap);
+    const r = AT.pasteKeyframes(d, animNow.uuid, kbClipRef.current, at, activeBone);
+    if (!r.pasted.length) return;
+    commitDoc(r.doc);
+    applyKfSel(r.pasted);
+    setPlay(false);
+    setEditMsg(`粘贴 ${r.pasted.length} 个关键帧 @ ${fmt(at, 2)}s`);
+  };
+  const batchInterp = (interpolation) => {
+    const d = docRef.current;
+    if (!d || !animNow || !interpolation || !selKfsRef.current.length) return;
+    const next = AT.setInterpolationMany(d, animNow.uuid, selKfsRef.current, interpolation, activeBone);
+    if (next !== d) { commitDoc(next); setEditMsg(`批量插值 → ${INTERP_NAMES[interpolation] || interpolation}`); }
   };
   const patchAnimNow = (patch) => {
     const d = docRef.current;
@@ -417,10 +501,10 @@ export default function Entity({ node, ctx }) {
     const r = DE.addAnimation(docRef.current, { name: 'anim', length: 1.2, loop: 'loop' });
     commitDoc(r.doc);
     setClip(r.name); viewRef.current?.setClip(r.name); setTime(0); viewRef.current?.setTime(0);
-    setSelectedKfNull();
+    clearKfSel();
     setEditMsg(`新增动画 ${r.name}`);
   };
-  function setSelectedKfNull() { setSelKf(null); }
+  function setSelectedKfNull() { clearKfSel(); }
 
   const startPivotDrag = (e) => {
     if (e.button !== 0 || !groupSel) return;
@@ -490,13 +574,63 @@ export default function Entity({ node, ctx }) {
     return { files: pack.files, warnings: pack.warnings, patchLines: pack.patchLines, name: pack.name, namespace: pack.namespace, className: pack.className, b64: bytesToB64(pack.zip) };
   };
 
+  const doAddCtrl = () => {
+    if (!docRef.current) return;
+    const r = DE.addAnimationController(docRef.current, { name: 'controller' });
+    commitDoc(r.doc);
+    const c = r.doc.animation_controllers.find((x) => x.uuid === r.uuid);
+    setSelCtrl(r.uuid); setSelCtrlState(c?.states?.[0]?.uuid || null);
+    setShowCtrl(true); setEditMsg(`新增控制器 ${r.name}`);
+  };
+  const doRemoveCtrl = () => {
+    if (!docRef.current || !activeCtrl) return;
+    const next = DE.removeAnimationController(docRef.current, activeCtrl.uuid);
+    if (next === docRef.current) return;
+    commitDoc(next); setSelCtrl(null); setSelCtrlState(null); setEditMsg('已删除控制器');
+  };
+  const doPatchCtrl = (patch) => {
+    if (!docRef.current || !activeCtrl) return;
+    const next = DE.patchAnimationController(docRef.current, activeCtrl.uuid, patch);
+    if (next !== docRef.current) commitDoc(next);
+  };
+  const doAddCtrlState = () => {
+    if (!docRef.current || !activeCtrl) return;
+    const r = DE.addControllerState(docRef.current, activeCtrl.uuid, { name: 'state' });
+    if (!r.uuid) return;
+    commitDoc(r.doc); setSelCtrlState(r.uuid); setEditMsg(`新增状态 ${r.name}`);
+  };
+  const doRemoveCtrlState = () => {
+    if (!docRef.current || !activeCtrl || !activeState || activeCtrl.states.length <= 1) return;
+    const next = DE.removeControllerState(docRef.current, activeCtrl.uuid, activeState.uuid);
+    if (next === docRef.current) return;
+    commitDoc(next); setSelCtrlState(null); setEditMsg('已删除状态');
+  };
+  const doPatchCtrlState = (patch) => {
+    if (!docRef.current || !activeCtrl || !activeState) return;
+    const next = DE.patchControllerState(docRef.current, activeCtrl.uuid, activeState.uuid, patch);
+    if (next !== docRef.current) commitDoc(next);
+  };
+  const applyCtrlStateJson = (text) => {
+    if (!activeCtrl || !activeState) return;
+    try {
+      const obj = JSON.parse(text);
+      if (!obj || typeof obj !== 'object' || Array.isArray(obj)) { setEditMsg('状态 JSON 必须是对象'); return; }
+      doPatchCtrlState(obj);
+      setEditMsg('已应用状态 JSON（字段透传，不求值 Molang）');
+    } catch (e) {
+      setEditMsg(`状态 JSON 解析失败：${e.message}`);
+    }
+  };
+
   /* 调试钩子：实现放在 ref 里，供 window.__entityEdit Proxy 调用 */
   apiRef.current = {
     doc: () => docRef.current,
     state: () => ({
-      editOn: editOnRef.current, selNode: selRef.current, selKf: selKfRef.current, clip: clipRef.current,
+      editOn: editOnRef.current, selNode: selRef.current, selKf: selKfRef.current, selKfs: selKfsRef.current, clip: clipRef.current,
       time: viewRef.current?.state.time ?? 0, playing: playingRef.current, undo: undoRef.current.length, redo: redoRef.current.length,
       mob: viewRef.current?.state.mob, faces: viewRef.current?.faces,
+      showFx, showCurve, showCtrl, kbClip: kbClipRef.current?.items?.length || 0,
+      controllers: (docRef.current?.animation_controllers || []).length, activeCtrl: activeCtrl?.uuid || null, activeCtrlState: activeState?.uuid || null,
     }),
     toggleEdit, setEdit: (on) => { if (!!on !== editOnRef.current) toggleEdit(); },
     select: handleSelect, drop: handleDrop, patchNode: handlePatchNode,
@@ -507,6 +641,10 @@ export default function Entity({ node, ctx }) {
     rename: (uuid, name) => { const d = docRef.current; const isG = outlinerGroups(d).some((g) => g.uuid === uuid); commitDoc(isG ? DE.renameBone(d, uuid, name) : DE.patchEntityCube(d, uuid, { name })); },
     undo, redo, setClip: chooseClip, setTime: (t) => { setPlay(false); scrub(t); }, setPlaying: setPlay,
     addKey, selectKeyframe, patchKeyframe: patchSelKeyframe, removeKeyframe: deleteSelKeyframe,
+    copyKeys: copySelKeys, pasteKeys, deleteKeys: deleteSelKeyframe, batchInterp, selectKeys: applyKfSel,
+    addEffectKey: (ch) => addKey(ch), setShowFx, setShowCurve, setShowCtrl,
+    addCtrl: doAddCtrl, removeCtrl: doRemoveCtrl, patchCtrl: doPatchCtrl,
+    addCtrlState: doAddCtrlState, removeCtrlState: doRemoveCtrlState, patchCtrlState: doPatchCtrlState,
     patchAnimation: patchAnimNow, addAnimation: addNewAnimation,
     setKf: (bone, ch, t, val, interp = 'linear') => { const d = docRef.current; if (!animNow) return; commitDoc(DE.setKeyframe(d, animNow.uuid, bone, ch, t, val, interp)); },
     sample: (t) => sampleDocPose(docRef.current, animNow?.uuid, t),
@@ -525,12 +663,100 @@ export default function Entity({ node, ctx }) {
   const clipChoices = editOn && dnow?.animations?.length ? dnow.animations.map((a) => a.name) : clipKeys;
   const angles = Object.entries(stats?.angles || {});
   const warn = stats && stats.texOk === false ? '贴图缺失 · 回退角色皮肤' : '';
-  const tracks = animNow && activeBone ? ['rotation', 'position', 'scale'].map((ch) => ({ ch, list: boneTrack(animNow, activeBone, ch) })) : [];
-  const selKfObj = selKf && animNow && activeBone
-    ? boneTrack(animNow, activeBone, selKf.channel).find((k) => Math.abs(k.time - selKf.time) < 1e-4) : null;
+  const tracks = animNow ? [
+    ...(activeBone ? ['rotation', 'position', 'scale'].map((ch) => ({ ch, list: boneTrack(animNow, activeBone, ch), bone: activeBone, fx: false })) : []),
+    ...(showFx ? EFFECT_CHANNELS.map((ch) => ({ ch, list: boneTrack(animNow, 'effects', ch), bone: 'effects', fx: true })) : []),
+  ] : [];
+  const selBone = selKf?.bone || (selKf && EFFECT_CHANNELS.includes(selKf.channel) ? 'effects' : activeBone);
+  const selKfObj = selKf && animNow && selBone
+    ? boneTrack(animNow, selBone, selKf.channel).find((k) => Math.abs(k.time - selKf.time) < 1e-4) : null;
+  const isFxSel = !!(selKfObj && EFFECT_CHANNELS.includes(selKfObj.channel));
+  const fxPoint = selKfObj?.data_points?.[0] || {};
+  const multiSel = selKfs.length > 1;
   const kfVal = selKfObj?.data_points?.[0]
     ? [selKfObj.data_points[0].x || 0, selKfObj.data_points[0].y || 0, selKfObj.data_points[0].z || 0]
     : (CH_NEUTRAL[selKf?.channel || 'rotation'] || [0, 0, 0]);
+
+  /* B9 曲线视图：对选中骨骼的当前变换通道按时间采样三轴曲线 */
+  const curveLen = Math.max(0.01, animNow?.length || 1);
+  const curveKfs = animNow && activeBone ? boneTrack(animNow, activeBone, curveCh) : [];
+  const CURVE_N = 64, CURVE_W = 1000, CURVE_H = 120, CURVE_PX = 10, CURVE_PY = 10;
+  const curveVals = [];
+  if (showCurve && animNow && activeBone) {
+    for (let i = 0; i <= CURVE_N; i++) curveVals.push(sampleTrackCurve(curveKfs, curveCh, (curveLen * i) / CURVE_N));
+  }
+  let curveMin = Infinity, curveMax = -Infinity;
+  for (const v of curveVals) for (const n of v) { if (n < curveMin) curveMin = n; if (n > curveMax) curveMax = n; }
+  if (!Number.isFinite(curveMin) || !Number.isFinite(curveMax)) { curveMin = -1; curveMax = 1; }
+  if (curveMax - curveMin < 1e-4) { curveMin -= 1; curveMax += 1; }
+  const curvePad = (curveMax - curveMin) * 0.1;
+  curveMin -= curvePad; curveMax += curvePad;
+  const curveX = (t) => CURVE_PX + (Math.max(0, Math.min(curveLen, t)) / curveLen) * (CURVE_W - CURVE_PX * 2);
+  const curveY = (val) => CURVE_H - CURVE_PY - ((val - curveMin) / (curveMax - curveMin)) * (CURVE_H - CURVE_PY * 2);
+  const curvePaths = [0, 1, 2].map((axis) => curveVals.map((v, i) => `${i ? 'L' : 'M'}${curveX((curveLen * i) / CURVE_N).toFixed(1)},${curveY(v[axis]).toFixed(1)}`).join(' '));
+  const curveDots = showCurve && animNow && activeBone ? curveKfs.map((k) => {
+    const p = k.data_points?.[0] || {};
+    return { k, vals: [Number(p.x) || 0, Number(p.y) || 0, Number(p.z) || 0] };
+  }) : [];
+
+  /* B9 时间线框选：在轨道空白处拖框选择关键帧，单击仍拨时间 */
+  const startMarquee = (e) => {
+    if (e.button !== 0 || !animNow) return;
+    const tgt = e.target;
+    if (tgt.closest('.etl-kf') || tgt.closest('button') || tgt.closest('select') || tgt.closest('input')) return;
+    const bodyEl = e.currentTarget;
+    const rectBody = bodyEl.getBoundingClientRect();
+    const lane = tgt.closest('.etl-lane');
+    const sx = e.clientX - rectBody.left, sy = e.clientY - rectBody.top;
+    const start = { sx, sy, moved: false };
+    const move = (ev) => {
+      const x = ev.clientX - rectBody.left, y = ev.clientY - rectBody.top;
+      const dx = x - start.sx, dy = y - start.sy;
+      if (!start.moved && Math.hypot(dx, dy) > 4) start.moved = true;
+      if (start.moved) setMarquee({ x: Math.min(start.sx, x), y: Math.min(start.sy, y), w: Math.abs(dx), h: Math.abs(dy) });
+    };
+    const up = (ev) => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      setMarquee(null);
+      const x = ev.clientX - rectBody.left, y = ev.clientY - rectBody.top;
+      if (start.moved) {
+        const r = {
+          left: rectBody.left + Math.min(start.sx, x), right: rectBody.left + Math.max(start.sx, x),
+          top: rectBody.top + Math.min(start.sy, y), bottom: rectBody.top + Math.max(start.sy, y),
+        };
+        const picked = [];
+        const seen = new Set();
+        document.querySelectorAll('.entity-tl .etl-kf').forEach((el) => {
+          const b = el.getBoundingClientRect();
+          const cx = b.left + b.width / 2, cy = b.top + b.height / 2;
+          if (cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom) {
+            const bone = el.dataset.bone, channel = el.dataset.ch, t = Number(el.dataset.time);
+            const key = `${bone}|${channel}|${t}`;
+            if (!seen.has(key)) { seen.add(key); picked.push({ bone, channel, time: t }); }
+          }
+        });
+        const add = ev.ctrlKey || ev.metaKey || ev.shiftKey;
+        const merged = add ? [...(selKfsRef.current || [])] : [];
+        for (const p of picked) {
+          if (!merged.some((s) => s.bone === p.bone && s.channel === p.channel && Math.abs(s.time - p.time) < 1e-4)) merged.push(p);
+        }
+        applyKfSel(merged);
+        setPlay(false);
+        setEditMsg(`框选 ${picked.length} 个关键帧`);
+        return;
+      }
+      if (lane) {
+        const lr = lane.getBoundingClientRect();
+        const t = Math.max(0, Math.min(animNow.length, ((ev.clientX - lr.left) / lr.width) * animNow.length));
+        setPlay(false); scrub(Math.round(t * 100) / 100);
+      }
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    e.preventDefault();
+  };
+
   const piv = editOn && groupSel && viewRef.current ? viewRef.current.projectModelPoint(groupSel.origin) : null;
   const numRow = (label, vals, onChange, opts = {}) => (
     <div className="etl-xyzrow">
@@ -602,46 +828,186 @@ export default function Entity({ node, ctx }) {
                 <span className="etl-lbl">时长</span>
                 <NumberField value={animNow?.length || 1} min={0.05} max={30} step={0.05} digits={2} onChange={(v) => patchAnimNow({ length: v })} />
                 <span className="mono etl-time">{fmt(time, 2)}s</span>
+                <button type="button" className={`etl-btn etl-tgl etl-fxbtn ${showFx ? 'on' : ''}`} title="显示声音/粒子/指令特效关键帧轨道" onClick={() => setShowFx((v) => !v)}>特效</button>
+                <button type="button" className={`etl-btn etl-tgl etl-curvebtn ${showCurve ? 'on' : ''}`} title="显示三轴曲线视图" onClick={() => setShowCurve((v) => !v)}><Activity size={11} />曲线</button>
+                <button type="button" className={`etl-btn etl-tgl etl-ctrlbtn ${showCtrl ? 'on' : ''}`} title="动画控制器与 Molang 字段透传" onClick={() => setShowCtrl((v) => !v)}><SlidersHorizontal size={11} />控制器</button>
+                <button type="button" className="etl-btn etl-copy" title="复制选中关键帧" disabled={!selKfs.length} onClick={copySelKeys}><Copy size={11} /></button>
+                <button type="button" className="etl-btn etl-paste" title="在当前时间粘贴关键帧" disabled={!kbClip} onClick={pasteKeys}><ClipboardPaste size={11} /></button>
                 <button type="button" className="etl-btn" title="新建动画" onClick={addNewAnimation}><Plus size={12} /></button>
               </div>
-              <div className="etl-body">
-                {tracks.length ? tracks.map(({ ch, list }) => (
-                  <div className="etl-ch" key={ch}>
-                    <span className="etl-ch-name">{CH_NAMES[ch]}</span>
-                    <div className="etl-lane" data-ch={ch} title="点击空白处把时间拨到这里"
-                      onClick={(e) => {
-                        const r = e.currentTarget.getBoundingClientRect();
-                        const t = Math.max(0, Math.min(animNow.length, ((e.clientX - r.left) / r.width) * animNow.length));
-                        setPlay(false); scrub(Math.round(t * 100) / 100);
-                      }}
-                    >
+              <div className="etl-body" onPointerDown={startMarquee}>
+                {marquee ? <div className="etl-marquee" style={{ left: marquee.x, top: marquee.y, width: marquee.w, height: marquee.h }} /> : null}
+                {tracks.length ? tracks.map(({ ch, list, bone, fx }) => (
+                  <div className="etl-ch" key={`${bone}-${ch}`}>
+                    <span className={`etl-ch-name ${fx ? 'etl-fxname' : ''}`}>{CH_NAMES[ch]}</span>
+                    <div className={`etl-lane ${fx ? 'etl-lane-fx' : ''}`} data-ch={ch} data-bone={bone} data-fx={fx ? '1' : '0'} title="点击空白处拨时间 · 拖动框选关键帧">
                       {list.map((k) => (
-                        <button type="button" key={`${ch}-${k.time}`}
-                          className={`etl-kf ${selKf && selKf.channel === ch && Math.abs(selKf.time - k.time) < 1e-4 ? 'on' : ''}`}
+                        <button type="button" key={`${bone}-${ch}-${k.time}`}
+                          data-bone={bone} data-ch={ch} data-time={k.time}
+                          className={`etl-kf ${AT.isKeyframeSelected(selKfs, bone, ch, k.time) ? 'on' : ''}`}
                           style={{ left: `${Math.min(100, Math.max(0, (k.time / (animNow.length || 1)) * 100))}%` }}
-                          title={`${fmt(k.time, 2)}s · ${INTERP_NAMES[k.interpolation] || k.interpolation}`}
-                          onClick={(e) => { e.stopPropagation(); selectKeyframe(ch, k); }}
+                          title={fx
+                            ? `${fmt(k.time, 2)}s · ${FX_CH_NAMES[ch]}${k.data_points?.[0]?.effect ? ` · ${k.data_points[0].effect}` : ''}`
+                            : `${fmt(k.time, 2)}s · ${INTERP_NAMES[k.interpolation] || k.interpolation}`}
+                          onClick={(e) => { e.stopPropagation(); selectKeyframe(ch, k, bone, e); }}
                         />
                       ))}
                     </div>
-                    <button type="button" className="etl-add" title={`在 ${fmt(time, 2)}s 添加${CH_NAMES[ch]}关键帧`} disabled={!activeBone} onClick={() => addKey(ch)}><Plus size={11} /></button>
+                    <button type="button" className="etl-add" data-add-ch={ch} data-add-bone={bone} title={`在 ${fmt(time, 2)}s 添加${CH_NAMES[ch]}关键帧`} disabled={!bone} onClick={() => addKey(ch, bone)}><Plus size={11} /></button>
                   </div>
-                )) : <div className="etl-empty">在右栏「骨架编辑」选中骨骼后可编辑关键帧（拖入关键帧点）</div>}
+                )) : <div className="etl-empty">在右栏「骨架编辑」选中骨骼后可编辑关键帧（拖入关键帧点；或点顶栏「特效」直接编辑声音/粒子/指令）</div>}
               </div>
-              {selKfObj ? (
-                <div className="etl-kfedit">
-                  <select className="sel etl-sel" value={selKfObj.interpolation} title="插值" onChange={(e) => patchSelKeyframe({ interpolation: e.target.value })}>
+              {showCurve ? (
+                <div className="etl-curveview">
+                  <div className="etl-curve-head">
+                    <span className="etl-lbl">曲线</span>
+                    <select className="sel etl-curvech" value={curveCh} onChange={(e) => setCurveCh(e.target.value)} title="曲线通道">
+                      {['rotation', 'position', 'scale'].map((ch) => <option key={ch} value={ch}>{CH_NAMES[ch]}</option>)}
+                    </select>
+                    <span className="etl-curve-legend mono"><i className="cx">X</i><i className="cy">Y</i><i className="cz">Z</i>{activeBone ? ` · ${activeBone}` : ''}</span>
+                  </div>
+                  {activeBone && animNow ? (
+                    <svg className="etl-curve-svg" viewBox={`0 0 ${CURVE_W} ${CURVE_H}`} preserveAspectRatio="none">
+                      {[0.25, 0.5, 0.75].map((p) => <line key={p} className="etl-curve-grid" x1={CURVE_PX} x2={CURVE_W - CURVE_PX} y1={CURVE_H * p} y2={CURVE_H * p} />)}
+                      {[0, 0.25, 0.5, 0.75, 1].map((p) => <line key={p} className="etl-curve-grid" x1={curveX(curveLen * p)} x2={curveX(curveLen * p)} y1={CURVE_PY} y2={CURVE_H - CURVE_PY} />)}
+                      {curvePaths.map((d, axis) => <path key={axis} className={`etl-curve-path etl-curve-${['x', 'y', 'z'][axis]}`} d={d} />)}
+                      <line className="etl-curve-playhead" x1={curveX(time)} x2={curveX(time)} y1={CURVE_PY} y2={CURVE_H - CURVE_PY} />
+                      {curveDots.map(({ k, vals }) => (
+                        <g key={k.uuid} className="etl-curve-dot" data-time={k.time} onClick={(e) => { e.stopPropagation(); selectKeyframe(curveCh, k, activeBone); }}>
+                          <rect className="etl-curve-hit" x={curveX(k.time) - 6} y={CURVE_PY} width={12} height={CURVE_H - CURVE_PY * 2} fill="transparent" pointerEvents="all" />
+                          {[0, 1, 2].map((axis) => {
+                            const cx = curveX(k.time), cy = curveY(vals[axis]);
+                            return <line key={axis} className={`etl-curve-mark etl-curve-${['x', 'y', 'z'][axis]}`} x1={cx - 3} x2={cx + 3} y1={cy} y2={cy} />;
+                          })}
+                        </g>
+                      ))}
+                    </svg>
+                  ) : <div className="etl-empty">选中骨骼后显示三轴曲线</div>}
+                </div>
+              ) : null}
+              {showCtrl && animNow ? (
+                <div className="etl-ctrlpanel">
+                  <div className="etl-animfields">
+                    {ANIM_MOLANG_FIELDS.map(([key]) => (
+                      <label className="etl-fld etl-animfieldrow" key={key}>
+                        <span className="etl-lbl">{key}</span>
+                        <input className={`etl-inp etl-animfield etl-animfield-${key}`} key={`${animNow.uuid}-${key}-${animNow[key] || ''}`}
+                          defaultValue={animNow[key] || ''} placeholder="Molang 原样透传" spellCheck={false}
+                          onBlur={(e) => { if ((animNow[key] || '') !== e.target.value) patchAnimNow({ [key]: e.target.value }); }}
+                          onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+                      </label>
+                    ))}
+                  </div>
+                  <div className="etl-ctrl-row">
+                    <span className="etl-lbl">控制器</span>
+                    <select className="sel etl-ctrl-select" value={activeCtrl?.uuid || ''} onChange={(e) => { setSelCtrl(e.target.value); setSelCtrlState(null); }}>
+                      {!controllers.length ? <option value="">（无）</option> : null}
+                      {controllers.map((c) => <option key={c.uuid} value={c.uuid}>{c.name}</option>)}
+                    </select>
+                    <button type="button" className="etl-btn etl-tgl etl-ctrl-add" title="新增动画控制器" onClick={doAddCtrl}><Plus size={10} />控制器</button>
+                    <button type="button" className="etl-btn etl-tgl etl-ctrl-del" title="删除当前控制器" disabled={!activeCtrl} onClick={doRemoveCtrl}><Trash2 size={10} /></button>
+                  </div>
+                  {activeCtrl ? (
+                    <>
+                      <div className="etl-ctrl-row">
+                        <span className="etl-lbl">名称</span>
+                        <input className="etl-inp etl-ctrl-name" key={`${activeCtrl.uuid}-${activeCtrl.name}`} defaultValue={activeCtrl.name} spellCheck={false}
+                          onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== activeCtrl.name) doPatchCtrl({ name: v }); }}
+                          onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+                        <span className="etl-lbl">初始</span>
+                        <select className="sel etl-ctrl-init" value={activeCtrl.initial_state || activeCtrl.states[0]?.uuid || ''} onChange={(e) => doPatchCtrl({ initial_state: e.target.value })}>
+                          {activeCtrl.states.map((s) => <option key={s.uuid} value={s.uuid}>{s.name}</option>)}
+                        </select>
+                        <button type="button" className="etl-btn etl-tgl etl-ctrl-addstate" title="新增状态" onClick={doAddCtrlState}><Plus size={10} />状态</button>
+                        <button type="button" className="etl-btn etl-tgl etl-ctrl-delstate" title="删除当前状态" disabled={activeCtrl.states.length <= 1} onClick={doRemoveCtrlState}><Trash2 size={10} /></button>
+                      </div>
+                      {activeState ? (
+                        <>
+                          <div className="etl-ctrl-row">
+                            <span className="etl-lbl">状态</span>
+                            <select className="sel etl-ctrl-state" value={activeState.uuid} onChange={(e) => setSelCtrlState(e.target.value)}>
+                              {activeCtrl.states.map((s) => <option key={s.uuid} value={s.uuid}>{s.name}</option>)}
+                            </select>
+                            <input className="etl-inp etl-ctrl-sname" key={`${activeState.uuid}-${activeState.name}`} defaultValue={activeState.name} spellCheck={false}
+                              onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== activeState.name) doPatchCtrlState({ name: v }); }}
+                              onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+                            <span className="etl-lbl">blend</span>
+                            <NumberField value={activeState.blend_transition || 0} min={0} step={0.05} digits={2} onChange={(v) => doPatchCtrlState({ blend_transition: v })} />
+                            <label className="etl-flag" title="blend_via_shortest_path"><input type="checkbox" className="etl-ctrl-shortest" checked={!!activeState.blend_via_shortest_path} onChange={(e) => doPatchCtrlState({ blend_via_shortest_path: e.target.checked })} />最短路径</label>
+                          </div>
+                          <div className="etl-ctrl-row etl-ctrl-scripts">
+                            <span className="etl-lbl">on_entry</span>
+                            <input className="etl-inp etl-ctrl-entry" key={`${activeState.uuid}-entry-${activeState.on_entry}`} defaultValue={activeState.on_entry || ''} spellCheck={false}
+                              onBlur={(e) => { if ((activeState.on_entry || '') !== e.target.value) doPatchCtrlState({ on_entry: e.target.value }); }}
+                              onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+                            <span className="etl-lbl">on_exit</span>
+                            <input className="etl-inp etl-ctrl-exit" key={`${activeState.uuid}-exit-${activeState.on_exit}`} defaultValue={activeState.on_exit || ''} spellCheck={false}
+                              onBlur={(e) => { if ((activeState.on_exit || '') !== e.target.value) doPatchCtrlState({ on_exit: e.target.value }); }}
+                              onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+                          </div>
+                          <div className="etl-ctrl-row etl-ctrl-jsonrow">
+                            <span className="etl-lbl">状态 JSON</span>
+                            <textarea className="etl-inp etl-ctrl-statejson" key={JSON.stringify(activeState)}
+                              defaultValue={JSON.stringify({
+                                animations: activeState.animations, transitions: activeState.transitions,
+                                sounds: activeState.sounds, particles: activeState.particles,
+                                blend_transition_curve: activeState.blend_transition_curve,
+                              }, null, 2)} spellCheck={false} rows={3} />
+                            <button type="button" className="etl-btn etl-tgl etl-ctrl-applyjson" title="按 JSON 透传状态字段（不解释 Molang）"
+                              onClick={(e) => { const ta = e.currentTarget.parentElement.querySelector('.etl-ctrl-statejson'); if (ta) applyCtrlStateJson(ta.value); }}>应用</button>
+                          </div>
+                        </>
+                      ) : <div className="etl-empty">控制器没有状态，点「+ 状态」创建</div>}
+                    </>
+                  ) : <div className="etl-empty">尚无动画控制器；点「+ 控制器」创建，条件与脚本字段原样透传、不求值 Molang</div>}
+                </div>
+              ) : null}
+              {multiSel ? (
+                <div className="etl-kfedit etl-multiedit">
+                  <span className="etl-kflbl">已选 {selKfs.length} 个关键帧</span>
+                  <select className="sel etl-sel etl-multi-interp" value="" title="批量修改插值" onChange={(e) => { if (e.target.value) batchInterp(e.target.value); }}>
+                    <option value="">批量插值…</option>
                     {Object.keys(INTERP_NAMES).map((k) => <option key={k} value={k}>{INTERP_NAMES[k]}</option>)}
                   </select>
-                  <span className="etl-kflbl">X</span>
-                  <NumberField value={kfVal[0]} digits={2} step={selKf.channel === 'rotation' ? 0.5 : 0.05} onChange={(v) => patchSelKeyframe({ value: [v, kfVal[1], kfVal[2]] })} />
-                  <span className="etl-kflbl">Y</span>
-                  <NumberField value={kfVal[1]} digits={2} step={selKf.channel === 'rotation' ? 0.5 : 0.05} onChange={(v) => patchSelKeyframe({ value: [kfVal[0], v, kfVal[2]] })} />
-                  <span className="etl-kflbl">Z</span>
-                  <NumberField value={kfVal[2]} digits={2} step={selKf.channel === 'rotation' ? 0.5 : 0.05} onChange={(v) => patchSelKeyframe({ value: [kfVal[0], kfVal[1], v] })} />
-                  <button type="button" className="etl-del" title="删除关键帧" onClick={deleteSelKeyframe}><Trash2 size={11} /></button>
+                  <button type="button" className="etl-del" title="删除选中关键帧" onClick={deleteSelKeyframe}><Trash2 size={11} /></button>
                 </div>
-              ) : <div className="etl-foot">点 ◆ 选中关键帧 · 点 + 在当前时间加帧 · 点轨道空白处拨时间</div>}
+              ) : selKfObj ? (
+                isFxSel ? (
+                  <div className="etl-kfedit etl-fxedit">
+                    <span className="etl-kflbl">{FX_CH_NAMES[selKf.channel]}</span>
+                    {selKf.channel !== 'timeline' ? (
+                      <input className="etl-inp etl-fx-effect" key={`fx-effect-${fxPoint.effect || ''}`} defaultValue={fxPoint.effect || ''} placeholder={selKf.channel === 'sound' ? '声音事件 id' : '粒子 id'} spellCheck={false}
+                        onBlur={(e) => { if ((fxPoint.effect || '') !== e.target.value) patchSelKeyframe({ effect: e.target.value }); }}
+                        onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+                    ) : null}
+                    {selKf.channel !== 'timeline' ? (
+                      <input className="etl-inp etl-fx-locator" key={`fx-loc-${fxPoint.locator || ''}`} defaultValue={fxPoint.locator || ''} placeholder="定位器" spellCheck={false}
+                        onBlur={(e) => { if ((fxPoint.locator || '') !== e.target.value) patchSelKeyframe({ locator: e.target.value }); }}
+                        onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+                    ) : null}
+                    <input className="etl-inp etl-fx-script" key={`fx-script-${fxPoint.script || ''}`} defaultValue={fxPoint.script || ''} placeholder={selKf.channel === 'timeline' ? '指令 / Molang 透传' : 'pre-effect Molang'} spellCheck={false}
+                      onBlur={(e) => { if ((fxPoint.script || '') !== e.target.value) patchSelKeyframe({ script: e.target.value }); }}
+                      onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+                    {selKf.channel === 'particle' ? (
+                      <label className="etl-flag" title="bind_to_actor"><input type="checkbox" className="etl-fx-bind" checked={fxPoint.bind_to_actor !== false} onChange={(e) => patchSelKeyframe({ bind_to_actor: e.target.checked })} />绑定</label>
+                    ) : null}
+                    <button type="button" className="etl-del" title="删除关键帧" onClick={deleteSelKeyframe}><Trash2 size={11} /></button>
+                  </div>
+                ) : (
+                  <div className="etl-kfedit">
+                    <select className="sel etl-sel" value={selKfObj.interpolation} title="插值" onChange={(e) => patchSelKeyframe({ interpolation: e.target.value })}>
+                      {Object.keys(INTERP_NAMES).map((k) => <option key={k} value={k}>{INTERP_NAMES[k]}</option>)}
+                    </select>
+                    <span className="etl-kflbl">X</span>
+                    <NumberField value={kfVal[0]} digits={2} step={selKf.channel === 'rotation' ? 0.5 : 0.05} onChange={(v) => patchSelKeyframe({ value: [v, kfVal[1], kfVal[2]] })} />
+                    <span className="etl-kflbl">Y</span>
+                    <NumberField value={kfVal[1]} digits={2} step={selKf.channel === 'rotation' ? 0.5 : 0.05} onChange={(v) => patchSelKeyframe({ value: [kfVal[0], v, kfVal[2]] })} />
+                    <span className="etl-kflbl">Z</span>
+                    <NumberField value={kfVal[2]} digits={2} step={selKf.channel === 'rotation' ? 0.5 : 0.05} onChange={(v) => patchSelKeyframe({ value: [kfVal[0], kfVal[1], v] })} />
+                    <button type="button" className="etl-del" title="删除关键帧" onClick={deleteSelKeyframe}><Trash2 size={11} /></button>
+                  </div>
+                )
+              ) : <div className="etl-foot">点 ◆ 选中关键帧 · Shift/Ctrl 点选多个或拖框多选 · 点 + 加帧 · 顶栏可开关特效/曲线/控制器</div>}
             </div>
           ) : null}
           {status ? <div className="entity-empty">{status}</div> : null}

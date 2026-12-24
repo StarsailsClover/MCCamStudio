@@ -1458,9 +1458,20 @@ input[type="range"]:hover::-webkit-slider-thumb { background: #e6e6e6; }
 }
 .etl-btn:hover:not(:disabled) { color: #fff; background: #30353e; }
 .etl-btn:disabled, .etl-del:disabled { opacity: .35; cursor: default; }
-.etl-body { display: flex; flex-direction: column; gap: 3px; }
+.etl-tgl { width: auto; padding: 0 5px; gap: 3px; font-size: 9px; white-space: nowrap; }
+.etl-tgl.on { color: #dbe9ff; border-color: #5d86c7; background: #273a55; }
+.etl-body { display: flex; flex-direction: column; gap: 3px; position: relative; touch-action: none; }
+.etl-body .etl-kf { touch-action: none; }
+.etl-marquee {
+  position: absolute; z-index: 4; pointer-events: none;
+  border: 1px dashed #7fb2ff; background: #5f8cff2b; border-radius: 1px;
+}
 .etl-ch { display: flex; align-items: center; gap: 5px; }
 .etl-ch-name { width: 26px; flex: none; color: var(--tx-3); font-size: 9.5px; text-align: right; }
+.etl-fxname { color: #d8b276; }
+.etl-lane-fx { background: #120f0c; border-color: #ffffff17; }
+.etl-lane-fx .etl-kf { background: #d8b276; border-radius: 50%; transform: none; width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px; }
+.etl-lane-fx .etl-kf.on { background: #ffd166; }
 .etl-lane { position: relative; flex: 1 1 auto; height: 14px; background: #0e1013; border: 1px solid #ffffff14; border-radius: 2px; cursor: crosshair; }
 .etl-lane::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: #ffffff10; }
 .etl-kf {
@@ -1484,6 +1495,40 @@ input[type="range"]:hover::-webkit-slider-thumb { background: #e6e6e6; }
 }
 .etl-foot { color: var(--tx-3); font-size: 9px; line-height: 1.4; }
 .etl-empty { color: var(--tx-3); font-size: 9.5px; padding: 2px 0; }
+.etl-multiedit { color: #cdd8e5; font-size: 9.5px; }
+.etl-fxedit { flex-wrap: wrap; }
+.etl-fxedit .etl-inp { flex: 1 1 70px; min-width: 54px; height: 19px; font-size: 9px; }
+.etl-fxedit .etl-kflbl { flex: none; min-width: 22px; }
+.etl-curveview { display: flex; flex-direction: column; gap: 2px; border-top: 1px solid #ffffff12; padding-top: 3px; }
+.etl-curve-head { display: flex; align-items: center; gap: 4px; }
+.etl-curvech { height: 19px; width: 64px; font-size: 9.5px; }
+.etl-curve-legend { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; color: var(--tx-3); font-size: 9px; }
+.etl-curve-legend i { font-style: normal; font-weight: 700; }
+.etl-curve-legend .cx { color: #ef7f7f; }
+.etl-curve-legend .cy { color: #8fd88f; }
+.etl-curve-legend .cz { color: #8fb7ff; }
+.etl-curve-svg { display: block; width: 100%; height: 92px; background: #0e1013; border: 1px solid #ffffff12; border-radius: 2px; }
+.etl-curve-grid { stroke: #ffffff12; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.etl-curve-path { fill: none; stroke-width: 1.6; vector-effect: non-scaling-stroke; }
+.etl-curve-path.etl-curve-x, .etl-curve-mark.etl-curve-x { stroke: #ef7f7f; }
+.etl-curve-path.etl-curve-y, .etl-curve-mark.etl-curve-y { stroke: #8fd88f; }
+.etl-curve-path.etl-curve-z, .etl-curve-mark.etl-curve-z { stroke: #8fb7ff; }
+.etl-curve-playhead { stroke: #ffd166; stroke-width: 1; opacity: .8; vector-effect: non-scaling-stroke; }
+.etl-curve-dot { cursor: pointer; }
+.etl-curve-mark { stroke-width: 3; vector-effect: non-scaling-stroke; }
+.etl-ctrlpanel { display: flex; flex-direction: column; gap: 3px; border-top: 1px solid #ffffff12; padding-top: 4px; max-height: 220px; overflow: auto; }
+.etl-animfields { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 6px; }
+.etl-animfieldrow .etl-lbl { flex: 0 0 auto; width: auto; font-size: 8.5px; }
+.etl-animfieldrow .etl-inp { flex: 1 1 0; min-width: 0; height: 19px; font-size: 9px; }
+.etl-ctrl-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.etl-ctrl-row .etl-lbl { width: auto; flex: none; }
+.etl-ctrl-row .etl-inp { flex: 1 1 60px; min-width: 40px; height: 19px; font-size: 9.5px; }
+.etl-ctrl-row select { height: 19px; width: auto; max-width: 108px; font-size: 9.5px; }
+.etl-ctrl-row .nf { width: 42px; height: 19px; font-size: 9.5px; }
+.etl-ctrl-row .etl-btn.etl-tgl { width: auto; flex: none; }
+.etl-ctrl-jsonrow { align-items: flex-start; }
+.etl-ctrl-statejson { min-height: 46px; resize: vertical; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 8.5px; line-height: 1.35; flex: 1 1 120px; }
+.etl-ctrl-applyjson { flex: none; height: 20px; }
 .entity-pivot {
   position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; z-index: 4;
   border: 1px solid #ffd166; border-radius: 50%; background: #ffd16633; cursor: move; touch-action: none;

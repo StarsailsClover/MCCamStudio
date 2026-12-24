@@ -6,7 +6,11 @@
  */
 //    GitHub@StarsailsClover
 
-import { normalizeModel, outlinerGroups, createGroup, createCube, createFace, createAnimation, createKeyframe } from '../model/doc.js';
+import {
+  normalizeModel, outlinerGroups, createGroup, createCube, createFace, createAnimation, createKeyframe,
+  EFFECT_KEYFRAME_CHANNELS, ANIMATION_MOLANG_FIELDS,
+  normalizeAnimationController, createAnimationController, createAnimationControllerState,
+} from '../model/doc.js';
 import { boxUV } from './boxUV.js';
 import { findAnimation } from './docAnim.js';
 
@@ -258,6 +262,32 @@ export function patchAnimation(doc, ref, patch = {}) {
   if (['once', 'loop', 'hold', 'hold_on_last_frame'].includes(patch.loop)) anim.loop = patch.loop;
   if (patch.snapping !== undefined) anim.snapping = NUM(patch.snapping, 24);
   if (patch.override !== undefined) anim.override = !!patch.override;
+  for (const key of ANIMATION_MOLANG_FIELDS) {
+    if (patch[key] !== undefined) anim[key] = typeof patch[key] === 'string' ? patch[key] : '';
+  }
+  return next;
+}
+
+/* 写/覆盖一个 effects 关键帧（sound / particle / timeline=指令），按 Blockbench data_points[0] 字段 */
+export function setEffectKeyframe(doc, animRef, channel, time, fields = {}, interpolation = 'linear') {
+  if (!EFFECT_KEYFRAME_CHANNELS.includes(channel)) return doc;
+  const next = clone(doc);
+  const anim = findAnimation(next, animRef);
+  if (!anim) return doc;
+  const t = Math.max(0, Math.round(NUM(time, 0) * 10000) / 10000);
+  if (!anim.animators.effects) anim.animators.effects = { name: 'effects', type: 'effect', keyframes: [] };
+  const kfs = anim.animators.effects.keyframes;
+  const keep = kfs.filter((k) => !(k.channel === channel && Math.abs(k.time - t) < 1e-4));
+  const point = {
+    effect: typeof fields.effect === 'string' ? fields.effect : '',
+    locator: typeof fields.locator === 'string' ? fields.locator : '',
+    script: typeof fields.script === 'string' ? fields.script : '',
+    file: typeof fields.file === 'string' ? fields.file : '',
+    bind_to_actor: fields.bind_to_actor !== false,
+  };
+  keep.push(createKeyframe({ channel, time: t, interpolation, data_points: [point] }));
+  keep.sort((a, b) => a.time - b.time);
+  anim.animators.effects.keyframes = keep;
   return next;
 }
 
@@ -290,6 +320,32 @@ export function patchKeyframe(doc, animRef, bone, channel, time, patch = {}) {
   const k = kfs.find((x) => x.channel === channel && Math.abs(x.time - time) < 1e-4);
   if (!k) return doc;
   if (['linear', 'catmullrom', 'bezier', 'step'].includes(patch.interpolation)) k.interpolation = patch.interpolation;
+  if (EFFECT_KEYFRAME_CHANNELS.includes(k.channel)) {
+    const pts = Array.isArray(k.data_points) && k.data_points.length ? k.data_points : [{}];
+    const pt = { ...pts[0] };
+    for (const key of ['effect', 'locator', 'script', 'file']) {
+      if (patch[key] !== undefined) pt[key] = typeof patch[key] === 'string' ? patch[key] : '';
+    }
+    if (patch.bind_to_actor !== undefined && k.channel === 'particle') pt.bind_to_actor = !!patch.bind_to_actor;
+    if (patch.data_points && Array.isArray(patch.data_points)) {
+      k.data_points = patch.data_points.map((p) => ({
+        effect: typeof p?.effect === 'string' ? p.effect : '',
+        locator: typeof p?.locator === 'string' ? p.locator : '',
+        script: typeof p?.script === 'string' ? p.script : '',
+        file: typeof p?.file === 'string' ? p.file : '',
+        bind_to_actor: p?.bind_to_actor !== false,
+      }));
+    } else {
+      k.data_points = [{
+        effect: typeof pt.effect === 'string' ? pt.effect : '',
+        locator: typeof pt.locator === 'string' ? pt.locator : '',
+        script: typeof pt.script === 'string' ? pt.script : '',
+        file: typeof pt.file === 'string' ? pt.file : '',
+        bind_to_actor: pt.bind_to_actor !== false,
+      }];
+    }
+    return next;
+  }
   if (patch.value) k.data_points = [{ x: NUM(patch.value[0], 0), y: NUM(patch.value[1], 0), z: NUM(patch.value[2], 0) }];
   for (const key of ['bezier_linked', 'bezier_left_time', 'bezier_left_value', 'bezier_right_time', 'bezier_right_value']) {
     if (patch[key] !== undefined) k[key] = Array.isArray(patch[key]) ? patch[key].slice() : patch[key];
@@ -327,5 +383,78 @@ export function clearBoneChannel(doc, animRef, bone, channel) {
   if (!an) return doc;
   an.keyframes = an.keyframes.filter((k) => k.channel !== channel);
   if (!an.keyframes.length) delete anim.animators[bone];
+  return next;
+}
+/* ───────────────────── B9：动画控制器字段透传（Molang 仅存原文，不求值） ───────────────────── */
+
+function findController(doc, ref) {
+  return (doc.animation_controllers || []).find((c) => c.uuid === ref || c.name === ref) || null;
+}
+
+function uniqueName(used, base) {
+  let name = String(base || 'controller').trim() || 'controller';
+  if (used.has(name)) { for (let i = 2; i < 1000; i++) if (!used.has(`${name}_${i}`)) { name = `${name}_${i}`; break; } }
+  return name;
+}
+
+export function addAnimationController(doc, init = {}) {
+  const next = clone(doc);
+  const used = new Set((next.animation_controllers || []).map((c) => c.name));
+  const name = uniqueName(used, init.name || 'controller');
+  const ctrl = createAnimationController({ ...init, name });
+  if (init.initial_state && ctrl.states.some((s) => s.name === init.initial_state)) {
+    ctrl.initial_state = ctrl.states.find((s) => s.name === init.initial_state).uuid;
+  }
+  next.animation_controllers.push(ctrl);
+  return { doc: next, uuid: ctrl.uuid, name: ctrl.name };
+}
+
+export function removeAnimationController(doc, ref) {
+  const next = clone(doc);
+  const ctrl = findController(next, ref);
+  if (!ctrl) return doc;
+  next.animation_controllers = next.animation_controllers.filter((c) => c.uuid !== ctrl.uuid);
+  return next;
+}
+
+export function patchAnimationController(doc, ref, patch = {}) {
+  const next = clone(doc);
+  const ctrl = findController(next, ref);
+  if (!ctrl) return doc;
+  const merged = normalizeAnimationController({ ...ctrl, ...patch, uuid: ctrl.uuid, states: patch.states ?? ctrl.states });
+  Object.assign(ctrl, merged);
+  return next;
+}
+
+export function addControllerState(doc, ctrlRef, init = {}) {
+  const next = clone(doc);
+  const ctrl = findController(next, ctrlRef);
+  if (!ctrl) return { doc, uuid: null, name: null };
+  const used = new Set(ctrl.states.map((s) => s.name));
+  const name = uniqueName(used, init.name || 'state');
+  const st = createAnimationControllerState({ ...init, name });
+  ctrl.states.push(st);
+  if (!ctrl.initial_state) ctrl.initial_state = st.uuid;
+  return { doc: next, uuid: st.uuid, name: st.name };
+}
+
+export function removeControllerState(doc, ctrlRef, stateRef) {
+  const next = clone(doc);
+  const ctrl = findController(next, ctrlRef);
+  if (!ctrl) return doc;
+  const st = ctrl.states.find((s) => s.uuid === stateRef || s.name === stateRef);
+  if (!st) return doc;
+  ctrl.states = ctrl.states.filter((s) => s.uuid !== st.uuid);
+  if (ctrl.initial_state === st.uuid) ctrl.initial_state = ctrl.states[0]?.uuid || '';
+  return next;
+}
+
+export function patchControllerState(doc, ctrlRef, stateRef, patch = {}) {
+  const next = clone(doc);
+  const ctrl = findController(next, ctrlRef);
+  if (!ctrl) return doc;
+  const i = ctrl.states.findIndex((s) => s.uuid === stateRef || s.name === stateRef);
+  if (i < 0) return doc;
+  ctrl.states[i] = createAnimationControllerState({ ...ctrl.states[i], ...patch, uuid: ctrl.states[i].uuid });
   return next;
 }
